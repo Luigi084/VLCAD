@@ -114,4 +114,10 @@ jobs:
           # Notes : section correspondante du CHANGELOG (de « ## <label> » à la section suivante).
           awk -v l="## $label" 'index($0,l)==1{f=1;next} /^## /{if(f)exit} f' CHANGELOG.md > notes.md
           printf '\n---\nTéléchargements aussi sur https://vlcad.crea-dictive.fr\n' >> notes.md
-          gh release create "$GITHUB_REF_NAME" artefacts/* --title "VLCAD $label" --notes-file notes.md --latest
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            # Version déjà publiée (relance de la compilation) : fichiers et texte remplacés.
+            gh release upload "$GITHUB_REF_NAME" artefacts/* --clobber
+            gh release edit "$GITHUB_REF_NAME" --title "VLCAD $label" --notes-file notes.md --latest
+          else
+            gh release create "$GITHUB_REF_NAME" artefacts/* --title "VLCAD $label" --notes-file notes.md --latest
+          fi

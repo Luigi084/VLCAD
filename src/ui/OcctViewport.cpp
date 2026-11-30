@@ -12,6 +12,10 @@
 #include <Geom_Axis2Placement.hxx>
 #include <AIS_Trihedron.hxx>
 #include <AIS_TextLabel.hxx>
+#include <Aspect_TypeOfDisplayText.hxx>
+#include <Aspect_TypeOfTriedronPosition.hxx>
+#include <Graphic3d_TransformPers.hxx>
+#include <Graphic3d_Vec2.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <QWheelEvent>
 

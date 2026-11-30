@@ -1,6 +1,7 @@
 #include <QtTest>
 #include <cmath>
 #include "geom/SketchSolver.h"
+#include "geom/Feature.h"
 #include <QTemporaryDir>
 #include <cmath>
 
@@ -57,6 +58,7 @@ private slots:
     void instancesStayShared();
     void sketchIsRestored();
     void sketchConstraintsAreRestored();
+    void historyIsRestored();
     void emptyProject();
     void fileOnDiskWithAccents();
     void invalidFilesAreRejected();
@@ -128,6 +130,91 @@ void TestProject::sketchIsRestored() {
     QCOMPARE(e[3].kind, geom::EntityKind::Polyline); QVERIFY(e[3].closed);
     QCOMPARE(int(e[3].points.size()), 3); QCOMPARE(e[3].bulges[1], 0.41421356237309503);
     QVERIFY(s.drawing.constraints.empty());
+}
+
+void TestProject::historyIsRestored() {
+    // Pièce importée (base) + enlèvement esquissé + modification directe figée ; boîte paramétrique.
+    project::ProjectData in;
+    geom::Part imported;
+    imported.name = "Châssis";
+    const TopoDS_Shape block = BRepPrimAPI_MakeBox(40, 30, 20).Shape();
+    geom::Feature base;
+    base.kind = geom::FeatureKind::Base;
+    base.name = "Corps importé";
+    base.shape = block;
+    geom::Drawing circle;
+    geom::Entity2D c; c.kind = geom::EntityKind::Circle; c.center = {20, 15}; c.radius = 5;
+    circle.entities = {c};
+    geom::ensureIds(circle);
+    geom::Frame3 top = geom::frameOf(geom::SketchPlane::XY);
+    top.oz = 20;
+    geom::Feature cut = geom::makeExtrude(circle, top, "face du dessus", geom::FeatureOp::Cut, 8, false, false);
+    cut.name = "Enlèvement 1";
+    imported.history = {base, cut};
+    QVERIFY(geom::rebuildPart(imported.history, imported.shape).ok);
+    geom::Feature frozen;
+    frozen.kind = geom::FeatureKind::Frozen;
+    frozen.name = "Longueur modifiée";
+    frozen.shape = BRepPrimAPI_MakeBox(50, 30, 20).Shape();
+    imported.history.push_back(frozen);
+    imported.shape = frozen.shape;
+    geom::Part box;
+    box.name = "Boîte 2";
+    geom::Feature bf;
+    bf.kind = geom::FeatureKind::Box;
+    bf.name = "Boîte 2";
+    bf.sx = 1.5; bf.sy = 2.5; bf.sz = 3.5;
+    geom::Feature mv;
+    mv.kind = geom::FeatureKind::Move;
+    mv.name = "Déplacement 1";
+    mv.mx = 0; mv.my = -12.5; mv.mz = 3;
+    box.history = {bf, mv};
+    QVERIFY(geom::rebuildPart(box.history, box.shape).ok);
+    geom::Part plain;   // sans historique
+    plain.name = "STEP brut";
+    plain.shape = BRepPrimAPI_MakeBox(1, 1, 1).Shape();
+    in.parts = {imported, box, plain};
+
+    const project::ProjectData out = roundTrip(in);
+    QCOMPARE(out.historyDropped, 0);
+    QCOMPARE(out.parts.size(), size_t(3));
+    const auto& h = out.parts[0].history;
+    QCOMPARE(h.size(), size_t(3));
+    QCOMPARE(h[0].kind, geom::FeatureKind::Base);
+    QCOMPARE(h[1].kind, geom::FeatureKind::Extrude);
+    QCOMPARE(h[1].op, geom::FeatureOp::Cut);
+    QCOMPARE(h[1].distance, 8.0);
+    QCOMPARE(h[1].frame.oz, 20.0);
+    QCOMPARE(h[1].sketch.entities.size(), size_t(1));
+    QCOMPARE(h[1].sketchLabel, std::string("face du dessus"));
+    QCOMPARE(h[2].kind, geom::FeatureKind::Frozen);
+    QCOMPARE(h[2].name, std::string("Longueur modifiée"));
+    // Rejouer après relecture : même volume.
+    TopoDS_Shape again;
+    QVERIFY(geom::rebuildPart(std::vector<geom::Feature>(h.begin(), h.begin() + 2), again).ok);
+    const double pi = 3.14159265358979323846;
+    QVERIFY(std::abs(geom::computeProps(again).volume - (40 * 30 * 20 - pi * 25 * 8)) < 1e-6);
+    QCOMPARE(out.parts[1].history.size(), size_t(2));
+    QCOMPARE(out.parts[1].history[0].sz, 3.5);
+    QCOMPARE(out.parts[1].history[1].kind, geom::FeatureKind::Move);
+    QCOMPARE(out.parts[1].history[1].my, -12.5);
+    QCOMPARE(out.parts[1].history[1].mz, 3.0);
+    {
+        TopoDS_Shape moved;
+        QVERIFY(geom::rebuildPart(out.parts[1].history, moved).ok);
+        const geom::ShapeProps mp = geom::computeProps(moved);
+        QVERIFY(std::abs(mp.ymin - (-12.5)) < 1e-9 && std::abs(mp.zmin - 3.0) < 1e-9);
+    }
+    QVERIFY(out.parts[2].history.empty());
+    // Fonction d'un type inconnu : historique de la pièce ignoré, forme conservée, le reste lu.
+    QByteArray json = project::projectToJson(in);
+    json.replace("\"kind\": \"box\"", "\"kind\": \"inconnu\"");
+    project::ProjectData out2;
+    QVERIFY(project::projectFromJson(json, out2).ok);
+    QCOMPARE(out2.historyDropped, 1);
+    QVERIFY(out2.parts[1].history.empty());
+    QVERIFY(!out2.parts[1].shape.IsNull());
+    QCOMPARE(out2.parts[0].history.size(), size_t(3));
 }
 
 void TestProject::sketchConstraintsAreRestored() {

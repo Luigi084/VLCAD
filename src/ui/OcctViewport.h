@@ -65,6 +65,15 @@ public:
     const ContextPick& contextPick() const { return m_ctxPick; }
     // Oriente la vue pour regarder dans la direction -eyeDir (la face de normale eyeDir est vue de face).
     void lookAlong(const gp_Dir& eyeDir);
+
+    // Plans de référence XY / XZ / YZ et origine (trièdre), taille adaptée aux pièces.
+    void setShowPlanes(bool on);
+    bool showPlanes() const { return m_showPlanes; }
+    // Choix du support d'une nouvelle esquisse : le prochain clic sur un plan de référence ou une face plane
+    // émet sketchSupportPicked ; Échap ou clic droit annule. Plans affichés le temps du choix.
+    void beginSketchSupportPick();
+    void endSketchSupportPick();
+    bool pickingSketchSupport() const { return m_supportPick; }
     int pickedIndex() const { return m_pickedIndex; }            // pièce à laquelle appartient la face choisie
     const std::vector<Picked>& measureSelection() const { return m_measureSel; }
     void clearMeasureSelection();
@@ -86,6 +95,8 @@ public:
 signals:
     void shapePicked(int index);               // -1 si le clic ne touche aucune forme
     void contextMenuRequested(const QPoint& globalPos);   // clic droit sans glisser
+    void sketchSupportPicked(int plane, int part, const TopoDS_Face& face);   // plane : 0 XY, 1 XZ, 2 YZ, -1 face
+    void sketchSupportPickCancelled();
     void measureSelectionChanged();
     void errorOccurred(const QString& message);
 
@@ -98,6 +109,7 @@ protected:
     void mouseMoveEvent(QMouseEvent*) override;
     void mouseReleaseEvent(QMouseEvent*) override;
     void wheelEvent(QWheelEvent*) override;
+    void keyPressEvent(QKeyEvent*) override;
 
 private:
     bool initViewer();
@@ -108,6 +120,7 @@ private:
     void handleMeasureClick();
     void pickDetected();                       // sélectionne l'élément détecté (pièce ou face), émet shapePicked
     void computeContextPick();
+    void updatePlanes();
     double modelSize() const;
     Handle(PrsDim_Dimension) makeDimension(const geom::MeasureAnnotation& a) const;
 
@@ -124,6 +137,12 @@ private:
     int m_pickedIndex = -1;
     TopoDS_Face m_pickedFace;
     ContextPick m_ctxPick;
+    bool m_showPlanes = false;
+    bool m_supportPick = false;
+    PickMode m_modeBeforePick = PickMode::Part;
+    Handle(AIS_InteractiveObject) m_planes[3];
+    Handle(AIS_InteractiveObject) m_planeLabels[3];
+    Handle(AIS_InteractiveObject) m_origin;
     std::vector<Picked> m_measureSel;
     Handle(PrsDim_Dimension) m_tempDim;
     Handle(AIS_Shape) m_overlay;

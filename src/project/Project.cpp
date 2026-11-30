@@ -172,6 +172,118 @@ int constraintsFromJson(const QJsonValue& v, geom::Drawing& d) {   // renvoie le
     return skipped;
 }
 
+QJsonObject frameToJson(const geom::Frame3& f);
+bool frameFromJson(const QJsonObject& o, geom::Frame3& f);
+
+// Historique de construction (alpha 0.17) : fonctions en clair ; formes non paramétriques (pièce importée,
+// modification directe) dans une géométrie à part (« historyGeometry »), désignées par leur rang.
+const std::pair<geom::FeatureKind, const char*> kFeatureKinds[] = {
+    {geom::FeatureKind::Base, "base"},         {geom::FeatureKind::Extrude, "extrude"},
+    {geom::FeatureKind::Revolve, "revolve"},   {geom::FeatureKind::Box, "box"},
+    {geom::FeatureKind::Cylinder, "cylinder"}, {geom::FeatureKind::Frozen, "frozen"},
+    {geom::FeatureKind::Move, "move"},
+};
+const char* kOpNames[] = {"new", "add", "cut"};
+
+QJsonObject featureToJson(const geom::Feature& f, std::vector<TopoDS_Shape>& shapes) {
+    QJsonObject o;
+    for (const auto& [k, n] : kFeatureKinds)
+        if (k == f.kind) o["kind"] = QString::fromLatin1(n);
+    o["name"] = QString::fromStdString(f.name);
+    o["op"] = QString::fromLatin1(kOpNames[static_cast<int>(f.op)]);
+    switch (f.kind) {
+    case geom::FeatureKind::Base:
+    case geom::FeatureKind::Frozen:
+        o["shapeIndex"] = static_cast<int>(shapes.size());
+        shapes.push_back(f.shape);
+        break;
+    case geom::FeatureKind::Extrude:
+    case geom::FeatureKind::Revolve: {
+        QJsonObject sk;
+        sk["label"] = QString::fromStdString(f.sketchLabel);
+        sk["frame"] = frameToJson(f.frame);
+        sk["entities"] = drawingToJson(f.sketch);
+        if (!f.sketch.constraints.empty()) sk["constraints"] = constraintsToJson(f.sketch);
+        o["sketch"] = sk;
+        if (f.kind == geom::FeatureKind::Extrude) {
+            o["distance"] = f.distance;
+            o["reverse"] = f.reverse;
+            o["throughAll"] = f.throughAll;
+        } else {
+            o["axis"] = static_cast<qint64>(f.axisId);
+            o["angle"] = f.angle;
+        }
+        break;
+    }
+    case geom::FeatureKind::Box:
+        o["size"] = QJsonArray{f.sx, f.sy, f.sz};
+        break;
+    case geom::FeatureKind::Cylinder:
+        o["radius"] = f.radius;
+        o["height"] = f.height;
+        break;
+    case geom::FeatureKind::Move:
+        o["vector"] = QJsonArray{f.mx, f.my, f.mz};
+        break;
+    }
+    return o;
+}
+
+// Faux si la fonction est illisible (le reste du projet reste utilisable : l'historique de la pièce est ignoré).
+bool featureFromJson(const QJsonObject& o, const std::vector<TopoDS_Shape>& shapes, geom::Feature& f) {
+    bool known = false;
+    for (const auto& [k, n] : kFeatureKinds)
+        if (o.value("kind").toString() == QLatin1String(n)) { f.kind = k; known = true; }
+    if (!known) return false;
+    f.name = o.value("name").toString().toStdString();
+    const QString op = o.value("op").toString(QStringLiteral("new"));
+    f.op = op == QLatin1String("cut") ? geom::FeatureOp::Cut : op == QLatin1String("add") ? geom::FeatureOp::Add : geom::FeatureOp::NewBody;
+    switch (f.kind) {
+    case geom::FeatureKind::Base:
+    case geom::FeatureKind::Frozen: {
+        const int k = o.value("shapeIndex").toInt(-1);
+        if (k < 0 || k >= static_cast<int>(shapes.size()) || shapes[size_t(k)].IsNull()) return false;
+        f.shape = shapes[size_t(k)];
+        return true;
+    }
+    case geom::FeatureKind::Extrude:
+    case geom::FeatureKind::Revolve: {
+        const QJsonObject sk = o.value("sketch").toObject();
+        f.sketchLabel = sk.value("label").toString().toStdString();
+        if (!frameFromJson(sk.value("frame").toObject(), f.frame)) return false;
+        if (drawingFromJson(sk.value("entities"), f.sketch) > 0) return false;
+        constraintsFromJson(sk.value("constraints"), f.sketch);
+        if (f.kind == geom::FeatureKind::Extrude) {
+            f.distance = o.value("distance").toDouble(10);
+            f.reverse = o.value("reverse").toBool(false);
+            f.throughAll = o.value("throughAll").toBool(false);
+        } else {
+            const qint64 a = o.value("axis").toInteger(0);
+            f.axisId = (a > 0 && a < 0xFFFFFFFFLL) ? static_cast<unsigned>(a) : 0u;
+            f.angle = o.value("angle").toDouble(360);
+        }
+        return true;
+    }
+    case geom::FeatureKind::Box: {
+        const QJsonArray a = o.value("size").toArray();
+        if (a.size() != 3) return false;
+        f.sx = a[0].toDouble(); f.sy = a[1].toDouble(); f.sz = a[2].toDouble();
+        return true;
+    }
+    case geom::FeatureKind::Cylinder:
+        f.radius = o.value("radius").toDouble();
+        f.height = o.value("height").toDouble();
+        return true;
+    case geom::FeatureKind::Move: {
+        const QJsonArray a = o.value("vector").toArray();
+        if (a.size() != 3) return false;
+        f.mx = a[0].toDouble(); f.my = a[1].toDouble(); f.mz = a[2].toDouble();
+        return true;
+    }
+    }
+    return false;
+}
+
 QJsonObject frameToJson(const geom::Frame3& f) {
     QJsonObject o;
     o["origin"] = QJsonArray{f.ox, f.oy, f.oz};
@@ -208,6 +320,7 @@ QByteArray projectToJson(const ProjectData& data, const QString& createdBy) {
 
     // Toutes les pièces dans un seul compound : la géométrie partagée (instances) n'est écrite qu'une fois.
     BRep_Builder builder;
+    std::vector<TopoDS_Shape> historyShapes;
     TopoDS_Compound all;
     builder.MakeCompound(all);
     QJsonArray parts;
@@ -216,6 +329,11 @@ QByteArray projectToJson(const ProjectData& data, const QString& createdBy) {
         o["name"] = QString::fromStdString(p.name);
         o["visible"] = p.visible;
         if (!p.material.empty()) o["material"] = QString::fromStdString(p.material);
+        if (!p.history.empty()) {
+            QJsonArray h;
+            for (const geom::Feature& f : p.history) h.append(featureToJson(f, historyShapes));
+            o["history"] = h;
+        }
         parts.append(o);
         if (p.shape.IsNull()) {
             TopoDS_Compound empty;
@@ -232,6 +350,17 @@ QByteArray projectToJson(const ProjectData& data, const QString& createdBy) {
     geo["count"] = static_cast<int>(data.parts.size());
     geo["data"] = QString::fromLatin1(qCompress(QByteArray(bytes.data(), static_cast<qsizetype>(bytes.size())), 6).toBase64());
     root["geometry"] = geo;
+    if (!historyShapes.empty()) {
+        TopoDS_Compound hist;
+        builder.MakeCompound(hist);
+        for (const TopoDS_Shape& sh : historyShapes) builder.Add(hist, sh);
+        const std::string hb = geom::shapeToBytes(hist);
+        QJsonObject hg;
+        hg["encoding"] = kGeometryEncoding;
+        hg["count"] = static_cast<int>(historyShapes.size());
+        hg["data"] = QString::fromLatin1(qCompress(QByteArray(hb.data(), static_cast<qsizetype>(hb.size())), 6).toBase64());
+        root["historyGeometry"] = hg;
+    }
 
     if (data.sketch.exists) {
         QJsonObject sk;
@@ -271,6 +400,21 @@ ProjectResult projectFromJson(const QByteArray& json, ProjectData& out) {
         return fail(QStringLiteral("Projet abîmé : nombre de pièces incohérent."));
 
     ProjectData data;
+    // Formes de l'historique (facultatives).
+    std::vector<TopoDS_Shape> historyShapes;
+    bool historyReadable = true;
+    if (root.contains("historyGeometry")) {
+        const QJsonObject hg = root.value("historyGeometry").toObject();
+        const QByteArray raw = qUncompress(QByteArray::fromBase64(hg.value("data").toString().toLatin1()));
+        TopoDS_Shape all;
+        if (hg.value("encoding").toString() != QLatin1String(kGeometryEncoding) || raw.isEmpty() ||
+            !geom::shapeFromBytes(std::string(raw.constData(), static_cast<size_t>(raw.size())), all)) {
+            historyReadable = false;
+        } else {
+            for (TopoDS_Iterator it(all, Standard_False, Standard_False); it.More(); it.Next()) historyShapes.push_back(it.Value());
+            if (static_cast<int>(historyShapes.size()) != hg.value("count").toInt(-1)) historyReadable = false;
+        }
+    }
     if (!parts.isEmpty()) {
         const QByteArray zipped = QByteArray::fromBase64(geo.value("data").toString().toLatin1());
         const QByteArray raw = qUncompress(zipped);
@@ -290,6 +434,18 @@ ProjectResult projectFromJson(const QByteArray& json, ProjectData& out) {
             p.visible = o.value("visible").toBool(true);
             p.material = o.value("material").toString().toStdString();
             p.shape = shapes[static_cast<size_t>(i)];
+            // Historique : tout ou rien par pièce (une fonction illisible -> pièce sans historique, forme intacte).
+            if (historyReadable && o.contains("history")) {
+                for (const QJsonValue& v : o.value("history").toArray()) {
+                    geom::Feature f;
+                    if (!featureFromJson(v.toObject(), historyShapes, f)) {
+                        p.history.clear();
+                        ++data.historyDropped;
+                        break;
+                    }
+                    p.history.push_back(std::move(f));
+                }
+            }
             data.parts.push_back(std::move(p));
         }
     }

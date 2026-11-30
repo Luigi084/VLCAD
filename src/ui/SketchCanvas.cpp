@@ -8,6 +8,9 @@
 #include <map>
 #include <optional>
 #include <QStringList>
+#include <QLineEdit>
+#include <QMenu>
+#include "geom/NumFormat.h"
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
@@ -464,11 +467,28 @@ void SketchCanvas::mousePressEvent(QMouseEvent* e) {
     }
     updateCursor(e->position(), e->modifiers());
     m_clickMods = e->modifiers();
+    if (e->button() == Qt::RightButton) {
+        // Clic droit : menu d'une cote, sinon (au relâcher, sans glisser) annulation du tracé en cours ;
+        // clic droit glissé : déplacement de la vue, comme en 3D.
+        m_rightPress = e->position();
+        m_rightDragged = false;
+        return;
+    }
     if (e->button() == Qt::LeftButton) handleClick(m_cursor);
-    else if (e->button() == Qt::RightButton) cancelPending();
 }
 
 void SketchCanvas::mouseMoveEvent(QMouseEvent* e) {
+    if ((e->buttons() & Qt::RightButton) && (m_rightDragged || (e->position() - m_rightPress).manhattanLength() > 4)) {
+        if (!m_rightDragged) {
+            m_rightDragged = true;
+            m_panLast = m_rightPress;
+            setCursor(Qt::ClosedHandCursor);
+        }
+        m_origin += e->position() - m_panLast;
+        m_panLast = e->position();
+        update();
+        return;
+    }
     if (m_panning) {
         m_origin += e->position() - m_panLast;
         m_panLast = e->position();
@@ -480,6 +500,17 @@ void SketchCanvas::mouseMoveEvent(QMouseEvent* e) {
 }
 
 void SketchCanvas::mouseReleaseEvent(QMouseEvent* e) {
+    if (e->button() == Qt::RightButton) {
+        if (m_rightDragged) {
+            m_rightDragged = false;
+            setCursor(Qt::CrossCursor);
+            return;
+        }
+        const int dim = dimensionAt(e->position());
+        if (dim >= 0) dimensionMenu(dim, e->globalPosition().toPoint());
+        else cancelPending();
+        return;
+    }
     if (e->button() == Qt::MiddleButton) {
         m_panning = false;
         setCursor(Qt::CrossCursor);
@@ -1096,42 +1127,18 @@ void SketchCanvas::dimensionSelection() {
         QMessageBox::information(this, QStringLiteral("Coter"), qs(geom::addConstraint(d2, type, sel, nan).message));
         return;
     }
-    double current = 0;
-    for (const auto& c : probe.constraints)
-        if (c.type == type) {
-            const unsigned id0 = ents[sel[0]].id, id1 = sel.size() > 1 ? ents[sel[1]].id : 0;
-            if ((c.e1 == id0 || c.e1 == id1) && (sel.size() == 1 || c.e2 == id0 || c.e2 == id1)) current = c.value;
-        }
-    QDialog dlg(this);
-    dlg.setWindowTitle(qs(geom::constraintName(type)));
-    auto* form = new QFormLayout(&dlg);
-    auto* v = new QDoubleSpinBox(&dlg);
-    v->setDecimals(type == ConstraintType::Angle ? 3 : 4);
-    v->setRange(type == ConstraintType::Angle ? 0.001 : 0.0001, type == ConstraintType::Angle ? 179.999 : 1e7);
-    v->setValue(current);
-    v->setSuffix(type == ConstraintType::Angle ? QStringLiteral(" °") : QStringLiteral(" mm"));
-    if (type == ConstraintType::Diameter) v->setPrefix(QStringLiteral("Ø "));
-    if (type == ConstraintType::Radius) v->setPrefix(QStringLiteral("R "));
-    form->addRow(QStringLiteral("Valeur"), v);
-    form->addRow(new QLabel(QStringLiteral("Cote pilotante : l'esquisse se redessine pour la respecter.\n"
-                                           "Double-clic sur la cote pour la changer ensuite."), &dlg));
-    auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
-    form->addRow(box);
-    QObject::connect(box, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
-    QObject::connect(box, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
-    v->selectAll();
-    if (dlg.exec() != QDialog::Accepted) return;
-    geom::Drawing d = m_model.drawing();
-    geom::SolveResult r;
-    const geom::IoResult res = geom::addConstraint(d, type, sel, v->value(), &r);
-    if (!res.ok) {
-        QMessageBox::warning(this, QStringLiteral("Coter"), qs(res.message));
-        return;
+    // Cote posée avec sa valeur actuelle, puis saisie en place de la valeur voulue (Entrée), comme SolidWorks.
+    m_model.apply(std::move(probe));
+    const geom::Drawing& now = m_model.drawing();
+    const unsigned id0 = ents[sel[0]].id, id1 = sel.size() > 1 ? ents[sel[1]].id : 0;
+    int ci = -1;
+    for (size_t k = 0; k < now.constraints.size(); ++k) {
+        const auto& c = now.constraints[k];
+        if (c.type == type && (c.e1 == id0 || c.e1 == id1) && (sel.size() == 1 || c.e2 == id0 || c.e2 == id1)) ci = int(k);
     }
-    m_model.apply(std::move(d));
-    reportSolve(QStringLiteral("Cote ajoutée"), r);
     emit changed();
     update();
+    if (ci >= 0) editDimension(ci);
 }
 
 void SketchCanvas::removeSelectionConstraints() {
@@ -1172,37 +1179,82 @@ int SketchCanvas::dimensionAt(const QPointF& pos) const {
 }
 
 void SketchCanvas::editDimension(int ci) {
-    geom::Drawing d = m_model.drawing();
+    const geom::Drawing& d = m_model.drawing();
     if (ci < 0 || ci >= int(d.constraints.size())) return;
-    geom::SketchConstraint& c = d.constraints[size_t(ci)];
-    const bool angle = c.type == geom::ConstraintType::Angle;
-    QDialog dlg(this);
-    dlg.setWindowTitle(qs(geom::constraintName(c.type)));
-    auto* form = new QFormLayout(&dlg);
-    auto* v = new QDoubleSpinBox(&dlg);
-    v->setDecimals(angle ? 3 : 4);
-    v->setRange(angle ? 0.001 : 0.0001, angle ? 179.999 : 1e7);
-    v->setValue(c.value);
-    v->setSuffix(angle ? QStringLiteral(" °") : QStringLiteral(" mm"));
-    form->addRow(QStringLiteral("Valeur"), v);
-    auto* del = new QCheckBox(QStringLiteral("Supprimer cette cote"), &dlg);
-    form->addRow(del);
-    auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
-    form->addRow(box);
-    QObject::connect(box, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
-    QObject::connect(box, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
-    v->selectAll();
-    if (dlg.exec() != QDialog::Accepted) return;
-    if (del->isChecked()) {
+    // Étiquette de la cote à l'écran (dessinée au dernier affichage).
+    repaint();
+    QRectF at;
+    for (const auto& [r, idx] : m_dimRects)
+        if (idx == ci) at = r;
+    if (at.isNull()) at = QRectF(width() / 2.0 - 40, height() / 2.0 - 12, 80, 24);
+    if (!m_inlineEdit) {
+        m_inlineEdit = new QLineEdit(this);
+        m_inlineEdit->setAlignment(Qt::AlignCenter);
+        m_inlineEdit->installEventFilter(this);
+        connect(m_inlineEdit, &QLineEdit::returnPressed, this, [this] {
+            const int idx = m_inlineIndex;
+            QString t = m_inlineEdit->text().trimmed();
+            t.replace(QLatin1Char(','), QLatin1Char('.'));
+            t.remove(QRegularExpression(QStringLiteral("[^0-9.+\\-eE]")));   // « Ø », « R », « mm », « ° » tolérés
+            bool ok = false;
+            const double v = t.toDouble(&ok);
+            m_inlineEdit->hide();
+            m_inlineIndex = -1;
+            setFocus();
+            geom::Drawing dd = m_model.drawing();
+            if (!ok || idx < 0 || idx >= int(dd.constraints.size()) || !(v > 0)) {
+                emit status(QStringLiteral("Valeur de cote invalide : « %1 ».").arg(m_inlineEdit->text()));
+                return;
+            }
+            dd.constraints[size_t(idx)].value = v;
+            if (commit(std::move(dd))) {
+                emit changed();
+                update();
+            }
+        });
+    }
+    const geom::SketchConstraint& c = d.constraints[size_t(ci)];
+    m_inlineIndex = ci;
+    m_inlineEdit->setText(qs(geom::fixedNumber(c.value, c.type == geom::ConstraintType::Angle ? 3 : 4)));
+    const double w = std::max(90.0, at.width() + 30);
+    m_inlineEdit->setGeometry(QRectF(at.center().x() - w / 2, at.center().y() - 13, w, 26).toRect());
+    m_inlineEdit->setToolTip(QStringLiteral("%1 : tapez la valeur puis Entrée (Échap : annuler).").arg(qs(geom::constraintName(c.type))));
+    m_inlineEdit->show();
+    m_inlineEdit->raise();
+    m_inlineEdit->setFocus();
+    m_inlineEdit->selectAll();
+    emit status(QStringLiteral("%1 : tapez la nouvelle valeur puis Entrée (Échap pour annuler).").arg(qs(geom::constraintName(c.type))));
+}
+
+bool SketchCanvas::eventFilter(QObject* obj, QEvent* ev) {
+    if (obj == m_inlineEdit) {
+        if (ev->type() == QEvent::KeyPress && static_cast<QKeyEvent*>(ev)->key() == Qt::Key_Escape) {
+            m_inlineEdit->hide();
+            m_inlineIndex = -1;
+            setFocus();
+            return true;
+        }
+        if (ev->type() == QEvent::FocusOut) {   // clic ailleurs : abandon
+            m_inlineEdit->hide();
+            m_inlineIndex = -1;
+        }
+    }
+    return QWidget::eventFilter(obj, ev);
+}
+
+void SketchCanvas::dimensionMenu(int ci, const QPoint& globalPos) {
+    QMenu menu(this);
+    menu.addAction(QStringLiteral("Modifier la valeur"), this, [this, ci] { editDimension(ci); });
+    menu.addAction(QStringLiteral("Supprimer la cote"), this, [this, ci] {
+        geom::Drawing d = m_model.drawing();
+        if (ci < 0 || ci >= int(d.constraints.size())) return;
         d.constraints.erase(d.constraints.begin() + ci);
         m_model.apply(std::move(d));
         emit status(QStringLiteral("Cote supprimée (Ctrl+Z pour annuler)."));
-    } else {
-        c.value = v->value();
-        if (!commit(std::move(d))) return;
-    }
-    emit changed();
-    update();
+        emit changed();
+        update();
+    });
+    menu.exec(globalPos);
 }
 
 void SketchCanvas::drawConstraints(QPainter& p) {

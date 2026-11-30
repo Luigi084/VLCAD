@@ -1,0 +1,136 @@
+# Format de projet VLCAD (`.vlcad`)
+
+Spécification ouverte du format natif de VLCAD : pièces 3D, historique de construction (arbre des fonctions),
+esquisse avec contraintes. Ce document est publié sous licence
+[Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/deed.fr) : chacun peut écrire
+un lecteur ou un exportateur, y compris dans un logiciel commercial, en citant la source.
+
+Version décrite : **formatVersion 1**, avec les extensions facultatives « contraintes » (VLCAD alpha 0.16) et
+« historique » (alpha 0.17). Un lecteur qui ne connaît pas une extension l'ignore et lit quand même les pièces.
+
+## Vue d'ensemble
+
+Un fichier `.vlcad` est un document **JSON** (UTF-8). Les unités sont le **millimètre** et le **degré**.
+La géométrie exacte (B-Rep) est stockée au format binaire OpenCASCADE (BinTools, version 4), compressé et codé
+en base64 ; tout le reste est lisible en clair.
+
+```json
+{
+  "format": "VLCAD",
+  "formatVersion": 1,
+  "createdBy": "VLCAD alpha 0.17",
+  "savedAt": "2026-11-30T21:00:00",
+  "units": "mm",
+  "parts": [ … ],
+  "geometry": { "encoding": "…", "count": 2, "data": "…" },
+  "historyGeometry": { "encoding": "…", "count": 1, "data": "…" },
+  "sketch": { … }
+}
+```
+
+Un lecteur doit refuser un fichier dont `format` n'est pas `"VLCAD"` ou dont `formatVersion` est supérieur à ce
+qu'il connaît.
+
+## Géométrie (`geometry`, `historyGeometry`)
+
+| Champ      | Contenu |
+|------------|---------|
+| `encoding` | `"occt-brep-bin-v4/zlib/base64"` |
+| `count`    | nombre de formes |
+| `data`     | base64 de : 4 octets (taille décompressée, gros-boutiste, convention `qCompress` de Qt) + flux zlib d'un **compound** OpenCASCADE écrit par `BinTools::Write` (version 4, maillage d'affichage inclus) |
+
+- `geometry` : une forme par pièce, dans l'ordre de `parts` (une pièce vide est un compound vide).
+- `historyGeometry` (facultatif) : les formes non paramétriques de l'historique (corps importé, modification
+  directe figée), désignées par leur rang `shapeIndex`.
+
+## Pièces (`parts`)
+
+```json
+{ "name": "Châssis", "visible": true, "material": "Acier S235", "history": [ … ] }
+```
+
+`material` et `history` sont facultatifs. La forme de la pièce (`geometry`) fait foi : elle est toujours
+présente, même si l'historique ne peut pas être rejoué.
+
+## Historique de construction (`history`)
+
+Liste ordonnée de fonctions. La pièce s'obtient en les rejouant : la première crée le corps, les suivantes
+ajoutent ou enlèvent de la matière (`op`), une forme figée ou un déplacement transforme le résultat courant.
+
+Champs communs : `kind`, `name`, `op` (`"new"`, `"add"`, `"cut"`).
+
+| `kind`     | Champs | Effet |
+|------------|--------|-------|
+| `base`     | `shapeIndex` | forme de départ non paramétrique (pièce importée) |
+| `frozen`   | `shapeIndex` | modification directe : remplace la forme courante par celle-ci |
+| `extrude`  | `sketch`, `distance`, `reverse`, `throughAll` | extrusion du profil fermé de l'esquisse le long de la normale du plan ; un enlèvement (`cut`) part vers l'intérieur (−normale), `reverse` inverse ; `throughAll` : longueur assez grande pour traverser toute la pièce |
+| `revolve`  | `sketch`, `axis`, `angle` | révolution du profil autour de la ligne d'identifiant `axis` de l'esquisse |
+| `box`      | `size` : `[x, y, z]` | boîte depuis l'origine |
+| `cylinder` | `radius`, `height` | cylindre d'axe Z depuis l'origine |
+| `move`     | `vector` : `[dx, dy, dz]` | translation de toute la pièce |
+
+`sketch` d'une fonction :
+
+```json
+{ "label": "plan XY", "frame": { … }, "entities": [ … ], "constraints": [ … ] }
+```
+
+Les plans d'esquisse sont **absolus** (repère `frame`) : une esquisse posée sur une face ne suit pas cette face
+si la pièce change en amont.
+
+## Repère (`frame`)
+
+`{ "origin": [ox, oy, oz], "normal": [nx, ny, nz], "xDir": [xx, xy, xz] }` : origine, normale du plan
+(axe Z local) et direction X locale. Un point (u, v) de l'esquisse est en `origin + u·xDir + v·(normal × xDir)`.
+
+## Entités 2D (`entities`)
+
+Champs communs : `type`, `layer`, `id` (entier > 0, unique dans l'esquisse, facultatif hors esquisse).
+
+| `type`     | Champs |
+|------------|--------|
+| `line`     | `a` : `[x, y]`, `b` : `[x, y]` |
+| `circle`   | `center`, `radius` |
+| `arc`      | `center`, `radius`, `startDeg`, `endDeg` (degrés, sens trigonométrique de `startDeg` à `endDeg`) |
+| `polyline` | `points` : `[[x, y], …]`, `bulges` : `[…]` (convention DXF), `closed` |
+
+Le calque `CACHE` désigne les arêtes cachées d'une mise en plan : elles ne font pas partie du profil.
+
+## Contraintes (`constraints`)
+
+```json
+{ "type": "tangent", "e1": 3, "e2": 7, "p1": -1, "p2": -1, "value": 0 }
+```
+
+`e1`, `e2` : identifiants d'entités. `p1`, `p2` : point de l'entité (0 = départ, 1 = arrivée, 2 = centre).
+`value` : valeur d'une cote (mm, ou degrés pour un angle).
+
+| `type`              | Sens |
+|---------------------|------|
+| `coincident`        | point (e1, p1) = point (e2, p2) |
+| `horizontal`, `vertical` | ligne e1 |
+| `parallel`, `perpendicular` | lignes e1, e2 |
+| `equal`             | même longueur (lignes) ou même rayon (cercles / arcs) |
+| `tangent`           | ligne et cercle / arc, ou deux cercles / arcs (côté et contact intérieur / extérieur pris dans la géométrie) |
+| `concentric`        | cercles / arcs e1, e2 |
+| `fixed`             | entité e1 (p1 = −1) ou son point p1 |
+| `midpoint`          | point (e2, p2) au milieu de la ligne e1 |
+| `pointOnEntity`     | point (e2, p2) sur la ligne / le cercle / l'arc e1 |
+| `length`            | cote : longueur de la ligne e1 |
+| `radius`, `diameter`| cote : rayon / diamètre de e1 |
+| `angle`             | cote : angle (degrés, 0–180) entre les lignes e1 et e2 |
+| `distance`          | cote : distance entre point (e1, p1) et point (e2, p2) |
+| `pointLineDistance` | cote : distance du point (e2, p2) à la ligne e1 |
+
+Une contrainte d'un type inconnu est ignorée ; une contrainte qui désigne une entité absente est retirée.
+
+## Esquisse en cours (`sketch`)
+
+L'esquisse de travail (pas encore extrudée) : `label`, `placed`, `onFace`, `target` (indice de pièce ou −1),
+`frame`, `entities`, `constraints`, `reference` (contour de face affiché en pointillés).
+
+## Compatibilité
+
+- Un VLCAD antérieur à l'alpha 0.16 ouvre le projet sans les contraintes ; antérieur à l'alpha 0.17, sans
+  l'historique (les pièces gardent leur forme).
+- Les champs inconnus doivent être ignorés par les lecteurs.

@@ -9,6 +9,8 @@
 #include "geom/SketchModel.h"
 #include "geom/SketchSolver.h"
 
+class QLineEdit;
+
 namespace cao::ui {
 
 // Zone de dessin 2D interactive (esquisse). Unité : mm, axe Y vers le haut.
@@ -78,7 +80,9 @@ private:
     void drawDimensions(QPainter& p);
     void drawConstraints(QPainter& p);
     int dimensionAt(const QPointF& screenPos) const;
-    void editDimension(int constraintIndex);
+    void editDimension(int constraintIndex);          // éditeur en place sur l'étiquette de la cote
+    void dimensionMenu(int constraintIndex, const QPoint& globalPos);
+    bool eventFilter(QObject* obj, QEvent* ev) override;
     // Enregistre une modification de l'esquisse : si elle a des contraintes, elles sont résolues d'abord
     // (editedId : entité modifiée par l'utilisateur, gardée telle quelle). Faux si la modification est refusée.
     bool commit(geom::Drawing d, unsigned editedId = 0, const geom::Drawing* before = nullptr);
@@ -120,6 +124,10 @@ private:
     double m_chamferDistance = 2.0;     // distance de l'outil Chanfrein (mm)
     bool m_showConstraints = true;      // symboles des relations (les cotes pilotantes restent affichées)
     std::vector<std::pair<QRectF, int>> m_dimRects;   // étiquettes de cotes pilotantes affichées -> contrainte
+    QLineEdit* m_inlineEdit = nullptr;          // saisie en place d'une valeur de cote
+    int m_inlineIndex = -1;
+    QPointF m_rightPress;                             // clic droit : menu / annulation, ou glisser = déplacer la vue
+    bool m_rightDragged = false;
 };
 
 } // namespace cao::ui

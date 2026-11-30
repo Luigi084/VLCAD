@@ -27,8 +27,9 @@ struct SketchState {
 };
 
 struct ProjectData {
-    std::vector<geom::Part> parts;
+    std::vector<geom::Part> parts;   // avec leur historique de construction (Part::history)
     SketchState sketch;
+    int historyDropped = 0;          // lecture : pièces dont l'historique était illisible (formes conservées)
 };
 
 struct ProjectResult {

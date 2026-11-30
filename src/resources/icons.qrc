@@ -57,6 +57,8 @@
         <file>icons/ribbon/dark/cotes@2x.png</file>
         <file>icons/ribbon/dark/cylindre.png</file>
         <file>icons/ribbon/dark/cylindre@2x.png</file>
+        <file>icons/ribbon/dark/deplacer.png</file>
+        <file>icons/ribbon/dark/deplacer@2x.png</file>
         <file>icons/ribbon/dark/devis.png</file>
         <file>icons/ribbon/dark/devis@2x.png</file>
         <file>icons/ribbon/dark/dossier.png</file>
@@ -73,6 +75,8 @@
         <file>icons/ribbon/dark/esquisse-contour@2x.png</file>
         <file>icons/ribbon/dark/esquisse-face.png</file>
         <file>icons/ribbon/dark/esquisse-face@2x.png</file>
+        <file>icons/ribbon/dark/esquisse-nouvelle.png</file>
+        <file>icons/ribbon/dark/esquisse-nouvelle@2x.png</file>
         <file>icons/ribbon/dark/esquisse-plan.png</file>
         <file>icons/ribbon/dark/esquisse-plan@2x.png</file>
         <file>icons/ribbon/dark/export-dxf.png</file>
@@ -83,6 +87,8 @@
         <file>icons/ribbon/dark/export-stl@2x.png</file>
         <file>icons/ribbon/dark/extruder.png</file>
         <file>icons/ribbon/dark/extruder@2x.png</file>
+        <file>icons/ribbon/dark/f-enlevement.png</file>
+        <file>icons/ribbon/dark/f-enlevement@2x.png</file>
         <file>icons/ribbon/dark/grille.png</file>
         <file>icons/ribbon/dark/grille@2x.png</file>
         <file>icons/ribbon/dark/import-dxf.png</file>
@@ -109,6 +115,8 @@
         <file>icons/ribbon/dark/ouvrir@2x.png</file>
         <file>icons/ribbon/dark/plan-2d.png</file>
         <file>icons/ribbon/dark/plan-2d@2x.png</file>
+        <file>icons/ribbon/dark/plans.png</file>
+        <file>icons/ribbon/dark/plans@2x.png</file>
         <file>icons/ribbon/dark/projection.png</file>
         <file>icons/ribbon/dark/projection@2x.png</file>
         <file>icons/ribbon/dark/quitter-esquisse.png</file>
@@ -199,6 +207,8 @@
         <file>icons/ribbon/light/cotes@2x.png</file>
         <file>icons/ribbon/light/cylindre.png</file>
         <file>icons/ribbon/light/cylindre@2x.png</file>
+        <file>icons/ribbon/light/deplacer.png</file>
+        <file>icons/ribbon/light/deplacer@2x.png</file>
         <file>icons/ribbon/light/devis.png</file>
         <file>icons/ribbon/light/devis@2x.png</file>
         <file>icons/ribbon/light/dossier.png</file>
@@ -215,6 +225,8 @@
         <file>icons/ribbon/light/esquisse-contour@2x.png</file>
         <file>icons/ribbon/light/esquisse-face.png</file>
         <file>icons/ribbon/light/esquisse-face@2x.png</file>
+        <file>icons/ribbon/light/esquisse-nouvelle.png</file>
+        <file>icons/ribbon/light/esquisse-nouvelle@2x.png</file>
         <file>icons/ribbon/light/esquisse-plan.png</file>
         <file>icons/ribbon/light/esquisse-plan@2x.png</file>
         <file>icons/ribbon/light/export-dxf.png</file>
@@ -225,6 +237,8 @@
         <file>icons/ribbon/light/export-stl@2x.png</file>
         <file>icons/ribbon/light/extruder.png</file>
         <file>icons/ribbon/light/extruder@2x.png</file>
+        <file>icons/ribbon/light/f-enlevement.png</file>
+        <file>icons/ribbon/light/f-enlevement@2x.png</file>
         <file>icons/ribbon/light/grille.png</file>
         <file>icons/ribbon/light/grille@2x.png</file>
         <file>icons/ribbon/light/import-dxf.png</file>
@@ -251,6 +265,8 @@
         <file>icons/ribbon/light/ouvrir@2x.png</file>
         <file>icons/ribbon/light/plan-2d.png</file>
         <file>icons/ribbon/light/plan-2d@2x.png</file>
+        <file>icons/ribbon/light/plans.png</file>
+        <file>icons/ribbon/light/plans@2x.png</file>
         <file>icons/ribbon/light/projection.png</file>
         <file>icons/ribbon/light/projection@2x.png</file>
         <file>icons/ribbon/light/quitter-esquisse.png</file>

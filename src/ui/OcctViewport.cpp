@@ -4,6 +4,15 @@
 #include <cstddef>
 
 #include <QMouseEvent>
+#include <algorithm>
+#include <QKeyEvent>
+#include <gp_Ax3.hxx>
+#include <TCollection_ExtendedString.hxx>
+#include <Geom_Plane.hxx>
+#include <Geom_Axis2Placement.hxx>
+#include <AIS_Trihedron.hxx>
+#include <AIS_TextLabel.hxx>
+#include <BRepBuilderAPI_MakeFace.hxx>
 #include <QWheelEvent>
 
 #include <Aspect_DisplayConnection.hxx>
@@ -23,6 +32,8 @@
 #include <Prs3d_DimensionAspect.hxx>
 #include <Prs3d_Drawer.hxx>
 #include <Prs3d_LineAspect.hxx>
+#include <Graphic3d_AspectFillArea3d.hxx>
+#include <Prs3d_ShadingAspect.hxx>
 #include <Prs3d_TextAspect.hxx>
 #include <PrsDim_AngleDimension.hxx>
 #include <PrsDim_DiameterDimension.hxx>
@@ -134,6 +145,7 @@ int OcctViewport::addShape(const TopoDS_Shape& shape) {
     displayShape(ais, true);
     m_centersValid = false;
     if (m_explode > 1e-9) applyExplode();
+    if (m_showPlanes) updatePlanes();
     m_ctx->UpdateCurrentViewer();
     return static_cast<int>(m_shapes.size()) - 1;
 }
@@ -154,6 +166,7 @@ void OcctViewport::setParts(const std::vector<geom::Part>& parts) {
     }
     m_centersValid = false;
     if (m_explode > 1e-9) applyExplode();
+    if (m_showPlanes) updatePlanes();
     m_ctx->UpdateCurrentViewer();
 }
 
@@ -250,7 +263,25 @@ void OcctViewport::setStdView(StdView v) {
 
 void OcctViewport::fitAll() {
     if (!m_ready) return;
+    // Cadrage sur les pièces seulement : les plans de référence sont retirés le temps du calcul.
+    std::vector<Handle(AIS_InteractiveObject)> refs;
+    for (int k = 0; k < 3; ++k) {
+        if (!m_planes[k].IsNull()) refs.push_back(m_planes[k]);
+        if (!m_planeLabels[k].IsNull()) refs.push_back(m_planeLabels[k]);
+    }
+    if (!m_origin.IsNull()) refs.push_back(m_origin);
+    bool anyPart = false;
+    for (size_t i = 0; i < m_shapes.size(); ++i) anyPart = anyPart || m_visible[i];
+    if (anyPart)
+        for (const auto& r : refs) m_ctx->Erase(r, false);
     m_view->FitAll(0.05, false);
+    if (anyPart)
+        for (const auto& r : refs) {
+            m_ctx->Display(r, false);
+            if (!m_supportPick || r == m_origin) m_ctx->Deactivate(r);
+        }
+    for (int k = 0; k < 3; ++k)
+        if (!m_planeLabels[k].IsNull()) m_ctx->Deactivate(m_planeLabels[k]);
     m_view->ZFitAll();
     m_view->Redraw();
 }
@@ -434,7 +465,8 @@ void OcctViewport::mousePressEvent(QMouseEvent* e) {
     if (!m_ready) return;
     m_last = m_press = toPixels(e->position());
     m_dragged = false;
-    if (e->button() == Qt::MiddleButton && !(e->modifiers() & Qt::ShiftModifier))
+    // Molette enfoncée : rotation ; avec Maj ou Ctrl (comme SolidWorks) : translation.
+    if (e->button() == Qt::MiddleButton && !(e->modifiers() & (Qt::ShiftModifier | Qt::ControlModifier)))
         m_view->StartRotation(m_last.x(), m_last.y());
 }
 
@@ -442,10 +474,15 @@ void OcctViewport::mouseMoveEvent(QMouseEvent* e) {
     if (!m_ready) return;
     const QPoint p = toPixels(e->position());
     if (e->buttons() & Qt::MiddleButton) {
-        if (e->modifiers() & Qt::ShiftModifier)
+        if (e->modifiers() & (Qt::ShiftModifier | Qt::ControlModifier))
             m_view->Pan(p.x() - m_last.x(), m_last.y() - p.y());
         else
             m_view->Rotation(p.x(), p.y());
+        m_dragged = true;
+        m_view->Redraw();
+    } else if ((e->buttons() & Qt::RightButton) && (m_dragged || (p - m_press).manhattanLength() > 4)) {
+        // Clic droit glissé : translation de la vue (un clic droit sans glisser ouvre le menu).
+        m_view->Pan(p.x() - m_last.x(), m_last.y() - p.y());
         m_dragged = true;
         m_view->Redraw();
     } else if (e->buttons() == Qt::NoButton) {
@@ -491,6 +528,31 @@ void OcctViewport::handleMeasureClick() {
 
 void OcctViewport::mouseReleaseEvent(QMouseEvent* e) {
     if (!m_ready || m_dragged) return;
+    if (m_supportPick) {
+        if (e->button() == Qt::RightButton) {
+            endSketchSupportPick();
+            emit sketchSupportPickCancelled();
+            return;
+        }
+        if (e->button() != Qt::LeftButton) return;
+        const QPoint p = toPixels(e->position());
+        m_ctx->MoveTo(p.x(), p.y(), m_view, false);
+        if (!m_ctx->HasDetected()) return;
+        const Handle(AIS_InteractiveObject) obj = m_ctx->DetectedInteractive();
+        for (int k = 0; k < 3; ++k)
+            if (!m_planes[k].IsNull() && obj.get() == m_planes[k].get()) {
+                endSketchSupportPick();
+                emit sketchSupportPicked(k, -1, TopoDS_Face());
+                return;
+            }
+        const int part = indexOf(obj);
+        if (part >= 0 && m_ctx->HasDetectedShape() && m_ctx->DetectedShape().ShapeType() == TopAbs_FACE) {
+            const TopoDS_Face face = TopoDS::Face(m_ctx->DetectedShape());
+            endSketchSupportPick();
+            emit sketchSupportPicked(-1, part, face);
+        }
+        return;
+    }
     if (e->button() == Qt::RightButton) {
         // Clic droit : l'élément sous le curseur est retenu (pièce + face), et en sélection de pièces ou de faces
         // il devient la sélection courante ; puis menu contextuel. En mode mesure, la mesure en cours est gardée.
@@ -576,6 +638,113 @@ void OcctViewport::computeContextPick() {
     } catch (const Standard_Failure&) {
         m_ctxPick.face.Nullify();
     }
+}
+
+void OcctViewport::keyPressEvent(QKeyEvent* e) {
+    if (e->key() == Qt::Key_Escape && m_supportPick) {
+        endSketchSupportPick();
+        emit sketchSupportPickCancelled();
+        return;
+    }
+    QWidget::keyPressEvent(e);
+}
+
+// ---------- Plans de référence et origine ----------
+
+void OcctViewport::updatePlanes() {
+    if (!m_ready) return;
+    const bool show = m_showPlanes || m_supportPick;
+    for (int k = 0; k < 3; ++k) {
+        if (!m_planes[k].IsNull()) m_ctx->Remove(m_planes[k], false);
+        if (!m_planeLabels[k].IsNull()) m_ctx->Remove(m_planeLabels[k], false);
+        m_planes[k].Nullify();
+        m_planeLabels[k].Nullify();
+    }
+    if (!m_origin.IsNull()) m_ctx->Remove(m_origin, false);
+    m_origin.Nullify();
+    if (!show) {
+        m_ctx->UpdateCurrentViewer();
+        return;
+    }
+    // Taille : un peu plus que les pièces visibles (origine comprise), 100 mm au moins.
+    Bnd_Box box;
+    for (size_t i = 0; i < m_shapes.size(); ++i)
+        if (m_visible[i]) BRepBndLib::Add(m_shapes[i]->Shape(), box);
+    double half = 20;
+    if (!box.IsVoid()) {
+        double x0, y0, z0, x1, y1, z1;
+        box.Get(x0, y0, z0, x1, y1, z1);
+        // Demi-côté : dépasse les pièces (les plans restent cliquables autour d'un modèle centré sur l'origine).
+        half = std::max({half, std::abs(x0), std::abs(x1), std::abs(y0), std::abs(y1), std::abs(z0), std::abs(z1)}) * 1.15;
+    }
+    struct Def { gp_Dir n, x; Quantity_Color c; const char* name; };
+    const Def defs[3] = {
+        {gp::DZ(), gp::DX(), Quantity_Color(0.25, 0.55, 0.95, Quantity_TOC_RGB), "Plan XY (dessus)"},
+        {gp::DY().Reversed(), gp::DX(), Quantity_Color(0.30, 0.75, 0.40, Quantity_TOC_RGB), "Plan XZ (face)"},
+        {gp::DX(), gp::DY(), Quantity_Color(0.90, 0.40, 0.35, Quantity_TOC_RGB), "Plan YZ (droite)"},
+    };
+    for (int k = 0; k < 3; ++k) {
+        const gp_Ax3 ax(gp::Origin(), defs[k].n, defs[k].x);
+        // Carré plein transparent (forme simple : taille et sélection maîtrisées).
+        const TopoDS_Face sq = BRepBuilderAPI_MakeFace(gp_Pln(ax), -half, half, -half, half).Face();
+        Handle(AIS_Shape) pl = new AIS_Shape(sq);
+        pl->SetColor(defs[k].c);
+        pl->SetTransparency(m_supportPick ? 0.55 : 0.88);
+        // Repoussé en profondeur : une face de pièce posée sur le plan reste nette (pas de rayures).
+        pl->Attributes()->ShadingAspect()->Aspect()->SetPolygonOffsets(Aspect_POM_Fill, 4.0f, 4.0f);
+        pl->Attributes()->SetFaceBoundaryDraw(true);
+        pl->Attributes()->SetFaceBoundaryAspect(new Prs3d_LineAspect(defs[k].c, Aspect_TOL_SOLID, 1.0));
+        m_ctx->Display(pl, AIS_Shaded, 0, false);
+        if (!m_supportPick) m_ctx->Deactivate(pl);
+        m_planes[k] = pl;
+        // Nom du plan dans un coin.
+        const gp_Vec xv(defs[k].x), yv(gp_Vec(defs[k].n) ^ gp_Vec(defs[k].x));
+        Handle(AIS_TextLabel) label = new AIS_TextLabel();
+        label->SetText(TCollection_ExtendedString(defs[k].name, Standard_True));
+        label->SetPosition(gp::Origin().Translated(xv * (half * 0.92) + yv * (half * 0.92)));
+        label->SetColor(defs[k].c);
+        label->SetHeight(13);
+        m_ctx->Display(label, false);
+        m_ctx->Deactivate(label);
+        m_planeLabels[k] = label;
+    }
+    Handle(AIS_Trihedron) tri = new AIS_Trihedron(new Geom_Axis2Placement(gp::XOY()));
+    tri->SetSize(half * 0.25);
+    m_ctx->Display(tri, false);
+    m_ctx->Deactivate(tri);
+    m_origin = tri;
+    m_ctx->UpdateCurrentViewer();
+}
+
+void OcctViewport::setShowPlanes(bool on) {
+    m_showPlanes = on;
+    updatePlanes();
+}
+
+void OcctViewport::beginSketchSupportPick() {
+    if (!m_ready) return;
+    m_modeBeforePick = m_mode;
+    m_supportPick = true;
+    // Faces des pièces cliquables le temps du choix, plans affichés et cliquables.
+    m_mode = PickMode::Face;
+    m_ctx->ClearSelected(false);
+    for (size_t i = 0; i < m_shapes.size(); ++i)
+        if (m_visible[i]) activateModes(m_shapes[i]);
+    updatePlanes();
+    setFocusPolicy(Qt::StrongFocus);
+    setFocus();
+    setCursor(Qt::PointingHandCursor);
+}
+
+void OcctViewport::endSketchSupportPick() {
+    if (!m_supportPick) return;
+    m_supportPick = false;
+    unsetCursor();
+    m_mode = m_modeBeforePick;
+    m_ctx->ClearDetected(false);
+    for (size_t i = 0; i < m_shapes.size(); ++i)
+        if (m_visible[i]) activateModes(m_shapes[i]);
+    updatePlanes();
 }
 
 void OcctViewport::lookAlong(const gp_Dir& eyeDir) {

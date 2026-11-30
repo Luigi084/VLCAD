@@ -1,10 +1,10 @@
 # PROJECT_STATUS — VLCAD
 
-Version actuelle : **alpha 0.16** (CMake : 0.0.16). Historique détaillé : `CHANGELOG.md`.
+Version actuelle : **alpha 0.17** (CMake : 0.0.17). Historique détaillé : `CHANGELOG.md`.
 
 ## Architecture
 - `cao_core` : tâches en arrière-plan (`TaskScheduler`), registre des commandes texte, version générée (`core/Version.h`). Sans GUI, sans OpenCASCADE.
-- `cao_geom` : géométrie sans GUI (OpenCASCADE) — document et historique, import/export STEP/STL/DXF, import OBJ / 3MF (`MeshIO` : lecteurs, archive zip via zlib), esquisse 2D et modification des cotes (`SketchEdit`), contraintes et solveur d'esquisse (`SketchSolver`), profils et extrusion, booléens, trous, mesures, projection 3D → 2D (`Projection`, HLR exact), grandeurs de chiffrage (`QuoteMetrics`).
+- `cao_geom` : géométrie sans GUI (OpenCASCADE) — document et historique, import/export STEP/STL/DXF, import OBJ / 3MF (`MeshIO` : lecteurs, archive zip via zlib), esquisse 2D et modification des cotes (`SketchEdit`), contraintes et solveur d'esquisse (`SketchSolver`), historique de construction (`Feature` : fonctions + `rebuildPart`), déplacement jusqu'au contact (`Contact` : rayons sur maillage fin, grille 2D), profils et extrusion, booléens, trous, mesures, projection 3D → 2D (`Projection`, HLR exact), grandeurs de chiffrage (`QuoteMetrics`).
 - Projection rapide : `HLRBRep_PolyAlgo` sur des copies maillées + `CurveFit` (chaînage des segments, reconstruction droites / arcs / cercles avec garde-fou sur le pas angulaire).
 - Maillage d'affichage : `DisplayMesh` (une fois par géométrie partagée, jamais deux threads sur la même).
 - Calcul parallèle : `geom/Parallel.h` (`parallelFor`, threads standard). Projection : groupes de recouvrement + découpage par pièce (`Projection.cpp`), modèle de coût calibré (0,35).
@@ -43,10 +43,21 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Édition directe : longueur (étirer / raccourcir), déplacer un trou, rayon d'arrondi ; menu clic droit | **alpha 0.13** | 12 tests + châssis M200 + essai GUI Linux |
 | Projet natif .vlcad (pièces + esquisse), modifié / enregistrer, récents | **alpha 0.12** | 6 tests + M200 + essai GUI Linux |
 | Ruban à icônes (7 onglets, 57 icônes sombre / clair), onglet Esquisse automatique | **alpha 0.15** | essai GUI Linux (Xvfb, 1400 px, 2 thèmes) |
+| Arbre de construction : fonctions modifiables (extrusion, enlèvement, révolution, boîte, cylindre, déplacement), esquisse rouverte, recalcul | **alpha 0.17** | 4 + 1 tests + essai GUI (boîte 80 mm, trou Ø 6 -> Ø 12 à travers tout, volumes vérifiés) |
+| Déplacer une pièce (X, Y, Z, normale de face), aller au contact | **alpha 0.17** | 2 tests (boîtes, diagonale, cylindre, sphère, maillage) + essai GUI + M200 |
+| Plans XY / XZ / YZ + origine, choix du plan d'esquisse au clic, translation souris | **alpha 0.17** | essai GUI |
 | Contraintes d'esquisse (11 relations) et cotes pilotantes, solveur, degrés de liberté, refus des conflits | **alpha 0.16** | 11 tests + essai GUI Linux (rectangle, tangente, cotes, extrusion) |
 | Import OBJ et 3MF (objets, composants, fichiers séparés, unités) | **alpha 0.16** | 10 tests + 80 fichiers 3MF du consortium + 24 OBJ + essai GUI |
 | Clic droit sur face / pièce (mesures, vue normale, esquisse, édition directe, masquer / isoler) | **alpha 0.16** | essai GUI Linux (M200 et 3MF) |
 | Import SVG dans l'esquisse (logos), courbes en segments + arcs | **alpha 0.11** | 12 tests + 1 500 SVG réels + essai GUI Linux (import puis extrusion) |
+
+## Vérifié pour l'alpha 0.17
+- `geom/Feature` : suite `test_features` (4 cas) : extrusion + enlèvement « à travers tout » recalculés après changement d'épaisseur et d'esquisse (volumes exacts), boîte + ajout, cylindre, révolution (tube : volume exact à 1e-5) avec axe par identifiant et message si l'axe disparaît, forme figée, échec localisé sur la bonne fonction.
+- `project` : historique relu à l'identique (corps de départ, enlèvement, forme figée, boîte, déplacement), rejoué avec le même volume ; fonction inconnue -> historique de la pièce ignoré, forme conservée (`test_project`, 10 cas).
+- `geom/Contact` : suite `test_contact` (2 cas) : boîtes face à face (20 mm exacts), obstacle plus petit trouvé par les rayons inverses, obstacle le plus proche, contact déjà établi (0), glissement côte à côte non bloqué, direction diagonale, cylindre sur plaque (18 mm exacts), sphère contre paroi (15 mm, jamais avant la vraie surface, écart < 0,05 mm), cube STL.
+- M200 (68 pièces) : contact vers −Z calculé pour 10 pièces ; 0,2 à 0,6 s par pièce, 4,3 s pour le châssis (300 000 triangles).
+- Essai GUI (Xvfb) : boîte 50 x 30 x 20, esquisse par clic droit sur la face du dessus, cercle extrudé (ajout 10 mm) ; double-clic sur la boîte -> 80 mm, pièce recalculée ; double-clic sur l'extrusion -> enlèvement à travers tout (volume 47 434,5 = 48 000 − π·3²·20) ; double-clic sur l'esquisse -> Ø 12 coté, « Extruder » -> 45 738,1 mm³ (= 48 000 − π·6²·20). Déplacement −Y 100 mm (fonction « Déplacement 1 »), puis « Aller au contact » +Y : 70,000 mm avec « Boîte 2 ». Plans affichés, clic sur le plan XY -> esquisse ; cote saisie en place 76 -> 120.
+- **Non vérifié** : Windows ; molette enfoncée + Ctrl / Maj et clic droit glissé (code relu, non essayé au pointeur réel) ; ouverture d'un projet 0.17 par un VLCAD 0.16 (doit ignorer l'historique : champs supplémentaires seulement).
 
 ## Vérifié pour l'alpha 0.16
 - `geom/SketchSolver` : suite `test_constraints` (11 cas) : identifiants stables (doublons, suppression, annulation), rectangle H/V (4 degrés de liberté puis 0 avec cotes + point fixe), cote modifiée, conflit refusé avec la contrainte en cause et esquisse intacte, parallèle / perpendiculaire / angle 30°, tangentes ligne-cercle et cercle-cercle, concentrique, Ø, rayons égaux, congé dont le rayon est imposé (raccords et tangences conservés), milieu, entraxe, distance point-ligne, point sur cercle, ligne fixe, redondance compatible signalée, refus (polyligne, types, valeur négative), cote qui suit le dialogue Modifier, 60 rectangles (660 équations) en 36 ms.
@@ -158,7 +169,8 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 - Maillages (STL, OBJ, 3MF) : une face triangulée par pièce, sans géométrie exacte : pas de Ø / rayon mesurable, pas d'esquisse sur face ni d'édition directe ; couleurs et matériaux des OBJ / 3MF ignorés.
 - Modification de trou : lamages, fraisures et trous qui se croisent non gérés en réduction (message clair). Trou borgne réduit : fond plat.
 - Opérations booléennes et trous calculés sur le thread de l'interface (curseur d'attente) ; à déplacer en arrière-plan pour les grosses pièces.
-- Pas d'historique paramétrique : les pièces modifiées gardent leur géométrie, pas leurs opérations.
+- Historique : plans d'esquisse absolus (une esquisse posée sur une face ne suit pas la face si la pièce change en amont) ; les modifications directes restent figées (non recalculables) ; pas encore de congés / chanfreins 3D, perçages ni répétitions comme fonctions ; « à travers tout » dans un seul sens depuis le plan.
+- Contact : calculé sur maillage (exact sur faces planes, ±0,05 mm sur faces courbes) ; pièces déjà imbriquées au départ non détectées ; pas encore de déplacement à la souris ni de contraintes d'assemblage.
 - Case « masquée » peu visible dans le thème sombre (le nom grisé compense).
 - Sous Wayland, la vue 3D passe par XWayland (`QT_QPA_PLATFORM=xcb` forcé si non défini).
 - Chargement STL jugé lent par l'utilisateur au départ (lecture RWStl ajoutée, plus rapide d'après lui).
@@ -167,7 +179,7 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 Feuille de route validée par l'utilisateur le 23/11/2026 (« allons-y ») :
 1. ~~Format natif `.vlcad`~~ — fait en alpha 0.12 (format 1 : pièces + une esquisse ; l'arbre paramétrique s'ajoutera au format 2).
 2. ~~Contraintes et cotes pilotantes d'esquisse (solveur)~~ — fait en alpha 0.16 (reste : symétrie, relations automatiques, glisser).
-3. Arbre de construction paramétrique (esquisse -> extrusion / enlèvement / révolution, modifiable après coup).
+3. ~~Arbre de construction paramétrique~~ — premier niveau fait en alpha 0.17 (esquisse -> extrusion / enlèvement / révolution, boîte, cylindre, déplacement ; modifiable après coup). Reste : suivi des faces (esquisse liée à une face), fonctions 3D dans l'arbre.
 4. Fonctions 3D : congés et chanfreins sur arêtes, coque, perçages, répétitions, symétrie.
 5. Mise en plan complète (cartouche ISO 7200, cotes, PDF) puis nomenclature (BOM).
 6. Assemblages avec contraintes entre pièces.
@@ -175,7 +187,7 @@ Feuille de route validée par l'utilisateur le 23/11/2026 (« allons-y ») :
 - Plus tard : import .blend (reporté par l'utilisateur).
 
 ## Dernière compilation réussie
-- Linux : alpha 0.16 (Claude), 12 suites, tests 100 % en langue C et fr_FR. Fedora 44 (utilisateur) : compilation OK en 0.08, 2 suites en échec (virgule décimale) corrigées en 0.09.
+- Linux : alpha 0.17 (Claude), 14 suites, tests 100 % en langue C et fr_FR. Fedora 44 (utilisateur) : compilation OK en 0.08, 2 suites en échec (virgule décimale) corrigées en 0.09.
 - Windows : alpha 0.06 — `ctest` 6/6 vert chez l'utilisateur (OCCT 8.0.1, Qt 6.11.3).
 
 ## Dépôt et publication

@@ -1,5 +1,33 @@
 # Historique des versions de VLCAD
 
+## alpha 0.17 — 30 novembre 2026
+
+Demandes de Vincent Belloy et de Luigi Laplace.
+
+### Arbre de construction (historique paramétrique, feuille de route étape 2)
+- Chaque pièce créée dans VLCAD garde ses **fonctions** dans l'arbre de gauche : boîte, cylindre, extrusion, enlèvement, révolution, déplacement, avec l'esquisse en sous-élément.
+- **Double-clic sur une fonction** : nouvelle distance, sens, ajout / enlèvement, « à travers tout », angle, dimensions… et la pièce est recalculée.
+- **Double-clic sur une esquisse** : elle se rouvre (contraintes et cotes comprises) ; « Extruder » ou « Terminer » recalcule la pièce, « Quitter » annule.
+- Clic droit sur une fonction : modifier, modifier l'esquisse, supprimer (pièce recalculée sans elle).
+- Pièce importée (STEP, STL…) : un enlèvement ou un ajout la fait entrer dans l'arbre (« Corps de départ » figé, puis les fonctions). Les modifications directes (longueur, trou, rayon) y apparaissent comme formes figées ; modifier une fonction placée avant elles demande confirmation, car elles ne peuvent pas être recalculées.
+- Échec de recalcul (esquisse ouverte, axe supprimé…) : message avec la fonction en cause, pièce inchangée. Tout s'annule avec Ctrl+Z.
+- Historique enregistré dans le projet `.vlcad`. **Format ouvert documenté** : `docs/FORMAT_VLCAD.md` (licence CC-BY 4.0).
+
+### Déplacer une pièce jusqu'au contact (assemblages)
+- Clic droit sur une pièce (vue 3D ou arbre) : **Déplacer la pièce…** selon X, Y, Z ou la perpendiculaire à la face cliquée, dans un sens ou l'autre, d'une distance donnée.
+- Bouton **Aller au contact** : calcule la course jusqu'à la première pièce visible rencontrée (jeu réglable). Calcul sur maillage fin : exact pour les faces planes, à 0,05 mm près sur les faces courbes ; fonctionne aussi avec STL, OBJ et 3MF. Les pièces qui glissent face contre face ne sont pas bloquées.
+- Pièce avec historique : le déplacement devient une fonction modifiable ; sinon la forme est simplement déplacée.
+
+### Vue 3D
+- **Translation à la souris** : clic droit glissé, ou Ctrl / Maj + molette enfoncée (le clic droit sans glisser ouvre toujours le menu). Dans l'esquisse, le clic droit glissé déplace aussi la vue.
+- **Plans XY, XZ, YZ et origine** affichés (Accueil > Vue > « Plans et origine », état mémorisé), à la taille des pièces, sans gêner le cadrage ni la sélection.
+- **Choisir le plan d'une nouvelle esquisse** : bouton Esquisse (ou Esquisse > Nouvelle esquisse…) puis clic sur un plan ou une face plane ; une face plane déjà sélectionnée est prise directement.
+
+### Esquisse
+- **Cotes plus rapides** : « Coter » pose la cote avec sa valeur actuelle et ouvre directement une **saisie sur la cote** (taper la valeur, Entrée ; Échap annule). Double-clic sur une cote : même saisie en place. Clic droit sur une cote : modifier ou supprimer.
+- Clic droit sur une face : « Nouvelle esquisse sur cette face » au premier niveau du menu.
+- Après une extrusion, l'esquisse est rangée dans la fonction : la suivante repart d'une feuille vierge (plus de question « l'esquisse sera remplacée »).
+
 ## alpha 0.16 — 30 novembre 2026
 
 ### Contraintes d'esquisse (feuille de route, étape 1)

@@ -49,6 +49,8 @@ L'installateur n'est pas signé : Windows peut afficher « Windows a protégé v
 | **Devis** calculé depuis la géométrie (matière, procédé, quantités), export PDF et CSV. | **Import SVG** d'un logo dans l'esquisse, puis extrusion en solide. |
 | ![Contraintes d'esquisse](docs/images/contraintes.png) | ![Thème clair](docs/images/theme-clair.png) |
 | **Contraintes et cotes pilotantes** : horizontale, verticale, tangente… et cotes qui redessinent l'esquisse. | **Thème clair** ou sombre (commande `theme clair`), icônes adaptées. |
+| ![Arbre de construction](docs/images/historique.png) | ![Déplacer jusqu'au contact](docs/images/deplacer.png) |
+| **Arbre de construction** : double-clic sur une fonction ou une esquisse pour la modifier, la pièce se recalcule. | **Déplacer une pièce** selon un axe jusqu'au contact d'une autre (assemblages), STEP ou STL. |
 
 ## Fonctions disponibles
 
@@ -59,14 +61,24 @@ L'installateur n'est pas signé : Windows peut afficher « Windows a protégé v
   édition directe ; sur la pièce : propriétés et masse, masquer, isoler, éclater, supprimer.
 - Mises à jour automatiques : chaque nouvelle version publiée est proposée au lancement (version sautable).
 
+**Arbre de construction**
+- Fonctions de chaque pièce dans l'arbre (boîte, cylindre, extrusion, enlèvement, révolution, déplacement) avec leur
+  esquisse ; double-clic pour modifier, la pièce se recalcule ; suppression d'une fonction.
+- Pièces importées : le corps de départ et les modifications directes apparaissent comme formes figées.
+
+**Assemblage**
+- Déplacer une pièce selon X, Y, Z ou la normale d'une face, avec arrêt au contact de la pièce rencontrée (jeu réglable).
+
 **Fichiers**
-- Projet natif `.vlcad` (pièces, positions, matières, esquisse) : enregistrement et réouverture instantanés.
+- Projet natif `.vlcad` (pièces, positions, matières, historique, esquisse et contraintes) : enregistrement et
+  réouverture instantanés. Format ouvert et documenté : [docs/FORMAT_VLCAD.md](docs/FORMAT_VLCAD.md).
 - Import STEP (assemblages séparés en pièces, noms et positions conservés), STL, OBJ (une pièce par objet)
   et 3MF (une pièce par objet du plateau, fichiers de Bambu Studio / Orca / PrusaSlicer compris) ; export STEP et STL.
 - Import DXF et SVG dans l'esquisse, export DXF (calques, traits cachés en pointillés).
 
 **3D**
-- Affichage rapide et multithread, vue éclatée animée, sélection de pièces ou de faces.
+- Affichage rapide et multithread, vue éclatée animée, sélection de pièces ou de faces, plans XY / XZ / YZ et origine.
+- Souris : molette = zoom, molette enfoncée = rotation, clic droit glissé (ou Ctrl / Maj + molette) = translation.
 - Mesures : distances, diamètres, rayons, angles, entraxes, courbures ; cotes conservées à l'écran.
 - Primitives (boîte, cylindre), éclatement d'une pièce en solides séparés.
 
@@ -96,7 +108,8 @@ Feuille de route vers un modeleur paramétrique complet (ordre prévu) :
 
 1. ~~Contraintes d'esquisse et cotes pilotantes~~ : **disponibles depuis l'alpha 0.16**. Restent à venir : symétrie,
    relations posées automatiquement pendant le tracé, déplacement à la souris d'une esquisse contrainte.
-2. **Historique paramétrique** (prochaine étape) : arbre de construction (esquisse → extrusion / enlèvement / révolution) modifiable
+2. ~~Historique paramétrique~~ : **premier niveau disponible depuis l'alpha 0.17** (arbre des fonctions modifiable).
+   Reste : esquisses liées aux faces (suivi quand la pièce change), fonctions 3D dans l'arbre. : arbre de construction (esquisse → extrusion / enlèvement / révolution) modifiable
    après coup, tout se recalcule.
 3. **Fonctions 3D** : congés et chanfreins sur arêtes, coque, perçages normalisés (taraudages, lamages),
    répétitions linéaires et circulaires, symétrie.

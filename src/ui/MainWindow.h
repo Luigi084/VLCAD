@@ -2,6 +2,7 @@
 #include <QMainWindow>
 #include <QString>
 #include <QHash>
+#include <gp_Dir.hxx>
 #include <vector>
 #include <QList>
 
@@ -56,9 +57,29 @@ private:
     QAction* iconAction(const QString& name) const;
     void setSketching(bool on);
     void toggleSketch3D();
+    // Nouvelle esquisse : sur la face plane sélectionnée, sinon clic sur un plan de référence ou une face.
+    void chooseSketchSupport();
     void revolveSketch();
     // Applique le solide issu d'une esquisse : nouvelle pièce (mode 0), ajout (1) ou coupe (2) sur la pièce cible.
-    bool applySketchSolid(const TopoDS_Shape& solid, int mode, const QString& opName);
+    bool applySketchSolid(const TopoDS_Shape& solid, int mode, const QString& opName, geom::Feature feature);
+
+    // ---- Historique de construction (arbre des fonctions)
+    QString nextFeatureName(int part, geom::FeatureKind kind, geom::FeatureOp op) const;
+    // Recalcule la pièce avec cet historique ; en cas d'échec, rien ne change (message).
+    bool applyHistory(int part, std::vector<geom::Feature> h, const QString& message);
+    // Avant de modifier la fonction « feature » : les modifications directes figées qui la suivent ne peuvent
+    // pas être rejouées ; l'utilisateur confirme leur suppression. Faux si annulé.
+    bool dropFrozenAfter(int part, int feature, std::vector<geom::Feature>& h);
+    void editFeature(int part, int feature);
+    void editFeatureSketch(int part, int feature);
+    void applyFeatureSketchEdit();
+    void cancelFeatureEdit();
+    void deleteFeature(int part, int feature);
+    void showTreeMenu(const QPoint& pos);
+    // Déplacement d'une pièce selon un axe, avec arrêt possible au contact des autres pièces.
+    void movePartDialog(int part, const gp_Dir* faceNormal = nullptr);
+    struct FeatureEdit { int part = -1; int feature = -1; };
+    FeatureEdit m_featEdit;                 // esquisse d'une fonction en cours de modification
     void setExploded(bool on, bool animate = true);
     void updateSketchOverlay();
     void startSketch(geom::SketchPlane plane);
@@ -74,7 +95,7 @@ private:
     void moveHoleDialog();
     void blendRadiusDialog();
     void showViewportMenu(const QPoint& globalPos);
-    void applyPartEdit(int part, const TopoDS_Shape& result, const QString& message);
+    void applyPartEdit(int part, const TopoDS_Shape& result, const QString& message, const QString& featureName);
     // Projet natif .vlcad
     void newProject();
     void openProjectFile(const QString& path);

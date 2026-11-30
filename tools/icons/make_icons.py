@@ -293,6 +293,22 @@ def _(): return rect(4, 5, 16, 14, "A", "F", rx=2) + text(12, 16, "H", "A", 9) +
 @icon("c-afficher")
 def _(): return rect(3, 4, 14, 12, "A", "F", rx=2) + text(10, 13.5, "H", "A", 8) + rect(15, 17, 14, 12, "A", "F", rx=2) + text(22, 26.5, "=", "A", 9)
 
+# Arbre des fonctions, déplacement, plans
+@icon("deplacer")
+def _():
+    return (rect(10, 10, 12, 12, "S", "F", rx=1.5) + arrow(16, 16, 29, 16, "A", 2, 4) + arrow(16, 16, 3, 16, "A", 2, 4) +
+            arrow(16, 16, 16, 3, "A", 2, 4) + arrow(16, 16, 16, 29, "A", 2, 4))
+@icon("f-enlevement")
+def _(): return P("M4 12 L16 6 L28 12 V22 L16 28 L4 22 Z", "S", 2, "F") + P("M12 13 L16 11 L20 13 V19 L16 21 L12 19 Z", "W", 2) + L((16, 11), (16, 2), c="W", w=2)
+@icon("plans")
+def _():
+    return (P("M4 22 L14 27 L28 20 L18 15 Z", "A", 1.6, "F") + P("M4 22 V7 L14 2 V17", "S", 1.4) + P("M18 15 V3", "S", 1.4) +
+            arrow(14, 17, 14, 4, "W", 1.6, 3) + arrow(14, 17, 27, 11, "G", 1.6, 3) + dot(14, 17, 2, "W"))
+
+@icon("esquisse-nouvelle")
+def _():
+    return (P("M3 20 L13 26 L29 18 L19 12 Z", "S", 1.8, "F") + P("M10 19 L15 16 L21 19", "A", 2) +
+            L((24, 3), (24, 11), c="A", w=2.4) + L((20, 7), (28, 7), c="A", w=2.4))
 
 def main():
     import shutil

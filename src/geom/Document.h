@@ -3,6 +3,7 @@
 #include <vector>
 #include <TopoDS_Compound.hxx>
 #include <TopoDS_Shape.hxx>
+#include "Feature.h"
 
 namespace cao::geom {
 
@@ -11,6 +12,7 @@ struct Part {
     TopoDS_Shape shape;
     bool visible = true;
     std::string material;   // nom de la matière (bibliothèque des tarifs), vide si non affectée
+    std::vector<Feature> history;   // arbre de construction (vide : pièce importée sans historique)
 };
 
 // Document : liste de pièces, avec annulation / rétablissement des modifications.
@@ -26,6 +28,7 @@ public:
     void rename(int index, std::string name) { m_parts.at(static_cast<size_t>(index)).name = std::move(name); ++m_rev; }
     void setVisible(int index, bool on) { m_parts.at(static_cast<size_t>(index)).visible = on; ++m_rev; }
     void setMaterial(int index, std::string m) { m_parts.at(static_cast<size_t>(index)).material = std::move(m); ++m_rev; }
+    void setHistory(int index, std::vector<Feature> h) { m_parts.at(static_cast<size_t>(index)).history = std::move(h); ++m_rev; }
     void remove(int index);
     void insert(int index, Part part);
     void clear();

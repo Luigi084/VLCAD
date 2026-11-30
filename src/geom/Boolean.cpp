@@ -1,0 +1,47 @@
+#include "Boolean.h"
+
+#include <BRepAlgoAPI_Cut.hxx>
+#include <BRepAlgoAPI_Fuse.hxx>
+#include <ShapeUpgrade_UnifySameDomain.hxx>
+#include <Standard_Failure.hxx>
+#include <TopAbs_ShapeEnum.hxx>
+#include <TopExp_Explorer.hxx>
+
+namespace cao::geom {
+
+namespace {
+IoResult fail(const std::string& m) { return {false, m}; }
+bool hasSolid(const TopoDS_Shape& s) { return TopExp_Explorer(s, TopAbs_SOLID).More(); }
+}
+
+IoResult combine(const TopoDS_Shape& base, const TopoDS_Shape& tool, BoolOp op, TopoDS_Shape& out) {
+    try {
+        if (base.IsNull() || tool.IsNull()) return fail("Operation impossible : forme manquante.");
+        TopoDS_Shape result;
+        if (op == BoolOp::Fuse) {
+            BRepAlgoAPI_Fuse fuse(base, tool);
+            if (!fuse.IsDone() || fuse.HasErrors()) return fail("L'ajout de matiere a echoue (formes incompatibles).");
+            result = fuse.Shape();
+        } else {
+            BRepAlgoAPI_Cut cut(base, tool);
+            if (!cut.IsDone() || cut.HasErrors()) return fail("La coupe a echoue (formes incompatibles).");
+            result = cut.Shape();
+        }
+        if (result.IsNull() || !hasSolid(result))
+            return fail("L'operation n'a produit aucun solide : le profil est peut-etre hors de la piece.");
+        try {
+            ShapeUpgrade_UnifySameDomain unify(result, true, true, true);
+            unify.Build();
+            if (!unify.Shape().IsNull() && hasSolid(unify.Shape())) result = unify.Shape();
+        } catch (const Standard_Failure&) {
+            // la refonte des faces est un confort : on garde le resultat brut
+        }
+        out = result;
+        return {true, {}};
+    } catch (const Standard_Failure& e) {
+        const char* m = e.GetMessageString();
+        return fail(std::string("Erreur OpenCASCADE : ") + (m ? m : "inconnue"));
+    }
+}
+
+} // namespace cao::geom

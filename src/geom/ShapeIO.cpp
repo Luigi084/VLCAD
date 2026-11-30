@@ -1,0 +1,268 @@
+#include "ShapeIO.h"
+#include "OcctAliases.h"
+
+#include <algorithm>
+#include <cctype>
+
+#include <BRepMesh_IncrementalMesh.hxx>
+#include <BRep_Builder.hxx>
+#include <Poly_Triangulation.hxx>
+#include <RWStl.hxx>
+#include <TopoDS_Face.hxx>
+#include <IFSelect_ReturnStatus.hxx>
+#include <STEPControl_Reader.hxx>
+#include <STEPControl_Writer.hxx>
+#include <Standard_Failure.hxx>
+#include <StlAPI_Writer.hxx>
+#include <STEPCAFControl_Reader.hxx>
+#include <STEPCAFControl_Writer.hxx>
+#include <TCollection_ExtendedString.hxx>
+#include <TDF_Label.hxx>
+#include <TDataStd_Name.hxx>
+#include <TDocStd_Document.hxx>
+#include <TopExp_Explorer.hxx>
+#include <TopoDS.hxx>
+#include <TopoDS_Compound.hxx>
+#include <XCAFApp_Application.hxx>
+#include <XCAFDoc_DocumentTool.hxx>
+#include <XCAFDoc_ShapeTool.hxx>
+
+#include <cstring>
+#include <map>
+#include <mutex>
+
+namespace cao::geom {
+
+namespace {
+IoResult fail(const std::string& m) { return {false, m}; }
+IoResult success() { return {true, {}}; }
+IoResult occtError(const Standard_Failure& e) {
+    const char* msg = e.GetMessageString();
+    return fail(std::string("Erreur OpenCASCADE : ") + (msg ? msg : "inconnue"));
+}
+std::string extensionOf(const std::string& path) {
+    const auto dot = path.find_last_of('.');
+    if (dot == std::string::npos) return {};
+    std::string ext = path.substr(dot + 1);
+    std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return std::tolower(c); });
+    return ext;
+}
+std::string toUtf8(const TCollection_ExtendedString& e) {
+    std::string s(static_cast<size_t>(e.LengthOfCString()) + 1, '\0');
+    Standard_PCharacter buf = s.data();
+    e.ToUTF8CString(buf);
+    s.resize(std::strlen(s.c_str()));
+    return s;
+}
+
+std::string labelName(const TDF_Label& label) {
+    Handle(TDataStd_Name) n;
+    if (!label.FindAttribute(TDataStd_Name::GetID(), n)) return {};
+    std::string s = toUtf8(n->Get());
+    if (s.rfind("=>[", 0) == 0) return {};   // nom automatique d'instance XCAF, sans intérêt
+    return s;
+}
+
+// L'application XCAF est un singleton partagé : on sérialise la création / fermeture des documents.
+std::mutex& xcafMutex() {
+    static std::mutex m;
+    return m;
+}
+
+struct XcafDoc {
+    Handle(XCAFApp_Application) app;
+    Handle(TDocStd_Document) doc;
+    XcafDoc() {
+        std::lock_guard<std::mutex> lock(xcafMutex());
+        app = XCAFApp_Application::GetApplication();
+        app->NewDocument("MDTV-XCAF", doc);
+    }
+    ~XcafDoc() {
+        std::lock_guard<std::mutex> lock(xcafMutex());
+        if (!doc.IsNull() && app->CanClose(doc) == CDM_CCS_OK) app->Close(doc);
+    }
+};
+
+void collectLeaves(const Handle(XCAFDoc_ShapeTool)& tool, const TDF_Label& label, const TopLoc_Location& loc,
+                   const std::string& name, std::vector<NamedShape>& out) {
+    if (tool->IsAssembly(label)) {
+        vlc::occ::LabelSequence comps;
+        tool->GetComponents(label, comps, false);
+        for (Standard_Integer i = 1; i <= comps.Length(); ++i) {
+            const TDF_Label comp = comps.Value(i);
+            TDF_Label ref;
+            if (!tool->GetReferredShape(comp, ref)) continue;
+            std::string childName = labelName(ref);
+            if (childName.empty()) childName = labelName(comp);
+            collectLeaves(tool, ref, loc * tool->GetLocation(comp), childName, out);
+        }
+        return;
+    }
+    TopoDS_Shape shape = tool->GetShape(label);
+    if (shape.IsNull()) return;
+    if (!loc.IsIdentity()) shape = shape.Moved(loc);
+    const std::string base = name.empty() ? std::string("Pièce") : name;
+    for (NamedShape& ns : splitSolids(shape, base)) out.push_back(std::move(ns));
+}
+
+// Deux pièces portant le même nom reçoivent un suffixe " (2)", " (3)"…
+void numberDuplicates(std::vector<NamedShape>& parts) {
+    std::map<std::string, int> total, seen;
+    for (const auto& p : parts) ++total[p.name];
+    for (auto& p : parts) {
+        if (total[p.name] < 2) continue;
+        const int n = ++seen[p.name];
+        p.name += " (" + std::to_string(n) + ")";
+    }
+}
+
+} // namespace
+
+std::vector<NamedShape> splitSolids(const TopoDS_Shape& shape, const std::string& baseName) {
+    std::vector<NamedShape> out;
+    if (shape.IsNull()) return out;
+    std::vector<TopoDS_Shape> solids;
+    for (TopExp_Explorer ex(shape, TopAbs_SOLID); ex.More(); ex.Next()) solids.push_back(ex.Current());
+    if (solids.size() <= 1) {
+        out.push_back({baseName, shape});
+        return out;
+    }
+    for (size_t i = 0; i < solids.size(); ++i)
+        out.push_back({baseName + " - corps " + std::to_string(i + 1), solids[i]});
+    // Éléments non solides restants (surfaces libres, arêtes) : regroupés à part pour ne rien perdre.
+    BRep_Builder b;
+    TopoDS_Compound rest;
+    b.MakeCompound(rest);
+    bool hasRest = false;
+    for (TopExp_Explorer ex(shape, TopAbs_SHELL, TopAbs_SOLID); ex.More(); ex.Next()) { b.Add(rest, ex.Current()); hasRest = true; }
+    for (TopExp_Explorer ex(shape, TopAbs_FACE, TopAbs_SHELL); ex.More(); ex.Next()) { b.Add(rest, ex.Current()); hasRest = true; }
+    if (hasRest) out.push_back({baseName + " - surfaces", rest});
+    return out;
+}
+
+IoResult readStep(const std::string& path, TopoDS_Shape& out) {
+    try {
+        STEPControl_Reader reader;
+        if (reader.ReadFile(path.c_str()) != IFSelect_RetDone)
+            return fail("Fichier STEP illisible ou invalide : " + path);
+        if (reader.TransferRoots() <= 0)
+            return fail("Le fichier STEP ne contient aucune geometrie exploitable.");
+        TopoDS_Shape s = reader.OneShape();
+        if (s.IsNull())
+            return fail("Le fichier STEP ne contient aucune geometrie exploitable.");
+        out = s;
+        return success();
+    } catch (const Standard_Failure& e) { return occtError(e); }
+}
+
+IoResult writeStep(const std::string& path, const TopoDS_Shape& shape) {
+    try {
+        if (shape.IsNull()) return fail("Aucune geometrie a exporter.");
+        STEPControl_Writer writer;
+        if (writer.Transfer(shape, STEPControl_AsIs) != IFSelect_RetDone)
+            return fail("Echec de la conversion de la geometrie en STEP.");
+        if (writer.Write(path.c_str()) != IFSelect_RetDone)
+            return fail("Impossible d'ecrire le fichier : " + path);
+        return success();
+    } catch (const Standard_Failure& e) { return occtError(e); }
+}
+
+IoResult readStl(const std::string& path, TopoDS_Shape& out) {
+    try {
+        // RWStl lit directement le maillage (bien plus rapide que StlAPI_Reader sur les gros fichiers).
+        Handle(Poly_Triangulation) tri = RWStl::ReadFile(path.c_str());
+        if (tri.IsNull())
+            return fail("Fichier STL illisible ou invalide : " + path);
+        if (tri->NbTriangles() <= 0)
+            return fail("Le fichier STL ne contient aucun triangle.");
+        TopoDS_Face face;
+        BRep_Builder builder;
+        builder.MakeFace(face, tri);
+        out = face;
+        return success();
+    } catch (const Standard_Failure& e) { return occtError(e); }
+}
+
+IoResult writeStl(const std::string& path, const TopoDS_Shape& shape, double lin, double ang) {
+    try {
+        if (shape.IsNull()) return fail("Aucune geometrie a exporter.");
+        BRepMesh_IncrementalMesh mesh(shape, lin, false, ang, true /* parallele */);
+        if (!mesh.IsDone()) return fail("Echec du maillage de la geometrie.");
+        StlAPI_Writer writer;
+        writer.ASCIIMode() = false;   // STL binaire
+        if (!writer.Write(shape, path.c_str()))
+            return fail("Impossible d'ecrire le fichier : " + path);
+        return success();
+    } catch (const Standard_Failure& e) { return occtError(e); }
+}
+
+IoResult readStepParts(const std::string& path, std::vector<NamedShape>& out) {
+    out.clear();
+    try {
+        XcafDoc x;
+        STEPCAFControl_Reader reader;
+        reader.SetNameMode(true);
+        reader.SetColorMode(false);
+        reader.SetLayerMode(false);
+        if (reader.ReadFile(path.c_str()) != IFSelect_RetDone)
+            return fail("Fichier STEP illisible ou invalide : " + path);
+        if (!reader.Transfer(x.doc))
+            return fail("Le fichier STEP ne contient aucune geometrie exploitable.");
+        Handle(XCAFDoc_ShapeTool) tool = XCAFDoc_DocumentTool::ShapeTool(x.doc->Main());
+        vlc::occ::LabelSequence roots;
+        tool->GetFreeShapes(roots);
+        for (Standard_Integer i = 1; i <= roots.Length(); ++i)
+            collectLeaves(tool, roots.Value(i), TopLoc_Location(), labelName(roots.Value(i)), out);
+    } catch (const Standard_Failure& e) {
+        out.clear();
+        return occtError(e);
+    }
+    if (out.empty()) {
+        // Repli : lecture simple, puis découpe en solides.
+        TopoDS_Shape shape;
+        const IoResult r = readStep(path, shape);
+        if (!r.ok) return r;
+        out = splitSolids(shape, "Pièce");
+    }
+    numberDuplicates(out);
+    return success();
+}
+
+IoResult readFileParts(const std::string& path, std::vector<NamedShape>& out) {
+    out.clear();
+    const std::string ext = extensionOf(path);
+    if (ext == "step" || ext == "stp") return readStepParts(path, out);
+    TopoDS_Shape shape;
+    const IoResult r = readFile(path, shape);
+    if (r.ok) out.push_back({{}, shape});
+    return r;
+}
+
+IoResult writeStepParts(const std::string& path, const std::vector<NamedShape>& parts) {
+    try {
+        if (parts.empty()) return fail("Aucune geometrie a exporter.");
+        XcafDoc x;
+        Handle(XCAFDoc_ShapeTool) tool = XCAFDoc_DocumentTool::ShapeTool(x.doc->Main());
+        for (const NamedShape& p : parts) {
+            if (p.shape.IsNull()) continue;
+            const TDF_Label l = tool->AddShape(p.shape, false);
+            if (!p.name.empty()) TDataStd_Name::Set(l, TCollection_ExtendedString(p.name.c_str(), true));
+        }
+        STEPCAFControl_Writer writer;
+        writer.SetNameMode(true);
+        if (!writer.Transfer(x.doc, STEPControl_AsIs))
+            return fail("Echec de la conversion de la geometrie en STEP.");
+        if (writer.Write(path.c_str()) != IFSelect_RetDone)
+            return fail("Impossible d'ecrire le fichier : " + path);
+        return success();
+    } catch (const Standard_Failure& e) { return occtError(e); }
+}
+
+IoResult readFile(const std::string& path, TopoDS_Shape& out) {
+    const std::string ext = extensionOf(path);
+    if (ext == "step" || ext == "stp") return readStep(path, out);
+    if (ext == "stl") return readStl(path, out);
+    return fail("Format non pris en charge : ." + ext + " (formats disponibles : STEP, STL).");
+}
+
+} // namespace cao::geom

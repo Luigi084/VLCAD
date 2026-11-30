@@ -1,0 +1,67 @@
+#include <QtTest>
+#include "core/UpdateInfo.h"
+#include "core/Version.h"
+
+using namespace cao::core;
+
+namespace {
+const char* kSample = "{\n  \"tag_name\": \"v0.0.14\", \"name\": \"VLCAD alpha 0.14\", \"draft\": false, \"prerelease\": false,\n  \"html_url\": \"https://github.com/Luigi084/VLCAD/releases/tag/v0.0.14\",\n  \"body\": \"### Mises à jour automatiques\\n- vérification au démarrage\",\n  \"assets\": [\n    {\"name\": \"VLCAD-alpha-0.14-portable.zip\", \"size\": 10, \"browser_download_url\": \"https://x/zip\"},\n    {\"name\": \"VLCAD-alpha-0.14-x86_64.AppImage\", \"size\": 47185920, \"browser_download_url\": \"https://x/appimage\"},\n    {\"name\": \"VLCAD-Setup-alpha-0.14.exe\", \"size\": 41943040, \"browser_download_url\": \"https://x/setup\"}\n  ]\n}";
+}
+
+class TestUpdate : public QObject {
+    Q_OBJECT
+private slots:
+    void versions();
+    void releaseForEachPlatform();
+    void invalidReplies();
+    void currentVersionIsParsable();
+};
+
+void TestUpdate::versions() {
+    QCOMPARE(parseVersion(QStringLiteral("v0.0.14")).toString(), QStringLiteral("0.0.14"));
+    QCOMPARE(parseVersion(QStringLiteral("0.1.2-alpha")).toString(), QStringLiteral("0.1.2"));
+    QCOMPARE(parseVersion(QStringLiteral("V1.20.3")).toString(), QStringLiteral("1.20.3"));
+    QVERIFY(!parseVersion(QStringLiteral("alpha 0.14")).valid());
+    QVERIFY(!parseVersion(QStringLiteral("v0.14")).valid());
+    QVERIFY(!parseVersion(QString()).valid());
+    // Comparaison numérique, pas alphabétique : 0.0.10 > 0.0.9
+    QVERIFY(isNewer(parseVersion(QStringLiteral("v0.0.10")), parseVersion(QStringLiteral("0.0.9"))));
+    QVERIFY(isNewer(parseVersion(QStringLiteral("v0.1.0")), parseVersion(QStringLiteral("0.0.99"))));
+    QVERIFY(!isNewer(parseVersion(QStringLiteral("v0.0.13")), parseVersion(QStringLiteral("0.0.13"))));
+    QVERIFY(!isNewer(parseVersion(QStringLiteral("v0.0.12")), parseVersion(QStringLiteral("0.0.13"))));
+    QVERIFY(!isNewer(parseVersion(QStringLiteral("n'importe quoi")), parseVersion(QStringLiteral("0.0.1"))));
+}
+
+void TestUpdate::releaseForEachPlatform() {
+    ReleaseInfo w, l;
+    QVERIFY(parseRelease(kSample, Platform::Windows, w));
+    QCOMPARE(w.version.toString(), QStringLiteral("0.0.14"));
+    QCOMPARE(w.title, QStringLiteral("VLCAD alpha 0.14"));
+    QCOMPARE(w.assetName, QStringLiteral("VLCAD-Setup-alpha-0.14.exe"));
+    QCOMPARE(w.assetUrl, QStringLiteral("https://x/setup"));
+    QCOMPARE(w.assetSize, qint64(41943040));
+    QVERIFY(w.notes.contains(QStringLiteral("Mises à jour")));
+    QVERIFY(parseRelease(kSample, Platform::Linux, l));
+    QCOMPARE(l.assetName, QStringLiteral("VLCAD-alpha-0.14-x86_64.AppImage"));
+    QCOMPARE(l.assetSize, qint64(47185920));
+}
+
+void TestUpdate::invalidReplies() {
+    ReleaseInfo r;
+    QString err;
+    QVERIFY(!parseRelease("<html>rate limit</html>", Platform::Linux, r, &err));
+    QVERIFY(!err.isEmpty());
+    QVERIFY(!parseRelease(R"({"tag_name":"latest","assets":[]})", Platform::Linux, r, &err));
+    QVERIFY(!parseRelease(R"({"tag_name":"v0.0.20","draft":true})", Platform::Linux, r, &err));
+    // Version sans fichier pour la plateforme : lisible, mais sans téléchargement direct.
+    QVERIFY(parseRelease(R"({"tag_name":"v0.0.20","assets":[]})", Platform::Windows, r, &err));
+    QVERIFY(r.assetUrl.isEmpty());
+}
+
+void TestUpdate::currentVersionIsParsable() {
+    // L'étiquette git attendue pour cette version doit être reconnue (sinon jamais de mise à jour).
+    QVERIFY(parseVersion(QStringLiteral("v" VLCAD_VERSION_STRING)).valid());
+}
+
+QTEST_GUILESS_MAIN(TestUpdate)
+#include "test_update.moc"

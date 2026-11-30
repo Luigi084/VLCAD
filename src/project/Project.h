@@ -1,0 +1,46 @@
+#pragma once
+#include <string>
+#include <vector>
+#include <QString>
+#include <QStringList>
+
+#include "geom/Document.h"
+#include "geom/Entity2D.h"
+
+namespace cao::project {
+
+// Fichier projet natif VLCAD (.vlcad) : un document JSON lisible, la géométrie exacte de toutes les pièces
+// (B-Rep binaire OpenCASCADE, compressé, en base64) et l'esquisse en cours.
+// Version du format : 1. Un fichier d'une version plus récente est refusé avec un message clair.
+constexpr int kFormatVersion = 1;
+inline const char* kExtension = "vlcad";
+
+struct SketchState {
+    bool exists = false;
+    geom::Drawing drawing;
+    geom::Drawing reference;     // contour de référence (face d'appui), non modifiable
+    geom::Frame3 frame;
+    std::string label;
+    bool placed = true;          // repère connu (plan de base ou face) : l'esquisse est affichée en 3D
+    bool onFace = false;
+    int target = -1;             // pièce visée par l'extrusion (ajout / coupe), -1 si aucune
+};
+
+struct ProjectData {
+    std::vector<geom::Part> parts;
+    SketchState sketch;
+};
+
+struct ProjectResult {
+    bool ok = false;
+    QString message;             // erreur lisible si !ok
+};
+
+ProjectResult saveProject(const QString& path, const ProjectData& data, const QString& createdBy = QString());
+ProjectResult loadProject(const QString& path, ProjectData& out);
+
+// Variantes en mémoire (tests, sauvegarde automatique).
+QByteArray projectToJson(const ProjectData& data, const QString& createdBy = QString());
+ProjectResult projectFromJson(const QByteArray& json, ProjectData& out);
+
+} // namespace cao::project

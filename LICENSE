@@ -1,0 +1,15 @@
+VLCAD — logiciel de CAO / DAO mécanique
+Copyright (c) 2026 Luigi Laplace. Tous droits réservés.
+
+Le code source de VLCAD est publié pour être consulté. L'utilisation des versions
+compilées publiées (installateur Windows, AppImage Linux) est libre et gratuite.
+
+Toute copie, modification, redistribution ou réutilisation du code source, en tout
+ou partie, nécessite l'autorisation écrite préalable de l'auteur.
+
+VLCAD est fourni « tel quel », sans aucune garantie. L'auteur ne pourra être tenu
+responsable d'aucun dommage résultant de son utilisation (en particulier des cotes,
+plans, pièces ou devis produits avec le logiciel, qui doivent être vérifiés).
+
+Les bibliothèques tierces utilisées par VLCAD restent sous leur propre licence :
+voir THIRD_PARTY.md.

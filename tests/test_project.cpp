@@ -1,0 +1,182 @@
+#include <QtTest>
+#include <QTemporaryDir>
+#include <cmath>
+
+#include <BRepBndLib.hxx>
+#include <BRepPrimAPI_MakeBox.hxx>
+#include <BRepPrimAPI_MakeCylinder.hxx>
+#include <Bnd_Box.hxx>
+#include <gp_Trsf.hxx>
+#include <TopLoc_Location.hxx>
+
+#include "geom/ShapeProps.h"
+#include "project/Project.h"
+
+using namespace cao;
+
+namespace {
+
+geom::Part part(const std::string& name, const TopoDS_Shape& s, bool visible = true, const std::string& mat = {}) {
+    geom::Part p;
+    p.name = name;
+    p.shape = s;
+    p.visible = visible;
+    p.material = mat;
+    return p;
+}
+
+TopoDS_Shape moved(const TopoDS_Shape& s, double x, double y, double z) {
+    gp_Trsf t;
+    t.SetTranslation(gp_Vec(x, y, z));
+    return s.Moved(TopLoc_Location(t));
+}
+
+double xmin(const TopoDS_Shape& s) {
+    Bnd_Box b;
+    BRepBndLib::Add(s, b);
+    double x0, y0, z0, x1, y1, z1;
+    b.Get(x0, y0, z0, x1, y1, z1);
+    return x0;
+}
+
+project::ProjectData roundTrip(const project::ProjectData& in) {
+    project::ProjectData out;
+    const project::ProjectResult r = project::projectFromJson(project::projectToJson(in, QStringLiteral("test")), out);
+    if (!r.ok) qWarning("%s", qPrintable(r.message));
+    return out;
+}
+
+} // namespace
+
+class TestProject : public QObject {
+    Q_OBJECT
+private slots:
+    void partsKeepNamesVisibilityMaterialAndGeometry();
+    void instancesStayShared();
+    void sketchIsRestored();
+    void emptyProject();
+    void fileOnDiskWithAccents();
+    void invalidFilesAreRejected();
+};
+
+void TestProject::partsKeepNamesVisibilityMaterialAndGeometry() {
+    project::ProjectData in;
+    in.parts.push_back(part("Boîte « été » Ø20", BRepPrimAPI_MakeBox(10, 20, 30).Shape(), false, "Acier S235"));
+    in.parts.push_back(part("Cylindre", moved(BRepPrimAPI_MakeCylinder(5, 40).Shape(), 100, 0, 0)));
+    in.parts.push_back(part("Vide", TopoDS_Shape()));
+    const project::ProjectData out = roundTrip(in);
+    QCOMPARE(int(out.parts.size()), 3);
+    QCOMPARE(QString::fromStdString(out.parts[0].name), QStringLiteral("Boîte « été » Ø20"));
+    QCOMPARE(out.parts[0].visible, false);
+    QCOMPARE(QString::fromStdString(out.parts[0].material), QStringLiteral("Acier S235"));
+    QCOMPARE(QString::fromStdString(out.parts[1].name), QStringLiteral("Cylindre"));
+    QVERIFY(out.parts[1].visible);
+    QVERIFY(out.parts[1].material.empty());
+    QVERIFY(std::abs(geom::computeProps(out.parts[0].shape).volume - 6000) < 1e-6);
+    const double vCyl = 3.14159265358979323846 * 25 * 40;
+    QVERIFY(std::abs(geom::computeProps(out.parts[1].shape).volume - vCyl) < 1e-6);
+    QVERIFY(std::abs(xmin(out.parts[1].shape) - 95) < 1e-6);   // position (location) conservée
+    QCOMPARE(geom::computeProps(out.parts[2].shape).solidCount, 0);
+}
+
+void TestProject::instancesStayShared() {
+    // Deux instances de la même pièce (même géométrie, deux positions) : toujours partagées après relecture.
+    const TopoDS_Shape box = BRepPrimAPI_MakeBox(5, 5, 5).Shape();
+    project::ProjectData in;
+    in.parts.push_back(part("Vis (1)", moved(box, 0, 0, 0)));
+    in.parts.push_back(part("Vis (2)", moved(box, 50, 0, 0)));
+    const project::ProjectData out = roundTrip(in);
+    QCOMPARE(int(out.parts.size()), 2);
+    QVERIFY(out.parts[0].shape.IsPartner(out.parts[1].shape));
+    QVERIFY(std::abs(xmin(out.parts[1].shape) - xmin(out.parts[0].shape) - 50) < 1e-6);
+}
+
+void TestProject::sketchIsRestored() {
+    project::ProjectData in;
+    in.parts.push_back(part("Socle", BRepPrimAPI_MakeBox(100, 100, 10).Shape()));
+    auto& sk = in.sketch;
+    sk.exists = true;
+    sk.label = "face de « Socle »";
+    sk.onFace = true;
+    sk.target = 0;
+    sk.frame = {1.5, 2.5, 10, 0, 0, 1, 0, 1, 0};
+    geom::Entity2D l;  l.kind = geom::EntityKind::Line; l.a = {0, 0}; l.b = {10.25, 0.1}; l.layer = "CONTOUR";
+    geom::Entity2D c;  c.kind = geom::EntityKind::Circle; c.center = {5, 5}; c.radius = 2.5;
+    geom::Entity2D a;  a.kind = geom::EntityKind::Arc; a.center = {1, 2}; a.radius = 3; a.startDeg = 30; a.endDeg = 300;
+    geom::Entity2D p;  p.kind = geom::EntityKind::Polyline; p.closed = true;
+    p.points = {{0, 0}, {20, 0}, {20, 10}}; p.bulges = {0, 0.41421356237309503, 0};
+    sk.drawing.entities = {l, c, a, p};
+    sk.reference.entities = {l};
+    const project::ProjectData out = roundTrip(in);
+    const auto& s = out.sketch;
+    QVERIFY(s.exists);
+    QCOMPARE(QString::fromStdString(s.label), QStringLiteral("face de « Socle »"));
+    QVERIFY(s.onFace && s.placed);
+    QCOMPARE(s.target, 0);
+    QCOMPARE(s.frame.ox, 1.5); QCOMPARE(s.frame.oz, 10.0); QCOMPARE(s.frame.xy, 1.0);
+    QCOMPARE(int(s.drawing.entities.size()), 4);
+    QCOMPARE(int(s.reference.entities.size()), 1);
+    const auto& e = s.drawing.entities;
+    QCOMPARE(e[0].kind, geom::EntityKind::Line);
+    QCOMPARE(e[0].b.x, 10.25); QCOMPARE(e[0].b.y, 0.1);   // valeurs exactes (aller-retour JSON sans perte)
+    QCOMPARE(QString::fromStdString(e[0].layer), QStringLiteral("CONTOUR"));
+    QCOMPARE(e[1].kind, geom::EntityKind::Circle); QCOMPARE(e[1].radius, 2.5);
+    QCOMPARE(e[2].kind, geom::EntityKind::Arc); QCOMPARE(e[2].startDeg, 30.0); QCOMPARE(e[2].endDeg, 300.0);
+    QCOMPARE(e[3].kind, geom::EntityKind::Polyline); QVERIFY(e[3].closed);
+    QCOMPARE(int(e[3].points.size()), 3); QCOMPARE(e[3].bulges[1], 0.41421356237309503);
+}
+
+void TestProject::emptyProject() {
+    project::ProjectData out;
+    out.parts.push_back(part("à effacer", BRepPrimAPI_MakeBox(1, 1, 1).Shape()));
+    const project::ProjectResult r = project::projectFromJson(project::projectToJson({}), out);
+    QVERIFY(r.ok);
+    QVERIFY(out.parts.empty());
+    QVERIFY(!out.sketch.exists);
+}
+
+void TestProject::fileOnDiskWithAccents() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("Pièce d'essai été.vlcad"));
+    project::ProjectData in;
+    in.parts.push_back(part("Bloc", BRepPrimAPI_MakeBox(10, 10, 10).Shape()));
+    QVERIFY(project::saveProject(path, in, QStringLiteral("test")).ok);
+    QVERIFY(QFile::exists(path));
+    QFile f(path);
+    QVERIFY(f.open(QIODevice::ReadOnly));
+    const QByteArray head = f.read(200);
+    QVERIFY(head.contains("\"format\": \"VLCAD\""));   // en-tête JSON lisible
+    f.close();
+    project::ProjectData out;
+    QVERIFY(project::loadProject(path, out).ok);
+    QCOMPARE(int(out.parts.size()), 1);
+    QVERIFY(std::abs(geom::computeProps(out.parts[0].shape).volume - 1000) < 1e-6);
+}
+
+void TestProject::invalidFilesAreRejected() {
+    project::ProjectData out;
+    auto msg = [&](const QByteArray& json) {
+        const project::ProjectResult r = project::projectFromJson(json, out);
+        return r.ok ? QString() : r.message;
+    };
+    QVERIFY(msg("pas du json").contains(QStringLiteral("pas un projet")));
+    QVERIFY(msg(R"({"format":"AUTRE","formatVersion":1})").contains(QStringLiteral("pas un projet")));
+    QVERIFY(msg(R"({"format":"VLCAD","formatVersion":99})").contains(QStringLiteral("plus récente")));
+
+    project::ProjectData in;
+    in.parts.push_back(part("Bloc", BRepPrimAPI_MakeBox(10, 10, 10).Shape()));
+    QByteArray good = project::projectToJson(in);
+    QByteArray badCount = good;
+    badCount.replace("\"count\": 1", "\"count\": 2");
+    QVERIFY(msg(badCount).contains(QStringLiteral("incohérent")));
+    // géométrie tronquée
+    const int at = good.indexOf("\"data\": \"") + 9;
+    QByteArray truncated = good;
+    truncated.remove(at + 20, good.indexOf('"', at) - at - 40);
+    QVERIFY(msg(truncated).contains(QStringLiteral("abîmé")));
+    QVERIFY(!project::loadProject(QStringLiteral("/chemin/inexistant.vlcad"), out).ok);
+}
+
+QTEST_GUILESS_MAIN(TestProject)
+#include "test_project.moc"

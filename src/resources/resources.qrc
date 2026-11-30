@@ -1,0 +1,7 @@
+<RCC>
+    <qresource prefix="/">
+        <file alias="icons/vlcad.png">icons/vlcad.png</file>
+        <file alias="icons/check.png">icons/check.png</file>
+        <file alias="images/splash.png">splash.png</file>
+    </qresource>
+</RCC>

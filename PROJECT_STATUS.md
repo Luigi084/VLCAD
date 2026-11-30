@@ -1,0 +1,174 @@
+# PROJECT_STATUS — VLCAD
+
+Version actuelle : **alpha 0.14** (CMake : 0.0.14). Historique détaillé : `CHANGELOG.md`.
+
+## Architecture
+- `cao_core` : tâches en arrière-plan (`TaskScheduler`), registre des commandes texte, version générée (`core/Version.h`). Sans GUI, sans OpenCASCADE.
+- `cao_geom` : géométrie sans GUI (OpenCASCADE) — document et historique, import/export STEP/STL/DXF, esquisse 2D et modification des cotes (`SketchEdit`), profils et extrusion, booléens, trous, mesures, projection 3D → 2D (`Projection`, HLR exact), grandeurs de chiffrage (`QuoteMetrics`).
+- Projection rapide : `HLRBRep_PolyAlgo` sur des copies maillées + `CurveFit` (chaînage des segments, reconstruction droites / arcs / cercles avec garde-fou sur le pas angulaire).
+- Maillage d'affichage : `DisplayMesh` (une fois par géométrie partagée, jamais deux threads sur la même).
+- Calcul parallèle : `geom/Parallel.h` (`parallelFor`, threads standard). Projection : groupes de recouvrement + découpage par pièce (`Projection.cpp`), modèle de coût calibré (0,35).
+- `cao_quote` : devis sans GUI (Qt Core) — tarifs JSON (`Tariffs`), calcul par procédé (`Quote`).
+- application Qt Widgets (`src/ui`) : `MainWindow`, `OcctViewport` (vue 3D), `SketchCanvas` (esquisse 2D), `QuoteDialogs` (tarifs, devis, PDF / CSV).
+- Données utilisateur : `tarifs.json` et `devis/*.json` dans le dossier de données de l'application (Windows : `%APPDATA%\VLCAD\VLCAD`, Linux : `~/.local/share/VLCAD/VLCAD`).
+- Index des pièces : identique dans `Document`, la vue 3D et l'arbre. Toute modification structurelle passe par `syncFromDocument()` / `setParts()`.
+- Annuler / rétablir 3D : `Document::checkpoint()` AVANT chaque modification (instantanés ; les formes OpenCASCADE sont partagées, donc peu coûteux).
+
+## Technologies
+C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg sous Windows, avec Qt 6.11.3), CMake. Windows : Visual Studio 2022 + vcpkg. Linux : paquets système (Fedora KDE visé, Ubuntu 24.04 vérifié). Licence cible : GPLv3.
+
+## État par module
+
+| Module | État | Vérifié par |
+|---|---|---|
+| Vue 3D, navigation, vues standard | terminé | utilisateur (Windows), Claude (Linux, écran virtuel) |
+| Ouvrir STEP / STL, exporter STEP / STL | terminé | utilisateur + tests |
+| STEP éclaté en pièces nommées (assemblages, multi-corps) | **alpha 0.01** | tests + essai GUI Linux |
+| Export STEP avec une pièce nommée par entrée | **alpha 0.01** | tests |
+| Arbre : visibilité (case), renommage (F2), suppression (Suppr) | **alpha 0.01** | essai GUI Linux |
+| Annuler / rétablir les modifications 3D | **alpha 0.01** | tests + essai GUI Linux |
+| Mesure : sommet, arête, face, pièce, 2 éléments, courbure | **alpha 0.01** | tests + essai GUI Linux |
+| Cotes affichées en 3D (longueur, Ø, angle), conservables | **alpha 0.01** | essai GUI Linux |
+| Modifier le diamètre d'un trou (agrandir / réduire, débouchant / borgne) | **alpha 0.01** | tests (volumes exacts) + essai GUI Linux |
+| Éclater une pièce en corps séparés | **alpha 0.01** | tests (splitSolids) |
+| DXF : lecture / écriture R12, contour de face → DXF | terminé | tests (utilisateur : ctest vert) |
+| Esquisse : ligne, rectangle, cercle, arc, accrochages, saisie | terminé | utilisateur (polygone) + tests |
+| Esquisse sur face, ajout / coupe | terminé | tests (Linux) ; non confirmé par l'utilisateur |
+| Convertir les entités (clic sur une référence en pointillés) | alpha 0.01 | essai GUI Linux |
+| Tarifs et matériaux modifiables (JSON) | **alpha 0.02** | tests + essai GUI Linux |
+| Devis : CNC, impression 3D, laser, plasma, fabrication ; PDF, CSV, historique | **alpha 0.02** | tests (prix recalculés à la main) + PDF généré et relu |
+| Projection 3D → 2D (6 vues, côte à côte, 3 vues européennes, arêtes cachées) vers esquisse ou DXF | **alpha 0.02** | tests + essai GUI Linux |
+| Esquisse : modifier longueur / angle / rayon / Ø, angle entre 2 lignes, éclater les polylignes | **alpha 0.02** | tests + essai GUI Linux |
+| Esquisse : affichage des cotes (case « Cotes ») | **alpha 0.02** | tests + essai GUI Linux |
+| Édition directe : longueur (étirer / raccourcir), déplacer un trou, rayon d'arrondi ; menu clic droit | **alpha 0.13** | 12 tests + châssis M200 + essai GUI Linux |
+| Projet natif .vlcad (pièces + esquisse), modifié / enregistrer, récents | **alpha 0.12** | 6 tests + M200 + essai GUI Linux |
+| Import SVG dans l'esquisse (logos), courbes en segments + arcs | **alpha 0.11** | 12 tests + 1 500 SVG réels + essai GUI Linux (import puis extrusion) |
+
+## Vérifié pour l'alpha 0.14
+- `core/UpdateInfo` : suite `test_update` (versions et comparaison numérique, choix du fichier par plateforme, réponses invalides / brouillon / sans fichier, étiquette de la version courante).
+- Parcours complet de mise à jour Linux sous Xvfb avec un faux serveur local (`VLCAD_UPDATE_URL`) : fenêtre « VLCAD alpha 0.99 est disponible », Installer -> téléchargement -> nouvelle « AppImage » exécutable, ancienne supprimée, nouvelle lancée, VLCAD fermé. Taille incorrecte -> « Téléchargement incomplet… Rien n'a été modifié », ancien fichier intact.
+- **Non vérifié** : appel réel à l'API GitHub (le dépôt n'existe pas encore ; réseau limité ici), mise à jour Windows (lancement de l'installateur par ShellExecute), workflow GitHub Actions (syntaxe YAML et commandes sed / awk de publication testées localement seulement).
+
+## Vérifié pour l'alpha 0.13
+- `geom/DirectEdit.cpp` + `moveHole` (Hole.cpp) : suite `test_directedit` (12 cas : boîte allongée / raccourcie avec volumes et cotes exacts et 6 faces recollées ; trou côté fixe intact et rond, trou côté mobile déplacé ; tranche non uniforme refusée puis plan automatique valable ; tôle en L ; trou débouchant et borgne déplacés, volumes conservés ; trou hors matière refusé ; congé R5 -> R12 -> R2 avec volumes exacts, rayon impossible refusé ; pli de tôlerie détecté ; faces inadaptées refusées).
+- Châssis M200 (1 solide, 107 faces) : largeur 347 -> 372 (0,66 s) et -> 317 (1,2 s) ; coin de fenêtre R18 -> R8 (0,15 s) ; trou Ø3 déplacé ; résultats valides.
+- Essai GUI Linux : clic droit -> passage en sélection de faces -> clic droit sur le châssis -> « Changer la longueur (391 mm selon Y) » -> 430 mm -> châssis 347 x 430 x 362, Ctrl+Z disponible.
+- Expériences écartées : pli de tôlerie (deux cylindres coaxiaux) — la suppression d'une seule face de pli donne un solide invalide au recongé ; refusé avec message, à traiter avec un vrai module tôlerie.
+
+## Vérifié pour l'alpha 0.12
+- `project/Project.cpp` (bibliothèque cao_project, Qt Core) : suite `test_project` (pièces : noms accentués, visibilité, matière, volumes, positions, pièce vide ; instances partagées après relecture ; esquisse : 4 types d'entités, bulges, repère, référence, valeurs exactes ; projet vide ; fichier au nom accentué ; refus : non-JSON, autre format, version future, nombre de pièces incohérent, géométrie tronquée, fichier absent).
+- M200 (68 pièces) : enregistrement 51 ms (580 Ko sans maillage, 1,7 Mo avec), relecture 26 ms, volumes et noms identiques.
+- Essai GUI Linux : STEP + ligne d'esquisse -> Enregistrer sous -> titre sans * -> Nouveau -> Ouvrir le .vlcad (68 pièces, esquisse en bleu) -> suppression d'une pièce -> titre « * » -> quitter -> question en français -> « Ne pas enregistrer » ferme l'application, fichier inchangé. Ouverture d'un .vlcad passé en argument.
+- **Non vérifié** (pas de Windows) : associations de fichiers de l'installateur ([Registry], HKA).
+
+## Vérifié pour l'alpha 0.11
+- `geom/Svg.cpp` (sans Qt) : suite `test_svg` (12 cas : unités/viewBox, axe Y, échelle, cercle exact, tolérance des arcs, logo avec trous extrudé au volume exact, use/defs/masqués/texte, syntaxe compacte, rect arrondi + matrix, fichiers invalides). Corpus de 1 500 SVG réels du système : 1 497 lus, 3 refusés à raison (polices SVG sans formes) ; sur 400, 397 donnent des faces extrudables.
+- Logo « VLCAD » (lettres d'une vraie police, quadratiques) : 8 contours, 6 faces, A et D évidés ; 387 faces latérales avec des segments seuls, 81 avec la reconstruction en arcs ; volume identique à 0,01 %.
+- Essai GUI Linux : menu, dialogue de taille, esquisse, extrusion de 10 mm.
+- Signalement « impossible d'éditer l'esquisse après ouverture d'un STEP » : non reproduit (F3, bouton Esquisse, nouvelle esquisse et extrusion fonctionnent avec le M200 ouvert). Précisions demandées à l'utilisateur.
+
+## Vérifié pour l'alpha 0.10
+- `package_linux.sh` exécuté de bout en bout ici (Ubuntu 24.04, Qt 6.4, OCCT 7.6.3) : AppImage de 45 Mo produite, auto-test de l'AppImage OK (offscreen), puis VLCAD lancé depuis l'AppImage sous X11 (Xvfb) avec le STEP Zortrax M200 en argument : écran d'accueil, puis 68 pièces chargées et affichées.
+- Contenu vérifié : 28 bibliothèques OpenCASCADE, Qt (Core, Gui, Widgets, XcbQpa, DBus), plugins xcb/offscreen/images (JPEG) ; libc, libstdc++, libGL, fontconfig pris sur le système (liste d'exclusion standard de linuxdeploy). Lanceur « type2-runtime » statique (pas de FUSE 2).
+- Fedora 44 (utilisateur) : qmake6 trouvé, compilation + tests OK, puis échec de linuxdeploy : son `strip` intégré ne connaît pas `.relr.dyn` → `NO_STRIP=1` ajouté. 2e essai : AppImage produite mais auto-test code 127 (chargement d'une bibliothèque, cause non identifiée faute de sortie). Hypothèse : patchelf 0.15 du module Qt sur les bibliothèques Fedora 44 → `PATCHELF` = patchelf 0.19.1 extrait de linuxdeploy (vérifié ici : le module Qt l'utilise bien, 136 appels). Le script affiche maintenant le diagnostic en cas d'échec. Lancement sur une autre distribution non vérifié.
+
+## Vérifié pour l'alpha 0.09
+- Échec signalé par l'utilisateur sous Fedora 44 (GCC 16.2, Qt 6.11.2, langue française) reproduit ici avec `LC_ALL=fr_FR.UTF-8` (mêmes 3 échecs), corrigé, puis 6/6 en langue C et en français. Le nouveau test échoue sur l'ancien code et passe sur le nouveau.
+- Règle : ne jamais formater ni lire un nombre avec printf/strtod/stod/ostringstream sans locale classique ; utiliser `fixedNumber` (NumFormat.h) ou std::to_chars / from_chars.
+
+## Vérifié pour l'alpha 0.08
+- Écran d'accueil vu sous Linux (Xvfb) : sans bordure, version « alpha 0.08 » en bas, fenêtre principale affichée après ~2 s. `--selftest` : « Architecture : 64 bits », « Écran d'accueil : OK ». Tests 6/6.
+- **Non vérifié** (pas de Windows ni d'Inno Setup ici) : `installer/vlcad.iss` (mode administrateur / Program Files, page de dossier, code Pascal de contrôle du dossier et de désinstallation de l'ancienne version « profil »).
+
+## Vérifié pour l'alpha 0.07
+- Linux : compilation, 6 suites de tests vertes, `--selftest` code 0 (PNG et JPEG).
+- Avertissements d'obsolescence OCCT 8 supprimés : les 4 en-têtes concernés (`TopTools_ListOfShape.hxx`, `TopTools_IndexedMapOfShape.hxx`, `TopTools_IndexedDataMapOfShapeListOfShape.hxx`, `TDF_LabelSequence.hxx`) ne sont plus inclus ; `geom/OcctAliases.h` utilise les types NCollection identiques (vérifié dans les sources OCCT V8_0_1). Compilation OCCT 8 à confirmer chez l'utilisateur.
+- **Non vérifié** (pas de PowerShell ici) : la nouvelle étape dumpbin de `package_windows.ps1` et le journal windeployqt.
+
+## Vérifié pour l'alpha 0.06
+- Chez l'utilisateur (Windows, OCCT 8.0.1, Qt 6.11.3, MSVC 19.44) : compilation complète, `ctest` 6/6, `package_windows.bat` jusqu'à l'auto-test inclus (RESULTAT OK). Inno Setup n'était pas installé. Défaut trouvé : JPEG absent (jpeg62.dll, dépendance de qjpeg.dll, non copiée par windeployqt), corrigé en 0.07.
+- `vlcad --selftest` compilé et exécuté sous Linux : code 0, rapport complet.
+- **Non vérifié** (pas de Windows ni de PowerShell ici) : `package_windows.ps1` et `installer/vlcad.iss`. Relus ligne à ligne ; encodages contrôlés (UTF-8 avec BOM, exigé par Windows PowerShell 5.1 et Inno Setup pour les accents). Premier essai à faire par l'utilisateur.
+
+## Vérifié pour l'alpha 0.05
+- `ctest` : 6 suites, 100 % (test_projection : 30 cas, dont congé (aire exacte d'un rectangle arrondi), changement / suppression de rayon, chanfrein, révolution : cylindre, demi-tour, tube, profil traversant refusé).
+- Interface : vue éclatée sur le Zortrax M200 (aller / retour F4) ; rectangle 60 × 40, congés R8, rayon passé à R15 (côtés 45 et 25 : tangence conservée) ; révolution à 270° autour d'une ligne (encombrement 140 × 40 × 140 conforme).
+- Précision de l'utilisateur sur les « 3 côtés manquants » : il était en disposition « une vue par pièce » (chaque pièce seule) : comportement normal.
+
+## Vérifié pour l'alpha 0.04
+- Fichier de l'utilisateur « Zortrax M200 - Assembly.stp » (Inventor 2025, 68 pièces) : plantage à l'ouverture reproduit (corruption mémoire, maillage parallèle d'instances partagées), corrigé, ouverture vérifiée dans l'interface.
+- Projection rapide du Zortrax : 6 vues en 4,1 s, 3 vues en 2,7 s (2 cœurs) ; vue de dessus identique au mode exact.
+- `ctest` : 6 suites, 100 % (test_projection : 26 cas, dont reconstruction de courbes, mode rapide vs exact, pièces instanciées, 6 vues, esquisse placée en 3D).
+- Interface : bascule 3D / esquisse (boutons et F3), esquisse affichée en bleu sur la face avant de la machine.
+- Signalé par l'utilisateur, non reproduit : « il manquait 3 côtés de ma machine » (avec l'alpha 0.02). Avec l'alpha 0.04, tous les côtés du cadre sont présents ; la mise en plan 3 vues ne montre par définition que 3 côtés (6 vues ajoutées). À reconfirmer.
+
+## Vérifié pour l'alpha 0.03
+- `ctest` : 6 suites, 100 % (test_projection : 20 cas, dont équivalence avec le calcul global d'OpenCASCADE, indépendance au nombre de threads, progression et annulation).
+- Interface : STEP de 300 pièces (24 Mo) ouvert avec barre d'activité ; projection 3 vues avec arêtes cachées (900 tâches, 51 000 arêtes) en 9,7 s sur 2 cœurs avec fenêtre de progression ; annulation en cours de calcul (« Projection annulée », esquisse précédente conservée).
+- Problème signalé par l'utilisateur (« Esquisse depuis les pièces 3D ne m'emmène pas dans l'esquisse ») : cause probable = calcul long sans aucun retour visible ; la fenêtre de progression le montre désormais. À reconfirmer sur son fichier.
+
+## Vérifié pour l'alpha 0.02
+- `ctest` : 6 suites, 100 % (dont test_projection 17 cas, test_quote 10 cas).
+- Interface (écran virtuel Linux) : devis sur un STEP de 4 pièces (platine détectée en tôle → laser, autres en CNC), tarifs modifiés et enregistrés, PDF DEV-2026-0001 généré et relu, numéro suivant passé à 2 ; projection 3 vues avec arêtes cachées ; projection de la platine en vue de dessus avec toutes les cotes ; Ø20 → Ø25 dans l'esquisse ; angle 90° → 80° entre deux lignes avec contour qui suit.
+- **Non vérifié** : compilation Windows des alpha 0.01 et 0.02.
+
+## Vérifié pour l'alpha 0.01
+- Compilation complète sous Linux (Ubuntu 24.04, GCC 13, Qt 6.4.2, OpenCASCADE 7.6.3) via `build_linux.sh`, depuis un dossier vide.
+- `ctest` : 4 suites, 100 % (test_core, test_geom, test_drawing 13 cas, test_editing 18 cas).
+- Application lancée dans un écran virtuel et pilotée au clavier / souris : ouverture d'un STEP (4 pièces), masquage, mesure d'un trou (Ø20, débouchant, profondeur 12), changement Ø20 → Ø25 (écart de volume = π·(12,5²−10²)·12 au millième), annulation (volume d'origine retrouvé), mesure d'arête (30 mm), angle entre arêtes (90°), cote conservée, conversion d'entités dans l'esquisse.
+- **Non vérifié** : compilation Windows de l'alpha 0.01 (à faire par l'utilisateur avec `build_windows.bat`).
+
+## Bugs corrigés dans l'alpha 0.01
+- Pièces impossibles à sélectionner après affichage avec mode -1 (corrigé : affichage en mode 0 puis activation des modes).
+- Message de l'outil Ligne affiché au démarrage hors esquisse.
+- Dimensions affichées avec la marge de tolérance (120,067 au lieu de 120).
+- `DetectedShape()` obsolète remplacé (risque de non-compilation avec OpenCASCADE récent).
+
+## Bugs / limites connus
+- Règle pour tout nouveau calcul parallèle : les pièces d'un assemblage peuvent PARTAGER leur géométrie (instances). Lecture concurrente : sans risque. Écriture (maillage, modification) : copier d'abord ou dédoublonner par TShape.
+- Mode rapide : précision des arêtes cachées et des silhouettes liée au maillage (flèche 0,1 % de la taille de la pièce, entre 0,005 et 0,2 mm).
+- Devis : estimations simplifiées (brut parallélépipédique, débit d'ébauche moyen, longueur de coupe = contour de la plus grande face plane). Une platine avec congés sur les arêtes donne un contour légèrement intérieur. Pas encore de remises par quantité ni de gestion des clients (saisie libre).
+- Projection : maillages STL ignorés (pas d'arêtes exactes) ; ellipses et courbes gauches converties en polylignes (flèche 0,01 mm) ; pas encore de cotes automatiques ni de cartouche sur la mise en plan.
+- Vue éclatée : écartement radial depuis le centre de l'ensemble (pas encore d'éclaté par sous-ensemble ni le long d'un axe choisi).
+- Congé / chanfrein : uniquement entre deux lignes droites (pas ligne-arc ni arc-arc).
+- Édition directe : étirer coupe tout ce que traverse le plan (une fenêtre traversée s'allonge avec la pièce ; imposer le plan pour choisir) ; les autres pièces d'un assemblage ne suivent pas (pas encore de contraintes d'assemblage) ; trou borgne déplacé : fond plat ; rayon de pli de tôlerie et arrondis toriques (arêtes courbes) non pris en charge.
+- Import SVG : texte non vectorisé et images ignorés ; feuilles de style CSS (classes) non lues, seul l'attribut / style en ligne `display:none` masque un élément ; règle de remplissage « nonzero » traitée comme pair/impair (différence seulement pour des contours imbriqués de même sens) ; pas de courbes B-spline exactes (segments + arcs à la tolérance).
+- Esquisse : pas de contraintes géométriques persistantes (une modification déplace les entités raccordées, mais rien n'impose par exemple le parallélisme ensuite).
+- Modification de trou : lamages, fraisures et trous qui se croisent non gérés en réduction (message clair). Trou borgne réduit : fond plat.
+- Opérations booléennes et trous calculés sur le thread de l'interface (curseur d'attente) ; à déplacer en arrière-plan pour les grosses pièces.
+- Pas d'historique paramétrique : les pièces modifiées gardent leur géométrie, pas leurs opérations.
+- Case « masquée » peu visible dans le thème sombre (le nom grisé compense).
+- Sous Wayland, la vue 3D passe par XWayland (`QT_QPA_PLATFORM=xcb` forcé si non défini).
+- Chargement STL jugé lent par l'utilisateur au départ (lecture RWStl ajoutée, plus rapide d'après lui).
+
+## Modules à développer (ordre proposé)
+Feuille de route validée par l'utilisateur le 23/11/2026 (« allons-y ») :
+1. ~~Format natif `.vlcad`~~ — fait en alpha 0.12 (format 1 : pièces + une esquisse ; l'arbre paramétrique s'ajoutera au format 2).
+2. Contraintes et cotes pilotantes d'esquisse (solveur).
+3. Arbre de construction paramétrique (esquisse -> extrusion / enlèvement / révolution, modifiable après coup).
+4. Fonctions 3D : congés et chanfreins sur arêtes, coque, perçages, répétitions, symétrie.
+5. Mise en plan complète (cartouche ISO 7200, cotes, PDF) puis nomenclature (BOM).
+6. Assemblages avec contraintes entre pièces.
+- Édition directe des STEP : demandée par l'utilisateur le 23/11 (paroi, alésage, trou, longueur, courbe) — faite en alpha 0.13 (sauf rayon de pli de tôlerie).
+- Plus tard : import .blend (reporté par l'utilisateur).
+
+## Dernière compilation réussie
+- Linux : alpha 0.14 (Claude), 10 suites, tests 100 % en langue C et fr_FR. Fedora 44 (utilisateur) : compilation OK en 0.08, 2 suites en échec (virgule décimale) corrigées en 0.09.
+- Windows : alpha 0.06 — `ctest` 6/6 vert chez l'utilisateur (OCCT 8.0.1, Qt 6.11.3).
+
+## Dépôt et publication
+- Dépôt GitHub public `Luigi084/VLCAD` (branche `main`), versions publiées par étiquette `vX.Y.Z` = version CMake (`docs/PUBLIER.md`). Mises à jour in-app depuis `releases/latest`. Site : https://vlcad.crea-dictive.fr. Auteur : Luigi Laplace.
+
+## Distribution Linux
+- `package_linux.sh` → AppImage (linuxdeploy + plugin Qt, outils dans `tools/linux`, ignorés). Détails : `docs/APPIMAGE.md`.
+
+## Distribution Windows
+- `package_windows.bat` (enveloppe de `package_windows.ps1`) puis `installer/vlcad.iss` (Inno Setup ≥ 6.3). Détails : `docs/INSTALLATEUR.md`.
+- Installation dans Program Files (admin), dossier choisi à la 1re installation, 64 bits uniquement.
+- `AppId` de l'installateur FIXE : {8E4B7C2A-5D1F-4A9E-B3C6-2F7D9A1E4B58}. Ne jamais le changer (sinon plus de mise à jour en place).
+
+## Reprendre le développement
+1. Windows : copier le contenu du zip par-dessus le dossier existant (conserver `build\`), puis `build_windows.bat` (compile et lance les tests).
+2. Linux : `./build_linux.sh` (indique les paquets manquants).
+3. Commandes texte utiles pour tester sans souris : `ouvrir <chemin>`, `boite L l h`, `mesure`, `diametre <d>`, `eclater`, `devis`, `tarifs`, `plan2d`, `annuler`, `retablir`, `version`, `aide`.
+4. Mettre à jour ce fichier et `CHANGELOG.md` à chaque lot.

@@ -1,0 +1,158 @@
+#pragma once
+#include <QMainWindow>
+#include <QString>
+
+#include "core/CommandRegistry.h"
+#include "geom/Document.h"
+#include "geom/Entity2D.h"
+#include "geom/ShapeIO.h"
+#include "quote/Tariffs.h"
+
+#include <TopoDS_Face.hxx>
+
+class QAction;
+class QActionGroup;
+class QLabel;
+class QStackedWidget;
+class QToolBar;
+class QLineEdit;
+class QPlainTextEdit;
+class QCloseEvent;
+class QMenu;
+class QProgressBar;
+class QSlider;
+class QVariantAnimation;
+class QTreeWidget;
+
+namespace cao::ui {
+
+class OcctViewport;
+class SketchCanvas;
+
+class MainWindow : public QMainWindow {
+    Q_OBJECT
+public:
+    explicit MainWindow(QWidget* parent = nullptr);
+    // Fichiers passés au lancement (double-clic sur un .step, glisser sur l'icône) : ouverts comme avec Fichier > Ouvrir.
+    void openPaths(const QStringList& paths);
+
+protected:
+    void closeEvent(QCloseEvent* event) override;
+
+private:
+    void buildLayout();
+    void buildMenus();
+    void buildSketchToolbar();
+    void setSketching(bool on);
+    void toggleSketch3D();
+    void revolveSketch();
+    // Applique le solide issu d'une esquisse : nouvelle pièce (mode 0), ajout (1) ou coupe (2) sur la pièce cible.
+    bool applySketchSolid(const TopoDS_Shape& solid, int mode, const QString& opName);
+    void setExploded(bool on, bool animate = true);
+    void updateSketchOverlay();
+    void startSketch(geom::SketchPlane plane);
+    void startSketchOnFace(bool importOutline);
+    bool confirmReplaceSketch();
+    void resumeSketch();
+    void finishSketch();
+    void importDxfIntoSketch();
+    void importSvgIntoSketch();
+    void exportSketchDxf();
+    // Édition directe (pièces sans historique, STEP)
+    void stretchDialog();
+    void moveHoleDialog();
+    void blendRadiusDialog();
+    void showViewportMenu(const QPoint& globalPos);
+    void applyPartEdit(int part, const TopoDS_Shape& result, const QString& message);
+    // Projet natif .vlcad
+    void newProject();
+    void openProjectFile(const QString& path);
+    bool saveProject();
+    bool saveProjectAs();
+    bool writeProject(const QString& path);
+    bool maybeSave();                       // propose d'enregistrer ; faux si l'utilisateur annule
+    bool isModified() const;
+    void markSaved();
+    void updateTitle();
+    void addRecent(const QString& path);
+    void rebuildRecentMenu();
+    void registerCommands();
+    void applyTheme(bool dark);
+    void runCommand();
+    void log(const QString& text);
+
+    void openFiles();
+    void loadFile(const QString& path);
+    void onLoaded(const QString& fileName, const std::vector<geom::NamedShape>& parts, const geom::IoResult& result);
+    void addPart(const QString& name, const TopoDS_Shape& shape, bool undoable = true);
+    void syncFromDocument();               // arbre + vue 3D reconstruits depuis le document
+    void rebuildTree(int current);
+    int currentPart() const;
+    void undoAction();
+    void redoAction();
+    void onMeasureChanged();
+    void resizeHoleDialog(double presetDiameter = 0);
+    bool selectedFace(TopoDS_Face& face, int& part) const;
+    void explodePart();
+    void deletePart();
+    void projectTo2D(bool toSketch);
+    void beginBusy(const QString& text);   // barre d'activité de la barre d'état (tâches en arrière-plan)
+    void endBusy();
+    void openQuote();
+    void editTariffs();
+    void exportAs(bool stl);
+    void createBox();
+    void createCylinder();
+    void importDxfExtrude();
+    void exportFaceDxf();
+    void showProps(int index);
+    void showError(const QString& title, const QString& text);
+    bool askValues(const QString& title, const QStringList& labels, const QList<double>& defaults,
+                   QList<double>& out, bool allowNegative = false);
+
+    core::CommandRegistry m_commands;
+    geom::Document m_doc;
+    OcctViewport* m_viewport = nullptr;
+    SketchCanvas* m_canvas = nullptr;
+    QStackedWidget* m_stack = nullptr;
+    QToolBar* m_sketchBar = nullptr;
+    QLineEdit* m_valueEdit = nullptr;
+    QList<QAction*> m_sketchOnly;          // actions actives uniquement pendant une esquisse
+    QList<QAction*> m_modelOnly;           // actions actives uniquement hors esquisse (vue 3D)
+    QAction* m_resumeSketchAction = nullptr;
+    bool m_sketching = false;
+    bool m_hasSketch = false;
+    int m_sketchCounter = 0;
+    geom::Frame3 m_sketchFrame;            // repère 3D de l'esquisse en cours
+    int m_sketchTarget = -1;               // pièce visée par un ajout / une coupe (-1 : aucune)
+    bool m_sketchOnFace = false;
+    bool m_sketchPlaced = true;            // l'esquisse a une position 3D réelle (pas une mise en plan multivue)
+    QAction* m_mode3D = nullptr;
+    QAction* m_explodeAction = nullptr;
+    QSlider* m_explodeSlider = nullptr;
+    QVariantAnimation* m_explodeAnim = nullptr;
+    QAction* m_modeSketch = nullptr;
+    QString m_sketchLabel;
+    QTreeWidget* m_tree = nullptr;
+    bool m_treeSync = false;               // vrai pendant la reconstruction de l'arbre
+    QAction* m_pickPart = nullptr;
+    QAction* m_pickFace = nullptr;
+    QAction* m_pickMeasure = nullptr;
+    QTreeWidget* m_props = nullptr;
+    QLineEdit* m_input = nullptr;
+    QPlainTextEdit* m_log = nullptr;
+    QLabel* m_info = nullptr;
+    bool m_dark = true;
+    quote::Tariffs m_tariffs;
+    class Updater* m_updater = nullptr;
+    bool m_quitting = false;
+    QString m_projectPath;                 // projet .vlcad ouvert / enregistré (vide : pas encore enregistré)
+    unsigned long long m_savedDocRev = 0;
+    unsigned long long m_sketchRev = 0, m_savedSketchRev = 0;
+    QMenu* m_recentMenu = nullptr;
+    QString m_shownTitle;
+    QProgressBar* m_busy = nullptr;
+    int m_busyCount = 0;
+};
+
+} // namespace cao::ui

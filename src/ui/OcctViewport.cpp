@@ -1,0 +1,539 @@
+#include "OcctViewport.h"
+
+#include <cmath>
+#include <cstddef>
+
+#include <QMouseEvent>
+#include <QWheelEvent>
+
+#include <Aspect_DisplayConnection.hxx>
+#include <Aspect_GradientFillMethod.hxx>
+#include <BRepBndLib.hxx>
+#include <Bnd_Box.hxx>
+#include <Font_NameOfFont.hxx>
+#include <Graphic3d_AspectText3d.hxx>
+#include <Graphic3d_GraphicDriver.hxx>
+#include <Graphic3d_ZLayerId.hxx>
+#include <OpenGl_GraphicDriver.hxx>
+#include <Prs3d_ArrowAspect.hxx>
+#include <Prs3d_DimensionAspect.hxx>
+#include <Prs3d_Drawer.hxx>
+#include <Prs3d_LineAspect.hxx>
+#include <Prs3d_TextAspect.hxx>
+#include <PrsDim_AngleDimension.hxx>
+#include <PrsDim_DiameterDimension.hxx>
+#include <PrsDim_LengthDimension.hxx>
+#include <Quantity_Color.hxx>
+#include <SelectMgr_EntityOwner.hxx>
+#include <StdSelect_BRepOwner.hxx>
+#include <StdSelect_ViewerSelector3d.hxx>
+#include <Standard_Failure.hxx>
+#include <TopAbs_ShapeEnum.hxx>
+#include <TopoDS.hxx>
+#include <gp_Circ.hxx>
+#include <gp_Pln.hxx>
+#ifdef _WIN32
+#include <WNT_Window.hxx>
+#else
+#include <Xw_Window.hxx>
+#endif
+
+namespace cao::ui {
+
+OcctViewport::OcctViewport(QWidget* parent) : QWidget(parent) {
+    setAttribute(Qt::WA_PaintOnScreen);
+    setAttribute(Qt::WA_NoSystemBackground);
+    setAttribute(Qt::WA_OpaquePaintEvent);
+    setMouseTracking(true);
+    setFocusPolicy(Qt::StrongFocus);
+    setMinimumSize(200, 200);
+}
+
+bool OcctViewport::initViewer() {
+    if (m_ready) return true;
+    try {
+        Handle(Aspect_DisplayConnection) display = new Aspect_DisplayConnection();
+        Handle(OpenGl_GraphicDriver) driver = new OpenGl_GraphicDriver(display);
+        m_viewer = new V3d_Viewer(driver);
+        m_viewer->SetDefaultLights();
+        m_viewer->SetLightOn();
+
+        m_ctx = new AIS_InteractiveContext(m_viewer);
+        m_ctx->SetDisplayMode(AIS_Shaded, false);
+        m_ctx->DefaultDrawer()->SetFaceBoundaryDraw(true);
+        m_ctx->SetPixelTolerance(4);   // arêtes et sommets plus faciles à attraper
+
+        m_view = m_viewer->CreateView();
+#ifdef _WIN32
+        Handle(WNT_Window) window = new WNT_Window(reinterpret_cast<Aspect_Handle>(winId()));
+#else
+        // Linux : fenêtre X11 (sous Wayland, VLCAD force la plateforme Qt "xcb", voir main.cpp).
+        Handle(Xw_Window) window = new Xw_Window(display, static_cast<Aspect_Drawable>(winId()));
+#endif
+        m_view->SetWindow(window);
+        if (!window->IsMapped()) window->Map();
+        m_view->SetBgGradientColors(Quantity_Color(0.36, 0.42, 0.52, Quantity_TOC_RGB),
+                                    Quantity_Color(0.10, 0.10, 0.12, Quantity_TOC_RGB),
+                                    Aspect_GFM_VER);
+        m_view->SetProj(V3d_XposYnegZpos);
+        m_view->MustBeResized();
+        m_ready = true;
+        return true;
+    } catch (const Standard_Failure& e) {
+        emit errorOccurred(QStringLiteral("Impossible d'initialiser l'affichage 3D : %1")
+                               .arg(QString::fromUtf8(e.GetMessageString())));
+        return false;
+    }
+}
+
+QPoint OcctViewport::toPixels(const QPointF& p) const {
+    const qreal r = devicePixelRatioF();
+    return QPoint(qRound(p.x() * r), qRound(p.y() * r));
+}
+
+int OcctViewport::indexOf(const Handle(AIS_InteractiveObject)& obj) const {
+    if (obj.IsNull()) return -1;
+    for (size_t i = 0; i < m_shapes.size(); ++i)
+        if (m_shapes[i].get() == obj.get()) return static_cast<int>(i);
+    return -1;
+}
+
+void OcctViewport::activateModes(const Handle(AIS_Shape)& ais) {
+    m_ctx->Deactivate(ais);
+    switch (m_mode) {
+    case PickMode::Part: m_ctx->Activate(ais, 0); break;
+    case PickMode::Face: m_ctx->Activate(ais, AIS_Shape::SelectionMode(TopAbs_FACE)); break;
+    case PickMode::Measure:
+        m_ctx->Activate(ais, AIS_Shape::SelectionMode(TopAbs_VERTEX));
+        m_ctx->Activate(ais, AIS_Shape::SelectionMode(TopAbs_EDGE));
+        m_ctx->Activate(ais, AIS_Shape::SelectionMode(TopAbs_FACE));
+        break;
+    }
+}
+
+void OcctViewport::displayShape(const Handle(AIS_Shape)& ais, bool visible) {
+    if (visible) {
+        // Afficher avec un mode de sélection (0) : avec -1, OpenCASCADE n'enregistre pas l'objet
+        // auprès du sélecteur et il ne peut plus jamais être cliqué, même après Activate().
+        m_ctx->Display(ais, AIS_Shaded, 0, false);
+        activateModes(ais);
+    } else {
+        m_ctx->Erase(ais, false);
+    }
+}
+
+int OcctViewport::addShape(const TopoDS_Shape& shape) {
+    if (!initViewer()) return -1;
+    Handle(AIS_Shape) ais = new AIS_Shape(shape);
+    m_shapes.push_back(ais);
+    m_visible.push_back(true);
+    displayShape(ais, true);
+    m_centersValid = false;
+    if (m_explode > 1e-9) applyExplode();
+    m_ctx->UpdateCurrentViewer();
+    return static_cast<int>(m_shapes.size()) - 1;
+}
+
+void OcctViewport::setParts(const std::vector<geom::Part>& parts) {
+    if (!initViewer()) return;
+    for (const auto& s : m_shapes) m_ctx->Remove(s, false);
+    m_shapes.clear();
+    m_visible.clear();
+    m_measureSel.clear();
+    m_pickedFace = TopoDS_Face();
+    m_pickedIndex = -1;
+    for (const auto& p : parts) {
+        Handle(AIS_Shape) ais = new AIS_Shape(p.shape);
+        m_shapes.push_back(ais);
+        m_visible.push_back(p.visible);
+        displayShape(ais, p.visible);
+    }
+    m_centersValid = false;
+    if (m_explode > 1e-9) applyExplode();
+    m_ctx->UpdateCurrentViewer();
+}
+
+void OcctViewport::setShapeVisible(int index, bool on) {
+    if (!m_ready || index < 0 || index >= static_cast<int>(m_shapes.size())) return;
+    m_visible[static_cast<size_t>(index)] = on;
+    displayShape(m_shapes[static_cast<size_t>(index)], on);
+    if (!on) {
+        // un élément masqué ne doit pas rester dans la sélection de mesure
+        const size_t before = m_measureSel.size();
+        std::erase_if(m_measureSel, [index](const Picked& p) { return p.part == index; });
+        if (m_measureSel.size() != before) emit measureSelectionChanged();
+    }
+    m_ctx->UpdateCurrentViewer();
+}
+
+void OcctViewport::clear() {
+    if (!m_ready) return;
+    m_ctx->RemoveAll(false);
+    m_shapes.clear();
+    m_visible.clear();
+    m_measureSel.clear();
+    m_centersValid = false;
+    m_dims.clear();
+    m_tempDim.Nullify();
+    m_overlay.Nullify();
+    m_ctx->UpdateCurrentViewer();
+}
+
+void OcctViewport::select(int index) {
+    if (!m_ready || m_mode == PickMode::Measure) return;
+    if (m_mode == PickMode::Face && !m_pickedFace.IsNull() && index == m_pickedIndex) return;   // on garde la face choisie
+    m_ctx->ClearSelected(false);
+    if (index >= 0 && index < static_cast<int>(m_shapes.size()) && m_visible[static_cast<size_t>(index)])
+        m_ctx->AddOrRemoveSelected(m_shapes[static_cast<size_t>(index)], false);
+    m_ctx->UpdateCurrentViewer();
+}
+
+void OcctViewport::setPickMode(PickMode mode) {
+    m_mode = mode;
+    m_pickedFace = TopoDS_Face();
+    m_pickedIndex = -1;
+    const bool hadMeasure = !m_measureSel.empty();
+    m_measureSel.clear();
+    if (!m_ready) return;
+    m_ctx->ClearSelected(false);
+    for (size_t i = 0; i < m_shapes.size(); ++i)
+        if (m_visible[i]) activateModes(m_shapes[i]);
+    if (m_tempDim && mode != PickMode::Measure) {
+        m_ctx->Remove(m_tempDim, false);
+        m_tempDim.Nullify();
+    }
+    m_ctx->UpdateCurrentViewer();
+    if (hadMeasure) emit measureSelectionChanged();
+}
+
+void OcctViewport::clearMeasureSelection() {
+    m_measureSel.clear();
+    if (m_ready) {
+        m_ctx->ClearSelected(false);
+        if (m_tempDim) {
+            m_ctx->Remove(m_tempDim, false);
+            m_tempDim.Nullify();
+        }
+        m_ctx->UpdateCurrentViewer();
+    }
+    emit measureSelectionChanged();
+}
+
+void OcctViewport::replaceShape(int index, const TopoDS_Shape& shape) {
+    if (!m_ready || index < 0 || index >= static_cast<int>(m_shapes.size())) return;
+    m_ctx->Remove(m_shapes[static_cast<size_t>(index)], false);
+    Handle(AIS_Shape) ais = new AIS_Shape(shape);
+    m_shapes[static_cast<size_t>(index)] = ais;
+    displayShape(ais, m_visible[static_cast<size_t>(index)]);
+    m_pickedFace = TopoDS_Face();
+    m_pickedIndex = -1;
+    std::erase_if(m_measureSel, [index](const Picked& p) { return p.part == index; });
+    m_centersValid = false;
+    if (m_explode > 1e-9) applyExplode();
+    m_ctx->UpdateCurrentViewer();
+}
+
+void OcctViewport::setStdView(StdView v) {
+    if (!m_ready) return;
+    switch (v) {
+    case StdView::Front: m_view->SetProj(V3d_Yneg); break;
+    case StdView::Top:   m_view->SetProj(V3d_Zpos); break;
+    case StdView::Right: m_view->SetProj(V3d_Xpos); break;
+    case StdView::Iso:   m_view->SetProj(V3d_XposYnegZpos); break;
+    }
+    fitAll();
+}
+
+void OcctViewport::fitAll() {
+    if (!m_ready) return;
+    m_view->FitAll(0.05, false);
+    m_view->ZFitAll();
+    m_view->Redraw();
+}
+
+// ---------- Vue éclatée ----------
+
+void OcctViewport::setExplodeFactor(double f) {
+    m_explode = std::max(0.0, f);
+    if (!m_ready) return;
+    applyExplode();
+    m_ctx->UpdateCurrentViewer();
+}
+
+void OcctViewport::applyExplode() {
+    if (!m_centersValid) {
+        m_centers.assign(m_shapes.size(), gp_Pnt());
+        Bnd_Box all;
+        for (size_t i = 0; i < m_shapes.size(); ++i) {
+            Bnd_Box b;
+            BRepBndLib::Add(m_shapes[i]->Shape(), b);
+            if (b.IsVoid()) continue;
+            double x0, y0, z0, x1, y1, z1;
+            b.Get(x0, y0, z0, x1, y1, z1);
+            m_centers[i] = gp_Pnt((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+            if (m_visible[i]) all.Add(b);
+        }
+        if (!all.IsVoid()) {
+            double x0, y0, z0, x1, y1, z1;
+            all.Get(x0, y0, z0, x1, y1, z1);
+            m_assemblyCenter = gp_Pnt((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+        }
+        m_centersValid = true;
+    }
+    for (size_t i = 0; i < m_shapes.size(); ++i) {
+        if (m_explode <= 1e-9) {
+            if (m_shapes[i]->HasTransformation()) m_ctx->ResetLocation(m_shapes[i]);
+            continue;
+        }
+        gp_Trsf t;
+        t.SetTranslation(gp_Vec(m_assemblyCenter, m_centers[i]) * m_explode);
+        m_ctx->SetLocation(m_shapes[i], TopLoc_Location(t));
+    }
+    if (m_tempDim && m_explode > 1e-9) {   // une cote provisoire ne correspond plus aux pièces déplacées
+        m_ctx->Remove(m_tempDim, false);
+        m_tempDim.Nullify();
+    }
+}
+
+// ---------- Esquisse dans la vue 3D ----------
+
+void OcctViewport::setSketchOverlay(const TopoDS_Shape& edges) {
+    if (!m_ready && edges.IsNull()) return;   // rien à effacer, et la vue n'est pas encore affichée
+    if (!initViewer()) return;
+    if (m_overlay) {
+        m_ctx->Remove(m_overlay, false);
+        m_overlay.Nullify();
+    }
+    if (!edges.IsNull()) {
+        m_overlay = new AIS_Shape(edges);
+        m_overlay->SetColor(Quantity_Color(0.0078, 0.51, 0.92, Quantity_TOC_RGB));   // bleu VLCAD
+        m_overlay->SetWidth(2.0);
+        m_ctx->Display(m_overlay, AIS_WireFrame, -1, false);
+        m_ctx->Deactivate(m_overlay);
+        m_ctx->SetZLayer(m_overlay, Graphic3d_ZLayerId_Topmost);   // visible même sur une face de la pièce
+    }
+    m_ctx->UpdateCurrentViewer();
+}
+
+// ---------- Cotes ----------
+
+double OcctViewport::modelSize() const {
+    Bnd_Box box;
+    for (size_t i = 0; i < m_shapes.size(); ++i)
+        if (m_visible[i]) BRepBndLib::Add(m_shapes[i]->Shape(), box);
+    if (box.IsVoid()) return 100.0;
+    return std::max(1.0, std::sqrt(box.SquareExtent()));
+}
+
+Handle(PrsDim_Dimension) OcctViewport::makeDimension(const geom::MeasureAnnotation& a) const {
+    using T = geom::MeasureAnnotation::Type;
+    const double size = modelSize();
+    Handle(PrsDim_Dimension) dim;
+    try {
+        if (a.type == T::Length) {
+            if (a.p1.Distance(a.p2) < 1e-6) return dim;
+            // plan de cote contenant les deux points, orienté le plus possible face à la caméra
+            const gp_Vec d(a.p1, a.p2);
+            Standard_Real vx, vy, vz;
+            m_view->Proj(vx, vy, vz);
+            gp_Vec n(vx, vy, vz);
+            n -= d.Normalized() * n.Dot(d.Normalized());
+            if (n.Magnitude() < 1e-6) {
+                n = d.Crossed(gp_Vec(0, 0, 1));
+                if (n.Magnitude() < 1e-6) n = d.Crossed(gp_Vec(1, 0, 0));
+            }
+            auto* len = new PrsDim_LengthDimension(a.p1, a.p2, gp_Pln(a.p1, gp_Dir(n)));
+            len->SetFlyout(size * 0.04);
+            dim = len;
+        } else if (a.type == T::Diameter) {
+            const gp_Vec radial(a.center, a.p1);
+            const double r = radial.Magnitude();
+            if (r < 1e-6) return dim;
+            gp_Vec x = radial - gp_Vec(a.normal) * radial.Dot(gp_Vec(a.normal));
+            if (x.Magnitude() < 1e-9) return dim;
+            const gp_Circ circ(gp_Ax2(a.center, a.normal, gp_Dir(x)), r);
+            auto* dia = new PrsDim_DiameterDimension(circ);
+            dia->SetSpecialSymbol(QChar(0x00D8).unicode());
+            dia->SetDisplaySpecialSymbol(PrsDim_DisplaySpecialSymbol_Before);
+            dim = dia;
+        } else if (a.type == T::Angle) {
+            auto* ang = new PrsDim_AngleDimension(a.p1, a.center, a.p2);
+            ang->SetFlyout(std::min(a.center.Distance(a.p1), a.center.Distance(a.p2)) * 0.6);
+            dim = ang;
+        }
+    } catch (const Standard_Failure&) {
+        return Handle(PrsDim_Dimension)();
+    }
+    if (dim.IsNull() || !dim->IsValid()) return Handle(PrsDim_Dimension)();
+
+    Handle(Prs3d_DimensionAspect) asp = new Prs3d_DimensionAspect();
+    const Quantity_Color yellow(1.0, 0.82, 0.15, Quantity_TOC_RGB);
+    asp->MakeText3d(false);              // texte à l'écran, toujours lisible
+    asp->MakeTextShaded(false);
+    asp->MakeArrows3d(false);
+    asp->TextAspect()->SetHeight(17.0);
+    asp->TextAspect()->Aspect()->SetFont(Font_NOF_SANS_SERIF);   // Arial (Windows), DejaVu / Noto (Linux)
+    asp->SetCommonColor(yellow);
+    asp->ArrowAspect()->SetLength(size * 0.015);
+    asp->SetValueStringFormat(a.type == T::Angle ? "%.2f" : "%.3f");
+    dim->SetDimensionAspect(asp);
+    return dim;
+}
+
+void OcctViewport::showAnnotation(const geom::MeasureAnnotation& a) {
+    if (!m_ready) return;
+    if (m_tempDim) {
+        m_ctx->Remove(m_tempDim, false);
+        m_tempDim.Nullify();
+    }
+    m_tempDim = makeDimension(a);
+    if (m_tempDim) {
+        m_ctx->Display(m_tempDim, false);
+        m_ctx->SetZLayer(m_tempDim, Graphic3d_ZLayerId_Topmost);   // jamais cachée par la pièce
+        m_ctx->Deactivate(m_tempDim);   // une cote ne se sélectionne pas
+    }
+    m_ctx->UpdateCurrentViewer();
+}
+
+bool OcctViewport::keepAnnotation() {
+    if (!m_tempDim) return false;
+    m_dims.push_back(m_tempDim);
+    m_tempDim.Nullify();
+    return true;
+}
+
+void OcctViewport::clearAnnotations() {
+    if (!m_ready) return;
+    for (const auto& d : m_dims) m_ctx->Remove(d, false);
+    m_dims.clear();
+    if (m_tempDim) m_ctx->Remove(m_tempDim, false);
+    m_tempDim.Nullify();
+    m_ctx->UpdateCurrentViewer();
+}
+
+// ---------- Événements ----------
+
+void OcctViewport::showEvent(QShowEvent* e) {
+    QWidget::showEvent(e);
+    initViewer();
+}
+
+void OcctViewport::paintEvent(QPaintEvent*) {
+    if (m_ready) m_view->Redraw();
+}
+
+void OcctViewport::resizeEvent(QResizeEvent*) {
+    if (m_ready) m_view->MustBeResized();
+}
+
+void OcctViewport::mousePressEvent(QMouseEvent* e) {
+    if (!m_ready) return;
+    m_last = m_press = toPixels(e->position());
+    m_dragged = false;
+    if (e->button() == Qt::MiddleButton && !(e->modifiers() & Qt::ShiftModifier))
+        m_view->StartRotation(m_last.x(), m_last.y());
+}
+
+void OcctViewport::mouseMoveEvent(QMouseEvent* e) {
+    if (!m_ready) return;
+    const QPoint p = toPixels(e->position());
+    if (e->buttons() & Qt::MiddleButton) {
+        if (e->modifiers() & Qt::ShiftModifier)
+            m_view->Pan(p.x() - m_last.x(), m_last.y() - p.y());
+        else
+            m_view->Rotation(p.x(), p.y());
+        m_dragged = true;
+        m_view->Redraw();
+    } else if (e->buttons() == Qt::NoButton) {
+        m_ctx->MoveTo(p.x(), p.y(), m_view, true);   // survol
+    } else if ((p - m_press).manhattanLength() > 4) {
+        m_dragged = true;
+    }
+    m_last = p;
+}
+
+void OcctViewport::handleMeasureClick() {
+    if (!m_ctx->HasDetected()) {
+        clearMeasureSelection();
+        return;
+    }
+    const Handle(SelectMgr_EntityOwner) owner = m_ctx->DetectedOwner();
+    const Handle(StdSelect_BRepOwner) brep = Handle(StdSelect_BRepOwner)::DownCast(owner);
+    if (brep.IsNull() || !brep->HasShape()) return;
+    Picked pk;
+    pk.shape = brep->Shape();
+    pk.part = indexOf(m_ctx->DetectedInteractive());
+    pk.point = m_ctx->MainSelector()->NbPicked() > 0 ? m_ctx->MainSelector()->PickedPoint(1) : gp_Pnt();
+
+    // Re-cliquer un élément déjà choisi le retire ; un 3e élément recommence une nouvelle mesure.
+    for (size_t i = 0; i < m_measureSel.size(); ++i) {
+        if (m_measureSel[i].shape.IsSame(pk.shape)) {
+            m_ctx->AddOrRemoveSelected(owner, false);
+            m_measureSel.erase(m_measureSel.begin() + static_cast<std::ptrdiff_t>(i));
+            m_ctx->UpdateCurrentViewer();
+            emit measureSelectionChanged();
+            return;
+        }
+    }
+    if (m_measureSel.size() >= 2) {
+        m_ctx->ClearSelected(false);
+        m_measureSel.clear();
+    }
+    m_ctx->AddOrRemoveSelected(owner, false);
+    m_measureSel.push_back(pk);
+    m_ctx->UpdateCurrentViewer();
+    emit measureSelectionChanged();
+}
+
+void OcctViewport::mouseReleaseEvent(QMouseEvent* e) {
+    if (!m_ready || m_dragged) return;
+    if (e->button() == Qt::RightButton) {
+        // Clic droit : en sélection de faces, la face sous le curseur devient la face choisie, puis menu contextuel.
+        if (m_mode == PickMode::Face) {
+            const QPoint p = toPixels(e->position());
+            m_ctx->MoveTo(p.x(), p.y(), m_view, false);
+            pickDetected();
+        }
+        emit contextMenuRequested(e->globalPosition().toPoint());
+        return;
+    }
+    if (e->button() != Qt::LeftButton) return;
+    const QPoint p = toPixels(e->position());
+    m_ctx->MoveTo(p.x(), p.y(), m_view, false);
+    if (m_mode == PickMode::Measure) {
+        handleMeasureClick();
+        return;
+    }
+    pickDetected();
+}
+
+void OcctViewport::pickDetected() {
+    if (m_ctx->HasDetected())
+        m_ctx->SelectDetected();
+    else
+        m_ctx->ClearSelected(false);
+    m_ctx->UpdateCurrentViewer();
+    int picked = -1;
+    m_pickedFace = TopoDS_Face();
+    m_ctx->InitSelected();
+    if (m_ctx->MoreSelected()) {
+        picked = indexOf(m_ctx->SelectedInteractive());
+        if (m_mode == PickMode::Face) {
+            const TopoDS_Shape sub = m_ctx->SelectedShape();
+            if (!sub.IsNull() && sub.ShapeType() == TopAbs_FACE) m_pickedFace = TopoDS::Face(sub);
+        }
+    }
+    m_pickedIndex = picked;
+    emit shapePicked(picked);
+}
+
+void OcctViewport::wheelEvent(QWheelEvent* e) {
+    if (!m_ready) return;
+    const QPoint p = toPixels(e->position());
+    const int delta = e->angleDelta().y() / 2;
+    m_view->StartZoomAtPoint(p.x(), p.y());
+    m_view->ZoomAtPoint(p.x(), p.y(), p.x() + delta, p.y());
+    m_view->Redraw();
+}
+
+} // namespace cao::ui

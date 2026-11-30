@@ -1,0 +1,205 @@
+# Historique des versions de VLCAD
+
+## alpha 0.14 — 30 novembre 2026
+
+### Mises à jour automatiques
+- Au démarrage (au plus une fois par jour), VLCAD vérifie s'il existe une nouvelle version publiée et propose « Installer », « Plus tard » ou « Ignorer cette version ».
+- Windows : l'installateur est téléchargé puis lancé (autorisation Windows), VLCAD se ferme et l'installateur le relance.
+- Linux : la nouvelle AppImage est téléchargée à côté de l'ancienne, rendue exécutable, l'ancienne est supprimée et la nouvelle démarre.
+- Téléchargement vérifié (taille) : en cas de coupure, rien n'est modifié. Question « Enregistrer ? » avant de fermer si le projet a des modifications.
+- Menu **Aide** : Rechercher des mises à jour, vérification au démarrage (désactivable), site de VLCAD, À propos.
+
+### Publication sur GitHub
+- Dépôt public `Luigi084/VLCAD` : compilation et tests automatiques (GitHub Actions) ; une étiquette `v0.0.14` produit et publie l'installateur Windows, l'AppImage Linux et le zip portable (voir `docs/PUBLIER.md`).
+- AppImage compilée sur Ubuntu 24.04 : compatible avec beaucoup plus de distributions qu'une AppImage faite sur Fedora 44.
+- README avec captures, fonctions disponibles et prévues ; licence (© Luigi Laplace, tous droits réservés) et liste des bibliothèques tierces, copiées dans l'installateur et l'AppImage.
+
+## alpha 0.13 — 23 novembre 2026
+
+### Édition directe des pièces importées (STEP sans historique)
+Sélection de faces, puis **clic droit sur une face** : le menu propose ce qui s'applique (aussi dans Outils > Édition directe).
+- **Changer une longueur** (face plane, Ctrl+Maj+L) : la pièce est coupée par un plan parallèle à la face, le côté de la face avance ou recule, l'écart est comblé (ou une tranche uniforme est retirée). Trous et découpes du côté déplacé suivent sans être déformés. Plan de coupe automatique (section la plus simple, loin des trous) ou imposé.
+- **Déplacer un trou** (Ctrl+Maj+M) : nouvelle position du centre ; le trou d'origine est rebouché, le même trou (diamètre, profondeur, débouchant / borgne) est recoupé à la nouvelle place.
+- **Rayon d'un arrondi** (Ctrl+Maj+R) : congés et angles arrondis cylindriques (ex. coins des fenêtres du châssis M200) ; l'arrondi est supprimé puis refait au nouveau rayon.
+- **Diamètre d'un trou / alésage** (Ctrl+D) : déjà présent, regroupé dans ce menu.
+- Toutes ces modifications s'annulent avec Ctrl+Z ; en cas de résultat invalide, la pièce n'est pas modifiée et un message explique pourquoi.
+
+## alpha 0.12 — 23 novembre 2026
+
+### Projet natif .vlcad (Fichier > Nouveau / Ouvrir / Enregistrer / Enregistrer sous / Fichiers récents)
+- Enregistre toutes les pièces (géométrie exacte, positions, noms, visibilité, matière) et l'esquisse en cours (entités, contour de référence, plan ou face d'appui, pièce visée).
+- Format : JSON lisible + géométrie OpenCASCADE binaire compressée. Les pièces répétées (instances d'un assemblage) ne sont stockées qu'une fois. Fichier compatible Linux / Windows (OCCT 7.6 à 8.x).
+- Rapide : l'assemblage Zortrax M200 (68 pièces) s'enregistre en 50 ms et se rouvre en moins de 0,1 s (contre plusieurs secondes pour le STEP), maillage d'affichage inclus.
+- Titre de la fenêtre « nom.vlcad* » quand il y a des modifications non enregistrées ; question « Enregistrer ? » avant de fermer, d'ouvrir un autre projet ou d'en créer un nouveau.
+- Enregistrement atomique : en cas d'erreur, l'ancien fichier reste intact.
+- Un fichier créé par une version plus récente de VLCAD est refusé avec un message clair (numéro de format).
+- Windows : double-clic sur un .vlcad ouvre VLCAD ; VLCAD proposé dans « Ouvrir avec » pour les STEP / STL.
+- Commandes `enregistrer` et `nouveau`.
+
+### Divers
+- Boutons des boîtes de dialogue en français (OK, Annuler, Enregistrer, Ne pas enregistrer…), même sans traductions Qt installées.
+- « Quitter » passe par la fermeture normale (question d'enregistrement).
+
+## alpha 0.11 — 23 novembre 2026
+
+### Import SVG dans l'esquisse (Esquisse > Importer un SVG)
+- Logos, découpes, pictogrammes : chemins (toutes commandes, arcs), rectangles arrondis, cercles, ellipses, lignes, polylignes, polygones, groupes, `use`/`defs`, SVG imbriqués, transformations, viewBox et unités (mm, cm, in, pt, px).
+- Choix de la largeur en mm (proportions conservées), centrage sur l'origine ou coin bas-gauche en (0,0), précision des courbes (0,01 mm par défaut).
+- Les courbes sont reconstruites en segments **et arcs** (polylignes à bulges) : contours fidèles à la tolérance près, extrusion propre avec peu de faces. Les cercles restent des cercles exacts.
+- Lettres évidées (A, D, O…) : les trous sont reconnus à l'extrusion.
+- Texte non vectorisé et images bitmap signalés (à convertir en tracés dans Inkscape / Illustrator).
+- Si aucune esquisse n'est ouverte, l'import en crée une sur le plan XY.
+
+## alpha 0.10 — 23 novembre 2026
+
+### AppImage Linux (voir `docs/APPIMAGE.md`)
+- `package_linux.sh` : compile, teste, puis fabrique `dist/VLCAD-<version>-x86_64.AppImage`, un seul fichier à donner aux testeurs (Qt, OpenCASCADE et dépendances inclus). L'AppImage est auto-testée avant d'être livrée.
+- Correctif du script (même version) : échec sous Fedora 44, le `strip` fourni avec linuxdeploy ne reconnaît pas les bibliothèques récentes (`.relr.dyn`). Le script désactive maintenant cette étape (`NO_STRIP=1`).
+- Correctif du script : l'auto-test de l'AppImage échouait sous Fedora 44 (code 127, bibliothèque non chargée). Le module Qt de linuxdeploy embarque un patchelf de 2022 ; le script fournit maintenant celui, plus récent (0.19.1), de linuxdeploy. En cas d'échec, le script affiche la sortie de l'auto-test et les bibliothèques introuvables.
+
+### Ouverture de fichiers au lancement
+- `vlcad fichier.step` (ou double-clic sur un fichier associé à VLCAD, ou glisser sur l'icône) ouvre le fichier après l'écran d'accueil. Windows et Linux.
+
+## alpha 0.09 — 23 novembre 2026
+
+### Correction
+- **Linux en français : virgule décimale dans les cotes** (« Ø 10,000 mm » au lieu de « Ø 10.000 mm »), qui faisait échouer 2 suites de tests sous Fedora. Sous Linux, Qt applique la langue du système aux fonctions C de conversion des nombres. Les cotes, mesures et messages utilisent maintenant une conversion indépendante de la langue (`geom/NumFormat.h`), et VLCAD remet la conversion C en mode « point » au démarrage (protège aussi OpenCASCADE). Les fichiers DXF étaient déjà écrits et relus indépendamment de la langue.
+- Nouveau test `numbersIgnoreSystemLocale` : il passe le système en français (ou allemand) et vérifie le point décimal ; il échouait bien sur l'ancienne version.
+
+## alpha 0.08 — 23 novembre 2026
+
+### Écran d'accueil
+- Logo VLCAD affiché au démarrage, sans bordure, pendant 2 secondes, avec la version en cours écrite en bas (reprise automatiquement du numéro de version : rien à modifier à chaque mise à jour). `vlcad --no-splash` le désactive.
+
+### Installateur Windows
+- Installation dans **Program Files** (`C:\Program Files\VLCAD`) au lieu du profil utilisateur ; Windows demande l'autorisation (« Oui »).
+- **Choix du dossier** à la première installation (pour changer de disque) ; les mises à jour reprennent ce dossier sans rien demander. Un dossier déjà occupé ou la racine d'un disque reçoit un sous-dossier `VLCAD`, et la mise à jour ne supprime plus que les fichiers du programme.
+- Une ancienne installation dans le profil (alpha 0.06 / 0.07) est désinstallée automatiquement.
+- 64 bits confirmé : compilation x64 imposée dans le code, l'auto-test affiche « Architecture : 64 bits ».
+
+## alpha 0.07 — 23 novembre 2026
+
+### Installateur Windows
+- Les logos JPEG des devis fonctionnent dans la version installée : le script copie maintenant les DLL dont dépendent les plugins Qt (ici `jpeg62.dll` pour `qjpeg.dll`), en vérifiant toutes les dépendances avec `dumpbin`.
+- Sortie de windeployqt rangée dans `dist\windeployqt.log` (elle s'affichait en morceaux mélangés).
+
+### Compilation
+- Plus d'avertissements jaunes « deprecated since OCCT 8.0.0 » : VLCAD n'utilise plus les en-têtes de collections déclarés obsolètes par OpenCASCADE 8 (types équivalents dans `geom/OcctAliases.h`). Toujours compatible OCCT 7.6 sous Linux.
+
+## alpha 0.06 — 23 novembre 2026
+
+### Installateur Windows (voir `docs/INSTALLATEUR.md`)
+- `package_windows.bat` : après `build_windows.bat`, fabrique `dist\VLCAD-Setup-<version>.exe` (Inno Setup) et une archive portable. Le script rassemble Qt, OpenCASCADE, les plugins Qt et le runtime Visual C++, puis lance un auto-test de VLCAD depuis ce dossier seul avant de produire l'installateur.
+- Installateur sans question ni droits administrateur ; une nouvelle version met à jour l'ancienne au même endroit (VLCAD fermé s'il est ouvert, anciens fichiers retirés, tarifs et devis conservés), puis VLCAD se lance.
+- `vlcad.exe --selftest [rapport.txt]` : vérifie une installation (plugin d'affichage, calcul OpenCASCADE, écriture / lecture STEP, formats d'image) et renvoie 0 si tout va bien.
+
+## alpha 0.05 — 23 novembre 2026
+
+### Esquisse
+- **Congé (F)** : arrondi entre deux lignes. Choisir le rayon en le tapant dans la zone de saisie + Entrée, puis cliquer les coins (un cercle bleu montre le coin visé). Les lignes sont raccourcies jusqu'aux points de tangence.
+- **Modifier un congé** : double-clic dessus (outil Sélection) → nouveau rayon, la tangence est conservée (les lignes s'allongent ou raccourcissent), ou « Supprimer le congé » pour rétablir le coin vif. Rayon trop grand : refusé avec le maximum possible.
+- **Chanfrein (H)** : même principe, avec une distance.
+- **Révolution** : sélectionner la ligne qui sert d'axe, puis « Révolution… » (angle de 0 à 360°, nouvelle pièce / ajout / enlèvement). Un profil qui traverse l'axe est refusé.
+- Boutons **Extruder…** et **Révolution…** dans la barre d'esquisse (l'extrusion existait déjà avec Ctrl+Entrée).
+- La barre d'esquisse a sa propre ligne : tous les outils et la zone de saisie restent visibles. « Éclater les polylignes » passe dans le menu Esquisse.
+
+### Vue 3D
+- **Vue éclatée** (bouton dans la barre du haut, ou F4) : les pièces s'écartent du centre de l'ensemble proportionnellement à leur position, ce qui garde les alignements (des pièces sur un même axe restent alignées). Animation à l'ouverture et à la fermeture ; curseur d'écartement réglable en direct. Affichage seulement : le document n'est pas modifié. Les modes Mesure et Faces replient automatiquement la vue (ils travaillent sur les positions réelles).
+
+## alpha 0.04 — 22 novembre 2026
+
+### Correction importante
+- **Fermeture de VLCAD à l'ouverture d'un STEP** (alpha 0.03) : les pièces placées plusieurs fois dans un assemblage (paliers, poulies, moteurs…) partagent la même géométrie, et le maillage d'affichage parallèle les traitait dans deux threads à la fois, ce qui corrompait la mémoire. Chaque géométrie n'est maintenant maillée qu'une fois, et jamais par deux threads en même temps. Reproduit puis vérifié sur le STEP « Zortrax M200 - Assembly » (68 pièces).
+
+### Projection 2D
+- **Mode rapide** (par défaut) : calcul des arêtes cachées sur le maillage, puis reconstruction exacte des droites, arcs et cercles (les points du maillage sont sur les vraies arêtes) ; le reste devient des polylignes. Sur le Zortrax M200 : 6 vues en 4 s au lieu de plus de 10 minutes (une poulie de 151 faces cylindriques prenait à elle seule jusqu'à 3 minutes en calcul exact). Résultat comparé au mode exact : mêmes longueurs visibles et cachées à 1 % près sur les tests, dessin identique sur le Zortrax.
+- Mode **exact** toujours disponible (choix « Précision » dans la fenêtre de projection).
+- Nouvelle disposition **6 vues** (tous les côtés, méthode européenne).
+
+### Passer de l'esquisse à la 3D et inversement
+- Barre **3D / Esquisse** en haut de la fenêtre et touche **F3** : on passe de l'une à l'autre sans perdre l'esquisse.
+- En 3D, l'esquisse en cours reste affichée **en bleu à sa place réelle** (plan, face ou plan de projection).
+- Une esquisse issue d'une projection en une vue est posée sur la face avant des pièces (côté observateur), et non plus au milieu.
+
+## alpha 0.03 — 22 novembre 2026
+
+### Projection 2D : progression et calcul multicœur
+- **Fenêtre de progression** pendant la projection : pièces traitées / total, pourcentage, temps écoulé, bouton **Annuler**. Avant, un calcul long ne montrait rien et donnait l'impression que la commande ne faisait rien.
+- **Calcul réparti sur tous les cœurs** : le moteur d'arêtes cachées d'OpenCASCADE ne travaille que sur un cœur. VLCAD découpe désormais le travail :
+  - les groupes de pièces qui ne se recouvrent pas à l'écran sont calculés séparément, en parallèle ;
+  - dans un gros groupe, chaque pièce n'est masquée que par ses voisines, et les pièces sont réparties entre les cœurs quand il y en a assez pour que ce soit plus rapide (choix automatique).
+  - Résultat identique au calcul global (vérifié par les tests, longueurs visibles et cachées comparées vue par vue).
+  - Mesuré sur 120 pièces : 1,34 s avant, 0,98 s sur 1 cœur, 0,72 s sur 2 cœurs ; le gain grandit avec le nombre de cœurs.
+- Les erreurs pendant le calcul sont toujours rapportées (plus de calcul qui s'arrête sans message).
+
+### Autres traitements parallèles
+- Ouverture : le maillage d'affichage de chaque pièce est calculé en arrière-plan, une pièce par cœur, au lieu de l'être pièce par pièce sur l'interface.
+- Devis : volumes, surfaces et contours des pièces calculés en parallèle.
+- Barre d'activité dans la barre d'état pendant les chargements, exports et projections.
+
+## alpha 0.02 — 22 novembre 2026
+
+### Nouveautés
+- **Devis** (menu Devis, Ctrl+Maj+D) : une ligne par pièce visible, matière, procédé, quantité, finitions / traitements (€ par pièce), main-d'œuvre (minutes par pièce). Recalcul immédiat de la masse, du prix unitaire et du total HT, puis TVA et TTC.
+  - Usinage CNC : brut avec surépaisseur, temps d'ébauche selon la matière, finition selon la surface, frais de série répartis.
+  - Impression 3D : volume imprimé, masse de filament, temps machine, post-traitement.
+  - Découpe laser / plasma : détection des pièces de tôle, longueur de coupe (contour + trous), amorçages, format de tôle avec marge et chute.
+  - Fabrication / assemblage : matière au poids et temps de main-d'œuvre saisi.
+  - Détail de chaque ligne (matière, machine, série, main-d'œuvre, revient, marge) et remarques (combinaison impossible, épaisseur trop forte…).
+  - **Export PDF** (logo, coordonnées, client, numéro DEV-AAAA-NNNN automatique, validité, conditions, bon pour accord) et **export CSV** (Excel).
+  - Historique : chaque devis exporté est enregistré (Devis > Dossier des devis enregistrés).
+  - La matière choisie reste affectée à la pièce : sa masse s'affiche dans les propriétés.
+- **Tarifs et matériaux** (Devis > Tarifs et matériaux, ou bouton « Tarifs… » du devis) : 19 matières de base (aciers, inox, aluminiums, laiton, cuivre, plastiques techniques, filaments 3D), taux des procédés, marge, TVA, numérotation, entreprise, logo, conditions. Tout est modifiable, enregistré sur le poste, avec retour aux valeurs de base. Les valeurs fournies sont des ordres de grandeur à remplacer par vos prix.
+- **Projection 3D → 2D / DXF** (Fichier > Exporter les pièces en plan 2D, ou Esquisse > Esquisse depuis les pièces 3D) : une ou plusieurs pièces, vue de dessus, face, gauche, droite, dessous ou arrière ; toutes les pièces dans une vue, une vue par pièce côte à côte (un calque par pièce), ou mise en plan 3 vues (méthode européenne). Arêtes cachées en pointillés (calque CACHE, type de ligne DASHED dans le DXF), arêtes de raccordement en option. Les trous restent des cercles exacts. Le résultat s'ouvre dans l'esquisse (modifiable) ou part directement en DXF.
+- **Modifier l'esquisse après coup** : double-clic (ou E) sur une entité.
+  - Ligne : longueur, angle, point fixe (départ ou arrivée), position.
+  - Cercle : centre, diamètre.
+  - Arc : rayon en gardant les extrémités (le bombé s'adapte), ou centre / rayon / angles.
+  - Deux lignes raccordées (Ctrl+clic) : angle entre elles.
+  - Les entités raccordées suivent (lignes et arcs), le contour reste fermé. Annulation avec Ctrl+Z.
+  - Polylignes : « Éclater les polylignes » les transforme en lignes et arcs modifiables.
+- **Case « Cotes »** dans la barre d'esquisse : affiche toutes les longueurs, Ø, rayons et angles. Sans la case, les cotes de la sélection s'affichent seules.
+- Sélection multiple dans l'esquisse (Ctrl / Maj + clic), suppression groupée.
+- Commandes texte : `devis`, `tarifs`, `plan2d`.
+
+### Corrections
+- Cases à cocher et boutons radio presque invisibles dans le thème sombre (arbre, boîtes de dialogue).
+- Esquisse sur une face ou issue d'une projection : cadrage correct à l'ouverture.
+- Les arêtes cachées d'une projection ne sont jamais prises dans un profil d'extrusion.
+
+## alpha 0.01 — 22 novembre 2026
+
+### Nouveautés
+- **STEP éclaté en pièces** à l'ouverture : une entrée par pièce de l'assemblage, noms du fichier conservés (accents, « Ø »), positions appliquées, pièces identiques numérotées « (1) », « (2) », et une entrée par corps si une pièce contient plusieurs solides.
+- **Export STEP nommé** : chaque pièce de l'arbre devient une pièce nommée du fichier. L'export STL n'inclut que les pièces visibles.
+- **Outil de mesure** (touche M, ou Sélection > Mesure) : clic sur un sommet, une arête ou une face, puis éventuellement un second élément.
+  - Arête : longueur, Ø / rayon et angle d'un arc, rayon de courbure local d'une courbe.
+  - Face : aire, Ø d'un cylindre ou d'une sphère, angle au sommet d'un cône, rayon de congé (tore), courbures mini / maxi au point cliqué pour une surface gauche.
+  - Trou : type (débouchant / borgne) et profondeur.
+  - Deux éléments : distance minimale et ΔX / ΔY / ΔZ, angle entre arêtes, entre faces ou arête / face, écart entre plans parallèles, entraxe entre cercles ou cylindres.
+- **Cotes en 3D** : la mesure affiche une cote (longueur, Ø, angle) au-dessus de la pièce. Ctrl+K la conserve, Outils > Effacer les cotes les retire.
+- **Modifier le diamètre d'un trou** (Ctrl+D ou commande `diametre <d>`) : agrandir ou réduire, trou débouchant ou borgne (profondeur conservée), trou découpé en plusieurs faces, pièce à plusieurs solides. Fonctionne sur n'importe quel STEP, sans historique.
+- **Éclater une pièce** en corps séparés (Outils).
+- **Annuler / rétablir** (Ctrl+Z / Ctrl+Y) pour les modifications 3D : ouverture, création, ajout / coupe depuis une esquisse, trou, éclatement, suppression, renommage.
+- **Arbre des pièces** : case à cocher pour masquer / afficher (nom grisé si masquée), F2 pour renommer, Suppr pour supprimer.
+- **Convertir les entités** dans l'esquisse : en outil Sélection, un clic sur un trait de référence en pointillés le recopie dans l'esquisse.
+- Numéro de version affiché (titre, commande `version`, informations de l'exécutable Windows).
+- Nouvelles commandes texte : `ouvrir`, `boite`, `mesure`, `diametre`, `eclater`, `annuler`, `retablir`, `version`.
+- **Linux** : la vue 3D fonctionne sous X11 et XWayland ; nouveau script `build_linux.sh`.
+
+### Corrections
+- Les pièces affichées pouvaient ne plus être sélectionnables (mode de sélection -1).
+- Message de l'outil Ligne affiché au démarrage, hors esquisse.
+- Dimensions exactes dans les propriétés (la marge de tolérance donnait 120,067 au lieu de 120).
+- Remplacement d'un appel OpenCASCADE obsolète (`DetectedShape`).
+- Compilation : sources lues en UTF-8 par MSVC, bibliothèques « Draw » d'OpenCASCADE exclues.
+
+### Limites connues
+Voir `PROJECT_STATUS.md`.
+
+## Lots précédents (avant numérotation)
+- Lot 3a : esquisse sur une face, ajout / coupe dans une pièce.
+- Lot 2b : esquisse interactive (ligne, rectangle, cercle, arc, accrochages, saisie numérique).
+- Lot 2a : DXF (lecture / écriture), profil DXF extrudé, contour de face vers DXF.
+- Lot 1b : identité VLCAD (nom, thème, icône), lecture STL plus rapide.
+- Phase 1a : vue 3D, STEP / STL, boîte / cylindre, propriétés.

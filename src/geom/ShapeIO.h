@@ -1,0 +1,36 @@
+#pragma once
+#include <string>
+#include <vector>
+#include <TopoDS_Shape.hxx>
+#include "IoResult.h"
+
+namespace cao::geom {
+
+IoResult readStep(const std::string& path, TopoDS_Shape& out);
+IoResult writeStep(const std::string& path, const TopoDS_Shape& shape);
+IoResult readStl(const std::string& path, TopoDS_Shape& out);
+// Le maillage est calcule en parallele. linDeflection en mm, angDeflection en radians.
+IoResult writeStl(const std::string& path, const TopoDS_Shape& shape,
+                  double linDeflection = 0.05, double angDeflection = 0.3);
+// Choix du format selon l'extension (.step .stp .stl).
+IoResult readFile(const std::string& path, TopoDS_Shape& out);
+
+// Pièce nommée issue d'un fichier (assemblage éclaté).
+struct NamedShape {
+    std::string name;
+    TopoDS_Shape shape;
+};
+
+// Lit un STEP en le décomposant en pièces : une entrée par pièce de l'assemblage (noms STEP conservés,
+// positions appliquées), et une entrée par corps si une pièce contient plusieurs solides.
+IoResult readStepParts(const std::string& path, std::vector<NamedShape>& out);
+// Comme readFile, mais décompose les STEP (voir readStepParts). Un STL donne une seule entrée.
+IoResult readFileParts(const std::string& path, std::vector<NamedShape>& out);
+// Écrit un STEP contenant une pièce par entrée, avec son nom.
+IoResult writeStepParts(const std::string& path, const std::vector<NamedShape>& parts);
+
+// Décompose une forme en solides. Les éléments non solides (surfaces, filaires) restent groupés
+// dans une entrée supplémentaire. Renvoie une seule entrée si la forme ne contient qu'un solide.
+std::vector<NamedShape> splitSolids(const TopoDS_Shape& shape, const std::string& baseName);
+
+} // namespace cao::geom

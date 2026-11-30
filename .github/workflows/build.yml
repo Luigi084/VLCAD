@@ -1,0 +1,117 @@
+# Compilation, tests et publication de VLCAD.
+#  - À chaque push / pull request : compilation Linux + tests (rapide).
+#  - Étiquette « vX.Y.Z » (ex. v0.0.14 = alpha 0.14) : installateur Windows + AppImage Linux, puis publication
+#    d'une version GitHub (Release) : c'est là que VLCAD va chercher ses mises à jour.
+#  - Lancement manuel (onglet Actions > Run workflow) : installateur + AppImage en artefacts, sans publication.
+name: VLCAD
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  # vcpkg figé à un commit précis : mêmes versions de Qt et OpenCASCADE à chaque compilation.
+  VCPKG_COMMIT: ba33ef1a2fb3c6519e819cd767bb8fd1677f1323
+
+jobs:
+  linux:
+    name: Linux (tests + AppImage)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dépendances
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build g++ qt6-base-dev qmake6 \
+            libxkbcommon-dev libtbb-dev libfreeimage-dev libgl1-mesa-dev \
+            libocct-foundation-dev libocct-modeling-data-dev libocct-modeling-algorithms-dev \
+            libocct-data-exchange-dev libocct-ocaf-dev libocct-visualization-dev occt-misc \
+            file patchelf desktop-file-utils
+      - name: Compilation et tests
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') && github.event_name != 'workflow_dispatch' }}
+        run: ./build_linux.sh
+      - name: AppImage (compile, teste, assemble, auto-teste)
+        if: ${{ startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' }}
+        run: ./package_linux.sh
+      - uses: actions/upload-artifact@v4
+        if: ${{ startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' }}
+        with:
+          name: vlcad-linux
+          path: dist/*.AppImage
+          if-no-files-found: error
+
+  windows:
+    name: Windows (installateur)
+    if: ${{ startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' }}
+    runs-on: windows-2022
+    timeout-minutes: 300
+    env:
+      VCPKG_ROOT: ${{ github.workspace }}\vcpkg
+      VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}\vcpkg-cache
+    steps:
+      - uses: actions/checkout@v4
+      - name: vcpkg
+        shell: pwsh
+        run: |
+          git clone https://github.com/microsoft/vcpkg.git $env:VCPKG_ROOT
+          git -C $env:VCPKG_ROOT checkout $env:VCPKG_COMMIT
+          & "$env:VCPKG_ROOT\bootstrap-vcpkg.bat" -disableMetrics
+          New-Item -ItemType Directory -Force $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
+      # Qt et OpenCASCADE compilés une fois (plus d'une heure), puis réutilisés depuis ce cache.
+      - name: Cache des bibliothèques compilées par vcpkg
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}\vcpkg-cache
+          key: vcpkg-${{ env.VCPKG_COMMIT }}-${{ hashFiles('vcpkg.json') }}
+          restore-keys: vcpkg-${{ env.VCPKG_COMMIT }}-
+      - name: Inno Setup
+        shell: pwsh
+        run: choco install innosetup -y --no-progress
+      - name: Compilation et tests
+        shell: cmd
+        run: build_windows.bat
+      - name: Installateur (auto-test inclus)
+        shell: pwsh
+        run: .\package_windows.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vlcad-windows
+          path: |
+            dist/VLCAD-Setup-*.exe
+            dist/*-portable.zip
+          if-no-files-found: error
+
+  release:
+    name: Publication
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, windows]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artefacts
+          merge-multiple: true
+      - name: Vérifier que l'étiquette correspond à la version du code
+        run: |
+          code=$(sed -n 's/^project(VLCAD VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          tag="${GITHUB_REF_NAME#v}"
+          if [ "$code" != "$tag" ]; then
+            echo "::error::Étiquette $GITHUB_REF_NAME, mais CMakeLists.txt indique la version $code."
+            exit 1
+          fi
+      - name: Publier la version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          label=$(sed -n 's/^set(VLCAD_VERSION_LABEL "\(.*\)").*/\1/p' CMakeLists.txt)
+          # Notes : section correspondante du CHANGELOG (de « ## <label> » à la section suivante).
+          awk -v l="## $label" 'index($0,l)==1{f=1;next} /^## /{if(f)exit} f' CHANGELOG.md > notes.md
+          printf '\n---\nTéléchargements aussi sur https://vlcad.crea-dictive.fr\n' >> notes.md
+          gh release create "$GITHUB_REF_NAME" artefacts/* --title "VLCAD $label" --notes-file notes.md --latest

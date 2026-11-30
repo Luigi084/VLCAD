@@ -1,0 +1,124 @@
+#pragma once
+#include <optional>
+#include <vector>
+#include <QWidget>
+
+#include <AIS_InteractiveContext.hxx>
+#include <AIS_Shape.hxx>
+#include <PrsDim_Dimension.hxx>
+#include <TopoDS_Face.hxx>
+#include <TopoDS_Shape.hxx>
+#include <V3d_View.hxx>
+#include <V3d_Viewer.hxx>
+#include <gp_Pnt.hxx>
+
+#include "geom/Document.h"
+#include "geom/Measure.h"
+
+namespace cao::ui {
+
+// Vue 3D OpenCASCADE intégrée dans un widget Qt (Windows : WNT_Window, Linux : X11 / XWayland).
+// Navigation par défaut (style SolidWorks) : molette = zoom, bouton milieu = rotation,
+// Maj + bouton milieu = panoramique, clic gauche = sélection.
+class OcctViewport : public QWidget {
+    Q_OBJECT
+public:
+    enum class StdView { Front, Top, Right, Iso };
+    // Ce que sélectionne un clic gauche.
+    enum class PickMode {
+        Part,      // pièce entière
+        Face,      // une face (esquisse sur face, contour DXF, trou)
+        Measure    // sommets, arêtes et faces, jusqu'à deux éléments (mesure)
+    };
+
+    // Élément choisi en mode mesure.
+    struct Picked {
+        TopoDS_Shape shape;   // sommet, arête ou face
+        int part = -1;        // index de la pièce
+        gp_Pnt point;         // point cliqué
+    };
+
+    explicit OcctViewport(QWidget* parent = nullptr);
+
+    int addShape(const TopoDS_Shape& shape);   // renvoie l'index de la forme affichée
+    void setParts(const std::vector<geom::Part>& parts);   // réaffiche tout le document (mêmes index)
+    void setShapeVisible(int index, bool on);
+    void clear();
+    void select(int index);                    // -1 pour tout désélectionner
+    void setStdView(StdView view);
+    void fitAll();
+    void replaceShape(int index, const TopoDS_Shape& shape);   // remplace une pièce affichée (même index)
+
+    void setPickMode(PickMode mode);
+    PickMode pickMode() const { return m_mode; }
+    void setFaceSelection(bool on) { setPickMode(on ? PickMode::Face : PickMode::Part); }
+    TopoDS_Face selectedFace() const { return m_pickedFace; }   // nulle si aucune face choisie
+    int pickedIndex() const { return m_pickedIndex; }            // pièce à laquelle appartient la face choisie
+    const std::vector<Picked>& measureSelection() const { return m_measureSel; }
+    void clearMeasureSelection();
+
+    // Vue éclatée : chaque pièce s'écarte du centre de l'ensemble proportionnellement à sa position
+    // (les alignements sont conservés). 0 = assemblé. Affichage seulement : le document n'est pas modifié.
+    void setExplodeFactor(double f);
+    double explodeFactor() const { return m_explode; }
+
+    // Esquisse affichée dans la vue 3D (arêtes bleues, non sélectionnables). Forme nulle : rien.
+    void setSketchOverlay(const TopoDS_Shape& edges);
+
+    // Cotes (annotations) : une cote provisoire suit la mesure en cours, « conserver » la fige.
+    void showAnnotation(const geom::MeasureAnnotation& a);
+    bool keepAnnotation();                     // faux s'il n'y a pas de cote provisoire
+    void clearAnnotations();
+    int annotationCount() const { return static_cast<int>(m_dims.size()); }
+
+signals:
+    void shapePicked(int index);               // -1 si le clic ne touche aucune forme
+    void contextMenuRequested(const QPoint& globalPos);   // clic droit sans glisser
+    void measureSelectionChanged();
+    void errorOccurred(const QString& message);
+
+protected:
+    QPaintEngine* paintEngine() const override { return nullptr; }
+    void showEvent(QShowEvent*) override;
+    void paintEvent(QPaintEvent*) override;
+    void resizeEvent(QResizeEvent*) override;
+    void mousePressEvent(QMouseEvent*) override;
+    void mouseMoveEvent(QMouseEvent*) override;
+    void mouseReleaseEvent(QMouseEvent*) override;
+    void wheelEvent(QWheelEvent*) override;
+
+private:
+    bool initViewer();
+    QPoint toPixels(const QPointF& p) const;
+    int indexOf(const Handle(AIS_InteractiveObject)& obj) const;
+    void activateModes(const Handle(AIS_Shape)& ais);
+    void displayShape(const Handle(AIS_Shape)& ais, bool visible);
+    void handleMeasureClick();
+    void pickDetected();                       // sélectionne l'élément détecté (pièce ou face), émet shapePicked
+    double modelSize() const;
+    Handle(PrsDim_Dimension) makeDimension(const geom::MeasureAnnotation& a) const;
+
+    bool m_ready = false;
+    Handle(V3d_Viewer) m_viewer;
+    Handle(V3d_View) m_view;
+    Handle(AIS_InteractiveContext) m_ctx;
+    std::vector<Handle(AIS_Shape)> m_shapes;
+    std::vector<bool> m_visible;
+    QPoint m_last;
+    QPoint m_press;
+    bool m_dragged = false;
+    PickMode m_mode = PickMode::Part;
+    int m_pickedIndex = -1;
+    TopoDS_Face m_pickedFace;
+    std::vector<Picked> m_measureSel;
+    Handle(PrsDim_Dimension) m_tempDim;
+    Handle(AIS_Shape) m_overlay;
+    double m_explode = 0;
+    std::vector<gp_Pnt> m_centers;      // centre de chaque pièce (boîte englobante), calculé à la demande
+    gp_Pnt m_assemblyCenter;
+    bool m_centersValid = false;
+    void applyExplode();
+    std::vector<Handle(PrsDim_Dimension)> m_dims;
+};
+
+} // namespace cao::ui

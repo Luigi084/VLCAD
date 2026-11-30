@@ -1,0 +1,110 @@
+<p align="center">
+  <img src="docs/images/logo.png" alt="VLCAD" width="640">
+</p>
+
+<p align="center">
+  <b>Logiciel de CAO / DAO mécanique — Windows et Linux</b><br>
+  Concevoir · Modéliser · Produire<br>
+  par <b>Luigi Laplace</b>
+</p>
+
+<p align="center">
+  <a href="https://vlcad.crea-dictive.fr"><b>⬇ Télécharger VLCAD</b></a> ·
+  <a href="https://github.com/Luigi084/VLCAD/releases/latest">Dernière version</a> ·
+  <a href="CHANGELOG.md">Nouveautés</a>
+</p>
+
+---
+
+VLCAD ouvre vos fichiers STEP et STL, permet de les mesurer, de les modifier directement, d'en tirer des plans 2D
+et des devis de fabrication, et de créer des pièces à partir d'esquisses (dessin, import DXF ou SVG).
+
+> **Version alpha** : VLCAD est en développement actif. Vérifiez toujours les cotes, plans et devis produits.
+
+## Téléchargement et installation
+
+Les versions sont disponibles sur **[vlcad.crea-dictive.fr](https://vlcad.crea-dictive.fr)** et dans les
+[versions GitHub](https://github.com/Luigi084/VLCAD/releases/latest).
+
+- **Windows 10 / 11 (64 bits)** : `VLCAD-Setup-….exe`. Double-clic, choix du dossier (Program Files par défaut),
+  c'est tout. Pour mettre à jour, il suffit de lancer le nouvel installateur : réglages, tarifs et devis sont conservés.
+- **Linux (64 bits)** : `VLCAD-…-x86_64.AppImage`. Rendez le fichier exécutable (clic droit > Propriétés >
+  « Exécutable », ou `chmod +x`), puis double-clic. Rien à installer.
+- **Mises à jour automatiques** : au démarrage (au plus une fois par jour), VLCAD vérifie s'il existe une nouvelle
+  version et propose de l'installer en un clic (menu Aide pour vérifier à la main ou désactiver).
+
+L'installateur n'est pas signé : Windows peut afficher « Windows a protégé votre ordinateur » ; cliquez sur
+« Informations complémentaires » puis « Exécuter quand même ».
+
+## Aperçu
+
+| | |
+|---|---|
+| ![Vue 3D d'un assemblage STEP](docs/images/vue-3d.png) | ![Vue éclatée](docs/images/vue-eclatee.png) |
+| **Assemblage STEP** ouvert en quelques secondes, une pièce par élément, propriétés et masse. | **Vue éclatée** animée, à activer à tout moment pour découvrir un assemblage inconnu. |
+| ![Mise en plan 3 vues](docs/images/mise-en-plan.png) | ![Édition directe](docs/images/edition-directe.png) |
+| **Mise en plan** automatique (1, 3 ou 6 vues, méthode européenne, arêtes cachées) vers une esquisse modifiable ou un DXF. | **Édition directe** d'une pièce importée : clic droit sur une face pour changer une longueur, un alésage, un rayon… |
+| ![Devis](docs/images/devis.png) | ![Logo SVG extrudé](docs/images/import-svg.png) |
+| **Devis** calculé depuis la géométrie (matière, procédé, quantités), export PDF et CSV. | **Import SVG** d'un logo dans l'esquisse, puis extrusion en solide. |
+
+## Fonctions disponibles
+
+**Fichiers**
+- Projet natif `.vlcad` (pièces, positions, matières, esquisse) : enregistrement et réouverture instantanés.
+- Import STEP (assemblages séparés en pièces, noms et positions conservés) et STL ; export STEP et STL.
+- Import DXF et SVG dans l'esquisse, export DXF (calques, traits cachés en pointillés).
+
+**3D**
+- Affichage rapide et multithread, vue éclatée animée, sélection de pièces ou de faces.
+- Mesures : distances, diamètres, rayons, angles, entraxes, courbures ; cotes conservées à l'écran.
+- Primitives (boîte, cylindre), éclatement d'une pièce en solides séparés.
+
+**Édition directe des pièces importées** (sans historique de construction)
+- Changer une longueur (étirer / raccourcir une paroi ; trous et découpes suivent sans se déformer).
+- Diamètre d'un trou / alésage, déplacement d'un trou (débouchant ou borgne).
+- Rayon d'un congé ou d'un angle arrondi.
+- Tout s'annule avec Ctrl+Z.
+
+**Esquisse 2D → 3D**
+- Lignes, rectangles, cercles, arcs, congés et chanfreins entre deux lignes, grille et saisie au clavier.
+- Modification des longueurs, angles, rayons ; affichage de toutes les cotes.
+- Esquisse sur un plan ou sur une face, extrusion (nouvelle pièce, ajout, enlèvement), révolution.
+- Passage esquisse ↔ 3D (F3), l'esquisse restant affichée en 3D à sa place.
+
+**Plans et fabrication**
+- Projection 2D des pièces (rapide ou exacte, multithread) en 1, 3 ou 6 vues.
+- Devis : 19 matières et tarifs modifiables (usinage CNC, impression 3D, découpe laser / plasma, tôlerie),
+  marge, TVA, numérotation, logo et conditions de l'entreprise, export PDF et CSV, historique.
+
+## Fonctions prévues
+
+Feuille de route vers un modeleur paramétrique complet (ordre prévu) :
+
+1. **Contraintes d'esquisse** : horizontal, vertical, parallèle, perpendiculaire, tangent, coïncident, symétrique,
+   et cotes pilotantes (modifier une cote redessine l'esquisse).
+2. **Historique paramétrique** : arbre de construction (esquisse → extrusion / enlèvement / révolution) modifiable
+   après coup, tout se recalcule.
+3. **Fonctions 3D** : congés et chanfreins sur arêtes, coque, perçages normalisés (taraudages, lamages),
+   répétitions linéaires et circulaires, symétrie.
+4. **Mise en plan complète** : cartouche, cotation, impression et PDF ; **nomenclature** (BOM) reliée aux devis.
+5. **Assemblages** avec contraintes entre pièces (coaxial, plan sur plan, distance…).
+6. Plus tard : tôlerie (plis, mise à plat), import `.blend`.
+
+## Compiler depuis les sources
+
+- **Linux** : `./build_linux.sh` (indique les paquets à installer), puis `./package_linux.sh` pour l'AppImage.
+- **Windows** : Visual Studio 2022, CMake et vcpkg (`VCPKG_ROOT`), puis `build_windows.bat` et
+  `package_windows.bat` (Inno Setup 6.3+ pour l'installateur).
+- Détails : [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md), [docs/INSTALLATEUR.md](docs/INSTALLATEUR.md),
+  [docs/APPIMAGE.md](docs/APPIMAGE.md). Publication d'une version : [docs/PUBLIER.md](docs/PUBLIER.md).
+
+C++20, Qt 6, Open CASCADE Technology. 10 suites de tests automatiques (`ctest`).
+
+## Auteur
+
+**Luigi Laplace** — conception, développement et maintenance de VLCAD.
+
+## Licence
+
+© 2026 Luigi Laplace — tous droits réservés, voir [LICENSE](LICENSE). Les versions compilées sont gratuites.
+Bibliothèques tierces : [THIRD_PARTY.md](THIRD_PARTY.md).

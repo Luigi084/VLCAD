@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
-project(VLCAD VERSION 0.0.14 LANGUAGES CXX)
+project(VLCAD VERSION 0.0.15 LANGUAGES CXX)
 # Libellé affiché à l'utilisateur (titre, À propos, installateur).
-set(VLCAD_VERSION_LABEL "alpha 0.14")
+set(VLCAD_VERSION_LABEL "alpha 0.15")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -90,7 +90,9 @@ add_executable(vlcad WIN32
     src/ui/QuoteDialogs.cpp src/ui/QuoteDialogs.h
     src/ui/FrenchTranslator.h
     src/ui/Updater.cpp src/ui/Updater.h
-    src/resources/resources.qrc)
+    src/ui/Ribbon.cpp src/ui/Ribbon.h
+    src/resources/resources.qrc
+    src/resources/icons.qrc)
 if(WIN32)
     target_sources(vlcad PRIVATE src/resources/vlcad.rc)
 endif()

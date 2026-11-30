@@ -1,6 +1,6 @@
 # PROJECT_STATUS — VLCAD
 
-Version actuelle : **alpha 0.14** (CMake : 0.0.14). Historique détaillé : `CHANGELOG.md`.
+Version actuelle : **alpha 0.15** (CMake : 0.0.15). Historique détaillé : `CHANGELOG.md`.
 
 ## Architecture
 - `cao_core` : tâches en arrière-plan (`TaskScheduler`), registre des commandes texte, version générée (`core/Version.h`). Sans GUI, sans OpenCASCADE.
@@ -42,7 +42,15 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Esquisse : affichage des cotes (case « Cotes ») | **alpha 0.02** | tests + essai GUI Linux |
 | Édition directe : longueur (étirer / raccourcir), déplacer un trou, rayon d'arrondi ; menu clic droit | **alpha 0.13** | 12 tests + châssis M200 + essai GUI Linux |
 | Projet natif .vlcad (pièces + esquisse), modifié / enregistrer, récents | **alpha 0.12** | 6 tests + M200 + essai GUI Linux |
+| Ruban à icônes (7 onglets, 57 icônes sombre / clair), onglet Esquisse automatique | **alpha 0.15** | essai GUI Linux (Xvfb, 1400 px, 2 thèmes) |
 | Import SVG dans l'esquisse (logos), courbes en segments + arcs | **alpha 0.11** | 12 tests + 1 500 SVG réels + essai GUI Linux (import puis extrusion) |
+
+## Vérifié pour l'alpha 0.15
+- Ruban (`ui/Ribbon`) essayé sous Xvfb à 1400 x 850 : les 7 onglets s'affichent, libellés non tronqués, onglet Esquisse entièrement visible sans défilement à 1400 px ; boutons Esquisse / Vue éclatée / Projection (3 vues) / Faces + clic droit (Changer la longueur) / Nouveau devis / Importer SVG + Extruder utilisés par clics réels ; passage automatique à l'onglet Esquisse puis retour à Accueil ; thème clair (commande `theme clair`) : icônes claires rechargées.
+- Icônes : planches de contact relues (sombre et clair), 32 et 64 px.
+- Workflow « publication à chaque version » : script de décision exécuté localement sur 5 cas (push main nouvelle version -> publie ; push main version déjà étiquetée -> tests seulement ; étiquette manuelle -> publie ; pull request -> rien ; lancement manuel -> paquets sans publication). **Non vérifié** sur GitHub : création de l'étiquette par `gh release create --target` (à confirmer au premier push de l'alpha 0.15).
+- **Non vérifié** : rendu du ruban sous Windows (polices, échelle 125 / 150 %) et sous KDE Fedora.
+- Connu : la touche F sert à la fois à « Ajuster » (vue 3D) et à « Congé » (esquisse) ; conflit déjà présent, non corrigé.
 
 ## Vérifié pour l'alpha 0.14
 - `core/UpdateInfo` : suite `test_update` (versions et comparaison numérique, choix du fichier par plateforme, réponses invalides / brouillon / sans fichier, étiquette de la version courante).
@@ -153,7 +161,7 @@ Feuille de route validée par l'utilisateur le 23/11/2026 (« allons-y ») :
 - Plus tard : import .blend (reporté par l'utilisateur).
 
 ## Dernière compilation réussie
-- Linux : alpha 0.14 (Claude), 10 suites, tests 100 % en langue C et fr_FR. Fedora 44 (utilisateur) : compilation OK en 0.08, 2 suites en échec (virgule décimale) corrigées en 0.09.
+- Linux : alpha 0.15 (Claude), 10 suites, tests 100 % en langue C et fr_FR. Fedora 44 (utilisateur) : compilation OK en 0.08, 2 suites en échec (virgule décimale) corrigées en 0.09.
 - Windows : alpha 0.06 — `ctest` 6/6 vert chez l'utilisateur (OCCT 8.0.1, Qt 6.11.3).
 
 ## Dépôt et publication

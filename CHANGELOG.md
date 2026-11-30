@@ -1,5 +1,20 @@
 # Historique des versions de VLCAD
 
+## alpha 0.15 — 30 novembre 2026
+
+### Interface à icônes (ruban), demande de Vincent Belloy
+- Nouveau **ruban à onglets** façon SolidWorks / ZW3D sous la barre de menus : **Accueil** (fichier, mode 3D / esquisse / vue éclatée, vues, annuler), **Esquisse** (créer, outils de dessin, modifier, grille et cotes, saisie, import / export DXF-SVG, extruder / révolution), **Fonctions** (boîte, cylindre, éclater, supprimer), **Édition directe** (longueur, Ø et position de trou, rayon d'arrondi), **Évaluer** (sélection pièces / faces / mesure, cotes), **Mise en plan** (projection, plan 2D DXF, contour de face) et **Devis**.
+- 57 icônes dessinées pour VLCAD (variantes thème sombre et clair, nettes sur écrans haute densité), aussi affichées dans les menus. Libellés courts dans le ruban, texte complet en info-bulle.
+- L'onglet **Esquisse** s'affiche automatiquement en entrant dans une esquisse ; retour à **Accueil** en quittant. Les raccourcis (L, R, C, A, F, H, S, E, F3, F4…) restent actifs quel que soit l'onglet.
+- Sur un écran étroit, l'onglet défile horizontalement au lieu d'élargir la fenêtre. Les menus restent complets.
+- Remplace l'ancienne barre « Mode » et la barre de texte de l'esquisse.
+
+### Publication : chaque évolution devient une mise à jour
+- Un push sur `main` avec un nouveau numéro de version compile Windows + Linux, crée l'étiquette et publie automatiquement la version : VLCAD installé la propose en mise à jour. Plus d'étiquette à créer à la main (voir `docs/PUBLIER.md`).
+
+### README
+- Captures refaites avec la nouvelle interface (dont le thème clair et l'esquisse).
+
 ## alpha 0.14 — 30 novembre 2026
 
 ### Mises à jour automatiques

@@ -1,6 +1,8 @@
 #pragma once
 #include <QMainWindow>
 #include <QString>
+#include <QHash>
+#include <QList>
 
 #include "core/CommandRegistry.h"
 #include "geom/Document.h"
@@ -11,6 +13,8 @@
 #include <TopoDS_Face.hxx>
 
 class QAction;
+class QCheckBox;
+class QDoubleSpinBox;
 class QActionGroup;
 class QLabel;
 class QStackedWidget;
@@ -27,6 +31,7 @@ class QTreeWidget;
 namespace cao::ui {
 
 class OcctViewport;
+class Ribbon;
 class SketchCanvas;
 
 class MainWindow : public QMainWindow {
@@ -43,6 +48,10 @@ private:
     void buildLayout();
     void buildMenus();
     void buildSketchToolbar();
+    void buildRibbon();
+    // Attache l'icône du ruban « name » à l'action (rafraîchie au changement de thème) et l'enregistre sous ce nom.
+    QAction* setActionIcon(QAction* a, const QString& name);
+    QAction* iconAction(const QString& name) const;
     void setSketching(bool on);
     void toggleSketch3D();
     void revolveSketch();
@@ -115,7 +124,14 @@ private:
     OcctViewport* m_viewport = nullptr;
     SketchCanvas* m_canvas = nullptr;
     QStackedWidget* m_stack = nullptr;
-    QToolBar* m_sketchBar = nullptr;
+    Ribbon* m_ribbon = nullptr;
+    int m_sketchTab = -1;
+    QHash<QString, QAction*> m_iconActions;   // actions du ruban, par nom d'icône
+    QList<QAction*> m_sketchTools;
+    QCheckBox* m_gridCheck = nullptr;
+    QDoubleSpinBox* m_gridStep = nullptr;
+    QCheckBox* m_dimsCheck = nullptr;
+    QAction* m_editSketchAction = nullptr;
     QLineEdit* m_valueEdit = nullptr;
     QList<QAction*> m_sketchOnly;          // actions actives uniquement pendant une esquisse
     QList<QAction*> m_modelOnly;           // actions actives uniquement hors esquisse (vue 3D)

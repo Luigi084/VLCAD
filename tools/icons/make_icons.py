@@ -1,0 +1,293 @@
+#!/usr/bin/env python3
+"""Jeu d'icônes VLCAD (ruban) : SVG dessinés ici, rendus en PNG pour les thèmes sombre et clair.
+
+    python3 tools/icons/make_icons.py      (nécessite rsvg-convert : paquet librsvg2-bin / librsvg2-tools)
+
+Produit src/resources/icons/ribbon/{dark,light}/<nom>.png (32 px) et <nom>@2x.png (64 px),
+plus src/resources/icons.qrc. Les SVG sources sont écrits dans tools/icons/svg/ (pour retouche).
+Style : grille 32 x 32, trait 2 px arrondi, une couleur de trait (S), un bleu VLCAD (A),
+un aplat clair (F) et un orange pour les actions destructives / d'alerte (W).
+"""
+import os
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+SVG_DIR = os.path.join(ROOT, "tools", "icons", "svg")
+OUT = os.path.join(ROOT, "src", "resources", "icons", "ribbon")
+
+THEMES = {
+    "dark": {"S": "#d7dde5", "A": "#3b9cff", "F": "#3b9cff55", "W": "#ff9a3c", "G": "#8a96a6"},
+    "light": {"S": "#2b3440", "A": "#0b6fd6", "F": "#0b6fd633", "W": "#e07000", "G": "#7a8696"},
+}
+
+# ---------------------------------------------------------------- briques
+
+def L(*pts, c="S", w=2):
+    d = " ".join(("M" if i == 0 else "L") + f"{x} {y}" for i, (x, y) in enumerate(pts))
+    return f'<path d="{d}" fill="none" stroke="{{{c}}}" stroke-width="{w}" stroke-linecap="round" stroke-linejoin="round"/>'
+
+def P(d, c="S", w=2, fill="none"):
+    f = fill if fill == "none" else "{" + fill + "}"
+    return f'<path d="{d}" fill="{f}" stroke="{{{c}}}" stroke-width="{w}" stroke-linecap="round" stroke-linejoin="round"/>'
+
+def poly(pts, c="S", fill="none", w=2):
+    d = "M" + " L".join(f"{x} {y}" for x, y in pts) + " Z"
+    return P(d, c, w, fill)
+
+def circ(cx, cy, r, c="S", fill="none", w=2):
+    f = fill if fill == "none" else "{" + fill + "}"
+    return f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="{f}" stroke="{{{c}}}" stroke-width="{w}"/>'
+
+def dot(cx, cy, r=2.2, c="A"):
+    return f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="{{{c}}}"/>'
+
+def rect(x, y, w, h, c="S", fill="none", rx=1.5, sw=2):
+    f = fill if fill == "none" else "{" + fill + "}"
+    return f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{rx}" fill="{f}" stroke="{{{c}}}" stroke-width="{sw}"/>'
+
+def text(x, y, s, c="A", size=9, weight="bold"):
+    return (f'<text x="{x}" y="{y}" font-family="DejaVu Sans, Arial, sans-serif" font-size="{size}" '
+            f'font-weight="{weight}" fill="{{{c}}}" text-anchor="middle">{s}</text>')
+
+def cube(cx=16, cy=17, s=9, top="F", c="S", fill_side=None):
+    """Cube isométrique centré : renvoie les 3 faces."""
+    h = s * 0.58
+    t = [(cx, cy - s), (cx + s, cy - s + h), (cx, cy - s + 2 * h), (cx - s, cy - s + h)]
+    l = [(cx - s, cy - s + h), (cx, cy - s + 2 * h), (cx, cy + s), (cx - s, cy + s - h)]
+    r = [(cx + s, cy - s + h), (cx, cy - s + 2 * h), (cx, cy + s), (cx + s, cy + s - h)]
+    out = poly(t, c, top)
+    out += poly(l, c, fill_side or "none")
+    out += poly(r, c)
+    return out
+
+def plus(x, y, s=4, c="A"):
+    return L((x - s, y), (x + s, y), c=c, w=2.4) + L((x, y - s), (x, y + s), c=c, w=2.4)
+
+def arrow(x1, y1, x2, y2, c="A", w=2, head=4):
+    import math
+    a = math.atan2(y2 - y1, x2 - x1)
+    hx1 = x2 - head * math.cos(a - 0.5); hy1 = y2 - head * math.sin(a - 0.5)
+    hx2 = x2 - head * math.cos(a + 0.5); hy2 = y2 - head * math.sin(a + 0.5)
+    return L((x1, y1), (x2, y2), c=c, w=w) + L((round(hx1, 2), round(hy1, 2)), (x2, y2), (round(hx2, 2), round(hy2, 2)), c=c, w=w)
+
+def page(x=7, y=4, w=18, h=24, c="S"):
+    return P(f"M{x} {y} H{x + w - 6} L{x + w} {y + 6} V{y + h} H{x} Z", c) + L((x + w - 6, y), (x + w - 6, y + 6), (x + w, y + 6), c=c)
+
+def grid_bg():
+    out = ""
+    for i in (8, 16, 24):
+        out += L((4, i), (28, i), c="G", w=0.8) + L((i, 4), (i, 28), c="G", w=0.8)
+    return out
+
+# ---------------------------------------------------------------- icônes
+
+ICONS = {}
+
+def icon(name):
+    def deco(f):
+        ICONS[name] = f()
+        return f
+    return deco
+
+# Fichier
+@icon("nouveau")
+def _(): return page() + plus(22, 23, 4)
+@icon("ouvrir")
+def _(): return P("M4 9 V25 H24 L28 13 H10 L6 25", "S") + P("M4 9 H11 L13 11 H22 V13", "S") + P("M10 13 H28 L24 25 H6 Z", "A", 2, "F")
+@icon("enregistrer")
+def _(): return P("M5 5 H23 L27 9 V27 H5 Z", "S") + rect(10, 5, 11, 7, "S", rx=0.5) + rect(9, 17, 14, 10, "A", "F", rx=0.5)
+@icon("enregistrer-sous")
+def _(): return P("M5 5 H21 L25 9 V18", "S") + P("M5 5 V27 H16", "S") + rect(9, 5, 10, 6, "S", rx=0.5) + P("M18 27 L19 23 L27 15 L30 18 L22 26 Z", "A", 2, "F")
+@icon("export-step")
+def _(): return cube(13, 15, 8) + arrow(20, 21, 29, 21) + text(22.5, 31, "STEP", "A", 6)
+@icon("export-stl")
+def _(): return poly([(4, 24), (13, 6), (22, 24)], "S", "F") + L((13, 6), (13, 24)) + L((4, 24), (13, 17), (22, 24)) + arrow(20, 21, 29, 21) + text(24, 31, "STL", "A", 6)
+@icon("annuler")
+def _(): return P("M10 8 L5 13 L10 18", "A", 2.4) + P("M5 13 H19 A7 7 0 0 1 19 27 H12", "S", 2.4)
+@icon("retablir")
+def _(): return P("M22 8 L27 13 L22 18", "A", 2.4) + P("M27 13 H13 A7 7 0 0 0 13 27 H20", "S", 2.4)
+
+# Mode / vue
+@icon("mode-3d")
+def _(): return cube(16, 16, 11)
+@icon("mode-esquisse")
+def _(): return grid_bg() + L((6, 24), (14, 8), (26, 18), c="A", w=2.4) + dot(6, 24) + dot(14, 8) + dot(26, 18)
+@icon("vue-eclatee")
+def _():
+    return (cube(16, 16, 5) + cube(6.5, 8.5, 3.6, "none") + cube(25.5, 8.5, 3.6, "none") +
+            cube(6.5, 25.5, 3.6, "none") + cube(25.5, 25.5, 3.6, "none") +
+            L((11, 12), (9, 10.5), c="A", w=1.4) + L((21, 12), (23, 10.5), c="A", w=1.4) +
+            L((11, 20.5), (9, 22), c="A", w=1.4) + L((21, 20.5), (23, 22), c="A", w=1.4))
+@icon("ajuster")
+def _():
+    return (L((4, 11), (4, 4), (11, 4)) + L((21, 4), (28, 4), (28, 11)) + L((28, 21), (28, 28), (21, 28)) +
+            L((11, 28), (4, 28), (4, 21)) + cube(16, 16, 6.5))
+@icon("vue-iso")
+def _(): return cube(16, 16, 11, "none") + poly([(16, 5), (27, 11.4), (16, 17.8), (5, 11.4)], "A", "F")
+@icon("vue-face")
+def _(): return rect(7, 7, 18, 18, "A", "F", rx=0.5) + L((3, 28), (29, 28), c="G", w=1.2)
+@icon("vue-dessus")
+def _(): return poly([(16, 6), (28, 12), (16, 18), (4, 12)], "A", "F") + L((4, 12), (4, 20), (16, 26), (28, 20), (28, 12), c="G", w=1.2) + L((16, 18), (16, 26), c="G", w=1.2)
+@icon("vue-droite")
+def _(): return poly([(16, 9), (27, 4), (27, 22), (16, 27)], "A", "F") + L((16, 9), (5, 4), (5, 22), (16, 27), c="G", w=1.2)
+
+# Esquisse
+@icon("esquisse-plan")
+def _(): return poly([(3, 20), (13, 13), (29, 13), (19, 20)], "S", "F") + L((9, 18), (14, 15.5), (22, 15.5), c="A", w=1.8) + plus(25, 26, 4)
+@icon("esquisse-face")
+def _(): return cube(13, 17, 10, "none") + poly([(9, 12.6), (13, 10.3), (17, 12.6), (13, 14.9)], "A", "none", 1.8) + dot(13, 12.6, 1.4) + plus(25, 26, 4)
+@icon("esquisse-contour")
+def _(): return cube(13, 17, 10, "none") + poly([(13, 7), (23, 12.8), (13, 18.6), (3, 12.8)], "A", "F", 2.4) + plus(26, 26, 4)
+@icon("projection")
+def _():
+    return (cube(10, 10, 6, "F") + arrow(16, 14, 22, 18, "A", 1.8) + rect(18, 18, 11, 11, "S", rx=0.5) +
+            L((20.5, 26.5), (20.5, 21), (26.5, 21), (26.5, 26.5), (20.5, 26.5), c="A", w=1.6))
+@icon("selection")
+def _(): return P("M8 4 V24 L13 19 L17 28 L21 26 L17 18 H24 Z", "S", 2, "F")
+@icon("ligne")
+def _(): return L((6, 26), (26, 6), c="S", w=2.4) + dot(6, 26, 3) + dot(26, 6, 3)
+@icon("rectangle")
+def _(): return rect(5, 9, 22, 14, "S", rx=0.5, sw=2.4) + dot(5, 9, 2.6) + dot(27, 23, 2.6)
+@icon("cercle")
+def _(): return circ(16, 16, 11, "S", w=2.4) + dot(16, 16, 2.2) + L((16, 16), (24, 8), c="A", w=1.4)
+@icon("arc")
+def _(): return P("M5 25 A13 13 0 0 1 27 17", "S", 2.4) + dot(5, 25, 2.6) + dot(27, 17, 2.6) + dot(16, 23, 1.6, "G")
+@icon("conge")
+def _(): return P("M5 27 V14 A9 9 0 0 1 14 5 H27", "S", 2.4) + P("M5 14 A9 9 0 0 1 14 5", "A", 3) + L((5, 5), (11, 11), c="G", w=1.2)
+@icon("chanfrein")
+def _(): return L((5, 27), (5, 13), (13, 5), (27, 5), c="S", w=2.4) + L((5, 13), (13, 5), c="A", w=3)
+@icon("modifier")
+def _(): return L((5, 22), (17, 22), c="G", w=1.4) + P("M7 27 L8 22 L22 8 L26 12 L12 26 Z", "S", 2, "F") + L((19, 11), (23, 15), c="A", w=1.6)
+@icon("eclater-polylignes")
+def _():
+    return (L((4, 22), (11, 10), c="S", w=2.2) + P("M14 9 A7 7 0 0 1 22 15", "A", 2.2) + L((25, 18), (28, 26), c="S", w=2.2) +
+            dot(4, 22, 1.8, "S") + dot(11, 10, 1.8, "S") + dot(14, 9) + dot(22, 15) + dot(25, 18, 1.8, "S") + dot(28, 26, 1.8, "S"))
+@icon("grille")
+def _(): return rect(4, 4, 24, 24, "S", rx=1) + grid_bg() + dot(16, 16, 2.6)
+@icon("cotes")
+def _():
+    return (L((5, 26), (27, 26), c="S") + L((5, 21), (5, 29), c="G", w=1.2) + L((27, 21), (27, 29), c="G", w=1.2) +
+            L((5, 26), (9, 24), c="S") + L((5, 26), (9, 28), c="S") + L((27, 26), (23, 24), c="S") + L((27, 26), (23, 28), c="S") +
+            text(16, 19, "25", "A", 12))
+@icon("import-dxf")
+def _(): return page(4, 4, 17, 22) + text(12.5, 20, "DXF", "S", 6.5) + arrow(28, 16, 22, 22, "A", 2)
+@icon("import-svg")
+def _(): return page(4, 4, 17, 22) + P("M8 18 C10 10 14 10 16 18", "A", 1.8) + text(12.5, 25, "SVG", "S", 5.5) + arrow(28, 16, 22, 22, "A", 2)
+@icon("export-dxf")
+def _(): return page(4, 4, 17, 22) + text(12.5, 20, "DXF", "S", 6.5) + arrow(21, 22, 29, 15, "A", 2)
+@icon("extruder")
+def _():
+    return (poly([(4, 24), (14, 29), (26, 23), (16, 18)], "A", "F") + L((4, 24), (4, 13), (16, 7), (26, 12), (26, 23), c="S") +
+            L((4, 13), (14, 18), (26, 12), c="S") + L((14, 18), (14, 29), c="S") + arrow(29, 22, 29, 6, "A", 2))
+@icon("revolution")
+def _():
+    return (L((16, 3), (16, 29), c="G", w=1.2) + P("M16 7 H22 V12 H25 V22 H16", "A", 2.2) +
+            P("M8 22 A8 3 0 0 0 24 22", "S", 1.6) + P("M6 11 A10 3.2 0 0 1 26 11", "S", 1.6) + arrow(9, 12, 6, 11.4, "S", 1.6, 3))
+@icon("quitter-esquisse")
+def _(): return grid_bg() + L((6, 24), (14, 10), (20, 18), c="G", w=1.6) + P("M18 6 H27 V27 H18", "S") + arrow(11, 16, 25, 16, "A", 2.4)
+
+# Fonctions
+@icon("boite")
+def _(): return cube(16, 16, 11, "F")
+@icon("cylindre")
+def _():
+    return (P("M6 9 V23 A10 4 0 0 0 26 23 V9", "S") + f'<ellipse cx="16" cy="9" rx="10" ry="4" fill="{{F}}" stroke="{{S}}" stroke-width="2"/>')
+@icon("eclater-piece")
+def _(): return cube(10, 11, 6, "F") + cube(22, 21, 6, "F") + L((15, 18), (17, 14), c="W", w=1.6) + L((14, 14), (18, 18), c="W", w=1.6)
+@icon("supprimer")
+def _(): return P("M8 9 L9.5 27 H22.5 L24 9", "S") + L((5, 9), (27, 9)) + P("M12 9 V5 H20 V9", "S") + L((13, 13), (13.5, 23), c="W") + L((19, 13), (18.5, 23), c="W")
+
+# Édition directe
+@icon("longueur")
+def _():
+    return (rect(4, 11, 14, 10, "S", "F", rx=0.5) + P("M18 11 H25 V21 H18", "A", 2, "none") +
+            L((18, 11), (18, 21), c="S", w=1) + arrow(20, 27, 28, 27, "A", 1.8, 3) + L((18, 24), (18, 30), c="G", w=1))
+@icon("trou-diametre")
+def _(): return rect(4, 4, 24, 24, "S", "F", rx=2) + circ(16, 16, 7, "S") + arrow(16, 16, 22.5, 12.5, "A", 1.8, 3) + arrow(16, 16, 9.5, 19.5, "A", 1.8, 3)
+@icon("trou-deplacer")
+def _():
+    return (rect(4, 4, 24, 24, "S", "F", rx=2) + circ(10, 21, 4, "G", w=1.4) + circ(21, 11, 4, "S") +
+            arrow(13, 18, 18, 13.5, "A", 2, 3))
+@icon("arrondi-rayon")
+def _():
+    return (P("M4 28 V16 A12 12 0 0 1 16 4 H28", "S", 2) + P("M4 16 A12 12 0 0 1 16 4", "A", 3) +
+            dot(16, 16, 1.8, "G") + arrow(16, 16, 8.5, 8.5, "A", 1.6, 3) + text(23, 25, "R", "A", 10))
+@icon("aide")
+def _(): return circ(16, 16, 12) + P("M12 12.5 A4 4 0 1 1 17.5 16 C16.3 16.6 16 17.4 16 19", "A", 2.4) + dot(16, 23.5, 1.7)
+
+# Évaluer
+@icon("sel-pieces")
+def _(): return cube(12, 15, 8, "F") + P("M19 13 V29 L22.5 25.5 L25 31 L27.5 30 L25 24.5 H30 Z", "A", 1.4, "F")
+@icon("sel-faces")
+def _(): return cube(12, 15, 8, "none") + poly([(12, 7), (20, 11.6), (12, 16.3), (4, 11.6)], "A", "F", 2.4) + P("M19 13 V29 L22.5 25.5 L25 31 L27.5 30 L25 24.5 H30 Z", "S", 1.4, "F")
+@icon("mesurer")
+def _():
+    out = P("M3 20 L20 3 L29 12 L12 29 Z", "S", 2, "F")
+    for i, k in enumerate((6, 9, 12, 15, 18)):
+        ln = 4 if i % 2 == 0 else 2.5
+        out += L((k + 3 - 0.2, 20 - k + 3), (k + 3 + ln * 0.7, 20 - k + 3 + ln * 0.7), c="A", w=1.6)
+    return out
+@icon("cote-garder")
+def _():
+    return (L((4, 12), (24, 12), c="S") + L((4, 8), (4, 16), c="G", w=1.2) + L((24, 8), (24, 16), c="G", w=1.2) +
+            L((4, 12), (7.5, 10), c="S") + L((4, 12), (7.5, 14), c="S") + L((24, 12), (20.5, 10), c="S") + L((24, 12), (20.5, 14), c="S") +
+            P("M18 18 H27 V29 L22.5 25.5 L18 29 Z", "A", 2, "F"))
+@icon("cotes-effacer")
+def _():
+    return (L((4, 12), (22, 12), c="G") + L((4, 8), (4, 16), c="G", w=1.2) + L((22, 8), (22, 16), c="G", w=1.2) +
+            P("M14 26 L21 19 L28 26 L24 30 H18 Z", "W", 2, "none") + L((17.5, 22.5), (24.5, 29.5), c="W", w=1.6))
+
+# Mise en plan
+@icon("plan-2d")
+def _():
+    return (rect(3, 5, 26, 22, "S", rx=0.5) + rect(19, 21, 10, 6, "S", rx=0) +
+            rect(6, 8, 7, 7, "A", rx=0, sw=1.6) + rect(15, 8, 4, 7, "A", rx=0, sw=1.6) + rect(6, 17, 7, 4, "A", rx=0, sw=1.6))
+@icon("contour-face-dxf")
+def _(): return cube(12, 13, 8, "none") + poly([(12, 5), (20, 9.6), (12, 14.3), (4, 9.6)], "A", "F", 2) + text(21, 29, "DXF", "A", 7)
+
+# Devis
+@icon("devis")
+def _(): return page(6, 3, 20, 26) + L((10, 12), (20, 12), c="G", w=1.4) + L((10, 16), (20, 16), c="G", w=1.4) + text(16, 26, "€", "A", 11)
+@icon("tarifs")
+def _(): return P("M4 17 L15 6 H26 V17 L15 28 Z", "S", 2, "F") + circ(21, 11, 2.2, "A") + text(14, 21.5, "€", "A", 9)
+@icon("dossier")
+def _(): return P("M4 9 V26 H28 V12 H15 L13 9 Z", "S", 2, "F") + text(16, 23, "€", "A", 9)
+
+# Aide
+@icon("mise-a-jour")
+def _(): return P("M25 12 A10 10 0 1 0 26 18", "S", 2.4) + L((20, 12), (26, 12), (26, 6), c="A", w=2.4) + arrow(16, 11, 16, 21, "A", 2, 3.5)
+
+
+def main():
+    import shutil
+    if shutil.which("rsvg-convert") is None:
+        sys.exit("rsvg-convert introuvable (Fedora : sudo dnf install librsvg2-tools ; Ubuntu : sudo apt install librsvg2-bin)")
+    os.makedirs(SVG_DIR, exist_ok=True)
+    files = []
+    for theme, colors in THEMES.items():
+        d = os.path.join(OUT, theme)
+        os.makedirs(d, exist_ok=True)
+        for name, body in sorted(ICONS.items()):
+            svg = ('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">' + body + "</svg>")
+            for k, v in colors.items():
+                svg = svg.replace("{" + k + "}", v)
+            if theme == "dark":
+                with open(os.path.join(SVG_DIR, name + ".svg"), "w") as f:
+                    f.write(svg)
+            for size, suffix in ((32, ""), (64, "@2x")):
+                png = os.path.join(d, f"{name}{suffix}.png")
+                subprocess.run(["rsvg-convert", "-w", str(size), "-h", str(size), "-o", png],
+                               input=svg.encode(), check=True)
+                files.append(os.path.relpath(png, os.path.join(ROOT, "src", "resources")))
+    qrc = os.path.join(ROOT, "src", "resources", "icons.qrc")
+    with open(qrc, "w") as f:
+        f.write('<!DOCTYPE RCC>\n<RCC version="1.0">\n    <qresource prefix="/">\n')
+        for p in sorted(files):
+            f.write(f'        <file>{p}</file>\n')
+        f.write("    </qresource>\n</RCC>\n")
+    print(f"{len(ICONS)} icônes x {len(THEMES)} thèmes -> {OUT}")
+
+
+if __name__ == "__main__":
+    main()

@@ -46,8 +46,15 @@ L'installateur n'est pas signé : Windows peut afficher « Windows a protégé v
 | **Mise en plan** automatique (1, 3 ou 6 vues, méthode européenne, arêtes cachées) vers une esquisse modifiable ou un DXF. | **Édition directe** d'une pièce importée : clic droit sur une face pour changer une longueur, un alésage, un rayon… |
 | ![Devis](docs/images/devis.png) | ![Logo SVG extrudé](docs/images/import-svg.png) |
 | **Devis** calculé depuis la géométrie (matière, procédé, quantités), export PDF et CSV. | **Import SVG** d'un logo dans l'esquisse, puis extrusion en solide. |
+| ![Esquisse et ruban](docs/images/esquisse.png) | ![Thème clair](docs/images/theme-clair.png) |
+| **Ruban à icônes** : l'onglet Esquisse s'ouvre tout seul avec les outils de dessin, la saisie et l'extrusion. | **Thème clair** ou sombre (commande `theme clair`), icônes adaptées. |
 
 ## Fonctions disponibles
+
+**Interface**
+- Ruban à icônes par métier (Accueil, Esquisse, Fonctions, Édition directe, Évaluer, Mise en plan, Devis),
+  menus complets, raccourcis clavier, ligne de commande, thèmes sombre et clair.
+- Mises à jour automatiques : chaque nouvelle version publiée est proposée au démarrage.
 
 **Fichiers**
 - Projet natif `.vlcad` (pièces, positions, matières, esquisse) : enregistrement et réouverture instantanés.

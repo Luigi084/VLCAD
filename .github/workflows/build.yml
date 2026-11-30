@@ -1,7 +1,10 @@
 # Compilation, tests et publication de VLCAD.
-#  - À chaque push / pull request : compilation Linux + tests (rapide).
-#  - Étiquette « vX.Y.Z » (ex. v0.0.14 = alpha 0.14) : installateur Windows + AppImage Linux, puis publication
-#    d'une version GitHub (Release) : c'est là que VLCAD va chercher ses mises à jour.
+#  - Push sur main avec une NOUVELLE version dans CMakeLists.txt (pas encore d'étiquette « vX.Y.Z ») :
+#    installateur Windows + AppImage Linux, puis publication automatique de la version GitHub (Release)
+#    avec son étiquette. C'est là que VLCAD installé va chercher ses mises à jour : chaque évolution poussée
+#    devient donc une mise à jour proposée aux utilisateurs, sans étiquette à créer à la main.
+#  - Push sur main sans changement de version (version déjà publiée) : compilation Linux + tests seulement.
+#  - Étiquette « vX.Y.Z » poussée à la main : même publication (ancienne méthode, toujours acceptée).
 #  - Lancement manuel (onglet Actions > Run workflow) : installateur + AppImage en artefacts, sans publication.
 name: VLCAD
 
@@ -15,13 +18,58 @@ on:
 permissions:
   contents: write
 
+# Deux pushes rapprochés : le second attend la fin du premier (jamais deux publications en même temps).
+concurrency:
+  group: vlcad-${{ github.ref }}
+  cancel-in-progress: false
+
 env:
   # vcpkg figé à un commit précis : mêmes versions de Qt et OpenCASCADE à chaque compilation.
   VCPKG_COMMIT: ba33ef1a2fb3c6519e819cd767bb8fd1677f1323
 
 jobs:
+  # Décide s'il faut publier : version du code (CMakeLists.txt) pas encore publiée sous étiquette.
+  version:
+    name: Version
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      tag: ${{ steps.v.outputs.tag }}
+      label: ${{ steps.v.outputs.label }}
+      publish: ${{ steps.v.outputs.publish }}
+      package: ${{ steps.v.outputs.package }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: |
+          version=$(sed -n 's/^project(VLCAD VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          label=$(sed -n 's/^set(VLCAD_VERSION_LABEL "\(.*\)").*/\1/p' CMakeLists.txt)
+          tag="v$version"
+          publish=false
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            if [ "$GITHUB_REF_NAME" != "$tag" ]; then
+              echo "::error::Étiquette $GITHUB_REF_NAME, mais CMakeLists.txt indique la version $version."
+              exit 1
+            fi
+            publish=true
+          elif [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$GITHUB_REF" = "refs/heads/main" ]; then
+            if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
+              echo "Version $label ($tag) déjà publiée : compilation et tests seulement."
+            else
+              echo "Nouvelle version $label : elle sera publiée sous l'étiquette $tag."
+              publish=true
+            fi
+          fi
+          package=$publish
+          [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && package=true
+          {
+            echo "version=$version"; echo "tag=$tag"; echo "label=$label"
+            echo "publish=$publish"; echo "package=$package"
+          } >> "$GITHUB_OUTPUT"
+
   linux:
     name: Linux (tests + AppImage)
+    needs: version
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -34,13 +82,13 @@ jobs:
             libocct-data-exchange-dev libocct-ocaf-dev libocct-visualization-dev occt-misc \
             file patchelf desktop-file-utils
       - name: Compilation et tests
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') && github.event_name != 'workflow_dispatch' }}
+        if: ${{ needs.version.outputs.package != 'true' }}
         run: ./build_linux.sh
       - name: AppImage (compile, teste, assemble, auto-teste)
-        if: ${{ startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' }}
+        if: ${{ needs.version.outputs.package == 'true' }}
         run: ./package_linux.sh
       - uses: actions/upload-artifact@v4
-        if: ${{ startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' }}
+        if: ${{ needs.version.outputs.package == 'true' }}
         with:
           name: vlcad-linux
           path: dist/*.AppImage
@@ -48,7 +96,8 @@ jobs:
 
   windows:
     name: Windows (installateur)
-    if: ${{ startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' }}
+    needs: version
+    if: ${{ needs.version.outputs.package == 'true' }}
     runs-on: windows-2022
     timeout-minutes: 300
     env:
@@ -89,8 +138,8 @@ jobs:
 
   release:
     name: Publication
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, windows]
+    needs: [version, linux, windows]
+    if: ${{ needs.version.outputs.publish == 'true' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -98,26 +147,24 @@ jobs:
         with:
           path: artefacts
           merge-multiple: true
-      - name: Vérifier que l'étiquette correspond à la version du code
-        run: |
-          code=$(sed -n 's/^project(VLCAD VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
-          tag="${GITHUB_REF_NAME#v}"
-          if [ "$code" != "$tag" ]; then
-            echo "::error::Étiquette $GITHUB_REF_NAME, mais CMakeLists.txt indique la version $code."
-            exit 1
-          fi
+      - name: Fichiers publiés
+        run: ls -l artefacts
       - name: Publier la version
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+          LABEL: ${{ needs.version.outputs.label }}
         run: |
-          label=$(sed -n 's/^set(VLCAD_VERSION_LABEL "\(.*\)").*/\1/p' CMakeLists.txt)
           # Notes : section correspondante du CHANGELOG (de « ## <label> » à la section suivante).
-          awk -v l="## $label" 'index($0,l)==1{f=1;next} /^## /{if(f)exit} f' CHANGELOG.md > notes.md
+          awk -v l="## $LABEL" 'index($0,l)==1{f=1;next} /^## /{if(f)exit} f' CHANGELOG.md > notes.md
           printf '\n---\nTéléchargements aussi sur https://vlcad.crea-dictive.fr\n' >> notes.md
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+          if gh release view "$TAG" >/dev/null 2>&1; then
             # Version déjà publiée (relance de la compilation) : fichiers et texte remplacés.
-            gh release upload "$GITHUB_REF_NAME" artefacts/* --clobber
-            gh release edit "$GITHUB_REF_NAME" --title "VLCAD $label" --notes-file notes.md --latest
+            gh release upload "$TAG" artefacts/* --clobber
+            gh release edit "$TAG" --title "VLCAD $LABEL" --notes-file notes.md --latest
           else
-            gh release create "$GITHUB_REF_NAME" artefacts/* --title "VLCAD $label" --notes-file notes.md --latest
+            # L'étiquette est créée ici, sur le commit compilé (une étiquette créée par le jeton
+            # du workflow ne relance pas de compilation).
+            gh release create "$TAG" artefacts/* --target "$GITHUB_SHA" \
+              --title "VLCAD $LABEL" --notes-file notes.md --latest
           fi

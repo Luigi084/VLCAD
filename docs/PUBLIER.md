@@ -6,23 +6,29 @@ VLCAD installé chez les utilisateurs vérifie la dernière version publiée
 
 ## À chaque version
 
+**Règle : toute évolution poussée sur `main` avec un nouveau numéro de version devient une mise à jour**
+proposée à tous ceux qui ont VLCAD installé. Aucune étiquette à créer à la main.
+
 1. Numéro de version dans `CMakeLists.txt` (les deux lignes du haut), `vcpkg.json` et `src/resources/vlcad.rc`.
-   Convention : `alpha 0.14` = version `0.0.14` = étiquette git **`v0.0.14`**.
-2. Section `## alpha 0.14 — date` en tête de `CHANGELOG.md` : elle devient le texte de la version sur GitHub
+   Convention : `alpha 0.15` = version `0.0.15` = étiquette git **`v0.0.15`** (créée automatiquement).
+2. Section `## alpha 0.15 — date` en tête de `CHANGELOG.md` : elle devient le texte de la version sur GitHub
    et dans la fenêtre « Mise à jour disponible ».
-3. Envoyer le code puis l'étiquette :
+3. Envoyer le code :
    ```
-   git add -A
-   git commit -m "alpha 0.14"
+   git pull <paquet>.bundle main     (ou git add -A puis git commit -m "alpha 0.15")
    git push
-   git tag v0.0.14
-   git push origin v0.0.14
    ```
-4. GitHub Actions compile Windows et Linux, lance tous les tests et l'auto-test des paquets, puis publie
-   la version avec `VLCAD-Setup-alpha-0.14.exe`, `VLCAD-alpha-0.14-x86_64.AppImage` et le zip portable.
-   Suivi : onglet **Actions** du dépôt. Si l'étiquette ne correspond pas au numéro de `CMakeLists.txt`,
-   la publication est refusée (rien n'est publié).
+4. GitHub Actions voit que la version `v0.0.15` n'existe pas encore : il compile Windows et Linux, lance tous
+   les tests et l'auto-test des paquets, puis crée l'étiquette `v0.0.15` sur ce commit et publie la version avec
+   `VLCAD-Setup-alpha-0.15.exe`, `VLCAD-alpha-0.15-x86_64.AppImage` et le zip portable.
+   Suivi : onglet **Actions** du dépôt. Si un test échoue, rien n'est publié (corriger puis pousser à nouveau,
+   même numéro : la version n'existant toujours pas, elle sera publiée au push suivant).
 5. Facultatif : déposer les mêmes fichiers sur https://vlcad.crea-dictive.fr.
+
+Un push **sans changement de numéro** (version déjà publiée) ne fait que compiler et tester sous Linux :
+les utilisateurs ne voient rien. Pour publier une correction, il faut donc monter le numéro.
+
+L'ancienne méthode reste acceptée : pousser une étiquette `vX.Y.Z` égale au numéro de `CMakeLists.txt`.
 
 ## Durées
 
@@ -37,8 +43,10 @@ téléchargeables, sans créer de version (les utilisateurs ne voient rien).
 
 ## Points d'attention
 
-- Ne jamais réutiliser une étiquette déjà publiée ; en cas d'erreur, supprimer la version et l'étiquette sur
-  GitHub, corriger, puis recommencer avec la même étiquette.
+- Ne jamais réutiliser un numéro déjà publié : les installations ne compareraient pas deux contenus différents
+  sous le même numéro. En cas de version ratée, publier le numéro suivant (ou supprimer version + étiquette sur
+  GitHub, puis pousser à nouveau).
+- Deux pushes rapprochés : le second attend la fin du premier (pas de double publication).
 - Une version marquée « pre-release » sur GitHub n'est pas proposée en mise à jour.
 - Mise à jour sous Windows : VLCAD télécharge l'installateur dans le dossier temporaire et le lance
   (demande d'autorisation Windows). Sous Linux : la nouvelle AppImage remplace l'ancienne dans le même dossier.

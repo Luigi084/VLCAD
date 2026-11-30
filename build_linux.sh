@@ -16,7 +16,7 @@ suggest_packages() {
     if command -v dnf >/dev/null 2>&1; then
         echo "  sudo dnf install cmake ninja-build gcc-c++ qt6-qtbase-devel opencascade-devel"
     elif command -v apt-get >/dev/null 2>&1; then
-        echo "  sudo apt install cmake ninja-build g++ qt6-base-dev libxkbcommon-dev libtbb-dev libfreeimage-dev \\"
+        echo "  sudo apt install cmake ninja-build g++ qt6-base-dev libxkbcommon-dev libtbb-dev libfreeimage-dev libfontconfig-dev \\"
         echo "       libocct-foundation-dev libocct-modeling-data-dev libocct-modeling-algorithms-dev \\"
         echo "       libocct-data-exchange-dev libocct-ocaf-dev libocct-visualization-dev occt-misc"
     else

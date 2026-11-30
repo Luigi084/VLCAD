@@ -231,15 +231,50 @@ IoResult stretchAt(const TopoDS_Shape& solid, const gp_Dir& n, double c, double 
 
 } // namespace
 
-IoResult analyseStretch(const TopoDS_Shape& part, const TopoDS_Face& face, StretchInfo& out) {
+IoResult analyseStretch(const TopoDS_Shape& part, const TopoDS_Face& face, StretchInfo& out,
+                        const gp_Pnt* pick, const gp_Dir* dir) {
     try {
-        gp_Dir n;
+        if (face.IsNull()) return fail("Choisissez une face plane (ou la face cylindrique d'un axe).");
         if (isMeshFace(face)) return fail("Face de maillage (STL, OBJ, 3MF) : pas de géométrie exacte, opération impossible.");
-        if (face.IsNull() || !planeNormal(face, n)) return fail("Choisissez une face plane : elle indique le côté qui s'allonge et la direction.");
         TopoDS_Shape solid;
         if (!findSolid(part, face, solid)) return fail("La face choisie n'appartient à aucun solide de la pièce.");
-        out.direction = n;
-        extentAlong(solid, n, out.minAlong, out.maxAlong);
+        gp_Dir n;
+        if (planeNormal(face, n)) {
+            out.direction = n;
+            out.alongAxis = false;
+        } else {
+            BRepAdaptor_Surface s(face, true);
+            if (s.GetType() != GeomAbs_Cylinder)
+                return fail("Choisissez une face plane (elle indique le côté qui s'allonge) ou la face cylindrique d'un axe.");
+            // Cylindre extérieur seulement (un alésage se modifie avec « Diamètre du trou »).
+            const gp_Cylinder cyl = s.Cylinder();
+            const double u = 0.5 * (s.FirstUParameter() + s.LastUParameter());
+            const double v = 0.5 * (s.FirstVParameter() + s.LastVParameter());
+            gp_Pnt p;
+            gp_Vec du, dv;
+            s.D1(u, v, p, du, dv);
+            gp_Vec nv = du.Crossed(dv);
+            if (nv.Magnitude() < 1e-12) return fail("Face cylindrique dégénérée.");
+            if (face.Orientation() == TopAbs_REVERSED) nv.Reverse();
+            const gp_Pnt o = cyl.Location();
+            const gp_Dir a = cyl.Axis().Direction();
+            gp_Vec radial(o, p);
+            radial -= gp_Vec(a) * radial.Dot(gp_Vec(a));
+            if (nv.Dot(radial) <= 0)
+                return fail("Face cylindrique intérieure (trou) : utilisez « Diamètre du trou » ou une face plane.");
+            n = a;
+            if (dir) {
+                if (!dir->IsParallel(a, 1e-6)) return fail("La direction imposée n'est pas parallèle à l'axe du cylindre.");
+                n = *dir;
+            } else if (pick) {
+                double lo, hi;
+                extentAlong(solid, a, lo, hi);
+                if (along(*pick, a) < 0.5 * (lo + hi)) n.Reverse();
+            }
+            out.direction = n;
+            out.alongAxis = true;
+        }
+        extentAlong(solid, out.direction, out.minAlong, out.maxAlong);
         return {true, {}};
     } catch (const Standard_Failure& e) {
         return occFailure(e);
@@ -247,10 +282,10 @@ IoResult analyseStretch(const TopoDS_Shape& part, const TopoDS_Face& face, Stret
 }
 
 IoResult stretchPart(const TopoDS_Shape& part, const TopoDS_Face& face, double delta, double planeAt,
-                     TopoDS_Shape& out, double* usedPlane) {
+                     TopoDS_Shape& out, double* usedPlane, const gp_Pnt* pick, const gp_Dir* dir) {
     try {
         StretchInfo info;
-        IoResult r = analyseStretch(part, face, info);
+        IoResult r = analyseStretch(part, face, info, pick, dir);
         if (!r.ok) return r;
         if (std::abs(delta) < 1e-4) return fail("Variation de longueur nulle.");
         if (delta < 0 && -delta >= info.length() - 1e-3) return fail("La pièce ne peut pas être raccourcie d'autant (longueur nulle ou négative).");

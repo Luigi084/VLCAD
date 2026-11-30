@@ -1,6 +1,6 @@
 {
   "name": "vlcad",
-  "version": "0.0.17",
+  "version": "0.0.18",
   "dependencies": [
     { "name": "qtbase", "features": ["widgets", "opengl", "network"] },
     "opencascade",

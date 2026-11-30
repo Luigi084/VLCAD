@@ -78,6 +78,7 @@
 #include <QElapsedTimer>
 #include <QPlainTextEdit>
 #include <QPointer>
+#include <QThreadPool>
 #include <QProgressBar>
 #include <QProgressDialog>
 #include <QSlider>
@@ -100,6 +101,10 @@ QString num(double v, int decimals = 3) {
     return t;
 }
 }
+
+namespace {
+QString axisName(const gp_Dir& d, bool withSign);   // défini plus bas
+} // namespace
 
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     setWindowTitle(QStringLiteral("VLCAD " VLCAD_VERSION_LABEL));
@@ -241,6 +246,19 @@ void MainWindow::buildLayout() {
             m_tree->setCurrentItem(nullptr);
     });
     connect(m_viewport, &OcctViewport::contextMenuRequested, this, [this](const QPoint& p) { showViewportMenu(p); });
+    connect(m_viewport, &OcctViewport::dragMoveAxisGrabbed, this, &MainWindow::dragMoveGrabbed);
+    connect(m_viewport, &OcctViewport::dragMoveFinished, this, [this](int part, const gp_Dir& d, double t) {
+        ++m_moveSession;
+        if (part < 0 || part >= m_doc.count()) return;
+        applyPartMove(part, gp_Vec(d) * t, QStringLiteral("« %1 » déplacée de %2 mm selon %3.")
+                                                .arg(QString::fromStdString(m_doc.part(part).name), num(std::abs(t)),
+                                                     axisName(t < 0 ? d.Reversed() : d, true)));
+    });
+    connect(m_viewport, &OcctViewport::dragMovePartClicked, this, [this](int part) { startDragMove(part); });
+    connect(m_viewport, &OcctViewport::dragMoveEnded, this, [this] {
+        ++m_moveSession;
+        statusBar()->showMessage(QStringLiteral("Déplacement à la souris terminé."), 4000);
+    });
     connect(m_viewport, &OcctViewport::sketchSupportPicked, this, [this](int plane, int part, const TopoDS_Face& face) {
         statusBar()->clearMessage();
         if (plane >= 0) {
@@ -373,7 +391,8 @@ void MainWindow::buildMenus() {
             QStringLiteral("Pour modifier une pièce importée (STEP) :\n\n"
                            "1. Menu Sélection > Sélectionner des faces.\n"
                            "2. Clic droit sur la face à modifier : le menu propose ce qui s'applique à cette face.\n\n"
-                           "• Face plane : changer une longueur. La pièce est coupée en deux par un plan parallèle à la face, "
+                           "• Face plane, ou face cylindrique d'un axe (côté cliqué) : changer une longueur. "
+                           "La pièce est coupée en deux par un plan parallèle à la face, "
                            "le côté de la face est déplacé et l'écart est comblé (ou une tranche est retirée). "
                            "Trous et découpes suivent sans être déformés.\n"
                            "• Paroi d'un trou : diamètre (alésage) ou position.\n"
@@ -381,6 +400,9 @@ void MainWindow::buildMenus() {
                            "Chaque modification s'annule avec Ctrl+Z."));
     }));
     m_modelOnly << ic("eclater-piece", add(tools, QStringLiteral("É&clater la pièce en corps séparés"), {}, [this] { explodePart(); }));
+    m_modelOnly << ic("deplacer", add(tools, QStringLiteral("&Déplacer une pièce à la souris"), QKeySequence(Qt::Key_M), [this] {
+        startDragMove(currentPart());
+    }));
 
     QMenu* quoteMenu = menuBar()->addMenu(QStringLiteral("&Devis"));
     m_modelOnly << ic("devis", add(quoteMenu, QStringLiteral("&Nouveau devis…"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_D), [this] { openQuote(); }));
@@ -630,19 +652,32 @@ void MainWindow::stretchDialog() {
     TopoDS_Face face;
     int part = -1;
     if (!selectedFace(face, part)) {
-        QMessageBox::information(this, title, QStringLiteral("Sélectionnez d'abord la face plane qui doit avancer ou reculer :\n"
-                                                             "menu Sélection > Sélectionner des faces, puis clic sur la face."));
+        QMessageBox::information(this, title, QStringLiteral("Sélectionnez d'abord la face qui doit avancer ou reculer (face plane,\n"
+                                                             "ou face cylindrique d'un axe) : menu Sélection > Sélectionner des faces,\n"
+                                                             "puis clic sur la face. Plus simple : clic droit sur la face > Modifier la face."));
         return;
     }
+    // Point cliqué (clic droit) : pour un axe, indique l'extrémité qui s'allonge.
+    const OcctViewport::ContextPick cp = m_viewport->contextPick();
+    const bool fromMenu = !m_ctxFace.IsNull() && cp.hasPoint && cp.face.IsSame(face);
+    const gp_Pnt pickPoint = cp.point;
     geom::StretchInfo info;
-    geom::IoResult r = geom::analyseStretch(m_doc.part(part).shape, face, info);
+    geom::IoResult r = geom::analyseStretch(m_doc.part(part).shape, face, info, fromMenu ? &pickPoint : nullptr);
     if (!r.ok) { showError(title, QString::fromStdString(r.message)); return; }
+    const gp_Dir firstDir = info.direction;
 
     QDialog dlg(this);
     dlg.setWindowTitle(title);
     auto* form = new QFormLayout(&dlg);
     form->addRow(QStringLiteral("Pièce"), new QLabel(QString::fromStdString(m_doc.part(part).name), &dlg));
-    form->addRow(QStringLiteral("Direction"), new QLabel(QStringLiteral("%1 (normale de la face choisie)").arg(axisName(info.direction)), &dlg));
+    auto* dirLabel = new QLabel(&dlg);
+    form->addRow(QStringLiteral("Direction"), dirLabel);
+    QCheckBox* other = nullptr;
+    if (info.alongAxis) {
+        other = new QCheckBox(QStringLiteral("Allonger de l'autre côté"), &dlg);
+        other->setToolTip(QStringLiteral("Par défaut, c'est l'extrémité la plus proche du point cliqué qui avance."));
+        form->addRow(other);
+    }
     form->addRow(QStringLiteral("Longueur actuelle"), new QLabel(QStringLiteral("%1 mm").arg(num(info.length())), &dlg));
     auto* len = mmSpin(&dlg, info.length(), 0.001, 1e6);
     form->addRow(QStringLiteral("Nouvelle longueur"), len);
@@ -660,24 +695,49 @@ void MainWindow::stretchDialog() {
     form->addRow(autoPlane);
     auto* plane = mmSpin(&dlg, 0.5 * (info.minAlong + info.maxAlong), info.minAlong, info.maxAlong);
     plane->setEnabled(false);
-    plane->setToolTip(QStringLiteral("Position du plan de coupe le long de la direction (entre %1 et %2 mm).\n"
-                                     "Tout ce qui est au-delà (côté de la face choisie) se déplace.")
-                          .arg(num(info.minAlong), num(info.maxAlong)));
     connect(autoPlane, &QCheckBox::toggled, plane, [plane](bool on) { plane->setEnabled(!on); });
     form->addRow(QStringLiteral("Plan de coupe à"), plane);
+    // Le plan de coupe est saisi en coordonnée du document (X, Y ou Z) quand la direction est un axe ; en interne,
+    // la position est comptée le long de la direction (signe inversé pour -X, -Y, -Z).
+    auto sgn = [&info] {
+        const gp_Dir& d = info.direction;
+        const double c = std::abs(d.X()) > 0.999999 ? d.X() : std::abs(d.Y()) > 0.999999 ? d.Y() : std::abs(d.Z()) > 0.999999 ? d.Z() : 1.0;
+        return c < 0 ? -1.0 : 1.0;
+    };
+    auto updDir = [&] {
+        dirLabel->setText(info.alongAxis
+                              ? QStringLiteral("%1 (axe du cylindre, extrémité %2)").arg(axisName(info.direction, true),
+                                                                                         other && other->isChecked() ? QStringLiteral("opposée au clic") : QStringLiteral("côté clic"))
+                              : QStringLiteral("%1 (normale de la face choisie)").arg(axisName(info.direction)));
+        const double a = sgn() * info.minAlong, b = sgn() * info.maxAlong;
+        plane->setRange(std::min(a, b), std::max(a, b));
+        plane->setValue(0.5 * (a + b));
+        plane->setToolTip(QStringLiteral("Position du plan de coupe (coordonnée %1, entre %2 et %3 mm).\n"
+                                         "Tout ce qui est au-delà (côté qui s'allonge) se déplace.")
+                              .arg(axisName(info.direction), num(std::min(a, b)), num(std::max(a, b))));
+    };
+    updDir();
+    if (other)
+        connect(other, &QCheckBox::toggled, &dlg, [&](bool on) {
+            const gp_Dir d = on ? firstDir.Reversed() : firstDir;
+            geom::analyseStretch(m_doc.part(part).shape, face, info, nullptr, &d);
+            updDir();
+        });
     len->selectAll();
     if (!runDialog(dlg, form)) return;
 
     const double d = len->value() - info.length();
+    const gp_Dir dir = info.direction;
     TopoDS_Shape result;
     double used = 0;
     QApplication::setOverrideCursor(Qt::WaitCursor);
-    r = geom::stretchPart(m_doc.part(part).shape, face, d, autoPlane->isChecked() ? std::nan("") : plane->value(), result, &used);
+    r = geom::stretchPart(m_doc.part(part).shape, face, d, autoPlane->isChecked() ? std::nan("") : sgn() * plane->value(), result, &used,
+                          nullptr, info.alongAxis ? &dir : nullptr);
     QApplication::restoreOverrideCursor();
     if (!r.ok) { showError(title, QString::fromStdString(r.message)); return; }
-    applyPartEdit(part, result, QStringLiteral("« %1 » : longueur %2 → %3 mm selon %4 (coupe à %5 mm).")
+    applyPartEdit(part, result, QStringLiteral("« %1 » : longueur %2 → %3 mm selon %4 (coupe à %5 = %6 mm).")
                                     .arg(QString::fromStdString(m_doc.part(part).name), num(info.length()), num(len->value()),
-                                         axisName(info.direction), num(used)),
+                                         axisName(info.direction, info.alongAxis), axisName(info.direction), num(sgn() * used)),
                   QStringLiteral("Longueur %1 → %2 mm").arg(num(info.length(), 1), num(len->value(), 1)));
 }
 
@@ -886,9 +946,10 @@ void MainWindow::showViewportMenu(const QPoint& globalPos) {
             geom::HoleInfo hi;
             geom::BlendInfo bi;
             try {
-                if (geom::analyseStretch(shape, face, si).ok)
+                if (geom::analyseStretch(shape, face, si, cp.hasPoint ? &cp.point : nullptr).ok)
                     de->addAction(ribbonIcon(QStringLiteral("longueur")),
-                                  QStringLiteral("Changer la longueur (%1 mm selon %2)…").arg(num(si.length()), axisName(si.direction)),
+                                  si.alongAxis ? QStringLiteral("Longueur de l'axe (%1 mm, côté %2)…").arg(num(si.length()), axisName(si.direction, true))
+                                               : QStringLiteral("Changer la longueur (%1 mm selon %2)…").arg(num(si.length()), axisName(si.direction)),
                                   this, onFace(&MainWindow::stretchDialog));
                 if (geom::analyseHole(shape, face, hi).ok) {
                     de->addAction(ribbonIcon(QStringLiteral("trou-diametre")), QStringLiteral("Diamètre du trou (Ø %1)…").arg(num(hi.diameter)),
@@ -943,7 +1004,9 @@ void MainWindow::showViewportMenu(const QPoint& globalPos) {
                 }
             } catch (const Standard_Failure&) {}
         }
-        menu.addAction(ribbonIcon(QStringLiteral("deplacer")), QStringLiteral("Déplacer la pièce… (axe, jusqu'au contact)"), this,
+        menu.addAction(ribbonIcon(QStringLiteral("deplacer")), QStringLiteral("Déplacer à la souris (flèches, accroches)"), this,
+                       [this, part] { startDragMove(part); });
+        menu.addAction(QStringLiteral("Déplacer d'une distance… (axe, jusqu'au contact)"), this,
                        [this, part, planar, n] { movePartDialog(part, planar ? &n : nullptr); });
     }
     menu.addAction(QStringLiteral("Masquer"), this, [this, part] { setPartVisible(part, false); });
@@ -1203,7 +1266,8 @@ void MainWindow::showTreeMenu(const QPoint& pos) {
     QMenu menu(this);
     if (!item->parent()) {
         m_tree->setCurrentItem(item);
-        menu.addAction(ribbonIcon(QStringLiteral("deplacer")), QStringLiteral("Déplacer la pièce…"), this, [this, part] { movePartDialog(part); });
+        menu.addAction(ribbonIcon(QStringLiteral("deplacer")), QStringLiteral("Déplacer à la souris"), this, [this, part] { startDragMove(part); });
+        menu.addAction(QStringLiteral("Déplacer d'une distance…"), this, [this, part] { movePartDialog(part); });
         menu.addAction(QStringLiteral("Renommer"), this, [this, item] { m_tree->editItem(item, 0); });
         menu.addAction(QStringLiteral("Isoler (masquer les autres)"), this, [this, part] {
             for (int i = 0; i < m_doc.count(); ++i) setPartVisible(i, i == part);
@@ -1299,11 +1363,19 @@ void MainWindow::movePartDialog(int part, const gp_Dir* faceNormal) {
     mv.mz = d.Z() * L;
     for (double* c : {&mv.mx, &mv.my, &mv.mz})
         if (std::abs(*c) < 1e-12) *c = 0;
-    const QString message = QStringLiteral("« %1 » déplacée de %2 mm.").arg(partName, num(L));
+    applyPartMove(part, gp_Vec(mv.mx, mv.my, mv.mz), QStringLiteral("« %1 » déplacée de %2 mm selon %3.").arg(partName, num(L), axisName(d, true)));
+}
+
+// Déplacement d'une pièce : fonction « Déplacement » dans l'historique (fusionnée avec la précédente si c'en est
+// une), ou simple translation de la forme pour une pièce sans historique (STEP, STL…).
+void MainWindow::applyPartMove(int part, const gp_Vec& v, const QString& message) {
+    if (part < 0 || part >= m_doc.count() || v.Magnitude() < 1e-9) return;
+    double c[3] = {v.X(), v.Y(), v.Z()};
+    for (double& x : c)
+        if (std::abs(x) < 1e-12) x = 0;
     std::vector<geom::Feature> h = m_doc.part(part).history;
     if (h.empty()) {
-        // Pièce sans historique (STEP, STL…) : simple déplacement de la forme.
-        const TopoDS_Shape moved = geom::translated(m_doc.part(part).shape, mv.mx, mv.my, mv.mz);
+        const TopoDS_Shape moved = geom::translated(m_doc.part(part).shape, c[0], c[1], c[2]);
         m_doc.checkpoint();
         m_doc.replace(part, moved);
         m_viewport->replaceShape(part, moved);
@@ -1313,9 +1385,98 @@ void MainWindow::movePartDialog(int part, const gp_Dir* faceNormal) {
         log(message);
         return;
     }
-    mv.name = nextFeatureName(part, geom::FeatureKind::Move, geom::FeatureOp::Add).toStdString();
-    h.push_back(mv);
+    if (h.back().kind == geom::FeatureKind::Move) {
+        geom::Feature& last = h.back();
+        last.mx += c[0];
+        last.my += c[1];
+        last.mz += c[2];
+        for (double* x : {&last.mx, &last.my, &last.mz})
+            if (std::abs(*x) < 1e-9) *x = 0;
+        if (last.mx == 0 && last.my == 0 && last.mz == 0) h.pop_back();   // retour au point de départ
+    } else {
+        geom::Feature mv;
+        mv.kind = geom::FeatureKind::Move;
+        mv.mx = c[0];
+        mv.my = c[1];
+        mv.mz = c[2];
+        mv.name = nextFeatureName(part, geom::FeatureKind::Move, geom::FeatureOp::Add).toStdString();
+        h.push_back(mv);
+    }
     applyHistory(part, std::move(h), message);
+}
+
+// ---------- Déplacement à la souris ----------
+
+void MainWindow::startDragMove(int part) {
+    if (part < 0 || part >= m_doc.count()) {
+        statusBar()->showMessage(QStringLiteral("Déplacer à la souris : cliquez d'abord une pièce."), 6000);
+        return;
+    }
+    if (m_sketching) return;
+    if (m_explodeAction && m_explodeAction->isChecked()) setExploded(false, false);
+    m_viewport->beginDragMove(part);
+    m_viewport->setDragMoveSnap([this](double raw, double px, bool free, QString* label) { return dragMoveSnap(raw, px, free, label); });
+    m_moveSnapper = {};
+    ++m_moveSession;
+    const QString msg = QStringLiteral("Déplacer « %1 » : glissez une flèche (rouge X, verte Y, bleue Z). La pièce s'accroche au contact, "
+                                       "aux faces et aux axes des autres pièces ; Maj = libre. Clic sur une autre pièce pour la déplacer ; "
+                                       "Échap ou clic droit pour terminer.")
+                            .arg(QString::fromStdString(m_doc.part(part).name));
+    statusBar()->showMessage(msg);
+    log(msg);
+}
+
+void MainWindow::dragMoveGrabbed(int part, const gp_Dir& dir) {
+    m_moveDir = dir;
+    const int session = ++m_moveSession;
+    std::vector<TopoDS_Shape> obstacles;
+    m_moveObstacles.clear();
+    for (int i = 0; i < m_doc.count(); ++i)
+        if (i != part && m_doc.part(i).visible) {
+            obstacles.push_back(m_doc.part(i).shape);
+            m_moveObstacles.push_back(i);
+        }
+    const TopoDS_Shape moving = m_doc.part(part).shape;
+    m_moveSnapper.prepare(moving, obstacles, dir);   // faces, axes, centres : immédiat
+    if (obstacles.empty()) return;
+    // Contact (maillage fin) en arrière-plan : l'accroche au contact s'active dès qu'il est connu.
+    QPointer<MainWindow> self(this);
+    QThreadPool::globalInstance()->start([self, session, moving, obstacles, dir] {
+        double plus = -1, minus = -1;
+        int po = -1, mo = -1;
+        try {
+            geom::MoveSnapper::computeContacts(moving, obstacles, dir, plus, po, minus, mo);
+        } catch (...) {
+            return;
+        }
+        QMetaObject::invokeMethod(qApp, [self, session, plus, po, minus, mo] {
+            if (self && self->m_moveSession == session) self->m_moveSnapper.setContacts(plus, po, minus, mo);
+        }, Qt::QueuedConnection);
+    });
+}
+
+double MainWindow::dragMoveSnap(double raw, double mmPerPixel, bool free, QString* label) {
+    double t = raw;
+    QString what;
+    if (free) {
+        what = QStringLiteral("libre");
+    } else {
+        const geom::MoveSnapResult r = m_moveSnapper.snap(raw, 10.0 * mmPerPixel, geom::niceStep(3.0 * mmPerPixel));
+        t = r.t;
+        if (r.kind != geom::MoveSnapKind::None) {
+            what = QString::fromUtf8(geom::snapKindLabel(r.kind));
+            if (r.obstacle >= 0 && r.obstacle < int(m_moveObstacles.size()))
+                what += QStringLiteral(" avec « %1 »").arg(QString::fromStdString(m_doc.part(m_moveObstacles[size_t(r.obstacle)]).name));
+        }
+        if (!m_moveSnapper.hasContacts() && !m_moveObstacles.empty())
+            what += what.isEmpty() ? QStringLiteral("calcul du contact…") : QStringLiteral(" — calcul du contact…");
+    }
+    if (label) {
+        const QString ax = axisName(m_moveDir, false);
+        *label = QStringLiteral("%1 %2%3 mm%4").arg(ax, t < 0 ? QStringLiteral("−") : QStringLiteral("+"), num(std::abs(t)),
+                                                    what.isEmpty() ? QString() : QStringLiteral("   ·   ") + what);
+    }
+    return t;
 }
 
 // ---------- Projet natif (.vlcad) ----------
@@ -1361,6 +1522,7 @@ void MainWindow::closeEvent(QCloseEvent* event) {
 void MainWindow::newProject() {
     if (!maybeSave()) return;
     m_featEdit = {};
+    m_viewport->endDragMove();
     setExploded(false, false);
     m_doc.clear();
     syncFromDocument();
@@ -1378,6 +1540,7 @@ void MainWindow::newProject() {
 
 void MainWindow::openProjectFile(const QString& path) {
     if (!maybeSave()) return;
+    m_viewport->endDragMove();
     beginBusy(QStringLiteral("Ouverture du projet %1…").arg(QFileInfo(path).fileName()));
     core::TaskScheduler::instance().submit([this, path](const core::CancelToken&) {
         auto data = std::make_shared<project::ProjectData>();
@@ -1886,7 +2049,7 @@ void MainWindow::buildRibbon() {
         {"aide", "Comment faire ?"}, {"sel-pieces", "Pièces"}, {"sel-faces", "Faces"}, {"mesurer", "Mesure"},
         {"cote-garder", "Conserver la cote"}, {"cotes-effacer", "Effacer les cotes"}, {"plan-2d", "Plan 2D (DXF)"},
         {"contour-face-dxf", "Contour de face (DXF)"}, {"devis", "Nouveau devis"}, {"tarifs", "Tarifs"},
-        {"dossier", "Devis enregistrés"}};
+        {"dossier", "Devis enregistrés"}, {"deplacer", "Déplacer"}};
     for (const auto& [icon, label] : shortLabels) {
         QAction* a = A(icon);
         QString full = a->text();
@@ -1960,6 +2123,7 @@ void MainWindow::buildRibbon() {
     g->addLarge(A("boite"));
     g->addLarge(A("cylindre"));
     g = m_ribbon->addGroup(feat, QStringLiteral("Pièce"));
+    g->addLarge(A("deplacer"));
     g->addLarge(A("eclater-piece"));
     g->addLarge(A("supprimer"));
 

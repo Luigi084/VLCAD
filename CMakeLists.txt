@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
-project(VLCAD VERSION 0.0.17 LANGUAGES CXX)
+project(VLCAD VERSION 0.0.18 LANGUAGES CXX)
 # Libellé affiché à l'utilisateur (titre, À propos, installateur).
-set(VLCAD_VERSION_LABEL "alpha 0.17")
+set(VLCAD_VERSION_LABEL "alpha 0.18")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -57,6 +57,7 @@ add_library(cao_geom STATIC
     src/geom/SketchSolver.cpp src/geom/SketchSolver.h
     src/geom/Feature.cpp src/geom/Feature.h
     src/geom/Contact.cpp src/geom/Contact.h
+    src/geom/MoveSnap.cpp src/geom/MoveSnap.h
     src/geom/Parallel.h
     src/geom/OcctAliases.h
     src/geom/NumFormat.h
@@ -146,6 +147,10 @@ add_test(NAME test_directedit COMMAND test_directedit)
 add_executable(test_contact tests/test_contact.cpp)
 target_link_libraries(test_contact PRIVATE cao_geom Qt6::Test)
 add_test(NAME test_contact COMMAND test_contact)
+
+add_executable(test_movesnap tests/test_movesnap.cpp)
+target_link_libraries(test_movesnap PRIVATE cao_geom Qt6::Test)
+add_test(NAME test_movesnap COMMAND test_movesnap)
 
 add_executable(test_features tests/test_features.cpp)
 target_link_libraries(test_features PRIVATE cao_geom Qt6::Test)

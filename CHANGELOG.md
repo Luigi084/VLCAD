@@ -1,5 +1,23 @@
 # Historique des versions de VLCAD
 
+## alpha 0.18 — 30 novembre 2026
+
+### Déplacer une pièce à la souris, avec accroches (assemblages)
+- Clic droit sur une pièce > **Déplacer à la souris**, ou Fonctions > **Déplacer** (touche M) : un trièdre de flèches (rouge X, verte Y, bleue Z) apparaît sur la pièce ; on attrape une flèche et on glisse, la pièce suit l'axe.
+- **Accroches** pendant le glisser, affichées en haut à gauche de la vue avec la course :
+  - **contact** avec la première pièce rencontrée, dans les deux sens (calcul en arrière-plan, environ 1,5 s sur la M200) ; la pièce reste en appui si on tire un peu trop loin, on passe au-delà en tirant franchement ;
+  - **appui face contre face** et **faces alignées** (faces planes perpendiculaires à l'axe) ;
+  - **axes alignés** (un axe ou alésage passe par l'axe d'une autre pièce) ;
+  - **centres alignés** et position de départ.
+- Hors accroche, la course est arrondie à un pas rond qui dépend du zoom (0,1 / 0,5 / 1 / 5 mm…). **Maj** enfoncée : course libre.
+- Échap annule le glisser en cours, puis quitte le mode ; clic droit pour terminer ; clic sur une autre pièce pour la déplacer à son tour. Ctrl+Z annule un déplacement et laisse le mode actif.
+- Le déplacement par distance reste disponible (clic droit > « Déplacer d'une distance… », avec « Aller au contact »).
+- Plusieurs déplacements successifs d'une pièce à historique se cumulent dans une seule fonction « Déplacement ».
+
+### Édition directe
+- **Allonger ou raccourcir un axe depuis sa face cylindrique** : clic droit sur un axe, un arbre ou une entretoise (STEP) > Modifier la face > **Longueur de l'axe**. C'est l'extrémité côté clic qui avance (case « Allonger de l'autre côté » pour l'inverse). Il n'était plus nécessaire de viser la petite face d'extrémité (Ø 8 mm sur les axes de la Zortrax M200). Vérifié sur les 4 axes de la M200 : +20 mm, volume +1005,31 mm³ (π × 4² × 20).
+- Le plan de coupe se saisit en coordonnée du document (X, Y ou Z), y compris pour une direction négative.
+
 ## alpha 0.17 — 30 novembre 2026
 
 Demandes de Vincent Belloy et de Luigi Laplace.

@@ -49,8 +49,8 @@ L'installateur n'est pas signé : Windows peut afficher « Windows a protégé v
 | **Devis** calculé depuis la géométrie (matière, procédé, quantités), export PDF et CSV. | **Import SVG** d'un logo dans l'esquisse, puis extrusion en solide. |
 | ![Contraintes d'esquisse](docs/images/contraintes.png) | ![Thème clair](docs/images/theme-clair.png) |
 | **Contraintes et cotes pilotantes** : horizontale, verticale, tangente… et cotes qui redessinent l'esquisse. | **Thème clair** ou sombre (commande `theme clair`), icônes adaptées. |
-| ![Arbre de construction](docs/images/historique.png) | ![Déplacer jusqu'au contact](docs/images/deplacer.png) |
-| **Arbre de construction** : double-clic sur une fonction ou une esquisse pour la modifier, la pièce se recalcule. | **Déplacer une pièce** selon un axe jusqu'au contact d'une autre (assemblages), STEP ou STL. |
+| ![Arbre de construction](docs/images/historique.png) | ![Déplacer à la souris jusqu'au contact](docs/images/deplacer.png) |
+| **Arbre de construction** : double-clic sur une fonction ou une esquisse pour la modifier, la pièce se recalcule. | **Déplacer à la souris** : on glisse une flèche, la pièce s'accroche au contact, aux faces et aux axes des autres pièces (STEP ou STL). |
 
 ## Fonctions disponibles
 
@@ -67,7 +67,9 @@ L'installateur n'est pas signé : Windows peut afficher « Windows a protégé v
 - Pièces importées : le corps de départ et les modifications directes apparaissent comme formes figées.
 
 **Assemblage**
-- Déplacer une pièce selon X, Y, Z ou la normale d'une face, avec arrêt au contact de la pièce rencontrée (jeu réglable).
+- Déplacer une pièce à la souris (flèches X, Y, Z) avec accroches : contact, appui face contre face, faces alignées,
+  axes alignés, centres ; pas d'arrondi selon le zoom, Maj pour un déplacement libre.
+- Déplacer d'une distance selon X, Y, Z ou la normale d'une face, avec arrêt au contact de la pièce rencontrée (jeu réglable).
 
 **Fichiers**
 - Projet natif `.vlcad` (pièces, positions, matières, historique, esquisse et contraintes) : enregistrement et
@@ -83,7 +85,8 @@ L'installateur n'est pas signé : Windows peut afficher « Windows a protégé v
 - Primitives (boîte, cylindre), éclatement d'une pièce en solides séparés.
 
 **Édition directe des pièces importées** (sans historique de construction)
-- Changer une longueur (étirer / raccourcir une paroi ; trous et découpes suivent sans se déformer).
+- Changer une longueur (étirer / raccourcir une paroi ; trous et découpes suivent sans se déformer), y compris un axe
+  ou un arbre directement depuis sa face cylindrique.
 - Diamètre d'un trou / alésage, déplacement d'un trou (débouchant ou borgne).
 - Rayon d'un congé ou d'un angle arrondi.
 - Tout s'annule avec Ctrl+Z.

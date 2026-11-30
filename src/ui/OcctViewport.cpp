@@ -152,6 +152,10 @@ int OcctViewport::addShape(const TopoDS_Shape& shape) {
 
 void OcctViewport::setParts(const std::vector<geom::Part>& parts) {
     if (!initViewer()) return;
+    // Même nombre de pièces (annuler / rétablir, recalcul) : le déplacement à la souris reste actif sur la même pièce.
+    const int keepMove = parts.size() == m_shapes.size() ? m_dragMovePart : -1;
+    MoveSnapFn keepSnap = m_moveSnap;
+    endDragMove();
     for (const auto& s : m_shapes) m_ctx->Remove(s, false);
     m_shapes.clear();
     m_visible.clear();
@@ -167,6 +171,11 @@ void OcctViewport::setParts(const std::vector<geom::Part>& parts) {
     m_centersValid = false;
     if (m_explode > 1e-9) applyExplode();
     if (m_showPlanes) updatePlanes();
+    if (keepMove >= 0 && m_explode <= 1e-9) {
+        m_dragMovePart = keepMove;
+        m_moveSnap = std::move(keepSnap);
+        attachManipulator();
+    }
     m_ctx->UpdateCurrentViewer();
 }
 
@@ -185,6 +194,7 @@ void OcctViewport::setShapeVisible(int index, bool on) {
 
 void OcctViewport::clear() {
     if (!m_ready) return;
+    endDragMove();
     m_ctx->RemoveAll(false);
     m_shapes.clear();
     m_visible.clear();
@@ -238,10 +248,16 @@ void OcctViewport::clearMeasureSelection() {
 
 void OcctViewport::replaceShape(int index, const TopoDS_Shape& shape) {
     if (!m_ready || index < 0 || index >= static_cast<int>(m_shapes.size())) return;
+    const bool manipHere = index == m_dragMovePart && !m_manip.IsNull();
+    if (manipHere) {
+        cancelMoveDrag();
+        m_manip->Detach();
+    }
     m_ctx->Remove(m_shapes[static_cast<size_t>(index)], false);
     Handle(AIS_Shape) ais = new AIS_Shape(shape);
     m_shapes[static_cast<size_t>(index)] = ais;
     displayShape(ais, m_visible[static_cast<size_t>(index)]);
+    if (manipHere) attachManipulator();
     m_pickedFace = TopoDS_Face();
     m_pickedIndex = -1;
     std::erase_if(m_measureSel, [index](const Picked& p) { return p.part == index; });
@@ -290,6 +306,7 @@ void OcctViewport::fitAll() {
 
 void OcctViewport::setExplodeFactor(double f) {
     m_explode = std::max(0.0, f);
+    if (m_explode > 1e-9) endDragMove();
     if (!m_ready) return;
     applyExplode();
     m_ctx->UpdateCurrentViewer();
@@ -465,6 +482,20 @@ void OcctViewport::mousePressEvent(QMouseEvent* e) {
     if (!m_ready) return;
     m_last = m_press = toPixels(e->position());
     m_dragged = false;
+    // Déplacement à la souris : une flèche du trièdre est sous le curseur (activée au survol).
+    if (e->button() == Qt::LeftButton && isDragMoving() && !m_manip.IsNull()) {
+        m_ctx->MoveTo(m_press.x(), m_press.y(), m_view, false);
+        if (m_manip->HasActiveMode() && m_manip->ActiveMode() == AIS_MM_Translation) {
+            const gp_Ax2 pos = m_manip->Position();
+            const int axis = m_manip->ActiveAxisIndex();
+            m_moveDir = axis == 0 ? pos.XDirection() : axis == 1 ? pos.YDirection() : pos.Direction();
+            m_manip->StartTransform(m_press.x(), m_press.y(), m_view);
+            m_moveActive = true;
+            m_moveT = 0;
+            emit dragMoveAxisGrabbed(m_dragMovePart, m_moveDir);
+            return;
+        }
+    }
     // Molette enfoncée : rotation ; avec Maj ou Ctrl (comme SolidWorks) : translation.
     if (e->button() == Qt::MiddleButton && !(e->modifiers() & (Qt::ShiftModifier | Qt::ControlModifier)))
         m_view->StartRotation(m_last.x(), m_last.y());
@@ -473,6 +504,25 @@ void OcctViewport::mousePressEvent(QMouseEvent* e) {
 void OcctViewport::mouseMoveEvent(QMouseEvent* e) {
     if (!m_ready) return;
     const QPoint p = toPixels(e->position());
+    if (m_moveActive && (e->buttons() & Qt::LeftButton)) {
+        gp_Trsf raw;
+        if (m_manip->ObjectTransformation(p.x(), p.y(), m_view, raw)) {
+            const gp_XYZ v = raw.TranslationPart();
+            const double t0 = v.X() * m_moveDir.X() + v.Y() * m_moveDir.Y() + v.Z() * m_moveDir.Z();
+            const double mmPerPx = m_view->Convert(100) / 100.0;
+            QString label;
+            const double t = m_moveSnap ? m_moveSnap(t0, mmPerPx, (e->modifiers() & Qt::ShiftModifier) != 0, &label) : t0;
+            m_moveT = t;
+            gp_Trsf tr;
+            tr.SetTranslation(gp_Vec(m_moveDir) * t);
+            m_manip->Transform(tr);
+            setDragMoveInfo(label);
+            m_view->Redraw();
+        }
+        m_dragged = true;
+        m_last = p;
+        return;
+    }
     if (e->buttons() & Qt::MiddleButton) {
         if (e->modifiers() & (Qt::ShiftModifier | Qt::ControlModifier))
             m_view->Pan(p.x() - m_last.x(), m_last.y() - p.y());
@@ -527,7 +577,34 @@ void OcctViewport::handleMeasureClick() {
 }
 
 void OcctViewport::mouseReleaseEvent(QMouseEvent* e) {
-    if (!m_ready || m_dragged) return;
+    if (!m_ready) return;
+    if (m_moveActive && e->button() == Qt::LeftButton) {
+        const double t = m_moveT;
+        const gp_Dir d = m_moveDir;
+        const int part = m_dragMovePart;
+        cancelMoveDrag();               // l'affichage revient au départ ; le document applique la course
+        setDragMoveInfo(QString());
+        m_ctx->UpdateCurrentViewer();
+        if (std::abs(t) > 1e-9) emit dragMoveFinished(part, d, t);
+        return;
+    }
+    if (m_dragged) return;
+    if (isDragMoving()) {
+        const QPoint p = toPixels(e->position());
+        if (e->button() == Qt::RightButton) {
+            endDragMove();
+            emit dragMoveEnded();
+            return;
+        }
+        if (e->button() == Qt::LeftButton) {
+            m_ctx->MoveTo(p.x(), p.y(), m_view, false);
+            if (m_ctx->HasDetected()) {
+                const int part = indexOf(m_ctx->DetectedInteractive());
+                if (part >= 0 && part != m_dragMovePart) emit dragMovePartClicked(part);
+            }
+        }
+        return;
+    }
     if (m_supportPick) {
         if (e->button() == Qt::RightButton) {
             endSketchSupportPick();
@@ -641,12 +718,107 @@ void OcctViewport::computeContextPick() {
 }
 
 void OcctViewport::keyPressEvent(QKeyEvent* e) {
+    if (e->key() == Qt::Key_Escape && isDragMoving()) {
+        if (m_moveActive) {
+            cancelMoveDrag();
+            setDragMoveInfo(QString());
+            m_ctx->UpdateCurrentViewer();
+        } else {
+            endDragMove();
+            emit dragMoveEnded();
+        }
+        return;
+    }
     if (e->key() == Qt::Key_Escape && m_supportPick) {
         endSketchSupportPick();
         emit sketchSupportPickCancelled();
         return;
     }
     QWidget::keyPressEvent(e);
+}
+
+// ---------- Déplacement à la souris ----------
+
+void OcctViewport::attachManipulator() {
+    if (m_dragMovePart < 0 || m_dragMovePart >= static_cast<int>(m_shapes.size())) return;
+    const Handle(AIS_Shape)& ais = m_shapes[static_cast<size_t>(m_dragMovePart)];
+    if (m_manip.IsNull()) {
+        m_manip = new AIS_Manipulator();
+        m_manip->SetPart(AIS_MM_Rotation, Standard_False);
+        m_manip->SetPart(AIS_MM_Scaling, Standard_False);
+        m_manip->SetPart(AIS_MM_TranslationPlane, Standard_False);
+        m_manip->SetModeActivationOnDetection(Standard_True);
+    }
+    // Trièdre au centre de la pièce, axes du document, taille fixe à l'écran (en pixels, quel que soit le zoom).
+    Bnd_Box b;
+    BRepBndLib::Add(ais->Shape(), b);
+    gp_Pnt c(0, 0, 0);
+    if (!b.IsVoid()) c = gp_Pnt((b.CornerMin().XYZ() + b.CornerMax().XYZ()) * 0.5);
+    const double size = 110.0 * devicePixelRatioF();
+    AIS_Manipulator::OptionsForAttach opt;
+    opt.SetAdjustPosition(Standard_False);
+    opt.SetAdjustSize(Standard_False);
+    opt.SetEnableModes(Standard_True);
+    m_manip->Attach(ais, opt);
+    m_manip->SetPosition(gp_Ax2(c, gp::DZ(), gp::DX()));
+    m_manip->SetZoomPersistence(Standard_True);
+    m_manip->SetSize(static_cast<Standard_ShortReal>(size));
+    m_manip->EnableMode(AIS_MM_Translation);
+    m_ctx->Redisplay(m_manip, Standard_False);
+}
+
+void OcctViewport::beginDragMove(int part) {
+    if (!m_ready || part < 0 || part >= static_cast<int>(m_shapes.size())) return;
+    if (m_dragMovePart >= 0) endDragMove();
+    if (m_supportPick) endSketchSupportPick();
+    m_dragMovePart = part;
+    attachManipulator();
+    setFocus();
+    m_ctx->UpdateCurrentViewer();
+}
+
+void OcctViewport::cancelMoveDrag() {
+    if (m_moveActive && !m_manip.IsNull()) m_manip->StopTransform(Standard_False);
+    m_moveActive = false;
+    m_moveT = 0;
+}
+
+void OcctViewport::endDragMove() {
+    if (m_dragMovePart < 0) return;
+    cancelMoveDrag();
+    if (!m_manip.IsNull()) {
+        if (m_manip->IsAttached()) m_manip->Detach();
+        m_manip.Nullify();
+    }
+    m_dragMovePart = -1;
+    m_moveSnap = nullptr;
+    setDragMoveInfo(QString());
+    if (m_ready) m_ctx->UpdateCurrentViewer();
+}
+
+void OcctViewport::setDragMoveInfo(const QString& text) {
+    if (!m_ready) return;
+    if (text.isEmpty()) {
+        if (!m_moveLabel.IsNull()) m_ctx->Erase(m_moveLabel, Standard_False);
+        return;
+    }
+    if (m_moveLabel.IsNull()) {
+        m_moveLabel = new AIS_TextLabel();
+        m_moveLabel->SetPosition(gp_Pnt(0, 0, 0));
+        m_moveLabel->SetHeight(17);
+        m_moveLabel->SetFont("Arial");
+        m_moveLabel->SetColor(Quantity_NOC_WHITE);
+        m_moveLabel->SetTransformPersistence(new Graphic3d_TransformPers(Graphic3d_TMF_2d, Aspect_TOTP_LEFT_UPPER, Graphic3d_Vec2i(16, 28)));
+        m_moveLabel->SetZLayer(Graphic3d_ZLayerId_TopOSD);
+        m_moveLabel->Attributes()->TextAspect()->Aspect()->SetDisplayType(Aspect_TODT_SUBTITLE);
+        m_moveLabel->Attributes()->TextAspect()->Aspect()->SetColorSubTitle(Quantity_Color(0.12, 0.14, 0.18, Quantity_TOC_RGB));
+    }
+    m_moveLabel->SetText(TCollection_ExtendedString(text.toUtf8().constData(), Standard_True));
+    if (m_ctx->IsDisplayed(m_moveLabel)) m_ctx->Redisplay(m_moveLabel, Standard_False);
+    else {
+        m_ctx->Display(m_moveLabel, Standard_False);
+        m_ctx->Deactivate(m_moveLabel);
+    }
 }
 
 // ---------- Plans de référence et origine ----------

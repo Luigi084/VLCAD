@@ -3,12 +3,14 @@
 #include <QString>
 #include <QHash>
 #include <gp_Dir.hxx>
+#include <gp_Vec.hxx>
 #include <vector>
 #include <QList>
 
 #include "core/CommandRegistry.h"
 #include "geom/Measure.h"
 #include "geom/Document.h"
+#include "geom/MoveSnap.h"
 #include "geom/Entity2D.h"
 #include "geom/ShapeIO.h"
 #include "quote/Tariffs.h"
@@ -78,6 +80,10 @@ private:
     void showTreeMenu(const QPoint& pos);
     // Déplacement d'une pièce selon un axe, avec arrêt possible au contact des autres pièces.
     void movePartDialog(int part, const gp_Dir* faceNormal = nullptr);
+    void applyPartMove(int part, const gp_Vec& v, const QString& message);
+    void startDragMove(int part);       // déplacement à la souris (flèches + accroches)
+    void dragMoveGrabbed(int part, const gp_Dir& dir);
+    double dragMoveSnap(double raw, double mmPerPixel, bool free, QString* label);
     struct FeatureEdit { int part = -1; int feature = -1; };
     FeatureEdit m_featEdit;                 // esquisse d'une fonction en cours de modification
     void setExploded(bool on, bool animate = true);
@@ -177,6 +183,11 @@ private:
     bool m_sketchPlaced = true;            // l'esquisse a une position 3D réelle (pas une mise en plan multivue)
     QAction* m_mode3D = nullptr;
     QAction* m_explodeAction = nullptr;
+    // Déplacement à la souris
+    geom::MoveSnapper m_moveSnapper;
+    std::vector<int> m_moveObstacles;   // index des pièces obstacles (ordre de m_moveSnapper)
+    gp_Dir m_moveDir;
+    int m_moveSession = 0;
     QSlider* m_explodeSlider = nullptr;
     QVariantAnimation* m_explodeAnim = nullptr;
     QAction* m_modeSketch = nullptr;

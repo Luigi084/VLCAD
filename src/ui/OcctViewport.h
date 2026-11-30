@@ -11,6 +11,10 @@
 #include <V3d_View.hxx>
 #include <V3d_Viewer.hxx>
 #include <gp_Pnt.hxx>
+#include <gp_Dir.hxx>
+#include <functional>
+#include <AIS_Manipulator.hxx>
+#include <AIS_TextLabel.hxx>
 
 #include "geom/Document.h"
 #include "geom/Measure.h"
@@ -92,7 +96,22 @@ public:
     void clearAnnotations();
     int annotationCount() const { return static_cast<int>(m_dims.size()); }
 
+    // Déplacement à la souris : flèches X / Y / Z (trièdre) sur la pièce ; on attrape une flèche et on glisse,
+    // la pièce suit l'axe. La course est ajustée par le « snap » fourni (accroches, pas d'arrondi) ; Maj enfoncée :
+    // course libre. Échap annule le glisser en cours puis quitte le mode ; clic droit quitte le mode.
+    using MoveSnapFn = std::function<double(double raw, double mmPerPixel, bool free, QString* label)>;
+    void beginDragMove(int part);
+    void endDragMove();
+    bool isDragMoving() const { return m_dragMovePart >= 0; }
+    int dragMovePart() const { return m_dragMovePart; }
+    void setDragMoveSnap(MoveSnapFn fn) { m_moveSnap = std::move(fn); }
+    void setDragMoveInfo(const QString& text);   // texte affiché en haut à gauche de la vue (vide : rien)
+
 signals:
+    void dragMoveAxisGrabbed(int part, const gp_Dir& dir);       // une flèche vient d'être attrapée
+    void dragMoveFinished(int part, const gp_Dir& dir, double t);  // flèche relâchée après une course t (mm)
+    void dragMovePartClicked(int part);                            // clic sur une autre pièce pendant le mode
+    void dragMoveEnded();                                          // le mode est quitté (Échap, clic droit)
     void shapePicked(int index);               // -1 si le clic ne touche aucune forme
     void contextMenuRequested(const QPoint& globalPos);   // clic droit sans glisser
     void sketchSupportPicked(int plane, int part, const TopoDS_Face& face);   // plane : 0 XY, 1 XZ, 2 YZ, -1 face
@@ -152,6 +171,17 @@ private:
     bool m_centersValid = false;
     void applyExplode();
     std::vector<Handle(PrsDim_Dimension)> m_dims;
+
+    // Déplacement à la souris
+    Handle(AIS_Manipulator) m_manip;
+    Handle(AIS_TextLabel) m_moveLabel;
+    int m_dragMovePart = -1;
+    bool m_moveActive = false;      // une flèche est tenue
+    gp_Dir m_moveDir;
+    double m_moveT = 0;
+    MoveSnapFn m_moveSnap;
+    void attachManipulator();
+    void cancelMoveDrag();
 };
 
 } // namespace cao::ui

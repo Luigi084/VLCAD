@@ -84,6 +84,7 @@ private slots:
     void changeFilletRadius();
     void sheetBendIsDetected();
     void wrongFacesAreRejected();
+    void stretchRodFromCylinderFace();
 };
 
 void TestDirectEdit::stretchBoxLongerAndShorter() {
@@ -271,10 +272,49 @@ void TestDirectEdit::wrongFacesAreRejected() {
     QVERIFY(!analyseBlend(p, cylinderFace(p, 5), bi).ok);                 // un trou n'est pas un arrondi
     QVERIFY(!analyseBlend(p, planarFace(p, gp::DX(), 200), bi).ok);       // face plane
     StretchInfo si;
-    QVERIFY(!analyseStretch(p, cylinderFace(p, 5), si).ok);              // étirer : face plane obligatoire
+    QVERIFY(!analyseStretch(p, cylinderFace(p, 5), si).ok);              // étirer : un trou n'est pas un axe
     TopoDS_Shape out;
     QVERIFY(!moveHole(p, planarFace(p, gp::DX(), 200), gp_Vec(1, 0, 0), out).ok);
     QVERIFY(!stretchPart(p, planarFace(p, gp::DX(), 200), -200, std::nan(""), out).ok);   // longueur nulle
+}
+
+// Axe Ø8 x 300 selon X (comme les axes de la Zortrax M200) : allongement depuis la face cylindrique,
+// du côté du point cliqué, ou du côté imposé.
+void TestDirectEdit::stretchRodFromCylinderFace() {
+    const TopoDS_Shape rod = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 10, 20), gp::DX()), 4, 300).Shape();
+    const TopoDS_Face side = cylinderFace(rod, 4);
+    QVERIFY(!side.IsNull());
+    const double v0 = volume(rod);
+    double x0, y0, z0, x1, y1, z1;
+
+    // Clic près de x = 280 : l'extrémité x = 300 avance.
+    const gp_Pnt nearEnd(280, 10, 24);
+    StretchInfo si;
+    QVERIFY(analyseStretch(rod, side, si, &nearEnd).ok);
+    QVERIFY(si.alongAxis);
+    QVERIFY(si.direction.IsEqual(gp::DX(), 1e-9));
+    QCOMPARE(qRound(si.length() * 1000), 300000);
+    TopoDS_Shape out;
+    QVERIFY(stretchPart(rod, side, 25, std::nan(""), out, nullptr, &nearEnd).ok);
+    box(out, x0, y0, z0, x1, y1, z1);
+    QVERIFY(std::abs(x0) < 1e-6 && std::abs(x1 - 325) < 1e-6);
+    QVERIFY(std::abs(volume(out) - v0 - kPi * 16 * 25) < 1e-4);
+
+    // Clic près de x = 10 : c'est l'extrémité x = 0 qui recule ; raccourcir de 50.
+    const gp_Pnt nearStart(10, 6, 20);
+    QVERIFY(analyseStretch(rod, side, si, &nearStart).ok);
+    QVERIFY(si.direction.IsEqual(gp::DX().Reversed(), 1e-9));
+    QVERIFY(stretchPart(rod, side, -50, std::nan(""), out, nullptr, &nearStart).ok);
+    box(out, x0, y0, z0, x1, y1, z1);
+    QVERIFY(std::abs(x0 - 50) < 1e-6 && std::abs(x1 - 300) < 1e-6);
+
+    // Sens imposé (« Allonger de l'autre côté ») ; une direction non parallèle à l'axe est refusée.
+    const gp_Dir minusX = gp::DX().Reversed();
+    QVERIFY(stretchPart(rod, side, 10, std::nan(""), out, nullptr, &nearEnd, &minusX).ok);
+    box(out, x0, y0, z0, x1, y1, z1);
+    QVERIFY(std::abs(x0 + 10) < 1e-6 && std::abs(x1 - 300) < 1e-6);
+    const gp_Dir dz = gp::DZ();
+    QVERIFY(!analyseStretch(rod, side, si, nullptr, &dz).ok);
 }
 
 QTEST_GUILESS_MAIN(TestDirectEdit)

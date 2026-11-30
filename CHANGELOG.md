@@ -1,5 +1,35 @@
 # Historique des versions de VLCAD
 
+## alpha 0.16 — 30 novembre 2026
+
+### Contraintes d'esquisse (feuille de route, étape 1)
+- **Relations** : horizontale, verticale, coïncidente, parallèle, perpendiculaire, égale (longueurs ou rayons), tangente (ligne / cercle / arc), concentrique, fixe, milieu, point sur. Sélection des entités (Ctrl+clic), puis bouton de la palette **Contraintes** de l'onglet Esquisse (ou menu Esquisse > Contraintes).
+- **Cotes pilotantes** (bouton **Coter**, touche D) : longueur d'une ligne, Ø d'un cercle, R d'un arc, angle entre deux lignes, distance entre lignes parallèles, entre une ligne et un cercle, entre deux centres. L'esquisse se redessine ; **double-clic sur une cote** pour changer sa valeur ou la supprimer.
+- Solveur : la géométrie bouge le moins possible ; les extrémités raccordées restent raccordées. Après chaque opération, les **degrés de liberté restants** sont indiqués (« Esquisse entièrement contrainte » à 0). Une contrainte ou une modification incompatible est **refusée**, esquisse intacte, avec le nom de la contrainte en cause.
+- Le **rectangle** est créé avec ses relations horizontales et verticales. Le dialogue **Modifier** respecte les contraintes (la cote de l'entité modifiée prend la nouvelle valeur ; un angle changé sur une ligne verticale est refusé). Congés et chanfreins mettent à jour les cotes des lignes raccourcies.
+- Symboles des relations affichés sur l'esquisse (case **Afficher les relations**), bouton **Supprimer les contraintes** (sélection, ou toutes).
+- Contraintes enregistrées dans le projet `.vlcad` (format ouvert : type en clair, entités désignées par identifiant). Un VLCAD plus ancien ouvre le projet en ignorant les contraintes.
+
+### Import OBJ et 3MF
+- **OBJ** : une pièce par objet (`o`) ou par groupe (`g`), polygones découpés en triangles, indices négatifs, lignes continuées.
+- **3MF** : une pièce par objet du plateau, composants et fichiers d'objets séparés (Bambu Studio, Orca, PrusaSlicer), transformations et unités (µm, mm, cm, pouce, pied, m). Vérifié sur les 80 fichiers d'exemple et de validation du consortium 3MF (tous les fichiers « doivent passer » sont lus) et 24 OBJ de référence.
+- Arêtes vives nettes à l'affichage pour tous les maillages (STL compris) : sommets dédoublés au-delà de 30°.
+- Mesure d'une face de maillage : aire et nombre de triangles ; entre deux éléments d'un maillage, distance entre les points cliqués. Esquisse sur face et édition directe refusées proprement sur un maillage.
+- Associations Windows : `.obj` et `.3mf` proposés dans « Ouvrir avec » (installateur).
+
+### Clic droit sur une face
+- Fonctionne aussi en sélection de pièces : la face sous le curseur est retrouvée.
+- **Face** (type et aire en titre) : Mesurer cette face, Mesurer entre deux éléments, **Regarder cette face** (vue normale, face plane), Esquisse (nouvelle esquisse sur la face, depuis son contour, export du contour DXF), Modifier la face (longueur, Ø et position de trou, rayon d'arrondi selon la face).
+- **Pièce** : Propriétés, volume et masse, Masquer, Isoler, Afficher toutes les pièces, Éclater en corps séparés, Supprimer.
+- Clic dans le vide : vues, afficher toutes les pièces, mode de sélection.
+
+### Mise à jour proposée à chaque lancement
+- Plus de limite d'une vérification par jour : une nouvelle version publiée est proposée dès le lancement suivant, dans une fenêtre qui affiche ses nouveautés, avec la case **Sauter cette version** (elle ne sera plus proposée au démarrage ; la recherche manuelle du menu Aide la montre toujours).
+
+### Corrections
+- Mesure d'une face de STL : VLCAD se fermait (plantage sur une surface absente).
+- « -0.000 mm » affiché au lieu de « 0.000 mm ».
+
 ## alpha 0.15 — 30 novembre 2026
 
 ### Interface à icônes (ruban), demande de Vincent Belloy

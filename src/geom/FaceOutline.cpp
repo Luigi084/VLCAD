@@ -1,4 +1,5 @@
 #include "FaceOutline.h"
+#include "MeshIO.h"
 #include "EdgeConvert.h"
 
 #include <cmath>
@@ -35,6 +36,7 @@ Vec2 local(const gp_Pnt& p, const gp_Trsf& t) {
 IoResult faceToDrawing(const TopoDS_Face& face, Drawing& out, bool normalizeOrigin, Frame3* frameOut) {
     try {
         if (face.IsNull()) return fail("Aucune face selectionnee.");
+        if (isMeshFace(face)) return fail("Face de maillage (STL, OBJ, 3MF) : pas de géométrie exacte, opération impossible.");
         BRepAdaptor_Surface surf(face);
         if (surf.GetType() != GeomAbs_Plane)
             return fail("Seules les faces planes peuvent etre exportees en DXF. Selectionnez une face plane.");

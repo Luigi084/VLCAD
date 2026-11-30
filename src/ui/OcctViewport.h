@@ -53,6 +53,18 @@ public:
     PickMode pickMode() const { return m_mode; }
     void setFaceSelection(bool on) { setPickMode(on ? PickMode::Face : PickMode::Part); }
     TopoDS_Face selectedFace() const { return m_pickedFace; }   // nulle si aucune face choisie
+
+    // Ce qui était sous le curseur au dernier clic droit, quel que soit le mode de sélection :
+    // pièce, face (retrouvée aussi en sélection de pièces) et point touché (repère du document).
+    struct ContextPick {
+        int part = -1;
+        TopoDS_Face face;
+        gp_Pnt point;
+        bool hasPoint = false;
+    };
+    const ContextPick& contextPick() const { return m_ctxPick; }
+    // Oriente la vue pour regarder dans la direction -eyeDir (la face de normale eyeDir est vue de face).
+    void lookAlong(const gp_Dir& eyeDir);
     int pickedIndex() const { return m_pickedIndex; }            // pièce à laquelle appartient la face choisie
     const std::vector<Picked>& measureSelection() const { return m_measureSel; }
     void clearMeasureSelection();
@@ -95,6 +107,7 @@ private:
     void displayShape(const Handle(AIS_Shape)& ais, bool visible);
     void handleMeasureClick();
     void pickDetected();                       // sélectionne l'élément détecté (pièce ou face), émet shapePicked
+    void computeContextPick();
     double modelSize() const;
     Handle(PrsDim_Dimension) makeDimension(const geom::MeasureAnnotation& a) const;
 
@@ -110,6 +123,7 @@ private:
     PickMode m_mode = PickMode::Part;
     int m_pickedIndex = -1;
     TopoDS_Face m_pickedFace;
+    ContextPick m_ctxPick;
     std::vector<Picked> m_measureSel;
     Handle(PrsDim_Dimension) m_tempDim;
     Handle(AIS_Shape) m_overlay;

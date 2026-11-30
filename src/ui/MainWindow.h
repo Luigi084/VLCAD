@@ -2,9 +2,11 @@
 #include <QMainWindow>
 #include <QString>
 #include <QHash>
+#include <vector>
 #include <QList>
 
 #include "core/CommandRegistry.h"
+#include "geom/Measure.h"
 #include "geom/Document.h"
 #include "geom/Entity2D.h"
 #include "geom/ShapeIO.h"
@@ -100,8 +102,15 @@ private:
     void undoAction();
     void redoAction();
     void onMeasureChanged();
+    // Affiche une mesure (panneau Propriétés, cote 3D, barre d'état, journal). single : élément mesuré seul
+    // (complété s'il s'agit d'un trou), part : sa pièce (-1 si mesure entre deux éléments).
+    void showMeasure(geom::MeasureResult r, const TopoDS_Shape& single, int part);
+    void setPartVisible(int index, bool visible);
     void resizeHoleDialog(double presetDiameter = 0);
     bool selectedFace(TopoDS_Face& face, int& part) const;
+    // Face imposée par le menu du clic droit pendant l'action choisie (prioritaire sur la sélection).
+    TopoDS_Face m_ctxFace;
+    int m_ctxFacePart = -1;
     void explodePart();
     void deletePart();
     void projectTo2D(bool toSketch);
@@ -132,6 +141,8 @@ private:
     QDoubleSpinBox* m_gridStep = nullptr;
     QCheckBox* m_dimsCheck = nullptr;
     QAction* m_editSketchAction = nullptr;
+    QAction* m_dimensionAction = nullptr;
+    std::vector<QAction*> m_constraintActions;   // relations + supprimer + afficher (palette du ruban)
     QLineEdit* m_valueEdit = nullptr;
     QList<QAction*> m_sketchOnly;          // actions actives uniquement pendant une esquisse
     QList<QAction*> m_modelOnly;           // actions actives uniquement hors esquisse (vue 3D)

@@ -30,8 +30,9 @@ Les versions sont disponibles sur **[vlcad.crea-dictive.fr](https://vlcad.crea-d
   c'est tout. Pour mettre à jour, il suffit de lancer le nouvel installateur : réglages, tarifs et devis sont conservés.
 - **Linux (64 bits)** : `VLCAD-…-x86_64.AppImage`. Rendez le fichier exécutable (clic droit > Propriétés >
   « Exécutable », ou `chmod +x`), puis double-clic. Rien à installer.
-- **Mises à jour automatiques** : au démarrage (au plus une fois par jour), VLCAD vérifie s'il existe une nouvelle
-  version et propose de l'installer en un clic (menu Aide pour vérifier à la main ou désactiver).
+- **Mises à jour automatiques** : à chaque lancement, si une nouvelle version est publiée, une fenêtre présente
+  ses nouveautés et propose de l'installer en un clic, ou de sauter cette version (menu Aide pour vérifier à la main
+  ou désactiver).
 
 L'installateur n'est pas signé : Windows peut afficher « Windows a protégé votre ordinateur » ; cliquez sur
 « Informations complémentaires » puis « Exécuter quand même ».
@@ -43,22 +44,25 @@ L'installateur n'est pas signé : Windows peut afficher « Windows a protégé v
 | ![Vue 3D d'un assemblage STEP](docs/images/vue-3d.png) | ![Vue éclatée](docs/images/vue-eclatee.png) |
 | **Assemblage STEP** ouvert en quelques secondes, une pièce par élément, propriétés et masse. | **Vue éclatée** animée, à activer à tout moment pour découvrir un assemblage inconnu. |
 | ![Mise en plan 3 vues](docs/images/mise-en-plan.png) | ![Édition directe](docs/images/edition-directe.png) |
-| **Mise en plan** automatique (1, 3 ou 6 vues, méthode européenne, arêtes cachées) vers une esquisse modifiable ou un DXF. | **Édition directe** d'une pièce importée : clic droit sur une face pour changer une longueur, un alésage, un rayon… |
+| **Mise en plan** automatique (1, 3 ou 6 vues, méthode européenne, arêtes cachées) vers une esquisse modifiable ou un DXF. | **Clic droit sur une face** : mesures, vue normale, esquisse, édition directe (longueur, alésage, rayon…), pièce. |
 | ![Devis](docs/images/devis.png) | ![Logo SVG extrudé](docs/images/import-svg.png) |
 | **Devis** calculé depuis la géométrie (matière, procédé, quantités), export PDF et CSV. | **Import SVG** d'un logo dans l'esquisse, puis extrusion en solide. |
-| ![Esquisse et ruban](docs/images/esquisse.png) | ![Thème clair](docs/images/theme-clair.png) |
-| **Ruban à icônes** : l'onglet Esquisse s'ouvre tout seul avec les outils de dessin, la saisie et l'extrusion. | **Thème clair** ou sombre (commande `theme clair`), icônes adaptées. |
+| ![Contraintes d'esquisse](docs/images/contraintes.png) | ![Thème clair](docs/images/theme-clair.png) |
+| **Contraintes et cotes pilotantes** : horizontale, verticale, tangente… et cotes qui redessinent l'esquisse. | **Thème clair** ou sombre (commande `theme clair`), icônes adaptées. |
 
 ## Fonctions disponibles
 
 **Interface**
 - Ruban à icônes par métier (Accueil, Esquisse, Fonctions, Édition directe, Évaluer, Mise en plan, Devis),
   menus complets, raccourcis clavier, ligne de commande, thèmes sombre et clair.
-- Mises à jour automatiques : chaque nouvelle version publiée est proposée au démarrage.
+- Clic droit sur une face (même en sélection de pièces) : mesurer, regarder la face, esquisse sur la face, contour DXF,
+  édition directe ; sur la pièce : propriétés et masse, masquer, isoler, éclater, supprimer.
+- Mises à jour automatiques : chaque nouvelle version publiée est proposée au lancement (version sautable).
 
 **Fichiers**
 - Projet natif `.vlcad` (pièces, positions, matières, esquisse) : enregistrement et réouverture instantanés.
-- Import STEP (assemblages séparés en pièces, noms et positions conservés) et STL ; export STEP et STL.
+- Import STEP (assemblages séparés en pièces, noms et positions conservés), STL, OBJ (une pièce par objet)
+  et 3MF (une pièce par objet du plateau, fichiers de Bambu Studio / Orca / PrusaSlicer compris) ; export STEP et STL.
 - Import DXF et SVG dans l'esquisse, export DXF (calques, traits cachés en pointillés).
 
 **3D**
@@ -75,6 +79,9 @@ L'installateur n'est pas signé : Windows peut afficher « Windows a protégé v
 **Esquisse 2D → 3D**
 - Lignes, rectangles, cercles, arcs, congés et chanfreins entre deux lignes, grille et saisie au clavier.
 - Modification des longueurs, angles, rayons ; affichage de toutes les cotes.
+- **Contraintes** : horizontale, verticale, coïncidente, parallèle, perpendiculaire, égale, tangente, concentrique,
+  fixe, milieu, point sur ; **cotes pilotantes** (longueur, Ø, R, angle, distance) modifiables par double-clic ;
+  degrés de liberté restants affichés, contraintes incompatibles refusées avec la contrainte en cause.
 - Esquisse sur un plan ou sur une face, extrusion (nouvelle pièce, ajout, enlèvement), révolution.
 - Passage esquisse ↔ 3D (F3), l'esquisse restant affichée en 3D à sa place.
 
@@ -87,9 +94,9 @@ L'installateur n'est pas signé : Windows peut afficher « Windows a protégé v
 
 Feuille de route vers un modeleur paramétrique complet (ordre prévu) :
 
-1. **Contraintes d'esquisse** : horizontal, vertical, parallèle, perpendiculaire, tangent, coïncident, symétrique,
-   et cotes pilotantes (modifier une cote redessine l'esquisse).
-2. **Historique paramétrique** : arbre de construction (esquisse → extrusion / enlèvement / révolution) modifiable
+1. ~~Contraintes d'esquisse et cotes pilotantes~~ : **disponibles depuis l'alpha 0.16**. Restent à venir : symétrie,
+   relations posées automatiquement pendant le tracé, déplacement à la souris d'une esquisse contrainte.
+2. **Historique paramétrique** (prochaine étape) : arbre de construction (esquisse → extrusion / enlèvement / révolution) modifiable
    après coup, tout se recalcule.
 3. **Fonctions 3D** : congés et chanfreins sur arêtes, coque, perçages normalisés (taraudages, lamages),
    répétitions linéaires et circulaires, symétrie.

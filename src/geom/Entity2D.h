@@ -24,6 +24,37 @@ struct Entity2D {
     std::vector<Vec2> points;           // Polyline
     std::vector<double> bulges;         // Polyline : bulge du segment partant du sommet i (même taille que points)
     bool closed = false;                // Polyline
+    unsigned id = 0;                    // identifiant stable dans l'esquisse (contraintes) ; 0 = pas encore attribué
+};
+
+// Contrainte d'esquisse (géométrique ou cote pilotante). Les entités sont désignées par leur identifiant
+// (Entity2D::id), les points par « which » : 0 = départ (ligne a, début d'arc), 1 = arrivée (ligne b, fin d'arc),
+// 2 = centre (cercle, arc).
+enum class ConstraintType {
+    Coincident,     // point (e1, p1) = point (e2, p2)
+    Horizontal,     // ligne e1
+    Vertical,       // ligne e1
+    Parallel,       // lignes e1, e2
+    Perpendicular,  // lignes e1, e2
+    Equal,          // lignes e1, e2 (longueurs) ou cercles / arcs (rayons)
+    Tangent,        // ligne + cercle / arc, ou cercle / arc + cercle / arc
+    Concentric,     // cercles / arcs e1, e2
+    Fixed,          // entité e1 entière (p1 = -1) ou son point p1
+    Midpoint,       // point (e2, p2) au milieu de la ligne e1
+    PointOnEntity,  // point (e2, p2) sur la ligne / le cercle / l'arc e1 (prolongements compris)
+    Length,         // cote : longueur de la ligne e1 = value
+    Radius,         // cote : rayon du cercle / de l'arc e1 = value
+    Diameter,       // cote : diamètre du cercle / de l'arc e1 = value
+    Angle,          // cote : angle (degrés) de la ligne e1 vers la ligne e2 = value
+    Distance,       // cote : distance point (e1, p1) - point (e2, p2) = value
+    PointLineDistance  // cote : distance du point (e2, p2) à la ligne e1 = value
+};
+
+struct SketchConstraint {
+    ConstraintType type = ConstraintType::Horizontal;
+    unsigned e1 = 0, e2 = 0;
+    int p1 = -1, p2 = -1;
+    double value = 0;
 };
 
 // Repère 3D d'une esquisse : origine, normale (sens d'extrusion positif) et axe X local. Y local = normale ^ X.
@@ -37,6 +68,7 @@ Frame3 frameOf(SketchPlane plane);
 
 struct Drawing {
     std::vector<Entity2D> entities;
+    std::vector<SketchConstraint> constraints;   // esquisse seulement (vide pour un DXF, une mise en plan)
 };
 
 struct Bounds2D {

@@ -22,12 +22,19 @@
 #include "project/Project.h"
 #include "ui/Updater.h"
 #include "ui/Ribbon.h"
+#include "geom/SketchSolver.h"
 #include "core/UpdateInfo.h"
 #include <QDesktopServices>
 #include "QuoteDialogs.h"
 #include "geom/ShapeProps.h"
 
+#include <BRepAdaptor_Surface.hxx>
 #include <BRepBndLib.hxx>
+#include <BRep_Tool.hxx>
+#include <GeomAbs_SurfaceType.hxx>
+#include <TopLoc_Location.hxx>
+#include <gp_Pln.hxx>
+#include <Standard_Failure.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
 #include <Bnd_Box.hxx>
@@ -39,6 +46,7 @@
 
 #include <QActionGroup>
 #include <QApplication>
+#include <QWidgetAction>
 #include <QHeaderView>
 #include <QCheckBox>
 #include <QComboBox>
@@ -81,7 +89,12 @@
 namespace cao::ui {
 
 namespace {
-QString num(double v, int decimals = 3) { return QString::number(v, 'f', decimals); }
+QString num(double v, int decimals = 3) {
+    QString t = QString::number(v, 'f', decimals);
+    // « -0.000 » : un nombre arrondi à zéro s'affiche sans signe.
+    if (t.startsWith(QLatin1Char('-')) && t.mid(1).remove(QLatin1Char('0')).remove(QLatin1Char('.')).isEmpty()) t.remove(0, 1);
+    return t;
+}
 }
 
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
@@ -120,8 +133,17 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     connect(titleTimer, &QTimer::timeout, this, [this] { updateTitle(); });
     titleTimer->start(400);
 
-    // Mises à jour : vérification discrète quelques secondes après le démarrage (au plus une fois par jour).
-    QTimer::singleShot(4000, this, [this] { m_updater->checkAtStartupIfDue(); });
+    // Mises à jour : vérification à chaque lancement, une fois la fenêtre affichée (après l'écran d'accueil) ;
+    // une fenêtre s'ouvre seulement si une nouvelle version est publiée.
+    auto* startupCheck = new QTimer(this);
+    startupCheck->setInterval(500);
+    connect(startupCheck, &QTimer::timeout, this, [this, startupCheck] {
+        if (!isVisible()) return;
+        startupCheck->stop();
+        startupCheck->deleteLater();
+        m_updater->checkAtStartup();
+    });
+    QTimer::singleShot(1000, startupCheck, qOverload<>(&QTimer::start));
 }
 
 void MainWindow::buildLayout() {
@@ -676,38 +698,177 @@ void MainWindow::blendRadiusDialog() {
 void MainWindow::showViewportMenu(const QPoint& globalPos) {
     if (m_sketching) return;
     QMenu menu(this);
-    TopoDS_Face face;
-    int part = -1;
-    if (!selectedFace(face, part)) {
-        if (m_viewport->pickMode() == OcctViewport::PickMode::Part) {
-            menu.addAction(QStringLiteral("Passer en sélection de faces (pour modifier une face)"), this, [this] {
-                m_pickFace->setChecked(true);
-            });
-            menu.addAction(QStringLiteral("Ajuster à l'écran"), this, [this] { m_viewport->fitAll(); });
-            menu.exec(globalPos);
-        }
+    // Titres de rubrique : QMenu::addSection n'affiche pas de texte avec le style Fusion.
+    auto header = [this, &menu](const QString& text) {
+        if (!menu.actions().isEmpty()) menu.addSeparator();
+        auto* label = new QLabel(text);
+        label->setStyleSheet(QStringLiteral("QLabel { font-weight: bold; padding: 5px 12px 3px 12px; color: %1; }")
+                                 .arg(m_dark ? QStringLiteral("#8fb8e8") : QStringLiteral("#1f5f9e")));
+        auto* a = new QWidgetAction(&menu);
+        a->setDefaultWidget(label);
+        menu.addAction(a);
+    };
+    const OcctViewport::ContextPick cp = m_viewport->contextPick();
+    const int part = (cp.part >= 0 && cp.part < m_doc.count()) ? cp.part : -1;
+
+    auto viewItems = [this](QMenu* m) {
+        m->addAction(ribbonIcon(QStringLiteral("ajuster")), QStringLiteral("Ajuster à l'écran"), this, [this] { m_viewport->fitAll(); });
+        QMenu* views = m->addMenu(ribbonIcon(QStringLiteral("vue-iso")), QStringLiteral("Vue"));
+        views->addAction(ribbonIcon(QStringLiteral("vue-iso")), QStringLiteral("Isométrique"), this, [this] { m_viewport->setStdView(OcctViewport::StdView::Iso); });
+        views->addAction(ribbonIcon(QStringLiteral("vue-face")), QStringLiteral("Face"), this, [this] { m_viewport->setStdView(OcctViewport::StdView::Front); });
+        views->addAction(ribbonIcon(QStringLiteral("vue-dessus")), QStringLiteral("Dessus"), this, [this] { m_viewport->setStdView(OcctViewport::StdView::Top); });
+        views->addAction(ribbonIcon(QStringLiteral("vue-droite")), QStringLiteral("Droite"), this, [this] { m_viewport->setStdView(OcctViewport::StdView::Right); });
+    };
+    auto showAll = [this] {
+        for (int i = 0; i < m_doc.count(); ++i) setPartVisible(i, true);
+    };
+    bool anyHidden = false;
+    for (int i = 0; i < m_doc.count(); ++i) anyHidden = anyHidden || !m_doc.part(i).visible;
+
+    if (part < 0) {
+        // Clic dans le vide.
+        viewItems(&menu);
+        if (anyHidden) menu.addAction(QStringLiteral("Afficher toutes les pièces"), this, showAll);
+        menu.addSeparator();
+        menu.addAction(m_pickPart);
+        menu.addAction(m_pickFace);
+        menu.addAction(m_pickMeasure);
+        menu.exec(globalPos);
         return;
     }
+
+    const TopoDS_Face face = cp.face;
     const TopoDS_Shape& shape = m_doc.part(part).shape;
-    menu.addSection(QString::fromStdString(m_doc.part(part).name));
-    geom::StretchInfo si;
-    geom::HoleInfo hi;
-    geom::BlendInfo bi;
-    if (geom::analyseStretch(shape, face, si).ok)
-        menu.addAction(QStringLiteral("Changer la longueur (%1 mm selon %2)…").arg(num(si.length()), axisName(si.direction)),
-                       this, [this] { stretchDialog(); });
-    if (geom::analyseHole(shape, face, hi).ok) {
-        menu.addAction(QStringLiteral("Diamètre du trou (Ø %1)…").arg(num(hi.diameter)), this, [this] { resizeHoleDialog(); });
-        menu.addAction(QStringLiteral("Déplacer le trou…"), this, [this] { moveHoleDialog(); });
+    // Action portant sur la face cliquée (même en sélection de pièces).
+    auto onFace = [this, face, part](void (MainWindow::*fn)()) {
+        return [this, face, part, fn] {
+            m_ctxFace = face;
+            m_ctxFacePart = part;
+            (this->*fn)();
+            m_ctxFace.Nullify();
+            m_ctxFacePart = -1;
+        };
+    };
+
+    if (!face.IsNull()) {
+        // ---- Face
+        bool isMesh = false, isPlane = false;
+        gp_Dir normal;
+        try {
+            TopLoc_Location loc;
+            isMesh = BRep_Tool::Surface(face, loc).IsNull();
+            if (!isMesh) {
+                BRepAdaptor_Surface surf(face, false);
+                if (surf.GetType() == GeomAbs_Plane) {
+                    isPlane = true;
+                    normal = surf.Plane().Axis().Direction();
+                    if (face.Orientation() == TopAbs_REVERSED) normal.Reverse();
+                }
+            }
+        } catch (const Standard_Failure&) {}
+        const geom::MeasureResult fm = geom::measureOne(face, cp.hasPoint ? std::optional<gp_Pnt>(cp.point) : std::nullopt);
+        QString title = QString::fromStdString(fm.title);
+        if (const geom::MeasureItem* a = fm.find(geom::MeasureKind::Area))
+            title += QStringLiteral(" — %1").arg(QString::fromStdString(geom::formatValue(*a)));
+        header(QStringLiteral("Face : %1").arg(title));
+
+        menu.addAction(ribbonIcon(QStringLiteral("mesurer")), QStringLiteral("Mesurer cette face"), this,
+                       [this, fm, face, part] {
+                           showMeasure(fm, face, part);
+                       });
+        menu.addAction(QStringLiteral("Mesurer entre deux éléments (mode Mesure)"), this, [this] {
+            m_pickMeasure->setChecked(true);
+            statusBar()->showMessage(QStringLiteral("Mesure : cliquez un premier élément, puis un deuxième avec Ctrl."), 8000);
+        });
+        if (isPlane) {
+            menu.addAction(ribbonIcon(QStringLiteral("vue-face")), QStringLiteral("Regarder cette face (vue normale)"), this,
+                           [this, normal] { m_viewport->lookAlong(normal); });
+        }
+
+        if (!isMesh) {
+            QMenu* sk = menu.addMenu(ribbonIcon(QStringLiteral("esquisse-face")), QStringLiteral("Esquisse"));
+            sk->setEnabled(isPlane);
+            if (!isPlane) sk->setTitle(QStringLiteral("Esquisse (face plane seulement)"));
+            sk->addAction(ribbonIcon(QStringLiteral("esquisse-face")), QStringLiteral("Nouvelle esquisse sur cette face"), this,
+                          [this, face, part] {
+                              m_ctxFace = face; m_ctxFacePart = part;
+                              startSketchOnFace(false);
+                              m_ctxFace.Nullify(); m_ctxFacePart = -1;
+                          });
+            sk->addAction(ribbonIcon(QStringLiteral("esquisse-contour")), QStringLiteral("Esquisse à partir du contour de la face"), this,
+                          [this, face, part] {
+                              m_ctxFace = face; m_ctxFacePart = part;
+                              startSketchOnFace(true);
+                              m_ctxFace.Nullify(); m_ctxFacePart = -1;
+                          });
+            sk->addAction(ribbonIcon(QStringLiteral("contour-face-dxf")), QStringLiteral("Exporter le contour de la face (DXF)…"),
+                          this, onFace(&MainWindow::exportFaceDxf));
+
+            // ---- Édition directe
+            QMenu* de = menu.addMenu(ribbonIcon(QStringLiteral("longueur")), QStringLiteral("Modifier la face"));
+            geom::StretchInfo si;
+            geom::HoleInfo hi;
+            geom::BlendInfo bi;
+            try {
+                if (geom::analyseStretch(shape, face, si).ok)
+                    de->addAction(ribbonIcon(QStringLiteral("longueur")),
+                                  QStringLiteral("Changer la longueur (%1 mm selon %2)…").arg(num(si.length()), axisName(si.direction)),
+                                  this, onFace(&MainWindow::stretchDialog));
+                if (geom::analyseHole(shape, face, hi).ok) {
+                    de->addAction(ribbonIcon(QStringLiteral("trou-diametre")), QStringLiteral("Diamètre du trou (Ø %1)…").arg(num(hi.diameter)),
+                                  this, [this, face, part] {
+                                      m_ctxFace = face; m_ctxFacePart = part;
+                                      resizeHoleDialog();
+                                      m_ctxFace.Nullify(); m_ctxFacePart = -1;
+                                  });
+                    de->addAction(ribbonIcon(QStringLiteral("trou-deplacer")), QStringLiteral("Déplacer le trou…"),
+                                  this, onFace(&MainWindow::moveHoleDialog));
+                }
+                const geom::IoResult br = geom::analyseBlend(shape, face, bi);
+                if (br.ok)
+                    de->addAction(ribbonIcon(QStringLiteral("arrondi-rayon")), QStringLiteral("Rayon de l'arrondi (R %1)…").arg(num(bi.radius)),
+                                  this, onFace(&MainWindow::blendRadiusDialog));
+                else if (br.message.find("pli") != std::string::npos)
+                    de->addAction(QStringLiteral("Pli de tôlerie : rayon non modifiable pour l'instant"))->setEnabled(false);
+            } catch (const Standard_Failure&) {}
+            if (de->actions().isEmpty()) {
+                de->addAction(QStringLiteral("Aucune modification directe pour ce type de face"))->setEnabled(false);
+            }
+        } else {
+            menu.addAction(QStringLiteral("Maillage (STL / OBJ / 3MF) : esquisse et édition directe indisponibles"))->setEnabled(false);
+        }
     }
-    const geom::IoResult br = geom::analyseBlend(shape, face, bi);
-    if (br.ok) {
-        menu.addAction(QStringLiteral("Rayon de l'arrondi (R %1)…").arg(num(bi.radius)), this, [this] { blendRadiusDialog(); });
-    } else if (br.message.find("pli") != std::string::npos) {
-        menu.addAction(QStringLiteral("Pli de tôlerie : rayon non modifiable pour l'instant"))->setEnabled(false);
-    }
-    if (menu.actions().size() <= 1)
-        menu.addAction(QStringLiteral("Aucune modification directe pour ce type de face"))->setEnabled(false);
+
+    // ---- Pièce
+    auto selectInTree = [this](int idx) {
+        for (int i = 0; i < m_tree->topLevelItemCount(); ++i)
+            if (m_tree->topLevelItem(i)->data(0, Qt::UserRole).toInt() == idx) m_tree->setCurrentItem(m_tree->topLevelItem(i));
+    };
+    const QString partName = QString::fromStdString(m_doc.part(part).name);
+    header(QStringLiteral("Pièce : %1").arg(partName));
+    menu.addAction(ribbonIcon(QStringLiteral("sel-pieces")), QStringLiteral("Propriétés, volume et masse"), this, [this, part, selectInTree] {
+        selectInTree(part);
+        showProps(part);
+    });
+    menu.addAction(QStringLiteral("Masquer"), this, [this, part] { setPartVisible(part, false); });
+    menu.addAction(QStringLiteral("Isoler (masquer les autres)"), this, [this, part] {
+        for (int i = 0; i < m_doc.count(); ++i) setPartVisible(i, i == part);
+    });
+    if (anyHidden) menu.addAction(QStringLiteral("Afficher toutes les pièces"), this, showAll);
+    QAction* split = menu.addAction(ribbonIcon(QStringLiteral("eclater-piece")), QStringLiteral("Éclater en corps séparés"), this,
+                                    [this, part, selectInTree] {
+                                        selectInTree(part);
+                                        explodePart();
+                                    });
+    int solids = 0;
+    for (TopExp_Explorer ex(shape, TopAbs_SOLID); ex.More() && solids < 2; ex.Next()) ++solids;
+    split->setEnabled(solids > 1);
+    menu.addAction(ribbonIcon(QStringLiteral("supprimer")), QStringLiteral("Supprimer la pièce"), this, [this, part, selectInTree] {
+        selectInTree(part);
+        deletePart();
+    });
+    menu.addSeparator();
+    viewItems(&menu);
     menu.exec(globalPos);
 }
 
@@ -897,8 +1058,9 @@ void MainWindow::rebuildRecentMenu() {
 void MainWindow::openFiles() {
     const QStringList paths = QFileDialog::getOpenFileNames(
         this, QStringLiteral("Ouvrir"), QString(),
-        QStringLiteral("Projets et modèles 3D (*.vlcad *.step *.stp *.stl);;Projets VLCAD (*.vlcad);;"
-                       "Modèles 3D (*.step *.stp *.stl);;Tous les fichiers (*)"));
+        QStringLiteral("Projets et modèles 3D (*.vlcad *.step *.stp *.stl *.obj *.3mf);;Projets VLCAD (*.vlcad);;"
+                       "Modèles 3D (*.step *.stp *.stl *.obj *.3mf);;STEP (*.step *.stp);;"
+                       "Maillages STL, OBJ, 3MF (*.stl *.obj *.3mf);;Tous les fichiers (*)"));
     for (const QString& p : paths) loadFile(p);
 }
 
@@ -1138,8 +1300,9 @@ void MainWindow::importDxfExtrude() {
 }
 
 void MainWindow::exportFaceDxf() {
-    const TopoDS_Face face = m_viewport->selectedFace();
-    if (face.IsNull()) {
+    TopoDS_Face face;
+    int facePart = -1;
+    if (!selectedFace(face, facePart)) {
         QMessageBox::information(this, QStringLiteral("Exporter le contour"),
             QStringLiteral("Activez « Sélectionner des faces » dans le menu Sélection, puis cliquez une face plane de la pièce."));
         return;
@@ -1250,9 +1413,8 @@ void MainWindow::buildRibbon() {
 
     m_sketchTab = m_ribbon->addTab(QStringLiteral("Esquisse"));
     g = m_ribbon->addGroup(m_sketchTab, QStringLiteral("Créer"));
-    g->addSmall(A("esquisse-plan"));
-    g->addSmall(A("esquisse-face"));
-    g->addSmall(A("esquisse-contour"));
+    // Groupes secondaires de l'onglet Esquisse en icônes seules (info-bulles) : l'onglet tient sur 1366 px.
+    g->addIconGrid({A("esquisse-plan"), A("esquisse-face"), A("esquisse-contour")}, 3);
     g = m_ribbon->addGroup(m_sketchTab, QStringLiteral("Dessin"));
     for (QAction* a : m_sketchTools) {
         if (a->property("ribbonIcon").toString() == QLatin1String("selection")) g->addLarge(a);
@@ -1269,6 +1431,9 @@ void MainWindow::buildRibbon() {
     }
     g->addSmall(m_editSketchAction);
     g->addLarge(A("eclater-polylignes"));
+    g = m_ribbon->addGroup(m_sketchTab, QStringLiteral("Contraintes"));
+    g->addLarge(m_dimensionAction);
+    g->addIconGrid(m_constraintActions, 3);
     g = m_ribbon->addGroup(m_sketchTab, QStringLiteral("Affichage"));
     g->addSmallWidget(m_gridCheck);
     g->addSmallWidget(m_gridStep);
@@ -1276,9 +1441,7 @@ void MainWindow::buildRibbon() {
     g = m_ribbon->addGroup(m_sketchTab, QStringLiteral("Saisie"));
     g->addTallWidget(m_valueEdit);
     g = m_ribbon->addGroup(m_sketchTab, QStringLiteral("Fichiers"));
-    g->addSmall(A("import-dxf"));
-    g->addSmall(A("import-svg"));
-    g->addSmall(A("export-dxf"));
+    g->addIconGrid({A("import-dxf"), A("import-svg"), A("export-dxf")}, 3);
     g = m_ribbon->addGroup(m_sketchTab, QStringLiteral("Vers la 3D"));
     g->addLarge(A("extruder"));
     g->addLarge(A("revolution"));
@@ -1374,6 +1537,63 @@ void MainWindow::buildSketchToolbar() {
     connect(m_editSketchAction, &QAction::triggered, this, [this] { m_canvas->editSelection(); });
     m_sketchOnly << m_editSketchAction;
 
+    // Contraintes : cote pilotante (D) et relations, appliquées à la sélection de l'outil Sélection.
+    m_dimensionAction = setActionIcon(new QAction(QStringLiteral("Coter"), this), QStringLiteral("coter"));
+    addAction(m_dimensionAction);
+    m_dimensionAction->setShortcut(QKeySequence(Qt::Key_D));
+    m_dimensionAction->setToolTip(QStringLiteral("Coter (D) : cote pilotante sur la sélection — ligne : longueur ; cercle : Ø ; arc : R ; "
+                                                 "deux lignes : angle (ou distance si parallèles) ; deux entités : distance.\n"
+                                                 "Double-clic sur une cote pour changer sa valeur."));
+    connect(m_dimensionAction, &QAction::triggered, this, [this] { m_canvas->dimensionSelection(); });
+    m_sketchOnly << m_dimensionAction;
+    struct Rel { const char* text; const char* icon; geom::ConstraintType type; const char* help; };
+    const Rel rels[] = {
+        {"Horizontale", "c-horizontal", geom::ConstraintType::Horizontal, "une ou plusieurs lignes"},
+        {"Verticale", "c-vertical", geom::ConstraintType::Vertical, "une ou plusieurs lignes"},
+        {"Coïncidente", "c-coincident", geom::ConstraintType::Coincident, "deux entités : leurs points les plus proches sont réunis"},
+        {"Parallèle", "c-parallel", geom::ConstraintType::Parallel, "deux lignes"},
+        {"Perpendiculaire", "c-perpendicular", geom::ConstraintType::Perpendicular, "deux lignes"},
+        {"Égale", "c-equal", geom::ConstraintType::Equal, "lignes (même longueur) ou cercles / arcs (même rayon)"},
+        {"Tangente", "c-tangent", geom::ConstraintType::Tangent, "une ligne et un cercle / arc, ou deux cercles / arcs"},
+        {"Concentrique", "c-concentric", geom::ConstraintType::Concentric, "deux cercles / arcs"},
+        {"Fixe", "c-fixed", geom::ConstraintType::Fixed, "entités qui ne doivent plus bouger"},
+        {"Milieu", "c-midpoint", geom::ConstraintType::Midpoint, "une ligne et l'entité dont un point ira en son milieu"},
+        {"Point sur", "c-pointon", geom::ConstraintType::PointOnEntity, "une entité et l'entité dont le point le plus proche ira dessus"},
+    };
+    QMenu* relMenu = nullptr;
+    for (QAction* a : menuBar()->actions())
+        if (a->menu() && a->text().contains(QStringLiteral("Esquisse"))) {
+            relMenu = a->menu()->addMenu(QStringLiteral("&Contraintes"));
+            relMenu->addAction(m_dimensionAction);
+            relMenu->addSeparator();
+            break;
+        }
+    for (const Rel& r : rels) {
+        QAction* a = setActionIcon(new QAction(QString::fromUtf8(r.text), this), QLatin1String(r.icon));
+        a->setToolTip(QStringLiteral("%1 : sélectionnez %2.").arg(QString::fromUtf8(r.text), QString::fromUtf8(r.help)));
+        const geom::ConstraintType t = r.type;
+        connect(a, &QAction::triggered, this, [this, t] { m_canvas->applyConstraint(t); });
+        m_sketchOnly << a;
+        m_constraintActions.push_back(a);
+        if (relMenu) relMenu->addAction(a);
+    }
+    QAction* delRel = setActionIcon(new QAction(QStringLiteral("Supprimer les contraintes"), this), QStringLiteral("c-supprimer"));
+    delRel->setToolTip(QStringLiteral("Supprime les contraintes et cotes des entités sélectionnées (toutes si rien n'est sélectionné)."));
+    connect(delRel, &QAction::triggered, this, [this] { m_canvas->removeSelectionConstraints(); });
+    m_sketchOnly << delRel;
+    m_constraintActions.push_back(delRel);
+    QAction* showRel = setActionIcon(new QAction(QStringLiteral("Afficher les relations"), this), QStringLiteral("c-afficher"));
+    showRel->setCheckable(true);
+    showRel->setChecked(true);
+    showRel->setToolTip(QStringLiteral("Affiche ou masque les symboles des relations (H, V, //, ⊥…). Les cotes restent affichées."));
+    connect(showRel, &QAction::toggled, this, [this](bool on) { m_canvas->setShowConstraints(on); });
+    m_constraintActions.push_back(showRel);
+    if (relMenu) {
+        relMenu->addSeparator();
+        relMenu->addAction(delRel);
+        relMenu->addAction(showRel);
+    }
+
     m_valueEdit = new QLineEdit;
     m_valueEdit->setPlaceholderText(QStringLiteral("Saisie : x;y, longueur;angle, rayon…"));
     m_valueEdit->setToolTip(QStringLiteral("x;y = point ; longueur;angle = ligne ; largeur;hauteur = rectangle ; rayon = cercle, congé ; distance = chanfrein"));
@@ -1447,8 +1667,9 @@ void MainWindow::startSketch(geom::SketchPlane plane) {
 }
 
 void MainWindow::startSketchOnFace(bool importOutline) {
-    const TopoDS_Face face = m_viewport->selectedFace();
-    if (face.IsNull()) {
+    TopoDS_Face face;
+    int part = -1;
+    if (!selectedFace(face, part)) {
         QMessageBox::information(this, QStringLiteral("Esquisse sur une face"),
             QStringLiteral("Activez « Sélectionner des faces » dans le menu Sélection, puis cliquez une face plane de la pièce."));
         return;
@@ -1461,7 +1682,6 @@ void MainWindow::startSketchOnFace(bool importOutline) {
         return;
     }
     if (!confirmReplaceSketch()) return;
-    const int part = m_viewport->pickedIndex();
     m_sketchFrame = frame;
     m_sketchTarget = (part >= 0 && part < m_doc.count()) ? part : -1;
     m_sketchOnFace = true;
@@ -1829,15 +2049,17 @@ void MainWindow::onMeasureChanged() {
         showProps(currentPart());
         return;
     }
-    geom::MeasureResult r = sel.size() == 1
-        ? geom::measureOne(sel[0].shape, sel[0].point)
-        : geom::measureTwo(sel[0].shape, sel[1].shape);
+    if (sel.size() == 1) showMeasure(geom::measureOne(sel[0].shape, sel[0].point), sel[0].shape, sel[0].part);
+    else showMeasure(geom::measureTwo(sel[0].shape, sel[1].shape, sel[0].point, sel[1].point), TopoDS_Shape(), -1);
+}
 
+void MainWindow::showMeasure(geom::MeasureResult r, const TopoDS_Shape& single, int part) {
+    const bool validPart = part >= 0 && part < m_doc.count();
     // Une face cylindrique concave est un trou : on complète avec son type et sa profondeur.
     QString holeLine;
-    if (sel.size() == 1 && sel[0].shape.ShapeType() == TopAbs_FACE && sel[0].part >= 0 && sel[0].part < m_doc.count()) {
+    if (!single.IsNull() && single.ShapeType() == TopAbs_FACE && validPart) {
         geom::HoleInfo h;
-        if (geom::analyseHole(m_doc.part(sel[0].part).shape, TopoDS::Face(sel[0].shape), h).ok) {
+        if (geom::analyseHole(m_doc.part(part).shape, TopoDS::Face(single), h).ok) {
             r.title = "Trou";
             r.items.push_back({"Type", 0, geom::MeasureKind::Info, h.through() ? "débouchant" : "borgne"});
             r.items.push_back({"Profondeur (partie cylindrique)", h.depth, geom::MeasureKind::Length, {}});
@@ -1848,8 +2070,7 @@ void MainWindow::onMeasureChanged() {
     m_props->clear();
     auto row = [this](const QString& k, const QString& v) { new QTreeWidgetItem(m_props, {k, v}); };
     row(QStringLiteral("Mesure"), QString::fromStdString(r.title));
-    if (sel.size() == 1 && sel[0].part >= 0 && sel[0].part < m_doc.count())
-        row(QStringLiteral("Pièce"), QString::fromStdString(m_doc.part(sel[0].part).name));
+    if (validPart) row(QStringLiteral("Pièce"), QString::fromStdString(m_doc.part(part).name));
     QStringList summary;
     for (const auto& it : r.items) {
         const QString v = QString::fromStdString(geom::formatValue(it));
@@ -1864,7 +2085,26 @@ void MainWindow::onMeasureChanged() {
     log(QStringLiteral("Mesure — ") + line);
 }
 
+void MainWindow::setPartVisible(int index, bool visible) {
+    if (index < 0 || index >= m_doc.count() || m_doc.part(index).visible == visible) return;
+    m_doc.setVisible(index, visible);
+    m_viewport->setShapeVisible(index, visible);
+    for (int i = 0; i < m_tree->topLevelItemCount(); ++i) {
+        QTreeWidgetItem* item = m_tree->topLevelItem(i);
+        if (item->data(0, Qt::UserRole).toInt() != index) continue;
+        m_treeSync = true;
+        item->setCheckState(0, visible ? Qt::Checked : Qt::Unchecked);
+        item->setForeground(0, m_tree->palette().color(visible ? QPalette::Active : QPalette::Disabled, QPalette::Text));
+        m_treeSync = false;
+    }
+}
+
 bool MainWindow::selectedFace(TopoDS_Face& face, int& part) const {
+    if (!m_ctxFace.IsNull() && m_ctxFacePart >= 0 && m_ctxFacePart < m_doc.count()) {
+        face = m_ctxFace;
+        part = m_ctxFacePart;
+        return true;
+    }
     if (m_viewport->pickMode() == OcctViewport::PickMode::Measure) {
         for (const auto& p : m_viewport->measureSelection()) {
             if (p.shape.ShapeType() == TopAbs_FACE && p.part >= 0 && p.part < m_doc.count()) {

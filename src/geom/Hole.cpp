@@ -1,4 +1,5 @@
 #include "Hole.h"
+#include "MeshIO.h"
 #include "Boolean.h"
 #include "OcctAliases.h"
 
@@ -103,6 +104,7 @@ struct Analysis {
 
 IoResult analyse(const TopoDS_Shape& part, const TopoDS_Face& face, Analysis& a) {
     gp_Cylinder cyl;
+    if (isMeshFace(face)) return fail("Face de maillage (STL, OBJ, 3MF) : pas de géométrie exacte, opération impossible.");
     if (face.IsNull() || !cylinderOf(face, cyl))
         return fail("La face choisie n'est pas cylindrique : sélectionnez la paroi du trou.");
     if (!findSolid(part, face, a.solid))

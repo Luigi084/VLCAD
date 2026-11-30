@@ -49,7 +49,9 @@ MeasureResult measureOne(const TopoDS_Shape& s, const std::optional<gp_Pnt>& pic
 
 // Mesure entre deux éléments : distance minimale (et composantes), angle entre droites / plans,
 // entraxe entre deux cercles ou cylindres.
-MeasureResult measureTwo(const TopoDS_Shape& a, const TopoDS_Shape& b);
+// Avec un maillage (STL, OBJ, 3MF, sans géométrie exacte) : distance entre les points cliqués pickA / pickB.
+MeasureResult measureTwo(const TopoDS_Shape& a, const TopoDS_Shape& b, const std::optional<gp_Pnt>& pickA = std::nullopt,
+                         const std::optional<gp_Pnt>& pickB = std::nullopt);
 
 // Mise en forme d'une valeur avec son unité (« 12.500 mm », « Ø 10.000 mm », « 90.000 ° »…).
 std::string formatValue(const MeasureItem& item);

@@ -9,6 +9,10 @@
 #include <Aspect_DisplayConnection.hxx>
 #include <Aspect_GradientFillMethod.hxx>
 #include <BRepBndLib.hxx>
+#include <BRepBuilderAPI_MakeVertex.hxx>
+#include <BRepExtrema_DistShapeShape.hxx>
+#include <TopExp_Explorer.hxx>
+#include <TopoDS_Vertex.hxx>
 #include <Bnd_Box.hxx>
 #include <Font_NameOfFont.hxx>
 #include <Graphic3d_AspectText3d.hxx>
@@ -488,12 +492,12 @@ void OcctViewport::handleMeasureClick() {
 void OcctViewport::mouseReleaseEvent(QMouseEvent* e) {
     if (!m_ready || m_dragged) return;
     if (e->button() == Qt::RightButton) {
-        // Clic droit : en sélection de faces, la face sous le curseur devient la face choisie, puis menu contextuel.
-        if (m_mode == PickMode::Face) {
-            const QPoint p = toPixels(e->position());
-            m_ctx->MoveTo(p.x(), p.y(), m_view, false);
-            pickDetected();
-        }
+        // Clic droit : l'élément sous le curseur est retenu (pièce + face), et en sélection de pièces ou de faces
+        // il devient la sélection courante ; puis menu contextuel. En mode mesure, la mesure en cours est gardée.
+        const QPoint p = toPixels(e->position());
+        m_ctx->MoveTo(p.x(), p.y(), m_view, false);
+        computeContextPick();
+        if (m_mode != PickMode::Measure) pickDetected();
         emit contextMenuRequested(e->globalPosition().toPoint());
         return;
     }
@@ -525,6 +529,59 @@ void OcctViewport::pickDetected() {
     }
     m_pickedIndex = picked;
     emit shapePicked(picked);
+}
+
+void OcctViewport::computeContextPick() {
+    m_ctxPick = {};
+    if (!m_ctx->HasDetected()) return;
+    const Handle(AIS_InteractiveObject) obj = m_ctx->DetectedInteractive();
+    const int idx = indexOf(obj);
+    if (idx < 0) return;
+    m_ctxPick.part = idx;
+    const auto& sel = m_ctx->MainSelector();
+    if (sel->NbPicked() > 0) {
+        m_ctxPick.point = sel->PickedPoint(1);
+        m_ctxPick.hasPoint = true;
+    }
+    try {
+        if (m_ctx->HasDetectedShape()) {
+            const TopoDS_Shape det = m_ctx->DetectedShape();
+            if (!det.IsNull() && det.ShapeType() == TopAbs_FACE) {
+                m_ctxPick.face = TopoDS::Face(det);
+                return;
+            }
+        }
+        // Sélection de pièces (ou arête / sommet en mesure) : face de la pièce la plus proche du point touché,
+        // dans le repère de la pièce (la vue éclatée la déplace).
+        const TopoDS_Shape& shape = m_shapes[size_t(idx)]->Shape();
+        std::vector<TopoDS_Face> faces;
+        for (TopExp_Explorer ex(shape, TopAbs_FACE); ex.More(); ex.Next()) faces.push_back(TopoDS::Face(ex.Current()));
+        if (faces.size() == 1) { m_ctxPick.face = faces.front(); return; }
+        if (!m_ctxPick.hasPoint || faces.empty()) return;
+        const gp_Pnt local = m_ctxPick.point.Transformed(obj->LocalTransformation().Inverted());
+        const TopoDS_Vertex v = BRepBuilderAPI_MakeVertex(local);
+        double best = 1e300;
+        for (const TopoDS_Face& f : faces) {
+            Bnd_Box b;
+            BRepBndLib::Add(f, b);
+            if (b.IsVoid()) continue;
+            b.Enlarge(1e-3 + 1e-4 * std::sqrt(b.SquareExtent()));
+            if (b.IsOut(local)) continue;
+            BRepExtrema_DistShapeShape d(v, f);
+            if (d.IsDone() && d.Value() < best) {
+                best = d.Value();
+                m_ctxPick.face = f;
+            }
+        }
+    } catch (const Standard_Failure&) {
+        m_ctxPick.face.Nullify();
+    }
+}
+
+void OcctViewport::lookAlong(const gp_Dir& eyeDir) {
+    if (!m_ready) return;
+    m_view->SetProj(eyeDir.X(), eyeDir.Y(), eyeDir.Z());
+    fitAll();
 }
 
 void OcctViewport::wheelEvent(QWheelEvent* e) {

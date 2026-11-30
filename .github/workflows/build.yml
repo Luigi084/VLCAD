@@ -77,7 +77,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends cmake ninja-build g++ qt6-base-dev qmake6 \
-            libxkbcommon-dev libtbb-dev libfreeimage-dev libgl1-mesa-dev libfontconfig-dev libx11-dev \
+            libxkbcommon-dev libtbb-dev libfreeimage-dev libgl1-mesa-dev libfontconfig-dev libx11-dev zlib1g-dev \
             libocct-foundation-dev libocct-modeling-data-dev libocct-modeling-algorithms-dev \
             libocct-data-exchange-dev libocct-ocaf-dev libocct-visualization-dev occt-misc \
             file patchelf desktop-file-utils

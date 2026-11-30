@@ -15,8 +15,8 @@ Licence prévue du projet : GPLv3 (à confirmer).
 
 ## Linux
 `build_linux.sh` utilise les paquets du système :
-- Fedora : `sudo dnf install cmake ninja-build gcc-c++ qt6-qtbase-devel opencascade-devel`
-- Ubuntu / Debian : `sudo apt install cmake ninja-build g++ qt6-base-dev libxkbcommon-dev libtbb-dev libfreeimage-dev libocct-foundation-dev libocct-modeling-data-dev libocct-modeling-algorithms-dev libocct-data-exchange-dev libocct-ocaf-dev libocct-visualization-dev occt-misc`
+- Fedora : `sudo dnf install cmake ninja-build gcc-c++ qt6-qtbase-devel opencascade-devel zlib-devel`
+- Ubuntu / Debian : `sudo apt install cmake ninja-build g++ qt6-base-dev libxkbcommon-dev libtbb-dev libfreeimage-dev zlib1g-dev libocct-foundation-dev libocct-modeling-data-dev libocct-modeling-algorithms-dev libocct-data-exchange-dev libocct-ocaf-dev libocct-visualization-dev occt-misc`
 
 Vérifié : Ubuntu 24.04 (Qt 6.4.2, OpenCASCADE 7.6.3). Fedora KDE : liste de paquets non encore essayée.
 

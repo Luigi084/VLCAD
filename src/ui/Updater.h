@@ -24,8 +24,9 @@ public:
     void check(bool silent);
     static bool autoCheckEnabled();
     static void setAutoCheckEnabled(bool on);
-    // Au plus une vérification automatique par jour.
-    void checkAtStartupIfDue();
+    // Vérification automatique à chaque lancement : fenêtre seulement si une version plus récente existe
+    // et n'a pas été sautée (case « Sauter cette version »).
+    void checkAtStartup();
 
 private:
     void onRelease(const QByteArray& data, bool silent);

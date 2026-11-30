@@ -3,6 +3,11 @@
 #include <algorithm>
 #include <cmath>
 
+#include <QFontMetricsF>
+#include <limits>
+#include <map>
+#include <optional>
+#include <QStringList>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
@@ -241,7 +246,8 @@ void SketchCanvas::handleClick(const Vec2& p) {
             emit status(QString::fromStdString(r.message));
             break;
         }
-        m_model.apply(std::move(d));
+        const geom::Drawing before = m_model.drawing();
+        if (!commit(std::move(d), 0, &before)) break;
         m_selection.clear();
         m_selected = arc;
         if (arc >= 0) m_selection.push_back(arc);
@@ -314,7 +320,7 @@ void SketchCanvas::handleClick(const Vec2& p) {
         if (m_pts.empty()) { m_pts = {p}; break; }
         const Vec2 a = m_pts[0];
         if (std::fabs(p.x - a.x) > 1e-9 && std::fabs(p.y - a.y) > 1e-9) {
-            m_model.append(geom::rectangleLines(a, p));
+            appendRectangle(a, p);
             emit changed();
         } else {
             emit status(QStringLiteral("Rectangle ignoré : largeur ou hauteur nulle."));
@@ -481,6 +487,13 @@ void SketchCanvas::mouseReleaseEvent(QMouseEvent* e) {
 }
 
 void SketchCanvas::mouseDoubleClickEvent(QMouseEvent* e) {
+    if (e->button() == Qt::LeftButton) {
+        const int dim = dimensionAt(e->position());
+        if (dim >= 0) {   // double-clic sur une cote pilotante : nouvelle valeur
+            editDimension(dim);
+            return;
+        }
+    }
     if (e->button() == Qt::LeftButton && m_tool == Tool::Select && !m_selection.empty()) {
         editSelection();
         return;
@@ -616,6 +629,7 @@ void SketchCanvas::drawEntities(QPainter& p) {
     drawList(p, m_refModel.drawing().entities, ref, 1.2, Qt::DashLine, false);
     drawList(p, m_model.drawing().entities, palette().color(QPalette::Text), 1.6, Qt::SolidLine, true);
     drawDimensions(p);
+    drawConstraints(p);
     if (m_tool == Tool::Fillet || m_tool == Tool::Chamfer) {
         // coin visé : extrémité de ligne la plus proche du curseur
         double best = 12.0 / m_scale;
@@ -811,6 +825,10 @@ bool runDialog(QDialog& dlg, QFormLayout* form) {
 void SketchCanvas::editSelection() {
     if (m_selection.empty()) return;
     geom::Drawing d = m_model.drawing();
+    // Entité modifiée par l'utilisateur : ses cotes pilotantes prennent la nouvelle valeur, les contraintes
+    // font suivre le reste (deux lignes : la seconde tourne).
+    const int editedIndex = m_selection.size() == 2 ? m_selection[1] : m_selected;
+    const unsigned editedId = (editedIndex >= 0 && editedIndex < int(d.entities.size())) ? d.entities[size_t(editedIndex)].id : 0;
     geom::IoResult r{true, {}};
     const QString suffix = QStringLiteral(" mm");
 
@@ -938,11 +956,409 @@ void SketchCanvas::editSelection() {
         QMessageBox::warning(this, QStringLiteral("Modification impossible"), QString::fromStdString(r.message));
         return;
     }
-    m_model.apply(std::move(d));
+    // Angle entre deux lignes : la cote d'angle éventuelle suit aussi (elle porte sur les deux lignes).
+    if (m_selection.size() == 2 && m_selection[0] >= 0 && m_selection[0] < int(d.entities.size()))
+        geom::syncDimensionsOf(d, d.entities[size_t(m_selection[0])].id);
+    if (!commit(std::move(d), editedId)) return;
     if (m_selected >= static_cast<int>(m_model.drawing().entities.size())) { m_selected = -1; m_selection.clear(); }
     announceSelection();
     emit changed();
     update();
+}
+
+
+// ---------- contraintes ----------
+
+namespace {
+
+QString qs(const std::string& s) { return QString::fromStdString(s); }
+constexpr double kDegToRad = 3.14159265358979323846 / 180.0;
+
+double hypot2(const Vec2& a) { return std::hypot(a.x, a.y); }
+
+} // namespace
+
+void SketchCanvas::reportSolve(const QString& what, const geom::SolveResult& r) {
+    QString msg = what;
+    if (!r.message.empty()) msg += QStringLiteral(" — ") + qs(r.message);
+    if (r.redundant > 0) msg += QStringLiteral(" (%1 contrainte(s) redondante(s), compatibles)").arg(r.redundant);
+    emit status(msg);
+}
+
+bool SketchCanvas::commit(geom::Drawing d, unsigned editedId, const geom::Drawing* before) {
+    geom::ensureIds(d);
+    if (!d.constraints.empty()) {
+        if (before) geom::syncChangedDimensions(*before, d);
+        if (editedId) geom::syncDimensionsOf(d, editedId);
+        std::vector<geom::SketchConstraint> extra;
+        if (editedId) extra.push_back({geom::ConstraintType::Fixed, editedId, 0, -1, -1, 0});
+        // L'entité modifiée reste telle que l'utilisateur l'a voulue ; si ses propres contraintes s'y opposent
+        // (ex. angle changé sur une ligne verticale), la modification est refusée plutôt que déformée.
+        const geom::SolveResult r = geom::solveSketch(d, extra);
+        if (!r.ok) {
+            QString msg = qs(r.message);
+            if (!r.conflicting.empty()) {
+                QStringList names;
+                for (size_t k : r.conflicting)
+                    if (k < d.constraints.size()) names << qs(geom::constraintName(d.constraints[k].type));
+                msg += QStringLiteral("\nContraintes en cause : %1.").arg(names.join(QStringLiteral(", ")));
+            }
+            QMessageBox::warning(this, QStringLiteral("Modification refusée"),
+                                 QStringLiteral("Cette modification est incompatible avec les contraintes de l'esquisse.\n\n%1\n\n"
+                                                "Supprimez ou modifiez la contrainte en cause (Esquisse > Contraintes), puis recommencez.")
+                                     .arg(msg));
+            return false;
+        }
+        m_model.apply(std::move(d));
+        reportSolve(QStringLiteral("Esquisse mise à jour"), r);
+        return true;
+    }
+    m_model.apply(std::move(d));
+    return true;
+}
+
+void SketchCanvas::appendRectangle(const Vec2& a, const Vec2& b) {
+    // Rectangle : lignes horizontales et verticales contraintes d'emblée (comme dans SolidWorks), une seule
+    // étape d'annulation.
+    geom::Drawing d = m_model.drawing();
+    const size_t first = d.entities.size();
+    for (const Entity2D& l : geom::rectangleLines(a, b)) d.entities.push_back(l);
+    geom::ensureIds(d);
+    using geom::ConstraintType;
+    d.constraints.push_back({ConstraintType::Horizontal, d.entities[first].id, 0, -1, -1, 0});
+    d.constraints.push_back({ConstraintType::Vertical, d.entities[first + 1].id, 0, -1, -1, 0});
+    d.constraints.push_back({ConstraintType::Horizontal, d.entities[first + 2].id, 0, -1, -1, 0});
+    d.constraints.push_back({ConstraintType::Vertical, d.entities[first + 3].id, 0, -1, -1, 0});
+    m_model.apply(std::move(d));
+}
+
+void SketchCanvas::applyConstraint(geom::ConstraintType type) {
+    std::vector<size_t> sel;
+    for (int i : m_selection)
+        if (i >= 0) sel.push_back(size_t(i));
+    const QString name = qs(geom::constraintName(type));
+    if (sel.empty()) {
+        emit status(QStringLiteral("%1 : sélectionnez d'abord les entités (outil Sélection, Ctrl+clic pour en ajouter).").arg(name));
+        return;
+    }
+    geom::Drawing d = m_model.drawing();
+    geom::SolveResult r;
+    const geom::IoResult res = geom::addConstraint(d, type, sel, std::numeric_limits<double>::quiet_NaN(), &r);
+    if (!res.ok) {
+        QMessageBox::information(this, QStringLiteral("Contrainte %1").arg(name.toLower()), qs(res.message));
+        return;
+    }
+    m_model.apply(std::move(d));
+    reportSolve(QStringLiteral("Contrainte « %1 » ajoutée").arg(name), r);
+    emit changed();
+    update();
+}
+
+void SketchCanvas::dimensionSelection() {
+    using geom::ConstraintType;
+    std::vector<size_t> sel;
+    for (int i : m_selection)
+        if (i >= 0) sel.push_back(size_t(i));
+    const auto& ents = m_model.drawing().entities;
+    if (sel.empty() || sel.size() > 2) {
+        emit status(QStringLiteral("Coter : sélectionnez une ligne (longueur), un cercle (Ø), un arc (R), deux lignes (angle "
+                                   "ou distance) ou deux entités (distance)."));
+        return;
+    }
+    const Entity2D& a = ents[sel[0]];
+    ConstraintType type = ConstraintType::Length;
+    if (sel.size() == 1) {
+        if (a.kind == EntityKind::Line) type = ConstraintType::Length;
+        else if (a.kind == EntityKind::Circle) type = ConstraintType::Diameter;
+        else if (a.kind == EntityKind::Arc) type = ConstraintType::Radius;
+        else {
+            emit status(QStringLiteral("Coter : éclatez d'abord la polyligne."));
+            return;
+        }
+    } else {
+        const Entity2D& b = ents[sel[1]];
+        if (a.kind == EntityKind::Line && b.kind == EntityKind::Line) {
+            const Vec2 d1{a.b.x - a.a.x, a.b.y - a.a.y}, d2{b.b.x - b.a.x, b.b.y - b.a.y};
+            const double sinA = std::abs(d1.x * d2.y - d1.y * d2.x) / std::max(1e-300, hypot2(d1) * hypot2(d2));
+            type = sinA < 1e-6 ? ConstraintType::PointLineDistance : ConstraintType::Angle;
+        } else if (a.kind == EntityKind::Line || b.kind == EntityKind::Line) {
+            type = ConstraintType::PointLineDistance;
+        } else {
+            type = ConstraintType::Distance;
+        }
+    }
+    // Valeur actuelle proposée.
+    geom::Drawing probe = m_model.drawing();
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    if (!geom::addConstraint(probe, type, sel, nan).ok) {
+        // Type refusé (ex. polyligne) : message détaillé par la tentative réelle.
+        geom::Drawing d2 = m_model.drawing();
+        QMessageBox::information(this, QStringLiteral("Coter"), qs(geom::addConstraint(d2, type, sel, nan).message));
+        return;
+    }
+    double current = 0;
+    for (const auto& c : probe.constraints)
+        if (c.type == type) {
+            const unsigned id0 = ents[sel[0]].id, id1 = sel.size() > 1 ? ents[sel[1]].id : 0;
+            if ((c.e1 == id0 || c.e1 == id1) && (sel.size() == 1 || c.e2 == id0 || c.e2 == id1)) current = c.value;
+        }
+    QDialog dlg(this);
+    dlg.setWindowTitle(qs(geom::constraintName(type)));
+    auto* form = new QFormLayout(&dlg);
+    auto* v = new QDoubleSpinBox(&dlg);
+    v->setDecimals(type == ConstraintType::Angle ? 3 : 4);
+    v->setRange(type == ConstraintType::Angle ? 0.001 : 0.0001, type == ConstraintType::Angle ? 179.999 : 1e7);
+    v->setValue(current);
+    v->setSuffix(type == ConstraintType::Angle ? QStringLiteral(" °") : QStringLiteral(" mm"));
+    if (type == ConstraintType::Diameter) v->setPrefix(QStringLiteral("Ø "));
+    if (type == ConstraintType::Radius) v->setPrefix(QStringLiteral("R "));
+    form->addRow(QStringLiteral("Valeur"), v);
+    form->addRow(new QLabel(QStringLiteral("Cote pilotante : l'esquisse se redessine pour la respecter.\n"
+                                           "Double-clic sur la cote pour la changer ensuite."), &dlg));
+    auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    form->addRow(box);
+    QObject::connect(box, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    QObject::connect(box, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    v->selectAll();
+    if (dlg.exec() != QDialog::Accepted) return;
+    geom::Drawing d = m_model.drawing();
+    geom::SolveResult r;
+    const geom::IoResult res = geom::addConstraint(d, type, sel, v->value(), &r);
+    if (!res.ok) {
+        QMessageBox::warning(this, QStringLiteral("Coter"), qs(res.message));
+        return;
+    }
+    m_model.apply(std::move(d));
+    reportSolve(QStringLiteral("Cote ajoutée"), r);
+    emit changed();
+    update();
+}
+
+void SketchCanvas::removeSelectionConstraints() {
+    geom::Drawing d = m_model.drawing();
+    if (d.constraints.empty()) {
+        emit status(QStringLiteral("L'esquisse n'a aucune contrainte."));
+        return;
+    }
+    size_t removed = 0;
+    if (m_selection.empty()) {
+        if (QMessageBox::question(this, QStringLiteral("Contraintes"),
+                QStringLiteral("Aucune entité sélectionnée : supprimer les %1 contraintes de l'esquisse ?").arg(d.constraints.size()))
+            != QMessageBox::Yes)
+            return;
+        removed = d.constraints.size();
+        d.constraints.clear();
+    } else {
+        std::vector<size_t> sel;
+        for (int i : m_selection)
+            if (i >= 0) sel.push_back(size_t(i));
+        removed = geom::removeConstraintsOf(d, sel);
+    }
+    if (removed == 0) {
+        emit status(QStringLiteral("Les entités sélectionnées n'ont pas de contrainte."));
+        return;
+    }
+    m_model.apply(std::move(d));
+    const geom::SolveResult r = [&] { geom::Drawing probe = m_model.drawing(); return geom::solveSketch(probe); }();
+    reportSolve(QStringLiteral("%1 contrainte(s) supprimée(s) (Ctrl+Z pour annuler)").arg(removed), r);
+    emit changed();
+    update();
+}
+
+int SketchCanvas::dimensionAt(const QPointF& pos) const {
+    for (const auto& [r, idx] : m_dimRects)
+        if (r.adjusted(-3, -3, 3, 3).contains(pos)) return idx;
+    return -1;
+}
+
+void SketchCanvas::editDimension(int ci) {
+    geom::Drawing d = m_model.drawing();
+    if (ci < 0 || ci >= int(d.constraints.size())) return;
+    geom::SketchConstraint& c = d.constraints[size_t(ci)];
+    const bool angle = c.type == geom::ConstraintType::Angle;
+    QDialog dlg(this);
+    dlg.setWindowTitle(qs(geom::constraintName(c.type)));
+    auto* form = new QFormLayout(&dlg);
+    auto* v = new QDoubleSpinBox(&dlg);
+    v->setDecimals(angle ? 3 : 4);
+    v->setRange(angle ? 0.001 : 0.0001, angle ? 179.999 : 1e7);
+    v->setValue(c.value);
+    v->setSuffix(angle ? QStringLiteral(" °") : QStringLiteral(" mm"));
+    form->addRow(QStringLiteral("Valeur"), v);
+    auto* del = new QCheckBox(QStringLiteral("Supprimer cette cote"), &dlg);
+    form->addRow(del);
+    auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    form->addRow(box);
+    QObject::connect(box, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    QObject::connect(box, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    v->selectAll();
+    if (dlg.exec() != QDialog::Accepted) return;
+    if (del->isChecked()) {
+        d.constraints.erase(d.constraints.begin() + ci);
+        m_model.apply(std::move(d));
+        emit status(QStringLiteral("Cote supprimée (Ctrl+Z pour annuler)."));
+    } else {
+        c.value = v->value();
+        if (!commit(std::move(d))) return;
+    }
+    emit changed();
+    update();
+}
+
+void SketchCanvas::drawConstraints(QPainter& p) {
+    using geom::ConstraintType;
+    m_dimRects.clear();
+    const geom::Drawing& d = m_model.drawing();
+    if (d.constraints.empty()) return;
+    QFont f = font();
+    f.setPointSizeF(std::max(7.0, f.pointSizeF() - 1));
+    p.setFont(f);
+    const QFontMetricsF fm(f);
+    const QColor relBg(46, 125, 50), relFg(Qt::white);
+    const QColor dimColor = palette().color(QPalette::Highlight);
+    std::map<unsigned, int> stack;   // nombre de symboles déjà posés par entité
+
+    std::vector<QRectF> placed;   // symboles et cotes déjà posés : les suivants sont décalés pour rester lisibles
+    auto box = [&](const QPointF& center, const QString& text, const QColor& bg, const QColor& fg, const QColor& border) {
+        const double w = std::max(14.0, fm.horizontalAdvance(text) + 8), h = fm.height() + 2;
+        QRectF r(center.x() - w / 2, center.y() - h / 2, w, h);
+        for (int tries = 0; tries < 8; ++tries) {
+            const bool overlap = std::any_of(placed.begin(), placed.end(), [&](const QRectF& o) { return o.intersects(r); });
+            if (!overlap) break;
+            r.translate(w + 3, 0);
+        }
+        placed.push_back(r);
+        p.setPen(QPen(border, 1));
+        p.setBrush(bg);
+        p.drawRoundedRect(r, 3, 3);
+        p.setPen(fg);
+        p.drawText(r, Qt::AlignCenter, text);
+        return r;
+    };
+    // Position d'un symbole près d'une entité (écran), décalée pour les symboles suivants.
+    auto anchor = [&](const Entity2D& e) -> QPointF {
+        const int k = stack[e.id]++;
+        if (e.kind == EntityKind::Line) {
+            const QPointF a = toScreen(e.a), b = toScreen(e.b);
+            QPointF dir = b - a;
+            const double len = std::hypot(dir.x(), dir.y());
+            dir = len > 1e-9 ? dir / len : QPointF(1, 0);
+            const QPointF n(-dir.y(), dir.x());
+            return (a + b) / 2 + n * 13 + dir * (k * 22.0);
+        }
+        const double ang = (e.kind == EntityKind::Arc ? geom::normalizeDeg(e.startDeg + 0.5 * geom::arcSweepDeg(e)) : 45.0) * kDegToRad;
+        const Vec2 on{e.center.x + e.radius * std::cos(ang), e.center.y + e.radius * std::sin(ang)};
+        const QPointF s = toScreen(on), c = toScreen(e.center);
+        QPointF out = s - c;
+        const double len = std::hypot(out.x(), out.y());
+        out = len > 1e-9 ? out / len : QPointF(1, 0);
+        return s + out * (14 + k * 20.0);
+    };
+    auto pt = [&](unsigned id, int which) -> std::optional<Vec2> {
+        const Entity2D* e = geom::entityById(d, id);
+        return e ? geom::entityPoint(*e, which) : std::nullopt;
+    };
+
+    for (size_t ci = 0; ci < d.constraints.size(); ++ci) {
+        const geom::SketchConstraint& c = d.constraints[ci];
+        const Entity2D* e1 = geom::entityById(d, c.e1);
+        const Entity2D* e2 = c.e2 ? geom::entityById(d, c.e2) : nullptr;
+        if (!e1) continue;
+        const QString sym = qs(geom::constraintSymbol(c));
+        if (geom::isDimension(c.type)) {
+            // Cote pilotante : texte encadré, trait de rappel discret.
+            QPointF at;
+            QPen lead(dimColor, 1, Qt::DashLine);
+            switch (c.type) {
+            case ConstraintType::Length: {
+                const QPointF a = toScreen(e1->a), b = toScreen(e1->b);
+                QPointF dir = b - a;
+                const double len = std::hypot(dir.x(), dir.y());
+                dir = len > 1e-9 ? dir / len : QPointF(1, 0);
+                at = (a + b) / 2 - QPointF(-dir.y(), dir.x()) * 16;
+                break;
+            }
+            case ConstraintType::Radius:
+            case ConstraintType::Diameter: {
+                const double ang = (e1->kind == EntityKind::Arc ? geom::normalizeDeg(e1->startDeg + 0.5 * geom::arcSweepDeg(*e1)) : 30.0) * kDegToRad;
+                const Vec2 on{e1->center.x + e1->radius * std::cos(ang), e1->center.y + e1->radius * std::sin(ang)};
+                const QPointF s = toScreen(on), cc = toScreen(e1->center);
+                p.setPen(lead);
+                p.drawLine(cc, s);
+                QPointF out = s - cc;
+                const double len = std::hypot(out.x(), out.y());
+                at = s + (len > 1e-9 ? out / len : QPointF(1, 0)) * 18;
+                break;
+            }
+            case ConstraintType::Angle: {
+                if (!e2) continue;
+                // Sommet : extrémité commune, sinon intersection des droites.
+                Vec2 v = e1->a;
+                double best = 1e300;
+                for (const Vec2& p1 : {e1->a, e1->b})
+                    for (const Vec2& p2 : {e2->a, e2->b}) {
+                        const double dd = std::hypot(p1.x - p2.x, p1.y - p2.y);
+                        if (dd < best) { best = dd; v = p1; }
+                    }
+                const Vec2 m1{(e1->a.x + e1->b.x) / 2, (e1->a.y + e1->b.y) / 2}, m2{(e2->a.x + e2->b.x) / 2, (e2->a.y + e2->b.y) / 2};
+                const QPointF vs = toScreen(v), ms = (toScreen(m1) + toScreen(m2)) / 2;
+                QPointF dir = ms - vs;
+                const double len = std::hypot(dir.x(), dir.y());
+                at = vs + (len > 1e-9 ? dir / len : QPointF(1, -1)) * 34;
+                break;
+            }
+            case ConstraintType::Distance: {
+                const auto p1 = pt(c.e1, c.p1), p2 = pt(c.e2, c.p2);
+                if (!p1 || !p2) continue;
+                p.setPen(lead);
+                p.drawLine(toScreen(*p1), toScreen(*p2));
+                at = (toScreen(*p1) + toScreen(*p2)) / 2 + QPointF(0, -12);
+                break;
+            }
+            case ConstraintType::PointLineDistance: {
+                const auto q = pt(c.e2, c.p2);
+                if (!q || e1->kind != EntityKind::Line) continue;
+                const Vec2 dl{e1->b.x - e1->a.x, e1->b.y - e1->a.y};
+                const double l2 = dl.x * dl.x + dl.y * dl.y;
+                const double t = l2 > 0 ? ((q->x - e1->a.x) * dl.x + (q->y - e1->a.y) * dl.y) / l2 : 0;
+                const Vec2 foot{e1->a.x + t * dl.x, e1->a.y + t * dl.y};
+                p.setPen(lead);
+                p.drawLine(toScreen(*q), toScreen(foot));
+                at = (toScreen(*q) + toScreen(foot)) / 2 + QPointF(10, 0);
+                break;
+            }
+            default: break;
+            }
+            QColor bg = palette().color(QPalette::Base);
+            bg.setAlpha(230);
+            m_dimRects.push_back({box(at, sym, bg, dimColor, dimColor), int(ci)});
+            continue;
+        }
+        if (!m_showConstraints) continue;
+        if (c.type == ConstraintType::Coincident) {
+            if (const auto q = pt(c.e1, c.p1)) {
+                p.setPen(Qt::NoPen);
+                p.setBrush(relBg);
+                p.drawEllipse(toScreen(*q), 4, 4);
+            }
+            continue;
+        }
+        if (c.type == ConstraintType::Fixed && c.p1 >= 0) {
+            if (const auto q = pt(c.e1, c.p1)) box(toScreen(*q) + QPointF(12, -12), sym, relBg, relFg, relBg);
+            continue;
+        }
+        if (c.type == ConstraintType::Midpoint || c.type == ConstraintType::PointOnEntity) {
+            if (e2)
+                if (const auto q = pt(c.e2, c.p2)) box(toScreen(*q) + QPointF(12, -12), sym, relBg, relFg, relBg);
+            continue;
+        }
+        if (c.type == ConstraintType::Concentric) {
+            box(toScreen(e1->center) + QPointF(0, -14), sym, relBg, relFg, relBg);
+            continue;
+        }
+        box(anchor(*e1), sym, relBg, relFg, relBg);
+        if (e2) box(anchor(*e2), sym, relBg, relFg, relBg);
+    }
 }
 
 void SketchCanvas::explodeSelectedPolylines() {

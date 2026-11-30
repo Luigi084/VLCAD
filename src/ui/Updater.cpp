@@ -7,6 +7,12 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QMessageBox>
+#include <QCheckBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QLabel>
+#include <QTextBrowser>
+#include <QVBoxLayout>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
@@ -68,11 +74,9 @@ Updater::Updater(QWidget* window, std::function<bool()> beforeQuit)
 bool Updater::autoCheckEnabled() { return settings().value(QStringLiteral("update/autoCheck"), true).toBool(); }
 void Updater::setAutoCheckEnabled(bool on) { settings().setValue(QStringLiteral("update/autoCheck"), on); }
 
-void Updater::checkAtStartupIfDue() {
+void Updater::checkAtStartup() {
+    // À chaque lancement (une requête légère) : une nouvelle version est proposée dès qu'elle est publiée.
     if (!autoCheckEnabled()) return;
-    const QDateTime last = settings().value(QStringLiteral("update/lastCheck")).toDateTime();
-    if (last.isValid() && last.secsTo(QDateTime::currentDateTime()) < 20 * 3600 && qEnvironmentVariableIsEmpty("VLCAD_UPDATE_URL"))
-        return;
     check(true);
 }
 
@@ -114,25 +118,48 @@ void Updater::onRelease(const QByteArray& data, bool silent) {
     }
     if (silent && settings().value(QStringLiteral("update/skipped")).toString() == r.tag) return;
 
-    QMessageBox box(m_window);
-    box.setWindowTitle(QStringLiteral("Mise à jour disponible"));
-    box.setIcon(QMessageBox::Information);
-    box.setText(QStringLiteral("<b>VLCAD %1</b> est disponible (vous avez la version %2).")
-                    .arg(label(r.version), QStringLiteral(VLCAD_VERSION_LABEL)));
-    if (!r.notes.isEmpty()) box.setDetailedText(shortNotes(r.notes));
-    box.setInformativeText(r.assetUrl.isEmpty() ? QStringLiteral("Ouvrir la page de téléchargement ?")
-                                                : QStringLiteral("Installer maintenant ? VLCAD sera fermé puis relancé."));
-    QPushButton* yes = box.addButton(r.assetUrl.isEmpty() ? QStringLiteral("Ouvrir la page") : QStringLiteral("Installer"),
-                                     QMessageBox::AcceptRole);
-    box.addButton(QStringLiteral("Plus tard"), QMessageBox::RejectRole);
-    QPushButton* skip = box.addButton(QStringLiteral("Ignorer cette version"), QMessageBox::DestructiveRole);
-    box.setDefaultButton(yes);
-    box.exec();
-    if (box.clickedButton() == skip) {
-        settings().setValue(QStringLiteral("update/skipped"), r.tag);
-        return;
+    const bool skipped = settings().value(QStringLiteral("update/skipped")).toString() == r.tag;
+    QDialog dlg(m_window);
+    dlg.setWindowTitle(QStringLiteral("Mise à jour disponible"));
+    dlg.setMinimumWidth(520);
+    auto* lay = new QVBoxLayout(&dlg);
+    auto* head = new QLabel(QStringLiteral("<b>VLCAD %1</b> est disponible.<br>Vous avez la version %2.")
+                                .arg(label(r.version), QStringLiteral(VLCAD_VERSION_LABEL)));
+    lay->addWidget(head);
+    if (!r.notes.isEmpty()) {
+        lay->addWidget(new QLabel(QStringLiteral("Nouveautés :")));
+        auto* notes = new QTextBrowser;
+        notes->setOpenExternalLinks(true);
+        notes->setMarkdown(shortNotes(r.notes));
+        notes->setMinimumHeight(220);
+        lay->addWidget(notes, 1);
     }
-    if (box.clickedButton() != yes) return;
+    lay->addWidget(new QLabel(r.assetUrl.isEmpty()
+                                  ? QStringLiteral("Ouvrir la page de téléchargement ?")
+                                  : QStringLiteral("Installer maintenant ? VLCAD sera fermé puis relancé "
+                                                   "(enregistrement proposé si besoin).")));
+    auto* skip = new QCheckBox(QStringLiteral("Sauter cette version (ne plus la proposer au démarrage)"));
+    skip->setChecked(skipped);
+    lay->addWidget(skip);
+    auto* buttons = new QDialogButtonBox;
+    QPushButton* yes = buttons->addButton(r.assetUrl.isEmpty() ? QStringLiteral("Ouvrir la page") : QStringLiteral("Installer"),
+                                          QDialogButtonBox::AcceptRole);
+    QPushButton* later = buttons->addButton(QStringLiteral("Plus tard"), QDialogButtonBox::RejectRole);
+    yes->setDefault(true);
+    // Case cochée : « Installer » n'a plus de sens, seul « Fermer » reste.
+    connect(skip, &QCheckBox::toggled, &dlg, [yes, later](bool on) {
+        yes->setEnabled(!on);
+        later->setText(on ? QStringLiteral("Fermer") : QStringLiteral("Plus tard"));
+    });
+    yes->setEnabled(!skipped);
+    if (skipped) later->setText(QStringLiteral("Fermer"));
+    connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    lay->addWidget(buttons);
+    const bool accepted = dlg.exec() == QDialog::Accepted;
+    if (skip->isChecked()) settings().setValue(QStringLiteral("update/skipped"), r.tag);
+    else if (skipped) settings().remove(QStringLiteral("update/skipped"));
+    if (!accepted || skip->isChecked()) return;
     install(r);
 }
 

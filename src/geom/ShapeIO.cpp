@@ -1,4 +1,5 @@
 #include "ShapeIO.h"
+#include "MeshIO.h"
 #include "OcctAliases.h"
 
 #include <algorithm>
@@ -175,10 +176,18 @@ IoResult readStl(const std::string& path, TopoDS_Shape& out) {
             return fail("Fichier STL illisible ou invalide : " + path);
         if (tri->NbTriangles() <= 0)
             return fail("Le fichier STL ne contient aucun triangle.");
-        TopoDS_Face face;
-        BRep_Builder builder;
-        builder.MakeFace(face, tri);
-        out = face;
+        // Même représentation que les OBJ / 3MF (arêtes vives nettes à l'affichage).
+        TriMesh mesh;
+        mesh.nodes.reserve(size_t(tri->NbNodes()));
+        for (int i = 1; i <= tri->NbNodes(); ++i) mesh.nodes.push_back(tri->Node(i));
+        mesh.triangles.reserve(size_t(tri->NbTriangles()));
+        for (int i = 1; i <= tri->NbTriangles(); ++i) {
+            int a = 0, b = 0, c = 0;
+            tri->Triangle(i).Get(a, b, c);
+            mesh.triangles.push_back({a - 1, b - 1, c - 1});
+        }
+        out = meshToShape(mesh);
+        if (out.IsNull()) return fail("Le fichier STL ne contient aucun triangle exploitable.");
         return success();
     } catch (const Standard_Failure& e) { return occtError(e); }
 }
@@ -232,6 +241,8 @@ IoResult readFileParts(const std::string& path, std::vector<NamedShape>& out) {
     out.clear();
     const std::string ext = extensionOf(path);
     if (ext == "step" || ext == "stp") return readStepParts(path, out);
+    if (ext == "obj") return readObjParts(path, out);   // une pièce par objet / groupe
+    if (ext == "3mf") return read3mfParts(path, out);   // une pièce par objet du plateau
     TopoDS_Shape shape;
     const IoResult r = readFile(path, shape);
     if (r.ok) out.push_back({{}, shape});
@@ -262,7 +273,19 @@ IoResult readFile(const std::string& path, TopoDS_Shape& out) {
     const std::string ext = extensionOf(path);
     if (ext == "step" || ext == "stp") return readStep(path, out);
     if (ext == "stl") return readStl(path, out);
-    return fail("Format non pris en charge : ." + ext + " (formats disponibles : STEP, STL).");
+    if (ext == "obj" || ext == "3mf") {
+        std::vector<NamedShape> parts;
+        const IoResult r = ext == "obj" ? readObjParts(path, parts) : read3mfParts(path, parts);
+        if (!r.ok) return r;
+        if (parts.size() == 1) { out = parts.front().shape; return success(); }
+        TopoDS_Compound c;
+        BRep_Builder b;
+        b.MakeCompound(c);
+        for (const NamedShape& ns : parts) b.Add(c, ns.shape);
+        out = c;
+        return success();
+    }
+    return fail("Format non pris en charge : ." + ext + " (formats disponibles : STEP, STL, OBJ, 3MF).");
 }
 
 } // namespace cao::geom

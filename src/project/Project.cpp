@@ -1,4 +1,5 @@
 #include "Project.h"
+#include "geom/SketchSolver.h"
 
 #include <BRep_Builder.hxx>
 #include <TopoDS_Compound.hxx>
@@ -30,6 +31,7 @@ bool readVec2(const QJsonValue& v, geom::Vec2& out) {
 QJsonObject entityToJson(const geom::Entity2D& e) {
     QJsonObject o;
     o["layer"] = QString::fromStdString(e.layer);
+    if (e.id) o["id"] = static_cast<qint64>(e.id);
     switch (e.kind) {
     case geom::EntityKind::Line:
         o["type"] = "line";
@@ -65,6 +67,8 @@ QJsonObject entityToJson(const geom::Entity2D& e) {
 bool entityFromJson(const QJsonObject& o, geom::Entity2D& e) {
     e = geom::Entity2D{};
     e.layer = o.value("layer").toString(QStringLiteral("0")).toStdString();
+    const qint64 id = o.value("id").toInteger(0);
+    e.id = (id > 0 && id < 0xFFFFFFFFLL) ? static_cast<unsigned>(id) : 0u;
     const QString t = o.value("type").toString();
     if (t == "line") {
         e.kind = geom::EntityKind::Line;
@@ -109,6 +113,63 @@ int drawingFromJson(const QJsonValue& v, geom::Drawing& d) {   // renvoie le nom
         else ++bad;
     }
     return bad;
+}
+
+// Contraintes d'esquisse : type en clair (format ouvert, lisible), entités par identifiant.
+const std::pair<geom::ConstraintType, const char*> kConstraintNames[] = {
+    {geom::ConstraintType::Coincident, "coincident"},
+    {geom::ConstraintType::Horizontal, "horizontal"},
+    {geom::ConstraintType::Vertical, "vertical"},
+    {geom::ConstraintType::Parallel, "parallel"},
+    {geom::ConstraintType::Perpendicular, "perpendicular"},
+    {geom::ConstraintType::Equal, "equal"},
+    {geom::ConstraintType::Tangent, "tangent"},
+    {geom::ConstraintType::Concentric, "concentric"},
+    {geom::ConstraintType::Fixed, "fixed"},
+    {geom::ConstraintType::Midpoint, "midpoint"},
+    {geom::ConstraintType::PointOnEntity, "pointOnEntity"},
+    {geom::ConstraintType::Length, "length"},
+    {geom::ConstraintType::Radius, "radius"},
+    {geom::ConstraintType::Diameter, "diameter"},
+    {geom::ConstraintType::Angle, "angle"},
+    {geom::ConstraintType::Distance, "distance"},
+    {geom::ConstraintType::PointLineDistance, "pointLineDistance"},
+};
+
+QJsonArray constraintsToJson(const geom::Drawing& d) {
+    QJsonArray a;
+    for (const geom::SketchConstraint& c : d.constraints) {
+        QJsonObject o;
+        for (const auto& [t, n] : kConstraintNames)
+            if (t == c.type) o["type"] = QString::fromLatin1(n);
+        o["e1"] = static_cast<qint64>(c.e1);
+        if (c.e2) o["e2"] = static_cast<qint64>(c.e2);
+        if (c.p1 >= 0) o["p1"] = c.p1;
+        if (c.p2 >= 0) o["p2"] = c.p2;
+        if (geom::isDimension(c.type)) o["value"] = c.value;
+        a.append(o);
+    }
+    return a;
+}
+
+int constraintsFromJson(const QJsonValue& v, geom::Drawing& d) {   // renvoie le nombre de contraintes ignorées
+    int skipped = 0;
+    for (const QJsonValue& x : v.toArray()) {
+        const QJsonObject o = x.toObject();
+        geom::SketchConstraint c;
+        bool known = false;
+        for (const auto& [t, n] : kConstraintNames)
+            if (o.value("type").toString() == QLatin1String(n)) { c.type = t; known = true; }
+        const qint64 e1 = o.value("e1").toInteger(0), e2 = o.value("e2").toInteger(0);
+        if (!known || e1 <= 0 || e1 >= 0xFFFFFFFFLL || e2 < 0 || e2 >= 0xFFFFFFFFLL) { ++skipped; continue; }
+        c.e1 = static_cast<unsigned>(e1);
+        c.e2 = static_cast<unsigned>(e2);
+        c.p1 = o.value("p1").toInt(-1);
+        c.p2 = o.value("p2").toInt(-1);
+        c.value = o.value("value").toDouble(0);
+        d.constraints.push_back(c);
+    }
+    return skipped;
 }
 
 QJsonObject frameToJson(const geom::Frame3& f) {
@@ -180,6 +241,7 @@ QByteArray projectToJson(const ProjectData& data, const QString& createdBy) {
         sk["target"] = data.sketch.target;
         sk["frame"] = frameToJson(data.sketch.frame);
         sk["entities"] = drawingToJson(data.sketch.drawing);
+        if (!data.sketch.drawing.constraints.empty()) sk["constraints"] = constraintsToJson(data.sketch.drawing);
         sk["reference"] = drawingToJson(data.sketch.reference);
         root["sketch"] = sk;
     }
@@ -244,6 +306,9 @@ ProjectResult projectFromJson(const QByteArray& json, ProjectData& out) {
         if (!frameFromJson(sk.value("frame").toObject(), s.frame)) s.placed = false;
         const int bad = drawingFromJson(sk.value("entities"), s.drawing) + drawingFromJson(sk.value("reference"), s.reference);
         if (bad > 0) return fail(QStringLiteral("Projet abîmé : %1 entité(s) d'esquisse illisible(s).").arg(bad));
+        // Contraintes (alpha 0.16) : facultatives ; celles d'un type inconnu (version plus récente) sont ignorées,
+        // celles qui désignent des entités absentes sont retirées à l'ouverture de l'esquisse.
+        constraintsFromJson(sk.value("constraints"), s.drawing);
     }
     out = std::move(data);
     ProjectResult r;

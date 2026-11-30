@@ -73,6 +73,26 @@ void RibbonGroup::placeSmall(QWidget* w) {
     m_smallGrid->addWidget(w, m_smallCount++, 0, Qt::AlignLeft | Qt::AlignVCenter);
 }
 
+void RibbonGroup::addIconGrid(const std::vector<QAction*>& actions, int rows) {
+    auto* holder = new QWidget(this);
+    auto* grid = new QGridLayout(holder);
+    grid->setContentsMargins(0, 0, 0, 0);
+    grid->setHorizontalSpacing(1);
+    grid->setVerticalSpacing(0);
+    for (size_t i = 0; i < actions.size(); ++i) {
+        auto* b = new QToolButton(holder);
+        b->setDefaultAction(actions[i]);
+        b->setToolButtonStyle(Qt::ToolButtonIconOnly);
+        b->setIconSize(QSize(18, 18));
+        b->setFixedSize(25, 23);   // même hauteur que les petits boutons à texte : 3 rangées + titre du groupe
+        b->setAutoRaise(true);
+        b->setObjectName(QStringLiteral("ribbonSmall"));
+        grid->addWidget(b, int(i) % rows, int(i) / rows);
+    }
+    m_row->addWidget(holder);
+    m_smallGrid = nullptr;
+}
+
 QToolButton* RibbonGroup::addSmall(QAction* action) {
     auto* b = new QToolButton(this);
     b->setDefaultAction(action);

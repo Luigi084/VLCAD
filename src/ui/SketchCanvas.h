@@ -1,10 +1,13 @@
 #pragma once
 #include <vector>
 #include <QPointF>
+#include <QRectF>
+#include <utility>
 #include <QWidget>
 
 #include "geom/Entity2D.h"
 #include "geom/SketchModel.h"
+#include "geom/SketchSolver.h"
 
 namespace cao::ui {
 
@@ -39,6 +42,15 @@ public:
     // Saisie numérique : "x;y" (point absolu), "longueur;angle", "largeur;hauteur", "rayon" selon l'outil.
     void enterValues(const QString& text);
 
+    // ---- Contraintes
+    // Pose une relation sur la sélection (horizontale, parallèle, tangente…) puis résout l'esquisse.
+    void applyConstraint(geom::ConstraintType type);
+    // Cote pilotante adaptée à la sélection (longueur, Ø, R, angle, distance) : demande la valeur.
+    void dimensionSelection();
+    // Supprime les contraintes des entités sélectionnées (toutes si rien n'est sélectionné, après confirmation).
+    void removeSelectionConstraints();
+    void setShowConstraints(bool on) { m_showConstraints = on; update(); }
+
 signals:
     void status(const QString& text);
     void changed();
@@ -64,6 +76,14 @@ private:
     void announceSelection();
     bool isSelected(int index) const;
     void drawDimensions(QPainter& p);
+    void drawConstraints(QPainter& p);
+    int dimensionAt(const QPointF& screenPos) const;
+    void editDimension(int constraintIndex);
+    // Enregistre une modification de l'esquisse : si elle a des contraintes, elles sont résolues d'abord
+    // (editedId : entité modifiée par l'utilisateur, gardée telle quelle). Faux si la modification est refusée.
+    bool commit(geom::Drawing d, unsigned editedId = 0, const geom::Drawing* before = nullptr);
+    void appendRectangle(const geom::Vec2& a, const geom::Vec2& b);
+    void reportSolve(const QString& what, const geom::SolveResult& r);
 
     void drawGrid(QPainter& p);
     void drawEntities(QPainter& p);
@@ -98,6 +118,8 @@ private:
     bool m_showDims = false;
     double m_filletRadius = 5.0;        // rayon de l'outil Congé (mm)
     double m_chamferDistance = 2.0;     // distance de l'outil Chanfrein (mm)
+    bool m_showConstraints = true;      // symboles des relations (les cotes pilotantes restent affichées)
+    std::vector<std::pair<QRectF, int>> m_dimRects;   // étiquettes de cotes pilotantes affichées -> contrainte
 };
 
 } // namespace cao::ui

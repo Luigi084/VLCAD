@@ -26,6 +26,9 @@ public:
     QToolButton* addLarge(QAction* action);
     // Petit bouton : icône 16 px et libellé à droite, empilés par 3.
     QToolButton* addSmall(QAction* action);
+    // Boutons sans texte (icône 18 px, info-bulle), en grille de « rows » lignes : palettes compactes
+    // (relations d'esquisse…).
+    void addIconGrid(const std::vector<QAction*>& actions, int rows = 3);
     // Widget libre (case à cocher, champ…), empilé comme un petit bouton.
     void addSmallWidget(QWidget* w);
     // Widget occupant toute la hauteur (zone de saisie…).

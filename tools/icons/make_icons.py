@@ -258,6 +258,41 @@ def _(): return P("M4 9 V26 H28 V12 H15 L13 9 Z", "S", 2, "F") + text(16, 23, "â
 @icon("mise-a-jour")
 def _(): return P("M25 12 A10 10 0 1 0 26 18", "S", 2.4) + L((20, 12), (26, 12), (26, 6), c="A", w=2.4) + arrow(16, 11, 16, 21, "A", 2, 3.5)
 
+# Contraintes d'esquisse (relations et cotes pilotantes)
+@icon("coter")
+def _():
+    return (L((7, 27), (25, 27)) + L((7, 25), (7, 11), c="G", w=1.4) + L((25, 25), (25, 11), c="G", w=1.4) +
+            arrow(16, 15, 8.5, 15, "A", 1.8, 3.5) + arrow(16, 15, 23.5, 15, "A", 1.8, 3.5) + text(16, 11, "25", "A", 8))
+@icon("c-horizontal")
+def _(): return L((5, 22), (27, 22)) + dot(5, 22, 2, "S") + dot(27, 22, 2, "S") + text(16, 15, "H", "A", 11)
+@icon("c-vertical")
+def _(): return L((10, 5), (10, 27)) + dot(10, 5, 2, "S") + dot(10, 27, 2, "S") + text(21, 20, "V", "A", 11)
+@icon("c-coincident")
+def _(): return L((4, 27), (16, 15)) + L((16, 15), (28, 23)) + circ(16, 15, 3.2, "A", "A")
+@icon("c-parallel")
+def _(): return L((4, 20), (18, 6)) + L((14, 28), (28, 14), c="A", w=2.4)
+@icon("c-perpendicular")
+def _(): return L((5, 26), (27, 26)) + L((11, 26), (11, 5), c="A", w=2.4) + P("M11 20 H17 V26", "S", 1.4)
+@icon("c-equal")
+def _(): return L((3, 5), (15, 5)) + L((17, 28), (29, 28)) + L((9, 13.5), (23, 13.5), c="A", w=2.8) + L((9, 19.5), (23, 19.5), c="A", w=2.8)
+@icon("c-tangent")
+def _(): return circ(16, 13, 8) + L((3, 21), (29, 21), c="A", w=2.4) + dot(16, 21, 2.4, "A")
+@icon("c-concentric")
+def _(): return circ(16, 16, 11) + circ(16, 16, 5.5, "A", w=2.4) + dot(16, 16, 1.8, "S")
+@icon("c-fixed")
+def _():
+    return (L((4, 9), (28, 9)) + circ(16, 9, 3, "A", "A") + poly([(16, 12), (9, 23), (23, 23)], "A", "F", 2) +
+            L((7, 27), (10, 24), c="G", w=1.4) + L((12, 27), (15, 24), c="G", w=1.4) + L((17, 27), (20, 24), c="G", w=1.4) +
+            L((22, 27), (25, 24), c="G", w=1.4))
+@icon("c-midpoint")
+def _(): return L((4, 26), (28, 6)) + circ(16, 16, 3.2, "A", "A") + L((19, 22), (23, 26), c="A", w=1.6) + L((9, 10), (13, 14), c="A", w=1.6)
+@icon("c-pointon")
+def _(): return P("M4 26 A16 16 0 0 1 28 8", "S") + circ(13.4, 12.6, 3.2, "A", "A")
+@icon("c-supprimer")
+def _(): return rect(4, 5, 16, 14, "A", "F", rx=2) + text(12, 16, "H", "A", 9) + L((18, 18), (28, 28), c="W", w=2.6) + L((28, 18), (18, 28), c="W", w=2.6)
+@icon("c-afficher")
+def _(): return rect(3, 4, 14, 12, "A", "F", rx=2) + text(10, 13.5, "H", "A", 8) + rect(15, 17, 14, 12, "A", "F", rx=2) + text(22, 26.5, "=", "A", 9)
+
 
 def main():
     import shutil

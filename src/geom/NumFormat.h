@@ -11,7 +11,10 @@ inline std::string fixedNumber(double v, int decimals) {
     char buf[64];
     const auto r = std::to_chars(buf, buf + sizeof(buf), v, std::chars_format::fixed, decimals);
     if (r.ec != std::errc()) return "?";
-    return std::string(buf, r.ptr);
+    std::string out(buf, r.ptr);
+    // « -0.000 » -> « 0.000 »
+    if (out.size() > 1 && out[0] == '-' && out.find_first_not_of("0.", 1) == std::string::npos) out.erase(0, 1);
+    return out;
 }
 
 } // namespace cao::geom

@@ -1,10 +1,10 @@
 # PROJECT_STATUS — VLCAD
 
-Version actuelle : **alpha 0.15** (CMake : 0.0.15). Historique détaillé : `CHANGELOG.md`.
+Version actuelle : **alpha 0.16** (CMake : 0.0.16). Historique détaillé : `CHANGELOG.md`.
 
 ## Architecture
 - `cao_core` : tâches en arrière-plan (`TaskScheduler`), registre des commandes texte, version générée (`core/Version.h`). Sans GUI, sans OpenCASCADE.
-- `cao_geom` : géométrie sans GUI (OpenCASCADE) — document et historique, import/export STEP/STL/DXF, esquisse 2D et modification des cotes (`SketchEdit`), profils et extrusion, booléens, trous, mesures, projection 3D → 2D (`Projection`, HLR exact), grandeurs de chiffrage (`QuoteMetrics`).
+- `cao_geom` : géométrie sans GUI (OpenCASCADE) — document et historique, import/export STEP/STL/DXF, import OBJ / 3MF (`MeshIO` : lecteurs, archive zip via zlib), esquisse 2D et modification des cotes (`SketchEdit`), contraintes et solveur d'esquisse (`SketchSolver`), profils et extrusion, booléens, trous, mesures, projection 3D → 2D (`Projection`, HLR exact), grandeurs de chiffrage (`QuoteMetrics`).
 - Projection rapide : `HLRBRep_PolyAlgo` sur des copies maillées + `CurveFit` (chaînage des segments, reconstruction droites / arcs / cercles avec garde-fou sur le pas angulaire).
 - Maillage d'affichage : `DisplayMesh` (une fois par géométrie partagée, jamais deux threads sur la même).
 - Calcul parallèle : `geom/Parallel.h` (`parallelFor`, threads standard). Projection : groupes de recouvrement + découpage par pièce (`Projection.cpp`), modèle de coût calibré (0,35).
@@ -43,7 +43,20 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Édition directe : longueur (étirer / raccourcir), déplacer un trou, rayon d'arrondi ; menu clic droit | **alpha 0.13** | 12 tests + châssis M200 + essai GUI Linux |
 | Projet natif .vlcad (pièces + esquisse), modifié / enregistrer, récents | **alpha 0.12** | 6 tests + M200 + essai GUI Linux |
 | Ruban à icônes (7 onglets, 57 icônes sombre / clair), onglet Esquisse automatique | **alpha 0.15** | essai GUI Linux (Xvfb, 1400 px, 2 thèmes) |
+| Contraintes d'esquisse (11 relations) et cotes pilotantes, solveur, degrés de liberté, refus des conflits | **alpha 0.16** | 11 tests + essai GUI Linux (rectangle, tangente, cotes, extrusion) |
+| Import OBJ et 3MF (objets, composants, fichiers séparés, unités) | **alpha 0.16** | 10 tests + 80 fichiers 3MF du consortium + 24 OBJ + essai GUI |
+| Clic droit sur face / pièce (mesures, vue normale, esquisse, édition directe, masquer / isoler) | **alpha 0.16** | essai GUI Linux (M200 et 3MF) |
 | Import SVG dans l'esquisse (logos), courbes en segments + arcs | **alpha 0.11** | 12 tests + 1 500 SVG réels + essai GUI Linux (import puis extrusion) |
+
+## Vérifié pour l'alpha 0.16
+- `geom/SketchSolver` : suite `test_constraints` (11 cas) : identifiants stables (doublons, suppression, annulation), rectangle H/V (4 degrés de liberté puis 0 avec cotes + point fixe), cote modifiée, conflit refusé avec la contrainte en cause et esquisse intacte, parallèle / perpendiculaire / angle 30°, tangentes ligne-cercle et cercle-cercle, concentrique, Ø, rayons égaux, congé dont le rayon est imposé (raccords et tangences conservés), milieu, entraxe, distance point-ligne, point sur cercle, ligne fixe, redondance compatible signalée, refus (polyligne, types, valeur négative), cote qui suit le dialogue Modifier, 60 rectangles (660 équations) en 36 ms.
+- `project` : contraintes et identifiants relus à l'identique, type inconnu ignoré (`test_project`, 9 cas).
+- Essai GUI (Xvfb) : rectangle (H/V posées), cercle, tangente cercle / côté, cotes 100 / 45 / Ø 40, extrusion : 100 x 45 x 10, volume 32 433,6 mm³ (= 45 000 - π·20²·10). Dialogue Modifier : longueur 80 acceptée (rectangle conservé), angle 300° sur une ligne verticale refusé (« Contraintes en cause : Verticale »).
+- `geom/MeshIO` : suite `test_meshio` (10 cas) : OBJ (objets, groupes, quadrilatères, indices négatifs, lignes continuées, erreurs), zip stocké / deflate / corrompu, 3MF (transformations, unités, composants dans un autre fichier, erreurs, boucle de composants), arêtes vives, faces de maillage refusées proprement par mesures exactes / esquisse / édition directe.
+- Fichiers réels : 80 fichiers 3MF du consortium 3MF (exemples + validation) : tous les « MUSTPASS » lus ; 5 refusés avec message (treillis de poutres sans triangles, objets manquants) ; kinect_scan (282 544 triangles) en 116 ms. 24 OBJ de référence (jusqu'à 268 686 triangles, 46 ms). cube_gears.3mf (17 pièces) ouvert dans VLCAD, rendu comparé à la vignette officielle.
+- Clic droit : en sélection de pièces sur le châssis M200 -> face plane retrouvée (69 359 mm²), « Changer la longueur » 347 -> 370 mm appliqué ; Mesurer, Regarder cette face, Isoler, Esquisse sur cette face essayés ; sur une face de maillage 3MF : menu sans plantage.
+- Mise à jour : faux serveur local (version 0.0.99) -> fenêtre au lancement avec les nouveautés ; case « Sauter cette version » enregistrée, plus de fenêtre au lancement suivant.
+- **Non vérifié** : Windows (compilation MSVC de ces nouveautés, zlib via vcpkg, associations `.obj` / `.3mf` de l'installateur), lecture 3MF de fichiers zip64 (> 4 Go, refusés avec message).
 
 ## Vérifié pour l'alpha 0.15
 - Ruban (`ui/Ribbon`) essayé sous Xvfb à 1400 x 850 : les 7 onglets s'affichent, libellés non tronqués, onglet Esquisse entièrement visible sans défilement à 1400 px ; boutons Esquisse / Vue éclatée / Projection (3 vues) / Faces + clic droit (Changer la longueur) / Nouveau devis / Importer SVG + Extruder utilisés par clics réels ; passage automatique à l'onglet Esquisse puis retour à Accueil ; thème clair (commande `theme clair`) : icônes claires rechargées.
@@ -141,7 +154,8 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 - Congé / chanfrein : uniquement entre deux lignes droites (pas ligne-arc ni arc-arc).
 - Édition directe : étirer coupe tout ce que traverse le plan (une fenêtre traversée s'allonge avec la pièce ; imposer le plan pour choisir) ; les autres pièces d'un assemblage ne suivent pas (pas encore de contraintes d'assemblage) ; trou borgne déplacé : fond plat ; rayon de pli de tôlerie et arrondis toriques (arêtes courbes) non pris en charge.
 - Import SVG : texte non vectorisé et images ignorés ; feuilles de style CSS (classes) non lues, seul l'attribut / style en ligne `display:none` masque un élément ; règle de remplissage « nonzero » traitée comme pair/impair (différence seulement pour des contours imbriqués de même sens) ; pas de courbes B-spline exactes (segments + arcs à la tolérance).
-- Esquisse : pas de contraintes géométriques persistantes (une modification déplace les entités raccordées, mais rien n'impose par exemple le parallélisme ensuite).
+- Contraintes : pas de symétrie, pas de relations posées automatiquement pendant le tracé (sauf rectangle), pas de déplacement à la souris d'une esquisse contrainte ; polylignes non contraignables (à éclater) ; solveur dense limité à 1 500 équations ; une cote garde sa valeur jusqu'au congé / chanfrein qui la met à jour.
+- Maillages (STL, OBJ, 3MF) : une face triangulée par pièce, sans géométrie exacte : pas de Ø / rayon mesurable, pas d'esquisse sur face ni d'édition directe ; couleurs et matériaux des OBJ / 3MF ignorés.
 - Modification de trou : lamages, fraisures et trous qui se croisent non gérés en réduction (message clair). Trou borgne réduit : fond plat.
 - Opérations booléennes et trous calculés sur le thread de l'interface (curseur d'attente) ; à déplacer en arrière-plan pour les grosses pièces.
 - Pas d'historique paramétrique : les pièces modifiées gardent leur géométrie, pas leurs opérations.
@@ -152,7 +166,7 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 ## Modules à développer (ordre proposé)
 Feuille de route validée par l'utilisateur le 23/11/2026 (« allons-y ») :
 1. ~~Format natif `.vlcad`~~ — fait en alpha 0.12 (format 1 : pièces + une esquisse ; l'arbre paramétrique s'ajoutera au format 2).
-2. Contraintes et cotes pilotantes d'esquisse (solveur).
+2. ~~Contraintes et cotes pilotantes d'esquisse (solveur)~~ — fait en alpha 0.16 (reste : symétrie, relations automatiques, glisser).
 3. Arbre de construction paramétrique (esquisse -> extrusion / enlèvement / révolution, modifiable après coup).
 4. Fonctions 3D : congés et chanfreins sur arêtes, coque, perçages, répétitions, symétrie.
 5. Mise en plan complète (cartouche ISO 7200, cotes, PDF) puis nomenclature (BOM).
@@ -161,11 +175,11 @@ Feuille de route validée par l'utilisateur le 23/11/2026 (« allons-y ») :
 - Plus tard : import .blend (reporté par l'utilisateur).
 
 ## Dernière compilation réussie
-- Linux : alpha 0.15 (Claude), 10 suites, tests 100 % en langue C et fr_FR. Fedora 44 (utilisateur) : compilation OK en 0.08, 2 suites en échec (virgule décimale) corrigées en 0.09.
+- Linux : alpha 0.16 (Claude), 12 suites, tests 100 % en langue C et fr_FR. Fedora 44 (utilisateur) : compilation OK en 0.08, 2 suites en échec (virgule décimale) corrigées en 0.09.
 - Windows : alpha 0.06 — `ctest` 6/6 vert chez l'utilisateur (OCCT 8.0.1, Qt 6.11.3).
 
 ## Dépôt et publication
-- Dépôt GitHub public `Luigi084/VLCAD` (branche `main`), versions publiées par étiquette `vX.Y.Z` = version CMake (`docs/PUBLIER.md`). Mises à jour in-app depuis `releases/latest`. Site : https://vlcad.crea-dictive.fr. Auteur : Luigi Laplace.
+- Dépôt GitHub public `Luigi084/VLCAD` (branche `main`), versions publiées automatiquement à chaque push sur `main` dont le numéro CMake n'est pas encore publié (étiquette `vX.Y.Z` créée par la CI, `docs/PUBLIER.md`). Mises à jour in-app depuis `releases/latest`. Site : https://vlcad.crea-dictive.fr. Auteur : Luigi Laplace.
 
 ## Distribution Linux
 - `package_linux.sh` → AppImage (linuxdeploy + plugin Qt, outils dans `tools/linux`, ignorés). Détails : `docs/APPIMAGE.md`.

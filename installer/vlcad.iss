@@ -100,6 +100,8 @@ Root: HKA; Subkey: "Software\Classes\VLCAD.Modele3D\shell\open\command"; ValueTy
 Root: HKA; Subkey: "Software\Classes\.step\OpenWithProgids"; ValueType: string; ValueName: "VLCAD.Modele3D"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.stp\OpenWithProgids"; ValueType: string; ValueName: "VLCAD.Modele3D"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.stl\OpenWithProgids"; ValueType: string; ValueName: "VLCAD.Modele3D"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.obj\OpenWithProgids"; ValueType: string; ValueName: "VLCAD.Modele3D"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.3mf\OpenWithProgids"; ValueType: string; ValueName: "VLCAD.Modele3D"; ValueData: ""; Flags: uninsdeletevalue
 
 [Run]
 Filename: "{app}\vlcad.exe"; Description: "Lancer VLCAD"; Flags: nowait postinstall

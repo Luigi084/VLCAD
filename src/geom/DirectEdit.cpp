@@ -1,4 +1,5 @@
 #include "DirectEdit.h"
+#include "MeshIO.h"
 #include "OcctAliases.h"
 
 #include <algorithm>
@@ -233,6 +234,7 @@ IoResult stretchAt(const TopoDS_Shape& solid, const gp_Dir& n, double c, double 
 IoResult analyseStretch(const TopoDS_Shape& part, const TopoDS_Face& face, StretchInfo& out) {
     try {
         gp_Dir n;
+        if (isMeshFace(face)) return fail("Face de maillage (STL, OBJ, 3MF) : pas de géométrie exacte, opération impossible.");
         if (face.IsNull() || !planeNormal(face, n)) return fail("Choisissez une face plane : elle indique le côté qui s'allonge et la direction.");
         TopoDS_Shape solid;
         if (!findSolid(part, face, solid)) return fail("La face choisie n'appartient à aucun solide de la pièce.");
@@ -313,6 +315,7 @@ struct Blend {
 
 IoResult analyseBlendImpl(const TopoDS_Shape& part, const TopoDS_Face& face, Blend& b) {
     if (face.IsNull()) return fail("Aucune face choisie.");
+    if (isMeshFace(face)) return fail("Face de maillage (STL, OBJ, 3MF) : pas de géométrie exacte, opération impossible.");
     BRepAdaptor_Surface s(face, true);
     if (s.GetType() == GeomAbs_Torus)
         return fail("Arrondi d'arête courbe (tore) : pas encore pris en charge. Seuls les arrondis cylindriques le sont.");

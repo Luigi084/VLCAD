@@ -1,4 +1,5 @@
 #include "SketchModel.h"
+#include "SketchSolver.h"
 
 #include <algorithm>
 #include <cmath>
@@ -138,6 +139,7 @@ void SketchModel::checkpoint() {
 
 void SketchModel::setDrawing(Drawing d) {
     m_current = std::move(d);
+    ensureIds(m_current);
     m_undo.clear();
     m_redo.clear();
 }
@@ -145,24 +147,28 @@ void SketchModel::setDrawing(Drawing d) {
 void SketchModel::apply(Drawing d) {
     checkpoint();
     m_current = std::move(d);
+    ensureIds(m_current);   // nouvelles entités identifiées, contraintes devenues sans objet retirées
 }
 
 void SketchModel::append(const std::vector<Entity2D>& entities) {
     if (entities.empty()) return;
     checkpoint();
     m_current.entities.insert(m_current.entities.end(), entities.begin(), entities.end());
+    ensureIds(m_current);
 }
 
 void SketchModel::removeAt(size_t index) {
     if (index >= m_current.entities.size()) return;
     checkpoint();
     m_current.entities.erase(m_current.entities.begin() + static_cast<std::ptrdiff_t>(index));
+    ensureIds(m_current);
 }
 
 void SketchModel::clear() {
     if (m_current.entities.empty()) return;
     checkpoint();
     m_current.entities.clear();
+    m_current.constraints.clear();
 }
 
 bool SketchModel::undo() {

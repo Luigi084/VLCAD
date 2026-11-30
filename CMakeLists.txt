@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
-project(VLCAD VERSION 0.0.15 LANGUAGES CXX)
+project(VLCAD VERSION 0.0.16 LANGUAGES CXX)
 # Libellé affiché à l'utilisateur (titre, À propos, installateur).
-set(VLCAD_VERSION_LABEL "alpha 0.15")
+set(VLCAD_VERSION_LABEL "alpha 0.16")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -18,6 +18,7 @@ endif()
 
 find_package(Qt6 6.4 REQUIRED COMPONENTS Core Widgets Network Test)
 find_package(OpenCASCADE CONFIG REQUIRED)
+find_package(ZLIB REQUIRED)   # décompression des fichiers 3MF (archives zip)
 if(NOT OpenCASCADE_LIBRARIES)
     message(FATAL_ERROR "OpenCASCADE_LIBRARIES est vide : la configuration OpenCASCADE de vcpkg ne fournit pas la liste des bibliotheques.")
 endif()
@@ -37,6 +38,7 @@ target_link_libraries(cao_core PUBLIC Qt6::Core)
 # --- Geometrie : documents, import/export, proprietes (OpenCASCADE, sans GUI) ---
 add_library(cao_geom STATIC
     src/geom/ShapeIO.cpp src/geom/ShapeIO.h
+    src/geom/MeshIO.cpp src/geom/MeshIO.h
     src/geom/ShapeProps.cpp src/geom/ShapeProps.h
     src/geom/Document.cpp src/geom/Document.h
     src/geom/IoResult.h
@@ -52,6 +54,7 @@ add_library(cao_geom STATIC
     src/geom/EdgeConvert.cpp src/geom/EdgeConvert.h
     src/geom/Projection.cpp src/geom/Projection.h
     src/geom/SketchEdit.cpp src/geom/SketchEdit.h
+    src/geom/SketchSolver.cpp src/geom/SketchSolver.h
     src/geom/Parallel.h
     src/geom/OcctAliases.h
     src/geom/NumFormat.h
@@ -66,7 +69,7 @@ target_include_directories(cao_geom PUBLIC ${OpenCASCADE_INCLUDE_DIR})
 if(WIN32)
     target_compile_definitions(cao_geom PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN)   # windows.h ne doit pas masquer std::min / std::max
 endif()
-target_link_libraries(cao_geom PUBLIC ${OpenCASCADE_LIBRARIES})
+target_link_libraries(cao_geom PUBLIC ${OpenCASCADE_LIBRARIES} ZLIB::ZLIB)
 
 # --- Devis : tarifs, matériaux, calcul (Qt Core, sans GUI) ---
 add_library(cao_quote STATIC
@@ -137,6 +140,14 @@ add_test(NAME test_svg COMMAND test_svg)
 add_executable(test_directedit tests/test_directedit.cpp)
 target_link_libraries(test_directedit PRIVATE cao_geom Qt6::Test)
 add_test(NAME test_directedit COMMAND test_directedit)
+
+add_executable(test_constraints tests/test_constraints.cpp)
+target_link_libraries(test_constraints PRIVATE cao_geom Qt6::Test)
+add_test(NAME test_constraints COMMAND test_constraints)
+
+add_executable(test_meshio tests/test_meshio.cpp)
+target_link_libraries(test_meshio PRIVATE cao_geom Qt6::Test)
+add_test(NAME test_meshio COMMAND test_meshio)
 
 add_executable(test_update tests/test_update.cpp)
 target_link_libraries(test_update PRIVATE cao_core Qt6::Test)

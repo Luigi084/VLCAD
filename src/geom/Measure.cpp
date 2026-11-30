@@ -18,6 +18,9 @@
 #include <GeomAPI_ProjectPointOnSurf.hxx>
 #include <Geom_Surface.hxx>
 #include <Standard_Failure.hxx>
+#include <string>
+#include <TopLoc_Location.hxx>
+#include <Poly_Triangulation.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
 #include <gp_Circ.hxx>
@@ -169,7 +172,39 @@ void measureEdge(const TopoDS_Edge& e, const std::optional<gp_Pnt>& pick, Measur
     }
 }
 
+// Face sans surface exacte (maillage importé : STL, OBJ, 3MF) : aire et nombre de triangles.
+bool measureMeshFace(const TopoDS_Face& face, MeasureResult& r) {
+    TopLoc_Location loc;
+    if (!BRep_Tool::Surface(face, loc).IsNull()) return false;
+    const Handle(Poly_Triangulation) tri = BRep_Tool::Triangulation(face, loc);
+    r.title = "Maillage (triangles)";
+    if (tri.IsNull()) return true;
+    const gp_Trsf t = loc.Transformation();
+    double area = 0;
+    for (int i = 1; i <= tri->NbTriangles(); ++i) {
+        int a = 0, b = 0, c = 0;
+        tri->Triangle(i).Get(a, b, c);
+        const gp_XYZ pa = tri->Node(a).Transformed(t).XYZ(), pb = tri->Node(b).Transformed(t).XYZ(),
+                     pc = tri->Node(c).Transformed(t).XYZ();
+        area += 0.5 * (pb - pa).Crossed(pc - pa).Modulus();
+    }
+    add(r, "Aire", area, MeasureKind::Area);
+    info(r, "Triangles", std::to_string(tri->NbTriangles()));
+    info(r, "Remarque", "maillage sans géométrie exacte : diamètres et rayons non mesurables");
+    return true;
+}
+
+bool isMeshFace(const TopoDS_Shape& s) {
+    if (s.IsNull()) return false;
+    for (TopExp_Explorer ex(s, TopAbs_FACE); ex.More(); ex.Next()) {
+        TopLoc_Location loc;
+        if (BRep_Tool::Surface(TopoDS::Face(ex.Current()), loc).IsNull()) return true;
+    }
+    return false;
+}
+
 void measureFace(const TopoDS_Face& face, const std::optional<gp_Pnt>& pick, MeasureResult& r) {
+    if (measureMeshFace(face, r)) return;
     BRepAdaptor_Surface s(face, true);
     GProp_GProps gp;
     BRepGProp::SurfaceProperties(face, gp);
@@ -294,10 +329,31 @@ MeasureResult measureOne(const TopoDS_Shape& s, const std::optional<gp_Pnt>& pic
     return r;
 }
 
-MeasureResult measureTwo(const TopoDS_Shape& a, const TopoDS_Shape& b) {
+MeasureResult measureTwo(const TopoDS_Shape& a, const TopoDS_Shape& b, const std::optional<gp_Pnt>& pickA,
+                         const std::optional<gp_Pnt>& pickB) {
     MeasureResult r;
     r.title = "Mesure entre 2 éléments";
     if (a.IsNull() || b.IsNull()) return r;
+    if (isMeshFace(a) || isMeshFace(b)) {
+        // Maillage : pas de calcul exact entre surfaces ; distance entre les deux points cliqués.
+        if (!pickA || !pickB) {
+            info(r, "Remarque", "mesure entre éléments d'un maillage : points cliqués indisponibles");
+            return r;
+        }
+        r.title = "Distance entre 2 points cliqués (maillage)";
+        const gp_XYZ d = pickB->XYZ() - pickA->XYZ();
+        add(r, "Distance", d.Modulus(), MeasureKind::Distance);
+        add(r, "ΔX", std::abs(d.X()), MeasureKind::Distance);
+        add(r, "ΔY", std::abs(d.Y()), MeasureKind::Distance);
+        add(r, "ΔZ", std::abs(d.Z()), MeasureKind::Distance);
+        if (d.Modulus() > 1e-9) {
+            r.annotation.type = MeasureAnnotation::Type::Length;
+            r.annotation.p1 = *pickA;
+            r.annotation.p2 = *pickB;
+            r.annotation.value = d.Modulus();
+        }
+        return r;
+    }
     try {
         BRepExtrema_DistShapeShape dss(a, b);
         std::vector<MeasureItem> distItems;   // ajoutés après les angles / entraxes, plus parlants

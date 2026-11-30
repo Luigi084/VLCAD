@@ -13,6 +13,32 @@
         <file>icons/ribbon/dark/arrondi-rayon@2x.png</file>
         <file>icons/ribbon/dark/boite.png</file>
         <file>icons/ribbon/dark/boite@2x.png</file>
+        <file>icons/ribbon/dark/c-afficher.png</file>
+        <file>icons/ribbon/dark/c-afficher@2x.png</file>
+        <file>icons/ribbon/dark/c-coincident.png</file>
+        <file>icons/ribbon/dark/c-coincident@2x.png</file>
+        <file>icons/ribbon/dark/c-concentric.png</file>
+        <file>icons/ribbon/dark/c-concentric@2x.png</file>
+        <file>icons/ribbon/dark/c-equal.png</file>
+        <file>icons/ribbon/dark/c-equal@2x.png</file>
+        <file>icons/ribbon/dark/c-fixed.png</file>
+        <file>icons/ribbon/dark/c-fixed@2x.png</file>
+        <file>icons/ribbon/dark/c-horizontal.png</file>
+        <file>icons/ribbon/dark/c-horizontal@2x.png</file>
+        <file>icons/ribbon/dark/c-midpoint.png</file>
+        <file>icons/ribbon/dark/c-midpoint@2x.png</file>
+        <file>icons/ribbon/dark/c-parallel.png</file>
+        <file>icons/ribbon/dark/c-parallel@2x.png</file>
+        <file>icons/ribbon/dark/c-perpendicular.png</file>
+        <file>icons/ribbon/dark/c-perpendicular@2x.png</file>
+        <file>icons/ribbon/dark/c-pointon.png</file>
+        <file>icons/ribbon/dark/c-pointon@2x.png</file>
+        <file>icons/ribbon/dark/c-supprimer.png</file>
+        <file>icons/ribbon/dark/c-supprimer@2x.png</file>
+        <file>icons/ribbon/dark/c-tangent.png</file>
+        <file>icons/ribbon/dark/c-tangent@2x.png</file>
+        <file>icons/ribbon/dark/c-vertical.png</file>
+        <file>icons/ribbon/dark/c-vertical@2x.png</file>
         <file>icons/ribbon/dark/cercle.png</file>
         <file>icons/ribbon/dark/cercle@2x.png</file>
         <file>icons/ribbon/dark/chanfrein.png</file>
@@ -23,6 +49,8 @@
         <file>icons/ribbon/dark/contour-face-dxf@2x.png</file>
         <file>icons/ribbon/dark/cote-garder.png</file>
         <file>icons/ribbon/dark/cote-garder@2x.png</file>
+        <file>icons/ribbon/dark/coter.png</file>
+        <file>icons/ribbon/dark/coter@2x.png</file>
         <file>icons/ribbon/dark/cotes-effacer.png</file>
         <file>icons/ribbon/dark/cotes-effacer@2x.png</file>
         <file>icons/ribbon/dark/cotes.png</file>
@@ -127,6 +155,32 @@
         <file>icons/ribbon/light/arrondi-rayon@2x.png</file>
         <file>icons/ribbon/light/boite.png</file>
         <file>icons/ribbon/light/boite@2x.png</file>
+        <file>icons/ribbon/light/c-afficher.png</file>
+        <file>icons/ribbon/light/c-afficher@2x.png</file>
+        <file>icons/ribbon/light/c-coincident.png</file>
+        <file>icons/ribbon/light/c-coincident@2x.png</file>
+        <file>icons/ribbon/light/c-concentric.png</file>
+        <file>icons/ribbon/light/c-concentric@2x.png</file>
+        <file>icons/ribbon/light/c-equal.png</file>
+        <file>icons/ribbon/light/c-equal@2x.png</file>
+        <file>icons/ribbon/light/c-fixed.png</file>
+        <file>icons/ribbon/light/c-fixed@2x.png</file>
+        <file>icons/ribbon/light/c-horizontal.png</file>
+        <file>icons/ribbon/light/c-horizontal@2x.png</file>
+        <file>icons/ribbon/light/c-midpoint.png</file>
+        <file>icons/ribbon/light/c-midpoint@2x.png</file>
+        <file>icons/ribbon/light/c-parallel.png</file>
+        <file>icons/ribbon/light/c-parallel@2x.png</file>
+        <file>icons/ribbon/light/c-perpendicular.png</file>
+        <file>icons/ribbon/light/c-perpendicular@2x.png</file>
+        <file>icons/ribbon/light/c-pointon.png</file>
+        <file>icons/ribbon/light/c-pointon@2x.png</file>
+        <file>icons/ribbon/light/c-supprimer.png</file>
+        <file>icons/ribbon/light/c-supprimer@2x.png</file>
+        <file>icons/ribbon/light/c-tangent.png</file>
+        <file>icons/ribbon/light/c-tangent@2x.png</file>
+        <file>icons/ribbon/light/c-vertical.png</file>
+        <file>icons/ribbon/light/c-vertical@2x.png</file>
         <file>icons/ribbon/light/cercle.png</file>
         <file>icons/ribbon/light/cercle@2x.png</file>
         <file>icons/ribbon/light/chanfrein.png</file>
@@ -137,6 +191,8 @@
         <file>icons/ribbon/light/contour-face-dxf@2x.png</file>
         <file>icons/ribbon/light/cote-garder.png</file>
         <file>icons/ribbon/light/cote-garder@2x.png</file>
+        <file>icons/ribbon/light/coter.png</file>
+        <file>icons/ribbon/light/coter@2x.png</file>
         <file>icons/ribbon/light/cotes-effacer.png</file>
         <file>icons/ribbon/light/cotes-effacer@2x.png</file>
         <file>icons/ribbon/light/cotes.png</file>

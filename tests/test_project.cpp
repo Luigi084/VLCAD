@@ -1,4 +1,6 @@
 #include <QtTest>
+#include <cmath>
+#include "geom/SketchSolver.h"
 #include <QTemporaryDir>
 #include <cmath>
 
@@ -54,6 +56,7 @@ private slots:
     void partsKeepNamesVisibilityMaterialAndGeometry();
     void instancesStayShared();
     void sketchIsRestored();
+    void sketchConstraintsAreRestored();
     void emptyProject();
     void fileOnDiskWithAccents();
     void invalidFilesAreRejected();
@@ -124,6 +127,48 @@ void TestProject::sketchIsRestored() {
     QCOMPARE(e[2].kind, geom::EntityKind::Arc); QCOMPARE(e[2].startDeg, 30.0); QCOMPARE(e[2].endDeg, 300.0);
     QCOMPARE(e[3].kind, geom::EntityKind::Polyline); QVERIFY(e[3].closed);
     QCOMPARE(int(e[3].points.size()), 3); QCOMPARE(e[3].bulges[1], 0.41421356237309503);
+    QVERIFY(s.drawing.constraints.empty());
+}
+
+void TestProject::sketchConstraintsAreRestored() {
+    // Contraintes et cotes pilotantes : identifiants des entités et valeurs exactes conservés.
+    project::ProjectData in;
+    auto& sk = in.sketch;
+    sk.exists = true;
+    geom::Entity2D l;  l.kind = geom::EntityKind::Line; l.a = {0, 0}; l.b = {30, 0};
+    geom::Entity2D c;  c.kind = geom::EntityKind::Circle; c.center = {10, 4}; c.radius = 4;
+    sk.drawing.entities = {l, c};
+    geom::ensureIds(sk.drawing);
+    const unsigned lid = sk.drawing.entities[0].id, cid = sk.drawing.entities[1].id;
+    QVERIFY(geom::addConstraint(sk.drawing, geom::ConstraintType::Horizontal, {0}, std::nan("")).ok);
+    QVERIFY(geom::addConstraint(sk.drawing, geom::ConstraintType::Tangent, {0, 1}, std::nan("")).ok);
+    QVERIFY(geom::addConstraint(sk.drawing, geom::ConstraintType::Diameter, {1}, 8.125).ok);
+    QVERIFY(geom::addConstraint(sk.drawing, geom::ConstraintType::Fixed, {0}, std::nan("")).ok);
+    const project::ProjectData out = roundTrip(in);
+    const geom::Drawing& d = out.sketch.drawing;
+    QCOMPARE(d.entities[0].id, lid);
+    QCOMPARE(d.entities[1].id, cid);
+    QCOMPARE(d.constraints.size(), in.sketch.drawing.constraints.size());
+    for (size_t i = 0; i < d.constraints.size(); ++i) {
+        const auto& a = in.sketch.drawing.constraints[i];
+        const auto& b = d.constraints[i];
+        QCOMPARE(b.type, a.type);
+        QCOMPARE(b.e1, a.e1);
+        QCOMPARE(b.e2, a.e2);
+        QCOMPARE(b.p1, a.p1);
+        QCOMPARE(b.p2, a.p2);
+        if (geom::isDimension(a.type)) QCOMPARE(b.value, a.value);
+    }
+    // Relue puis résolue : déjà satisfaite, rien ne bouge.
+    geom::Drawing again = d;
+    QVERIFY(geom::solveSketch(again).ok);
+    QCOMPARE(again.entities[1].radius, d.entities[1].radius);
+    // Type inconnu (fichier d'une version future) : contrainte ignorée, le reste est lu.
+    QByteArray json = project::projectToJson(in);
+    json.replace("\"horizontal\"", "\"inconnue\"");
+    project::ProjectData out2;
+    QVERIFY(project::projectFromJson(json, out2).ok);
+    QCOMPARE(out2.sketch.drawing.constraints.size(), in.sketch.drawing.constraints.size() - 1);
 }
 
 void TestProject::emptyProject() {

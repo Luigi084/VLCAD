@@ -1,4 +1,4 @@
-# Demande de Vincent (ingénieur modélisation SolidWorks / ZWCAD)
+# Demande de Vincent Belloy (ingénieur modélisation SolidWorks / ZWCAD, co-auteur de VLCAD)
 
 Objectif exprimé : pouvoir **remplacer SolidWorks dans un usage professionnel**.
 Reçu le 30/11/2026 (via Luigi), avec une vidéo d'exemple tournée sur **ZW3D 2027** (la 3D de ZWSOFT).

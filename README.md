@@ -5,7 +5,7 @@
 <p align="center">
   <b>Logiciel de CAO / DAO mécanique — Windows et Linux</b><br>
   Concevoir · Modéliser · Produire<br>
-  par <b>Luigi Laplace</b>
+  Un logiciel de <b>Luigi Laplace</b> et <b>Vincent Belloy</b>
 </p>
 
 <p align="center">
@@ -100,9 +100,13 @@ Feuille de route vers un modeleur paramétrique complet (ordre prévu) :
 
 C++20, Qt 6, Open CASCADE Technology. 10 suites de tests automatiques (`ctest`).
 
-## Auteur
+## Auteurs
 
-**Luigi Laplace** — conception, développement et maintenance de VLCAD.
+VLCAD est un projet de logiciel de **Luigi Laplace** et **Vincent Belloy**.
+
+- **Luigi Laplace** — conception, développement et maintenance.
+- **Vincent Belloy** — ingénieur en modélisation (SolidWorks, ZWCAD) : besoins métier, retours d'utilisation
+  et orientation du logiciel vers un usage professionnel.
 
 ## Licence
 

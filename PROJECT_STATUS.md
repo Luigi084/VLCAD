@@ -48,6 +48,7 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Plans XY / XZ / YZ + origine, choix du plan d'esquisse au clic, translation souris | **alpha 0.17** | essai GUI |
 | Déplacer à la souris (trièdre de flèches) avec accroches : contact, faces, axes, centres ; pas d'arrondi selon le zoom | **alpha 0.18** | 3 tests + essai GUI (boîtes, M200) |
 | Longueur d'un axe depuis sa face cylindrique (côté clic ou opposé) | **alpha 0.18** | 1 test + 4 axes M200 + essai GUI |
+| Couleurs par objet (identiques = même couleur), clic droit > Couleur… avec objets identiques, couleur enregistrée | **alpha 0.18** | 2 + 1 tests + M200 + cube_gears.3mf + essai GUI |
 | Contraintes d'esquisse (11 relations) et cotes pilotantes, solveur, degrés de liberté, refus des conflits | **alpha 0.16** | 11 tests + essai GUI Linux (rectangle, tangente, cotes, extrusion) |
 | Import OBJ et 3MF (objets, composants, fichiers séparés, unités) | **alpha 0.16** | 10 tests + 80 fichiers 3MF du consortium + 24 OBJ + essai GUI |
 | Clic droit sur face / pièce (mesures, vue normale, esquisse, édition directe, masquer / isoler) | **alpha 0.16** | essai GUI Linux (M200 et 3MF) |
@@ -58,6 +59,9 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 - `geom/DirectEdit` : `stretchRodFromCylinderFace` : axe Ø 8 x 300 allongé de 25 côté clic (x 0 -> 325, volume + π·16·25), raccourci de 50 côté opposé, sens imposé, direction non parallèle refusée ; un alésage reste refusé.
 - M200 : les 4 axes Ø 8 (X 334,96 mm, Y 347,66 mm) allongés de 20 mm depuis la face cylindrique, volume + 1005,31 mm³ exact, extrémité côté clic. Accroches de déplacement préparées en 21 à 26 ms (228 à 453 cibles), contact dans les deux sens en 1,3 à 1,6 s (en arrière-plan).
 - Essai GUI (Xvfb) : deux boîtes, Boîte 1 reculée de 100 mm, « Déplacer à la souris », flèche verte glissée : +49 mm par pas de 1 mm, puis accroche « contact avec « Boîte 2 » » à +70,000 mm, tenue en tirant au-delà ; relâché -> fonction « Déplacement 1 » cumulée à Y −30 mm, trièdre replacé ; Ctrl+Z -> retour à −100, mode toujours actif. M200 : axe X sélectionné dans l'arbre, Fonctions > Déplacer, flèche Z glissée (accroche « centres alignés avec Y Axis Axle »), Échap -> retour sans modification. Cylindre R 15 x 40 : clic droit sur la face latérale > « Longueur de l'axe » -> 60 mm de l'autre côté (volume 42 411,5, centre Z 10), plan de coupe manuel affiché Z = 20.
+- `geom/PartColors` : suite `test_partcolors` (2 cas) : instance (même géométrie déplacée), copie tournée + déplacée, autre longueur, boîte tournée de 90° ; maillages (même boîte déplacée, décalage float 3e-5, autre boîte, boîte exacte vs maillée) ; couleurs automatiques par groupe, couleur choisie transmise aux identiques, masque des nouvelles pièces. `test_project` : couleur `#04a0ff` relue, absence = défaut.
+- Groupes : M200 68 pièces -> 19 groupes en 0,09 à 0,14 s (surface et volume calculés seulement quand la topologie est ambiguë ; 2,0 s sinon) ; cube_gears.3mf 17 pièces -> 4 groupes (8 goupilles dont les surfaces diffèrent de 3e-5 par arrondi float).
+- Essai GUI couleurs : M200 ouverte -> châssis gris, pièces colorées, pastilles dans l'arbre ; clic droit > Couleur… sur un axe X : rouge appliqué aux 2 axes X ; case décochée : vert sur un seul ; Ctrl+Z ; Entrée valide le dialogue (corrigé : lançait « Prendre une couleur à l'écran ») ; deux boîtes identiques : même couleur. cube_gears.3mf : 4 couleurs, une par groupe. OBJ de 3 objets (2 cubes identiques à des places différentes + 1 pavé) : cubes de la même couleur, pavé d'une autre ; gris neutre réservé à une pièce au moins 8 fois plus encombrante que chacune des autres (châssis M200 : oui ; pavé de l'OBJ : non).
 - **Non vérifié** : Windows ; glisser avec une vraie souris (seulement xdotool) ; écran haute densité (taille du trièdre multipliée par le facteur d'échelle, non essayé).
 
 ## Vérifié pour l'alpha 0.17
@@ -196,7 +200,7 @@ Feuille de route validée par l'utilisateur le 23/11/2026 (« allons-y ») :
 - Plus tard : import .blend (reporté par l'utilisateur).
 
 ## Dernière compilation réussie
-- Linux : alpha 0.18 (Claude), 15 suites, tests 100 % en langue C et fr_FR. Fedora 44 (utilisateur) : compilation OK en 0.08, 2 suites en échec (virgule décimale) corrigées en 0.09.
+- Linux : alpha 0.18 (Claude), 16 suites, tests 100 % en langue C et fr_FR. Fedora 44 (utilisateur) : compilation OK en 0.08, 2 suites en échec (virgule décimale) corrigées en 0.09.
 - Windows : alpha 0.06 — `ctest` 6/6 vert chez l'utilisateur (OCCT 8.0.1, Qt 6.11.3).
 
 ## Dépôt et publication

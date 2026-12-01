@@ -14,6 +14,13 @@
 - Le déplacement par distance reste disponible (clic droit > « Déplacer d'une distance… », avec « Aller au contact »).
 - Plusieurs déplacements successifs d'une pièce à historique se cumulent dans une seule fonction « Déplacement ».
 
+### Couleurs des pièces
+- **Une couleur par objet** à l'ouverture d'un fichier qui en contient plusieurs (STEP, OBJ, 3MF, et un fichier ajouté à un assemblage déjà coloré). Les **objets identiques ont la même couleur** : instances d'une même pièce STEP, copies déplacées ou tournées, maillages identiques. La plus grosse pièce (châssis, bâti) reste en gris neutre quand elle domine nettement (encombrement au moins 8 fois celui de chacune des autres).
+- Reconnaissance des objets identiques : même géométrie partagée, ou même topologie, même surface et même volume (maillages : même nombre de triangles, écart < 1e-4 pour absorber l'arrondi des coordonnées float). M200 : 68 pièces en 19 groupes en 0,1 s (8 roulements, 3 colliers, 2 axes X…) ; cube_gears.3mf : 8 goupilles, 4 petits et 4 grands engrenages.
+- **Clic droit > Couleur…** (vue 3D ou arbre) : sélecteur de couleur avec la case **« Appliquer aussi aux objets identiques »** (cochée par défaut, avec le nombre de pièces concernées) et « Couleur par défaut ». Ctrl+Z annule.
+- Pastille de couleur devant chaque pièce dans l'arbre ; couleurs enregistrées dans le projet `.vlcad` (champ `color`, facultatif).
+- Sélecteur de couleur de Qt traduit en français.
+
 ### Édition directe
 - **Allonger ou raccourcir un axe depuis sa face cylindrique** : clic droit sur un axe, un arbre ou une entretoise (STEP) > Modifier la face > **Longueur de l'axe**. C'est l'extrémité côté clic qui avance (case « Allonger de l'autre côté » pour l'inverse). Il n'était plus nécessaire de viser la petite face d'extrémité (Ø 8 mm sur les axes de la Zortrax M200). Vérifié sur les 4 axes de la M200 : +20 mm, volume +1005,31 mm³ (π × 4² × 20).
 - Le plan de coupe se saisit en coordonnée du document (X, Y ou Z), y compris pour une direction négative.

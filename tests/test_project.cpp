@@ -69,7 +69,10 @@ void TestProject::partsKeepNamesVisibilityMaterialAndGeometry() {
     in.parts.push_back(part("Boîte « été » Ø20", BRepPrimAPI_MakeBox(10, 20, 30).Shape(), false, "Acier S235"));
     in.parts.push_back(part("Cylindre", moved(BRepPrimAPI_MakeCylinder(5, 40).Shape(), 100, 0, 0)));
     in.parts.push_back(part("Vide", TopoDS_Shape()));
+    in.parts[0].color = 0x04a0ff;
     const project::ProjectData out = roundTrip(in);
+    QCOMPARE(out.parts[0].color, 0x04a0ff);   // couleur relue (« #04a0ff »)
+    QCOMPARE(out.parts[1].color, -1);         // pas de couleur : défaut
     QCOMPARE(int(out.parts.size()), 3);
     QCOMPARE(QString::fromStdString(out.parts[0].name), QStringLiteral("Boîte « été » Ø20"));
     QCOMPARE(out.parts[0].visible, false);

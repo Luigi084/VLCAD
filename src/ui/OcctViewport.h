@@ -46,6 +46,7 @@ public:
 
     int addShape(const TopoDS_Shape& shape);   // renvoie l'index de la forme affichée
     void setParts(const std::vector<geom::Part>& parts);   // réaffiche tout le document (mêmes index)
+    void setShapeColor(int index, int rgb);   // 0xRRGGBB, -1 : couleur par défaut
     void setShapeVisible(int index, bool on);
     void clear();
     void select(int index);                    // -1 pour tout désélectionner
@@ -173,6 +174,8 @@ private:
     std::vector<Handle(PrsDim_Dimension)> m_dims;
 
     // Déplacement à la souris
+    std::vector<int> m_colors;      // couleur de chaque pièce (-1 : défaut)
+    void styleShape(const Handle(AIS_Shape)& ais, int rgb);
     Handle(AIS_Manipulator) m_manip;
     Handle(AIS_TextLabel) m_moveLabel;
     int m_dragMovePart = -1;

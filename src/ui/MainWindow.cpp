@@ -24,6 +24,7 @@
 #include "ui/Updater.h"
 #include "ui/Ribbon.h"
 #include "geom/SketchSolver.h"
+#include "geom/PartColors.h"
 #include "geom/Contact.h"
 #include "geom/Feature.h"
 #include "core/UpdateInfo.h"
@@ -77,7 +78,10 @@
 #include <QPalette>
 #include <QElapsedTimer>
 #include <QPlainTextEdit>
+#include <QColorDialog>
+#include <QPainter>
 #include <QPointer>
+#include <QShortcut>
 #include <QThreadPool>
 #include <QProgressBar>
 #include <QProgressDialog>
@@ -1004,6 +1008,7 @@ void MainWindow::showViewportMenu(const QPoint& globalPos) {
                 }
             } catch (const Standard_Failure&) {}
         }
+        menu.addAction(QStringLiteral("Couleur…"), this, [this, part] { colorDialog(part); });
         menu.addAction(ribbonIcon(QStringLiteral("deplacer")), QStringLiteral("Déplacer à la souris (flèches, accroches)"), this,
                        [this, part] { startDragMove(part); });
         menu.addAction(QStringLiteral("Déplacer d'une distance… (axe, jusqu'au contact)"), this,
@@ -1266,6 +1271,7 @@ void MainWindow::showTreeMenu(const QPoint& pos) {
     QMenu menu(this);
     if (!item->parent()) {
         m_tree->setCurrentItem(item);
+        menu.addAction(QStringLiteral("Couleur…"), this, [this, part] { colorDialog(part); });
         menu.addAction(ribbonIcon(QStringLiteral("deplacer")), QStringLiteral("Déplacer à la souris"), this, [this, part] { startDragMove(part); });
         menu.addAction(QStringLiteral("Déplacer d'une distance…"), this, [this, part] { movePartDialog(part); });
         menu.addAction(QStringLiteral("Renommer"), this, [this, item] { m_tree->editItem(item, 0); });
@@ -1424,6 +1430,87 @@ void MainWindow::startDragMove(int part) {
                             .arg(QString::fromStdString(m_doc.part(part).name));
     statusBar()->showMessage(msg);
     log(msg);
+}
+
+// ---------- Couleurs des pièces ----------
+
+std::vector<int> MainWindow::identicalParts(int part) const {
+    std::vector<int> out;
+    if (part < 0 || part >= m_doc.count()) return out;
+    std::vector<TopoDS_Shape> shapes;
+    for (int i = 0; i < m_doc.count(); ++i) shapes.push_back(m_doc.part(i).shape);
+    const std::vector<int> g = geom::identicalGroups(geom::shapeSignatures(shapes));
+    for (int i = 0; i < m_doc.count(); ++i)
+        if (i != part && g[size_t(i)] == g[size_t(part)]) out.push_back(i);
+    return out;
+}
+
+void MainWindow::setPartColors(const std::vector<int>& parts, int rgb, const QString& message) {
+    if (parts.empty()) return;
+    m_doc.checkpoint();
+    for (int i : parts) {
+        m_doc.setColor(i, rgb);
+        m_viewport->setShapeColor(i, rgb);
+    }
+    rebuildTree(currentPart() >= 0 ? currentPart() : parts.front());
+    statusBar()->showMessage(message + QStringLiteral(" (Ctrl+Z pour annuler)"), 6000);
+    log(message);
+}
+
+void MainWindow::colorDialog(int part) {
+    if (part < 0 || part >= m_doc.count()) return;
+    const QString name = QString::fromStdString(m_doc.part(part).name);
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const std::vector<int> same = identicalParts(part);
+    QApplication::restoreOverrideCursor();
+    const int cur = m_doc.part(part).color;
+
+    QDialog dlg(this);
+    dlg.setWindowTitle(QStringLiteral("Couleur de « %1 »").arg(name));
+    auto* lay = new QVBoxLayout(&dlg);
+    auto* picker = new QColorDialog(cur >= 0 ? QColor(QRgb(cur)) : QColor(QRgb(geom::paletteColor(0))), &dlg);
+    picker->setOptions(QColorDialog::NoButtons | QColorDialog::DontUseNativeDialog);
+    picker->setWindowFlags(Qt::Widget);
+    lay->addWidget(picker);
+    QCheckBox* all = nullptr;
+    if (!same.empty()) {
+        all = new QCheckBox(same.size() == 1 ? QStringLiteral("Appliquer aussi à l'objet identique (1 autre pièce)")
+                                             : QStringLiteral("Appliquer aussi aux objets identiques (%1 autres pièces)").arg(same.size()),
+                            &dlg);
+        all->setChecked(true);
+        all->setToolTip(QStringLiteral("Mêmes pièces placées ailleurs : instances d'un STEP, copies, STL identiques."));
+        lay->addWidget(all);
+    }
+    auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    auto* reset = box->addButton(QStringLiteral("Couleur par défaut"), QDialogButtonBox::ResetRole);
+    lay->addWidget(box);
+    // Entrée = OK : les boutons internes du sélecteur (« Prendre une couleur à l'écran »…) ne doivent pas
+    // être boutons par défaut, sinon Entrée lance la capture d'écran au lieu de valider.
+    for (QPushButton* b : picker->findChildren<QPushButton*>()) {
+        b->setAutoDefault(false);
+        b->setDefault(false);
+    }
+    reset->setAutoDefault(false);
+    box->button(QDialogButtonBox::Ok)->setDefault(true);
+    box->button(QDialogButtonBox::Ok)->setFocus();
+    // Le sélecteur intégré est lui-même un QDialog qui absorbe Entrée : raccourci explicite.
+    for (const QKeySequence& k : {QKeySequence(Qt::Key_Return), QKeySequence(Qt::Key_Enter)})
+        connect(new QShortcut(k, &dlg), &QShortcut::activated, &dlg, &QDialog::accept);
+    bool toDefault = false;
+    connect(box, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(box, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    connect(reset, &QPushButton::clicked, &dlg, [&] { toDefault = true; dlg.accept(); });
+    const int res = dlg.exec();
+    activateWindow();   // rend le clavier (Ctrl+Z…) à la fenêtre principale
+    if (res != QDialog::Accepted) return;
+
+    std::vector<int> targets{part};
+    if (all && all->isChecked()) targets.insert(targets.end(), same.begin(), same.end());
+    const int rgb = toDefault ? geom::kNoColor : int(picker->currentColor().rgb() & 0xFFFFFF);
+    const QString what = targets.size() > 1 ? QStringLiteral("« %1 » et %2 pièce(s) identique(s)").arg(name).arg(targets.size() - 1)
+                                            : QStringLiteral("« %1 »").arg(name);
+    setPartColors(targets, rgb, toDefault ? QStringLiteral("%1 : couleur par défaut.").arg(what)
+                                          : QStringLiteral("%1 : couleur %2.").arg(what, picker->currentColor().name()));
 }
 
 void MainWindow::dragMoveGrabbed(int part, const gp_Dir& dir) {
@@ -1719,6 +1806,9 @@ void MainWindow::onLoaded(const QString& fileName, const std::vector<geom::Named
         return;
     }
     m_doc.checkpoint();   // Ctrl+Z retire le fichier ouvert
+    const int first = m_doc.count();
+    bool anyColored = false;
+    for (int i = 0; i < first; ++i) anyColored = anyColored || m_doc.part(i).color >= 0;
     for (const auto& ns : parts) {
         QString n = QString::fromStdString(ns.name);
         // pièce sans nom dans le fichier : on prend le nom du fichier
@@ -1726,6 +1816,41 @@ void MainWindow::onLoaded(const QString& fileName, const std::vector<geom::Named
         else if (n.startsWith(QStringLiteral("Pièce"))) n.replace(0, 5, fileName);
         m_doc.add(n.toStdString(), ns.shape);
         m_viewport->addShape(ns.shape);
+    }
+    // Plusieurs objets (STEP, OBJ, 3MF…), ou ajout dans un assemblage déjà coloré : une couleur par objet,
+    // la même pour les objets identiques (une pièce identique déjà présente donne sa couleur).
+    if (parts.size() > 1 || (anyColored && !parts.empty())) {
+        std::vector<TopoDS_Shape> shapes;
+        std::vector<int> colors;
+        std::vector<bool> fresh;
+        for (int i = 0; i < m_doc.count(); ++i) {
+            shapes.push_back(m_doc.part(i).shape);
+            colors.push_back(m_doc.part(i).color);
+            fresh.push_back(i >= first);
+        }
+        // La plus grosse des nouvelles pièces (châssis, bâti, carter…) reste en gris neutre quand elle domine
+        // nettement (volume d'encombrement au moins 8 fois celui de chacune des autres, soit 2 fois dans chaque
+        // direction) : elle remplit la vue et une teinte vive y écraserait les autres.
+        int big = -1;
+        double bigDiag = 0, second = 0;
+        for (int i = first; i < m_doc.count(); ++i) {
+            Bnd_Box b;
+            BRepBndLib::Add(shapes[size_t(i)], b);
+            double d = 0;
+            if (!b.IsVoid()) {
+                const gp_XYZ e = b.CornerMax().XYZ() - b.CornerMin().XYZ();
+                d = std::max(e.X(), 1e-3) * std::max(e.Y(), 1e-3) * std::max(e.Z(), 1e-3);
+            }
+            if (d > bigDiag) { second = bigDiag; bigDiag = d; big = i; }
+            else if (d > second) second = d;
+        }
+        if (parts.size() > 1 && big >= 0 && bigDiag >= 8.0 * second && colors[size_t(big)] < 0) colors[size_t(big)] = 0xB4BAC2;
+        geom::autoColor(geom::shapeSignatures(shapes), colors, &fresh);
+        for (int i = first; i < m_doc.count(); ++i)
+            if (colors[size_t(i)] >= 0) {
+                m_doc.setColor(i, colors[size_t(i)]);
+                m_viewport->setShapeColor(i, colors[size_t(i)]);
+            }
     }
     rebuildTree(m_doc.count() - 1);
     m_viewport->fitAll();
@@ -1763,6 +1888,17 @@ void MainWindow::rebuildTree(int current) {
         item->setData(0, Qt::UserRole + 1, -1);
         item->setFlags(item->flags() | Qt::ItemIsUserCheckable | Qt::ItemIsEditable);
         item->setCheckState(0, p.visible ? Qt::Checked : Qt::Unchecked);
+        if (p.color >= 0) {
+            QPixmap sw(12, 12);
+            sw.fill(Qt::transparent);
+            QPainter pa(&sw);
+            pa.setRenderHint(QPainter::Antialiasing);
+            pa.setPen(QColor(0, 0, 0, 120));
+            pa.setBrush(QColor(QRgb(p.color)));
+            pa.drawRoundedRect(QRectF(0.5, 0.5, 11, 11), 2.5, 2.5);
+            pa.end();
+            item->setIcon(0, QIcon(sw));
+        }
         if (!p.visible) item->setForeground(0, m_tree->palette().color(QPalette::Disabled, QPalette::Text));
         if (i == current) cur = item;
         // Fonctions de construction (double-clic : modifier) ; l'esquisse en sous-élément.

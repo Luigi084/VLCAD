@@ -81,7 +81,10 @@ private:
     // Déplacement d'une pièce selon un axe, avec arrêt possible au contact des autres pièces.
     void movePartDialog(int part, const gp_Dir* faceNormal = nullptr);
     void applyPartMove(int part, const gp_Vec& v, const QString& message);
-    void startDragMove(int part);       // déplacement à la souris (flèches + accroches)
+    void startDragMove(int part);
+    void colorDialog(int part);                     // couleur d'une pièce (et de ses pièces identiques)
+    std::vector<int> identicalParts(int part) const; // autres pièces identiques à « part »
+    void setPartColors(const std::vector<int>& parts, int rgb, const QString& message);       // déplacement à la souris (flèches + accroches)
     void dragMoveGrabbed(int part, const gp_Dir& dir);
     double dragMoveSnap(double raw, double mmPerPixel, bool free, QString* label);
     struct FeatureEdit { int part = -1; int feature = -1; };

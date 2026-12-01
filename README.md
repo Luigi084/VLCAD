@@ -51,6 +51,8 @@ L'installateur n'est pas signé : Windows peut afficher « Windows a protégé v
 | **Contraintes et cotes pilotantes** : horizontale, verticale, tangente… et cotes qui redessinent l'esquisse. | **Thème clair** ou sombre (commande `theme clair`), icônes adaptées. |
 | ![Arbre de construction](docs/images/historique.png) | ![Déplacer à la souris jusqu'au contact](docs/images/deplacer.png) |
 | **Arbre de construction** : double-clic sur une fonction ou une esquisse pour la modifier, la pièce se recalcule. | **Déplacer à la souris** : on glisse une flèche, la pièce s'accroche au contact, aux faces et aux axes des autres pièces (STEP ou STL). |
+| ![Couleurs automatiques d'un 3MF](docs/images/couleurs.png) | ![Changer la couleur d'une pièce](docs/images/couleur-dialogue.png) |
+| **Une couleur par objet** à l'ouverture (STEP, OBJ, 3MF, STL) : les objets identiques ont la même couleur. | **Clic droit > Couleur…** : la couleur d'une pièce, et d'un coup celle de tous les objets identiques. |
 
 ## Fonctions disponibles
 
@@ -67,6 +69,10 @@ L'installateur n'est pas signé : Windows peut afficher « Windows a protégé v
 - Pièces importées : le corps de départ et les modifications directes apparaissent comme formes figées.
 
 **Assemblage**
+- Une couleur par objet à l'ouverture d'un fichier à plusieurs objets (STEP, OBJ, 3MF…) ; les objets identiques
+  (vis, roulements, copies) partagent la même couleur ; un châssis nettement plus gros que le reste reste en gris neutre.
+- Clic droit > Couleur… : changer la couleur d'une pièce, avec option « appliquer aux objets identiques » ;
+  couleurs enregistrées dans le projet.
 - Déplacer une pièce à la souris (flèches X, Y, Z) avec accroches : contact, appui face contre face, faces alignées,
   axes alignés, centres ; pas d'arrondi selon le zoom, Maj pour un déplacement libre.
 - Déplacer d'une distance selon X, Y, Z ou la normale d'une face, avec arrêt au contact de la pièce rencontrée (jeu réglable).

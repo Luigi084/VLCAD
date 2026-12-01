@@ -13,6 +13,7 @@ struct Part {
     bool visible = true;
     std::string material;   // nom de la matière (bibliothèque des tarifs), vide si non affectée
     std::vector<Feature> history;   // arbre de construction (vide : pièce importée sans historique)
+    int color = -1;                 // couleur d'affichage 0xRRGGBB, -1 : couleur par défaut
 };
 
 // Document : liste de pièces, avec annulation / rétablissement des modifications.
@@ -28,6 +29,7 @@ public:
     void rename(int index, std::string name) { m_parts.at(static_cast<size_t>(index)).name = std::move(name); ++m_rev; }
     void setVisible(int index, bool on) { m_parts.at(static_cast<size_t>(index)).visible = on; ++m_rev; }
     void setMaterial(int index, std::string m) { m_parts.at(static_cast<size_t>(index)).material = std::move(m); ++m_rev; }
+    void setColor(int index, int rgb) { m_parts.at(static_cast<size_t>(index)).color = rgb; ++m_rev; }
     void setHistory(int index, std::vector<Feature> h) { m_parts.at(static_cast<size_t>(index)).history = std::move(h); ++m_rev; }
     void remove(int index);
     void insert(int index, Part part);

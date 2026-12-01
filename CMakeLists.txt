@@ -58,6 +58,7 @@ add_library(cao_geom STATIC
     src/geom/Feature.cpp src/geom/Feature.h
     src/geom/Contact.cpp src/geom/Contact.h
     src/geom/MoveSnap.cpp src/geom/MoveSnap.h
+    src/geom/PartColors.cpp src/geom/PartColors.h
     src/geom/Parallel.h
     src/geom/OcctAliases.h
     src/geom/NumFormat.h
@@ -147,6 +148,10 @@ add_test(NAME test_directedit COMMAND test_directedit)
 add_executable(test_contact tests/test_contact.cpp)
 target_link_libraries(test_contact PRIVATE cao_geom Qt6::Test)
 add_test(NAME test_contact COMMAND test_contact)
+
+add_executable(test_partcolors tests/test_partcolors.cpp)
+target_link_libraries(test_partcolors PRIVATE cao_geom Qt6::Test)
+add_test(NAME test_partcolors COMMAND test_partcolors)
 
 add_executable(test_movesnap tests/test_movesnap.cpp)
 target_link_libraries(test_movesnap PRIVATE cao_geom Qt6::Test)

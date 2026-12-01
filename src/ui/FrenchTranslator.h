@@ -60,12 +60,29 @@ public:
             {QStringLiteral("%1 already exists.\nDo you want to replace it?"),
              QStringLiteral("%1 existe déjà.\nVoulez-vous le remplacer ?")},
         };
+        static const QHash<QString, QString> colors = {
+            {QStringLiteral("Hu&e:"), QStringLiteral("&Teinte :")},
+            {QStringLiteral("&Sat:"), QStringLiteral("&Saturation :")},
+            {QStringLiteral("&Val:"), QStringLiteral("&Luminosité :")},
+            {QStringLiteral("&Red:"), QStringLiteral("&Rouge :")},
+            {QStringLiteral("&Green:"), QStringLiteral("&Vert :")},
+            {QStringLiteral("Bl&ue:"), QStringLiteral("&Bleu :")},
+            {QStringLiteral("A&lpha channel:"), QStringLiteral("&Opacité :")},
+            {QStringLiteral("&HTML:"), QStringLiteral("&HTML :")},
+            {QStringLiteral("&Basic colors"), QStringLiteral("Couleurs de &base")},
+            {QStringLiteral("&Custom colors"), QStringLiteral("Couleurs &personnalisées")},
+            {QStringLiteral("&Add to Custom Colors"), QStringLiteral("&Ajouter aux couleurs personnalisées")},
+            {QStringLiteral("&Pick Screen Color"), QStringLiteral("&Prendre une couleur à l'écran")},
+            {QStringLiteral("Select Color"), QStringLiteral("Choisir une couleur")},
+            {QStringLiteral("Cursor at %1, %2\nPress ESC to cancel"), QStringLiteral("Curseur en %1, %2\nÉchap pour annuler")},
+        };
         const QString ctx = QString::fromLatin1(context);
         const QString src = QString::fromUtf8(source);
         if (ctx == QLatin1String("QPlatformTheme") || ctx == QLatin1String("QDialogButtonBox") || ctx == QLatin1String("QMessageBox"))
             return buttons.value(src);
         if (ctx == QLatin1String("QFileDialog") || ctx == QLatin1String("QFileSystemModel"))
             return files.value(src);
+        if (ctx == QLatin1String("QColorDialog")) return colors.value(src);
         return {};
     }
 };

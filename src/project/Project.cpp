@@ -329,6 +329,7 @@ QByteArray projectToJson(const ProjectData& data, const QString& createdBy) {
         o["name"] = QString::fromStdString(p.name);
         o["visible"] = p.visible;
         if (!p.material.empty()) o["material"] = QString::fromStdString(p.material);
+        if (p.color >= 0) o["color"] = QStringLiteral("#%1").arg(p.color & 0xFFFFFF, 6, 16, QLatin1Char('0'));
         if (!p.history.empty()) {
             QJsonArray h;
             for (const geom::Feature& f : p.history) h.append(featureToJson(f, historyShapes));
@@ -433,6 +434,12 @@ ProjectResult projectFromJson(const QByteArray& json, ProjectData& out) {
             p.name = o.value("name").toString().toStdString();
             p.visible = o.value("visible").toBool(true);
             p.material = o.value("material").toString().toStdString();
+            {   // couleur « #rrggbb » facultative ; toute autre valeur : couleur par défaut
+                const QString c = o.value("color").toString();
+                bool ok = false;
+                const int rgb = c.size() == 7 && c.startsWith(QLatin1Char('#')) ? c.mid(1).toInt(&ok, 16) : -1;
+                p.color = ok ? rgb : -1;
+            }
             p.shape = shapes[static_cast<size_t>(i)];
             // Historique : tout ou rien par pièce (une fonction illisible -> pièce sans historique, forme intacte).
             if (historyReadable && o.contains("history")) {

@@ -146,6 +146,7 @@ int OcctViewport::addShape(const TopoDS_Shape& shape) {
     Handle(AIS_Shape) ais = new AIS_Shape(shape);
     m_shapes.push_back(ais);
     m_visible.push_back(true);
+    m_colors.push_back(-1);
     displayShape(ais, true);
     m_centersValid = false;
     if (m_explode > 1e-9) applyExplode();
@@ -163,6 +164,7 @@ void OcctViewport::setParts(const std::vector<geom::Part>& parts) {
     for (const auto& s : m_shapes) m_ctx->Remove(s, false);
     m_shapes.clear();
     m_visible.clear();
+    m_colors.clear();
     m_measureSel.clear();
     m_pickedFace = TopoDS_Face();
     m_pickedIndex = -1;
@@ -170,6 +172,8 @@ void OcctViewport::setParts(const std::vector<geom::Part>& parts) {
         Handle(AIS_Shape) ais = new AIS_Shape(p.shape);
         m_shapes.push_back(ais);
         m_visible.push_back(p.visible);
+        m_colors.push_back(p.color);
+        styleShape(ais, p.color);
         displayShape(ais, p.visible);
     }
     m_centersValid = false;
@@ -180,6 +184,26 @@ void OcctViewport::setParts(const std::vector<geom::Part>& parts) {
         m_moveSnap = std::move(keepSnap);
         attachManipulator();
     }
+    m_ctx->UpdateCurrentViewer();
+}
+
+// Couleur unie sur un matériau satiné (le matériau par défaut, laiton, impose sa propre teinte).
+void OcctViewport::styleShape(const Handle(AIS_Shape)& ais, int rgb) {
+    if (rgb < 0) {
+        ais->UnsetColor();
+        ais->SetMaterial(Graphic3d_NameOfMaterial_Brass);
+        return;
+    }
+    ais->SetMaterial(Graphic3d_NameOfMaterial_Satin);
+    ais->SetColor(Quantity_Color(((rgb >> 16) & 0xFF) / 255.0, ((rgb >> 8) & 0xFF) / 255.0, (rgb & 0xFF) / 255.0, Quantity_TOC_sRGB));
+}
+
+void OcctViewport::setShapeColor(int index, int rgb) {
+    if (!m_ready || index < 0 || index >= static_cast<int>(m_shapes.size())) return;
+    m_colors[static_cast<size_t>(index)] = rgb;
+    const Handle(AIS_Shape)& ais = m_shapes[static_cast<size_t>(index)];
+    styleShape(ais, rgb);
+    if (m_ctx->IsDisplayed(ais)) m_ctx->Redisplay(ais, Standard_False);
     m_ctx->UpdateCurrentViewer();
 }
 
@@ -202,6 +226,7 @@ void OcctViewport::clear() {
     m_ctx->RemoveAll(false);
     m_shapes.clear();
     m_visible.clear();
+    m_colors.clear();
     m_measureSel.clear();
     m_centersValid = false;
     m_dims.clear();
@@ -260,6 +285,7 @@ void OcctViewport::replaceShape(int index, const TopoDS_Shape& shape) {
     m_ctx->Remove(m_shapes[static_cast<size_t>(index)], false);
     Handle(AIS_Shape) ais = new AIS_Shape(shape);
     m_shapes[static_cast<size_t>(index)] = ais;
+    styleShape(ais, m_colors[static_cast<size_t>(index)]);
     displayShape(ais, m_visible[static_cast<size_t>(index)]);
     if (manipHere) attachManipulator();
     m_pickedFace = TopoDS_Face();

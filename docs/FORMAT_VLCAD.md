@@ -46,10 +46,11 @@ qu'il connaît.
 ## Pièces (`parts`)
 
 ```json
-{ "name": "Châssis", "visible": true, "material": "Acier S235", "history": [ … ] }
+{ "name": "Châssis", "visible": true, "material": "Acier S235", "color": "#4c8bf5", "history": [ … ] }
 ```
 
-`material` et `history` sont facultatifs. La forme de la pièce (`geometry`) fait foi : elle est toujours
+`material`, `color` et `history` sont facultatifs. `color` : couleur d'affichage `#rrggbb` (hexadécimal) ;
+absente ou illisible, la pièce prend la couleur par défaut. La forme de la pièce (`geometry`) fait foi : elle est toujours
 présente, même si l'historique ne peut pas être rejoué.
 
 ## Historique de construction (`history`)

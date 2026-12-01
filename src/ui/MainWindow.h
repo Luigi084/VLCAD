@@ -1,5 +1,6 @@
 #pragma once
 #include <QMainWindow>
+#include <QPointer>
 #include <QString>
 #include <QHash>
 #include <gp_Dir.hxx>
@@ -82,7 +83,10 @@ private:
     void movePartDialog(int part, const gp_Dir* faceNormal = nullptr);
     void applyPartMove(int part, const gp_Vec& v, const QString& message);
     void startDragMove(int part);
-    void colorDialog(int part);                     // couleur d'une pièce (et de ses pièces identiques)
+    void colorDialog(int part);
+    // Congé (chamfer = false) ou chanfrein sur des arêtes choisies dans la vue ; initialFace : ses arêtes
+    // sont pré-choisies (clic droit sur une face).
+    void edgeFeatureDialog(int part, bool chamfer, const TopoDS_Face* initialFace = nullptr);                     // couleur d'une pièce (et de ses pièces identiques)
     std::vector<int> identicalParts(int part) const; // autres pièces identiques à « part »
     void setPartColors(const std::vector<int>& parts, int rgb, const QString& message);       // déplacement à la souris (flèches + accroches)
     void dragMoveGrabbed(int part, const gp_Dir& dir);
@@ -186,6 +190,7 @@ private:
     bool m_sketchPlaced = true;            // l'esquisse a une position 3D réelle (pas une mise en plan multivue)
     QAction* m_mode3D = nullptr;
     QAction* m_explodeAction = nullptr;
+    QPointer<QDialog> m_edgeDlg;   // dialogue congé / chanfrein ouvert (non modal)
     // Déplacement à la souris
     geom::MoveSnapper m_moveSnapper;
     std::vector<int> m_moveObstacles;   // index des pièces obstacles (ordre de m_moveSnapper)

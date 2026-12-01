@@ -53,6 +53,8 @@ L'installateur n'est pas signé : Windows peut afficher « Windows a protégé v
 | **Arbre de construction** : double-clic sur une fonction ou une esquisse pour la modifier, la pièce se recalcule. | **Déplacer à la souris** : on glisse une flèche, la pièce s'accroche au contact, aux faces et aux axes des autres pièces (STEP ou STL). |
 | ![Couleurs automatiques d'un 3MF](docs/images/couleurs.png) | ![Changer la couleur d'une pièce](docs/images/couleur-dialogue.png) |
 | **Une couleur par objet** à l'ouverture (STEP, OBJ, 3MF, STL) : les objets identiques ont la même couleur. | **Clic droit > Couleur…** : la couleur d'une pièce, et d'un coup celle de tous les objets identiques. |
+| ![Choix des arêtes d'un congé](docs/images/conge-aretes.png) | ![Congé suivi après modification](docs/images/conge.png) |
+| **Congés et chanfreins** : clic sur les arêtes ou sur une face (toutes ses arêtes), surlignées en orange. | Le congé est une **fonction de l'arbre** : rayon modifiable, suivi quand la pièce change (ici boîte passée de 50 à 80 mm). |
 
 ## Fonctions disponibles
 
@@ -64,8 +66,10 @@ L'installateur n'est pas signé : Windows peut afficher « Windows a protégé v
 - Mises à jour automatiques : chaque nouvelle version publiée est proposée au lancement (version sautable).
 
 **Arbre de construction**
-- Fonctions de chaque pièce dans l'arbre (boîte, cylindre, extrusion, enlèvement, révolution, déplacement) avec leur
-  esquisse ; double-clic pour modifier, la pièce se recalcule ; suppression d'une fonction.
+- Fonctions de chaque pièce dans l'arbre (boîte, cylindre, extrusion, enlèvement, révolution, congé, chanfrein,
+  déplacement) avec leur esquisse ; double-clic pour modifier, la pièce se recalcule ; suppression d'une fonction.
+- Congés et chanfreins sur arêtes : clic sur les arêtes ou sur une face ; les arêtes sont retrouvées quand la pièce
+  change en amont (allongée, trou agrandi…). Sur une pièce STEP, modification directe.
 - Pièces importées : le corps de départ et les modifications directes apparaissent comme formes figées.
 
 **Assemblage**
@@ -120,8 +124,8 @@ Feuille de route vers un modeleur paramétrique complet (ordre prévu) :
 2. ~~Historique paramétrique~~ : **premier niveau disponible depuis l'alpha 0.17** (arbre des fonctions modifiable).
    Reste : esquisses liées aux faces (suivi quand la pièce change), fonctions 3D dans l'arbre. : arbre de construction (esquisse → extrusion / enlèvement / révolution) modifiable
    après coup, tout se recalcule.
-3. **Fonctions 3D** : congés et chanfreins sur arêtes, coque, perçages normalisés (taraudages, lamages),
-   répétitions linéaires et circulaires, symétrie.
+3. **Fonctions 3D** : ~~congés et chanfreins sur arêtes~~ (**disponibles depuis l'alpha 0.19**) ; à venir : coque,
+   perçages normalisés (taraudages, lamages), répétitions linéaires et circulaires, symétrie.
 4. **Mise en plan complète** : cartouche, cotation, impression et PDF ; **nomenclature** (BOM) reliée aux devis.
 5. **Assemblages** avec contraintes entre pièces (coaxial, plan sur plan, distance…).
 6. Plus tard : tôlerie (plis, mise à plat), import `.blend`.

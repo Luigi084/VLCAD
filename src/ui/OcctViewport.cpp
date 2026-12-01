@@ -12,6 +12,9 @@
 #include <Geom_Axis2Placement.hxx>
 #include <AIS_Trihedron.hxx>
 #include <AIS_TextLabel.hxx>
+#include "geom/EdgeFeatures.h"
+#include <TopoDS_Compound.hxx>
+#include <BRep_Builder.hxx>
 #include <Aspect_TypeOfDisplayText.hxx>
 #include <Aspect_TypeOfTriedronPosition.hxx>
 #include <Graphic3d_TransformPers.hxx>
@@ -119,6 +122,13 @@ int OcctViewport::indexOf(const Handle(AIS_InteractiveObject)& obj) const {
 
 void OcctViewport::activateModes(const Handle(AIS_Shape)& ais) {
     m_ctx->Deactivate(ais);
+    if (m_edgePickPart >= 0) {   // choix d'arêtes : seule la pièce concernée, arêtes et faces
+        if (m_edgePickPart < static_cast<int>(m_shapes.size()) && m_shapes[static_cast<size_t>(m_edgePickPart)] == ais) {
+            m_ctx->Activate(ais, AIS_Shape::SelectionMode(TopAbs_EDGE));
+            m_ctx->Activate(ais, AIS_Shape::SelectionMode(TopAbs_FACE));
+        }
+        return;
+    }
     switch (m_mode) {
     case PickMode::Part: m_ctx->Activate(ais, 0); break;
     case PickMode::Face: m_ctx->Activate(ais, AIS_Shape::SelectionMode(TopAbs_FACE)); break;
@@ -161,6 +171,7 @@ void OcctViewport::setParts(const std::vector<geom::Part>& parts) {
     const int keepMove = parts.size() == m_shapes.size() ? m_dragMovePart : -1;
     MoveSnapFn keepSnap = m_moveSnap;
     endDragMove();
+    cancelEdgePickFromView();
     for (const auto& s : m_shapes) m_ctx->Remove(s, false);
     m_shapes.clear();
     m_visible.clear();
@@ -223,6 +234,7 @@ void OcctViewport::setShapeVisible(int index, bool on) {
 void OcctViewport::clear() {
     if (!m_ready) return;
     endDragMove();
+    cancelEdgePickFromView();
     m_ctx->RemoveAll(false);
     m_shapes.clear();
     m_visible.clear();
@@ -277,6 +289,7 @@ void OcctViewport::clearMeasureSelection() {
 
 void OcctViewport::replaceShape(int index, const TopoDS_Shape& shape) {
     if (!m_ready || index < 0 || index >= static_cast<int>(m_shapes.size())) return;
+    if (index == m_edgePickPart) cancelEdgePickFromView();   // arêtes de l'ancienne forme
     const bool manipHere = index == m_dragMovePart && !m_manip.IsNull();
     if (manipHere) {
         cancelMoveDrag();
@@ -619,6 +632,37 @@ void OcctViewport::mouseReleaseEvent(QMouseEvent* e) {
         return;
     }
     if (m_dragged) return;
+    if (isEdgePicking()) {
+        if (e->button() != Qt::LeftButton) return;
+        const QPoint p = toPixels(e->position());
+        m_ctx->MoveTo(p.x(), p.y(), m_view, false);
+        if (!m_ctx->HasDetected() || indexOf(m_ctx->DetectedInteractive()) != m_edgePickPart) return;
+        const Handle(StdSelect_BRepOwner) brep = Handle(StdSelect_BRepOwner)::DownCast(m_ctx->DetectedOwner());
+        if (brep.IsNull() || !brep->HasShape()) return;
+        const TopoDS_Shape s = brep->Shape();
+        auto indexOfEdge = [this](const TopoDS_Shape& e) {
+            for (size_t i = 0; i < m_pickedEdges.size(); ++i)
+                if (m_pickedEdges[i].IsSame(e)) return int(i);
+            return -1;
+        };
+        if (s.ShapeType() == TopAbs_EDGE) {
+            const int k = indexOfEdge(s);
+            if (k >= 0) m_pickedEdges.erase(m_pickedEdges.begin() + k);
+            else m_pickedEdges.push_back(TopoDS::Edge(s));
+        } else if (s.ShapeType() == TopAbs_FACE) {
+            const std::vector<TopoDS_Edge> fe = geom::faceEdges(s);
+            bool all = !fe.empty();
+            for (const auto& e : fe) all = all && indexOfEdge(e) >= 0;
+            for (const auto& e : fe) {
+                const int k = indexOfEdge(e);
+                if (all && k >= 0) m_pickedEdges.erase(m_pickedEdges.begin() + k);
+                else if (!all && k < 0) m_pickedEdges.push_back(e);
+            }
+        }
+        updateEdgeOverlay();
+        emit edgePickChanged(int(m_pickedEdges.size()));
+        return;
+    }
     if (isDragMoving()) {
         const QPoint p = toPixels(e->position());
         if (e->button() == Qt::RightButton) {
@@ -748,6 +792,10 @@ void OcctViewport::computeContextPick() {
 }
 
 void OcctViewport::keyPressEvent(QKeyEvent* e) {
+    if (e->key() == Qt::Key_Escape && isEdgePicking()) {
+        cancelEdgePickFromView();
+        return;
+    }
     if (e->key() == Qt::Key_Escape && isDragMoving()) {
         if (m_moveActive) {
             cancelMoveDrag();
@@ -765,6 +813,61 @@ void OcctViewport::keyPressEvent(QKeyEvent* e) {
         return;
     }
     QWidget::keyPressEvent(e);
+}
+
+// ---------- Choix d'arêtes (congé, chanfrein) ----------
+
+void OcctViewport::beginEdgePick(int part, const std::vector<TopoDS_Edge>& initial) {
+    if (!m_ready || part < 0 || part >= static_cast<int>(m_shapes.size())) return;
+    endDragMove();
+    if (m_supportPick) endSketchSupportPick();
+    m_ctx->ClearSelected(false);
+    m_edgePickPart = part;
+    m_pickedEdges = initial;
+    for (size_t i = 0; i < m_shapes.size(); ++i)
+        if (m_visible[i]) activateModes(m_shapes[i]);
+    updateEdgeOverlay();
+    setFocus();
+    m_ctx->UpdateCurrentViewer();
+}
+
+void OcctViewport::endEdgePick() {
+    if (m_edgePickPart < 0) return;
+    m_edgePickPart = -1;
+    m_pickedEdges.clear();
+    if (!m_ready) return;
+    updateEdgeOverlay();
+    for (size_t i = 0; i < m_shapes.size(); ++i)
+        if (m_visible[i]) activateModes(m_shapes[i]);
+    m_ctx->UpdateCurrentViewer();
+}
+
+void OcctViewport::cancelEdgePickFromView() {
+    if (m_edgePickPart < 0) return;
+    endEdgePick();
+    emit edgePickCancelled();
+}
+
+void OcctViewport::updateEdgeOverlay() {
+    if (!m_edgeOverlay.IsNull()) {
+        m_ctx->Remove(m_edgeOverlay, false);
+        m_edgeOverlay.Nullify();
+    }
+    if (m_pickedEdges.empty()) return;
+    BRep_Builder b;
+    TopoDS_Compound c;
+    b.MakeCompound(c);
+    for (const auto& e : m_pickedEdges) b.Add(c, e);
+    TopoDS_Shape shown = c;
+    // La pièce peut être déplacée à l'affichage (vue éclatée) : même placement pour la surbrillance.
+    const Handle(AIS_Shape)& ais = m_shapes[static_cast<size_t>(m_edgePickPart)];
+    if (ais->HasTransformation()) shown = c.Moved(TopLoc_Location(ais->LocalTransformation()));
+    m_edgeOverlay = new AIS_Shape(shown);
+    m_edgeOverlay->SetColor(Quantity_Color(1.0, 0.55, 0.0, Quantity_TOC_sRGB));   // orange vif
+    m_edgeOverlay->SetWidth(4.0);
+    m_ctx->Display(m_edgeOverlay, AIS_WireFrame, -1, false);
+    m_ctx->Deactivate(m_edgeOverlay);
+    m_ctx->SetZLayer(m_edgeOverlay, Graphic3d_ZLayerId_Topmost);
 }
 
 // ---------- Déplacement à la souris ----------

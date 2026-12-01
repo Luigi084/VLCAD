@@ -87,6 +87,10 @@
         <file>icons/ribbon/dark/export-stl@2x.png</file>
         <file>icons/ribbon/dark/extruder.png</file>
         <file>icons/ribbon/dark/extruder@2x.png</file>
+        <file>icons/ribbon/dark/f-chanfrein.png</file>
+        <file>icons/ribbon/dark/f-chanfrein@2x.png</file>
+        <file>icons/ribbon/dark/f-conge.png</file>
+        <file>icons/ribbon/dark/f-conge@2x.png</file>
         <file>icons/ribbon/dark/f-enlevement.png</file>
         <file>icons/ribbon/dark/f-enlevement@2x.png</file>
         <file>icons/ribbon/dark/grille.png</file>
@@ -237,6 +241,10 @@
         <file>icons/ribbon/light/export-stl@2x.png</file>
         <file>icons/ribbon/light/extruder.png</file>
         <file>icons/ribbon/light/extruder@2x.png</file>
+        <file>icons/ribbon/light/f-chanfrein.png</file>
+        <file>icons/ribbon/light/f-chanfrein@2x.png</file>
+        <file>icons/ribbon/light/f-conge.png</file>
+        <file>icons/ribbon/light/f-conge@2x.png</file>
         <file>icons/ribbon/light/f-enlevement.png</file>
         <file>icons/ribbon/light/f-enlevement@2x.png</file>
         <file>icons/ribbon/light/grille.png</file>

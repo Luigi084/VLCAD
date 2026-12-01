@@ -305,6 +305,18 @@ def _():
     return (P("M4 22 L14 27 L28 20 L18 15 Z", "A", 1.6, "F") + P("M4 22 V7 L14 2 V17", "S", 1.4) + P("M18 15 V3", "S", 1.4) +
             arrow(14, 17, 14, 4, "W", 1.6, 3) + arrow(14, 17, 27, 11, "G", 1.6, 3) + dot(14, 17, 2, "W"))
 
+@icon("f-conge")
+def _():
+    # bloc dont l'arête avant est arrondie (arc accentué)
+    return (P("M4 13 L16 7 L28 13 V23 L16 29 L4 23 Z", "S", 1.8, "F") + P("M4 13 L16 19 L28 13", "S", 1.4) +
+            P("M16 19 V29", "S", 1.4) + P("M7 14.5 Q16 19.5 16 27", "W", 3.2))
+
+@icon("f-chanfrein")
+def _():
+    # bloc dont l'arête avant est coupée en biais (pan accentué)
+    return (P("M4 13 L16 7 L28 13 V23 L16 29 L4 23 Z", "S", 1.8, "F") + P("M4 13 L16 19 L28 13", "S", 1.4) +
+            P("M16 19 V29", "S", 1.4) + P("M7 14.5 L12.5 17.5 L16 22 L16 27", "W", 3.2))
+
 @icon("esquisse-nouvelle")
 def _():
     return (P("M3 20 L13 26 L29 18 L19 12 Z", "S", 1.8, "F") + P("M10 19 L15 16 L21 19", "A", 2) +

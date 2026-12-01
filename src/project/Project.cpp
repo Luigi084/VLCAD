@@ -181,7 +181,8 @@ const std::pair<geom::FeatureKind, const char*> kFeatureKinds[] = {
     {geom::FeatureKind::Base, "base"},         {geom::FeatureKind::Extrude, "extrude"},
     {geom::FeatureKind::Revolve, "revolve"},   {geom::FeatureKind::Box, "box"},
     {geom::FeatureKind::Cylinder, "cylinder"}, {geom::FeatureKind::Frozen, "frozen"},
-    {geom::FeatureKind::Move, "move"},
+    {geom::FeatureKind::Move, "move"},         {geom::FeatureKind::Fillet, "fillet"},
+    {geom::FeatureKind::Chamfer, "chamfer"},
 };
 const char* kOpNames[] = {"new", "add", "cut"};
 
@@ -225,6 +226,24 @@ QJsonObject featureToJson(const geom::Feature& f, std::vector<TopoDS_Shape>& sha
     case geom::FeatureKind::Move:
         o["vector"] = QJsonArray{f.mx, f.my, f.mz};
         break;
+    case geom::FeatureKind::Fillet:
+    case geom::FeatureKind::Chamfer: {
+        if (f.kind == geom::FeatureKind::Fillet) o["radius"] = f.radius;
+        else o["distance"] = f.distance;
+        // Par arête : [x, y, z, longueur] (milieu, longueur), puis la signature si connue :
+        // type, direction (3), nombre de faces planes voisines, normale 1 (3), normale 2 (3).
+        QJsonArray edges;
+        for (const geom::EdgeRef& e : f.edges) {
+            QJsonArray a{e.mid.X(), e.mid.Y(), e.mid.Z(), e.length};
+            if (e.hasSignature)
+                for (double v : {double(e.type), e.dir.X(), e.dir.Y(), e.dir.Z(), double(e.planarFaces), e.n1.X(), e.n1.Y(), e.n1.Z(),
+                                 e.n2.X(), e.n2.Y(), e.n2.Z()})
+                    a.append(v);
+            edges.append(a);
+        }
+        o["edges"] = edges;
+        break;
+    }
     }
     return o;
 }
@@ -279,6 +298,32 @@ bool featureFromJson(const QJsonObject& o, const std::vector<TopoDS_Shape>& shap
         if (a.size() != 3) return false;
         f.mx = a[0].toDouble(); f.my = a[1].toDouble(); f.mz = a[2].toDouble();
         return true;
+    }
+    case geom::FeatureKind::Fillet:
+    case geom::FeatureKind::Chamfer: {
+        if (f.kind == geom::FeatureKind::Fillet) f.radius = o.value("radius").toDouble();
+        else f.distance = o.value("distance").toDouble();
+        for (const QJsonValue& v : o.value("edges").toArray()) {
+            const QJsonArray a = v.toArray();
+            if (a.size() != 4 && a.size() != 15) return false;
+            geom::EdgeRef e;
+            e.mid.SetCoord(a[0].toDouble(), a[1].toDouble(), a[2].toDouble());
+            e.length = a[3].toDouble();
+            if (a.size() == 15) {
+                auto dir = [&a](int k, gp_Dir& d) {
+                    const gp_XYZ x(a[k].toDouble(), a[k + 1].toDouble(), a[k + 2].toDouble());
+                    if (x.Modulus() > 1e-12) d = gp_Dir(x);
+                };
+                e.type = a[4].toInt();
+                dir(5, e.dir);
+                e.planarFaces = a[8].toInt();
+                dir(9, e.n1);
+                dir(12, e.n2);
+                e.hasSignature = true;
+            }
+            f.edges.push_back(e);
+        }
+        return !f.edges.empty();
     }
     }
     return false;

@@ -55,8 +55,14 @@ jobs:
           elif [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$GITHUB_REF" = "refs/heads/main" ]; then
             if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
               echo "Version $label ($tag) déjà publiée : compilation et tests seulement."
+              # Bien visible dans le résumé de l'exécution : rien n'est publié tant que la version n'a pas changé.
+              msg="$label est déjà publiée : ce push est compilé et testé, mais AUCUN fichier n'est publié. Pour publier, augmentez la version dans CMakeLists.txt (project(VLCAD VERSION ...) et VLCAD_VERSION_LABEL)."
+              echo "::warning title=Pas de publication::$msg"
+              echo "### ⚠️ Pas de publication" >> "$GITHUB_STEP_SUMMARY"
+              echo "$msg" >> "$GITHUB_STEP_SUMMARY"
             else
               echo "Nouvelle version $label : elle sera publiée sous l'étiquette $tag."
+              echo "### Publication de $label ($tag)" >> "$GITHUB_STEP_SUMMARY"
               publish=true
             fi
           fi

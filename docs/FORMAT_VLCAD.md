@@ -69,6 +69,15 @@ Champs communs : `kind`, `name`, `op` (`"new"`, `"add"`, `"cut"`).
 | `box`      | `size` : `[x, y, z]` | boîte depuis l'origine |
 | `cylinder` | `radius`, `height` | cylindre d'axe Z depuis l'origine |
 | `move`     | `vector` : `[dx, dy, dz]` | translation de toute la pièce |
+| `fillet`   | `radius`, `edges` | congé de rayon constant sur les arêtes désignées de la forme courante |
+| `chamfer`  | `distance`, `edges` | chanfrein à distances égales sur les arêtes désignées |
+
+`edges` (congé, chanfrein) : une entrée par arête, tableau de nombres :
+`[x, y, z, longueur]` (milieu de l'arête au paramètre médian, longueur), éventuellement suivi de la signature
+`type, dx, dy, dz, nbFacesPlanes, n1x, n1y, n1z, n2x, n2y, n2z` (15 nombres en tout) : `type` 0 = autre courbe,
+1 = droite (d = direction), 2 = cercle (d = axe) ; `n1`, `n2` = normales extérieures des faces planes voisines
+(au plus 2, ordre lexicographique). À la relecture, chaque arête est recherchée dans la forme recalculée : même
+milieu et même longueur, sinon même signature (seule candidate, ou nettement la plus proche).
 
 `sketch` d'une fonction :
 

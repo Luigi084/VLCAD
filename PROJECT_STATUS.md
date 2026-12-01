@@ -1,6 +1,6 @@
 # PROJECT_STATUS — VLCAD
 
-Version actuelle : **alpha 0.18** (CMake : 0.0.18). Historique détaillé : `CHANGELOG.md`.
+Version actuelle : **alpha 0.19** (CMake : 0.0.19). Historique détaillé : `CHANGELOG.md`.
 
 ## Architecture
 - `cao_core` : tâches en arrière-plan (`TaskScheduler`), registre des commandes texte, version générée (`core/Version.h`). Sans GUI, sans OpenCASCADE.
@@ -48,20 +48,27 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Plans XY / XZ / YZ + origine, choix du plan d'esquisse au clic, translation souris | **alpha 0.17** | essai GUI |
 | Déplacer à la souris (trièdre de flèches) avec accroches : contact, faces, axes, centres ; pas d'arrondi selon le zoom | **alpha 0.18** | 3 tests + essai GUI (boîtes, M200) |
 | Longueur d'un axe depuis sa face cylindrique (côté clic ou opposé) | **alpha 0.18** | 1 test + 4 axes M200 + essai GUI |
-| Couleurs par objet (identiques = même couleur), clic droit > Couleur… avec objets identiques, couleur enregistrée | **alpha 0.18** | 2 + 1 tests + M200 + cube_gears.3mf + essai GUI |
+| Couleurs par objet (identiques = même couleur), clic droit > Couleur… avec objets identiques, couleur enregistrée | **alpha 0.19** | 2 + 1 tests + M200 + cube_gears.3mf + OBJ + essai GUI |
+| Congés et chanfreins sur arêtes (fonctions de l'arbre, arêtes retrouvées après recalcul) ; pièces STEP en direct | **alpha 0.19** | 4 + 1 tests + essai GUI (boîte, M200) |
 | Contraintes d'esquisse (11 relations) et cotes pilotantes, solveur, degrés de liberté, refus des conflits | **alpha 0.16** | 11 tests + essai GUI Linux (rectangle, tangente, cotes, extrusion) |
 | Import OBJ et 3MF (objets, composants, fichiers séparés, unités) | **alpha 0.16** | 10 tests + 80 fichiers 3MF du consortium + 24 OBJ + essai GUI |
 | Clic droit sur face / pièce (mesures, vue normale, esquisse, édition directe, masquer / isoler) | **alpha 0.16** | essai GUI Linux (M200 et 3MF) |
 | Import SVG dans l'esquisse (logos), courbes en segments + arcs | **alpha 0.11** | 12 tests + 1 500 SVG réels + essai GUI Linux (import puis extrusion) |
+
+## Vérifié pour l'alpha 0.19
+- `geom/EdgeFeatures` : suite `test_edgefeatures` (4 cas) : congé R 2 sur une arête de boîte (volume − (4 − π)·30, exact à 1e-3), chanfrein 2 (− 60 exact), arête donnée deux fois, rayon trop grand refusé ; contour d'une face (4 arêtes), cylindre (couture exclue), erreurs (aucune arête, rayon nul, arête d'une autre pièce) ; fonction de l'arbre : largeur modifiée en amont puis rayon 2 -> 3 (volumes exacts), ancienne référence sans signature refusée proprement, chanfrein paramétrique ; signature : boîte 50 x 30 x 20 -> 80 x 45 x 35 avec congé sur 5 arêtes (les 5 retrouvées, arêtes déplacées suivies), trou Ø 6 -> Ø 8 (cercle du dessus retrouvé, pas celui du dessous), deux trous à égale distance -> ambiguïté refusée, trou décalé de 4 mm -> retrouvé.
+- `project` : chanfrein relu avec sa signature et rejoué (volume exact) (`test_project`).
+- `geom/PartColors` : suite `test_partcolors` (2 cas) : instance (même géométrie déplacée), copie tournée + déplacée, autre longueur, boîte tournée de 90° ; maillages (même boîte déplacée, décalage float 3e-5, autre boîte, boîte exacte vs maillée) ; couleurs automatiques par groupe, couleur choisie transmise aux identiques, masque des nouvelles pièces. `test_project` : couleur `#04a0ff` relue, absence = défaut.
+- Groupes : M200 68 pièces -> 19 groupes en 0,09 à 0,14 s (surface et volume calculés seulement quand la topologie est ambiguë ; 2,0 s sinon) ; cube_gears.3mf 17 pièces -> 4 groupes (8 goupilles dont les surfaces diffèrent de 3e-5 par arrondi float).
+- Essai GUI couleurs : M200 ouverte -> châssis gris, pièces colorées, pastilles dans l'arbre ; clic droit > Couleur… sur un axe X : rouge appliqué aux 2 axes X ; case décochée : vert sur un seul ; Ctrl+Z ; Entrée valide le dialogue (corrigé : lançait « Prendre une couleur à l'écran ») ; deux boîtes identiques : même couleur. cube_gears.3mf : 4 couleurs, une par groupe. OBJ de 3 objets (2 cubes identiques à des places différentes + 1 pavé) : cubes de la même couleur, pavé d'une autre ; gris neutre réservé à une pièce au moins 8 fois plus encombrante que chacune des autres (châssis M200 : oui ; pavé de l'OBJ : non).
+- Essai GUI congé : boîte, clic droit sur la face du dessus > Congé : 4 arêtes pré-choisies (surlignées), clic sur l'arête verticale avant -> 5 ; R 2 -> « Congé 1 — R 2 mm, 5 arêtes », 29 849,127 mm³ ; double-clic -> R 5 recalculé (29 091,169) ; boîte passée à 80 mm -> congé suivi (46 769,266). M200 : châssis (STEP sans historique), Fonctions > Congé, clic sur l'arête verticale avant, R 2 -> volume − 310,743 mm³ = (4 − π) × 362.
+- **Non vérifié** : Windows ; congés sur arêtes de faces gauches (B-splines de STEP) au-delà du châssis M200 ; aperçu en direct du congé (pas encore : on voit les arêtes, pas le résultat avant OK).
 
 ## Vérifié pour l'alpha 0.18
 - `geom/MoveSnap` : suite `test_movesnap` (3 cas) : appui face contre face (70 mm), faces alignées / centres (100 mm), arrondi au pas hors accroche, position de départ, contact réel 70 mm en +Y et rien en −Y, contact « collant » (tenu jusqu'à 70 + 3 × rayon, libre au-delà), axe Ø 8 aligné sur un alésage (38 mm), pas ronds.
 - `geom/DirectEdit` : `stretchRodFromCylinderFace` : axe Ø 8 x 300 allongé de 25 côté clic (x 0 -> 325, volume + π·16·25), raccourci de 50 côté opposé, sens imposé, direction non parallèle refusée ; un alésage reste refusé.
 - M200 : les 4 axes Ø 8 (X 334,96 mm, Y 347,66 mm) allongés de 20 mm depuis la face cylindrique, volume + 1005,31 mm³ exact, extrémité côté clic. Accroches de déplacement préparées en 21 à 26 ms (228 à 453 cibles), contact dans les deux sens en 1,3 à 1,6 s (en arrière-plan).
 - Essai GUI (Xvfb) : deux boîtes, Boîte 1 reculée de 100 mm, « Déplacer à la souris », flèche verte glissée : +49 mm par pas de 1 mm, puis accroche « contact avec « Boîte 2 » » à +70,000 mm, tenue en tirant au-delà ; relâché -> fonction « Déplacement 1 » cumulée à Y −30 mm, trièdre replacé ; Ctrl+Z -> retour à −100, mode toujours actif. M200 : axe X sélectionné dans l'arbre, Fonctions > Déplacer, flèche Z glissée (accroche « centres alignés avec Y Axis Axle »), Échap -> retour sans modification. Cylindre R 15 x 40 : clic droit sur la face latérale > « Longueur de l'axe » -> 60 mm de l'autre côté (volume 42 411,5, centre Z 10), plan de coupe manuel affiché Z = 20.
-- `geom/PartColors` : suite `test_partcolors` (2 cas) : instance (même géométrie déplacée), copie tournée + déplacée, autre longueur, boîte tournée de 90° ; maillages (même boîte déplacée, décalage float 3e-5, autre boîte, boîte exacte vs maillée) ; couleurs automatiques par groupe, couleur choisie transmise aux identiques, masque des nouvelles pièces. `test_project` : couleur `#04a0ff` relue, absence = défaut.
-- Groupes : M200 68 pièces -> 19 groupes en 0,09 à 0,14 s (surface et volume calculés seulement quand la topologie est ambiguë ; 2,0 s sinon) ; cube_gears.3mf 17 pièces -> 4 groupes (8 goupilles dont les surfaces diffèrent de 3e-5 par arrondi float).
-- Essai GUI couleurs : M200 ouverte -> châssis gris, pièces colorées, pastilles dans l'arbre ; clic droit > Couleur… sur un axe X : rouge appliqué aux 2 axes X ; case décochée : vert sur un seul ; Ctrl+Z ; Entrée valide le dialogue (corrigé : lançait « Prendre une couleur à l'écran ») ; deux boîtes identiques : même couleur. cube_gears.3mf : 4 couleurs, une par groupe. OBJ de 3 objets (2 cubes identiques à des places différentes + 1 pavé) : cubes de la même couleur, pavé d'une autre ; gris neutre réservé à une pièce au moins 8 fois plus encombrante que chacune des autres (châssis M200 : oui ; pavé de l'OBJ : non).
 - **Non vérifié** : Windows ; glisser avec une vraie souris (seulement xdotool) ; écran haute densité (taille du trièdre multipliée par le facteur d'échelle, non essayé).
 
 ## Vérifié pour l'alpha 0.17
@@ -182,6 +189,7 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 - Maillages (STL, OBJ, 3MF) : une face triangulée par pièce, sans géométrie exacte : pas de Ø / rayon mesurable, pas d'esquisse sur face ni d'édition directe ; couleurs et matériaux des OBJ / 3MF ignorés.
 - Modification de trou : lamages, fraisures et trous qui se croisent non gérés en réduction (message clair). Trou borgne réduit : fond plat.
 - Opérations booléennes et trous calculés sur le thread de l'interface (curseur d'attente) ; à déplacer en arrière-plan pour les grosses pièces.
+- Congés / chanfreins : une arête est retrouvée après recalcul par sa signature (type, direction, faces planes voisines) ; si deux candidates se valent, le recalcul s'arrête (message) ; rayon constant (pas de rayon variable) ; pas d'aperçu avant OK.
 - Historique : plans d'esquisse absolus (une esquisse posée sur une face ne suit pas la face si la pièce change en amont) ; les modifications directes restent figées (non recalculables) ; pas encore de congés / chanfreins 3D, perçages ni répétitions comme fonctions ; « à travers tout » dans un seul sens depuis le plan.
 - Contact : calculé sur maillage (exact sur faces planes, ±0,05 mm sur faces courbes) ; pièces déjà imbriquées au départ non détectées ; pas encore de déplacement à la souris ni de contraintes d'assemblage.
 - Case « masquée » peu visible dans le thème sombre (le nom grisé compense).
@@ -193,14 +201,14 @@ Feuille de route validée par l'utilisateur le 23/11/2026 (« allons-y ») :
 1. ~~Format natif `.vlcad`~~ — fait en alpha 0.12 (format 1 : pièces + une esquisse ; l'arbre paramétrique s'ajoutera au format 2).
 2. ~~Contraintes et cotes pilotantes d'esquisse (solveur)~~ — fait en alpha 0.16 (reste : symétrie, relations automatiques, glisser).
 3. ~~Arbre de construction paramétrique~~ — premier niveau fait en alpha 0.17 (esquisse -> extrusion / enlèvement / révolution, boîte, cylindre, déplacement ; modifiable après coup). Reste : suivi des faces (esquisse liée à une face), fonctions 3D dans l'arbre.
-4. Fonctions 3D : congés et chanfreins sur arêtes, coque, perçages, répétitions, symétrie.
+4. Fonctions 3D : ~~congés et chanfreins sur arêtes~~ (alpha 0.19) ; restent coque, perçages, répétitions, symétrie.
 5. Mise en plan complète (cartouche ISO 7200, cotes, PDF) puis nomenclature (BOM).
 6. Assemblages avec contraintes entre pièces.
 - Édition directe des STEP : demandée par l'utilisateur le 23/11 (paroi, alésage, trou, longueur, courbe) — faite en alpha 0.13 (sauf rayon de pli de tôlerie).
 - Plus tard : import .blend (reporté par l'utilisateur).
 
 ## Dernière compilation réussie
-- Linux : alpha 0.18 (Claude), 16 suites, tests 100 % en langue C et fr_FR. Fedora 44 (utilisateur) : compilation OK en 0.08, 2 suites en échec (virgule décimale) corrigées en 0.09.
+- Linux : alpha 0.19 (Claude), 17 suites, tests 100 % en langue C et fr_FR. Fedora 44 (utilisateur) : compilation OK en 0.08, 2 suites en échec (virgule décimale) corrigées en 0.09.
 - Windows : alpha 0.06 — `ctest` 6/6 vert chez l'utilisateur (OCCT 8.0.1, Qt 6.11.3).
 
 ## Dépôt et publication

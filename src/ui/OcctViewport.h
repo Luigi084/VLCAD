@@ -12,6 +12,7 @@
 #include <V3d_Viewer.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Dir.hxx>
+#include <TopoDS_Edge.hxx>
 #include <functional>
 #include <AIS_Manipulator.hxx>
 #include <AIS_TextLabel.hxx>
@@ -108,7 +109,16 @@ public:
     void setDragMoveSnap(MoveSnapFn fn) { m_moveSnap = std::move(fn); }
     void setDragMoveInfo(const QString& text);   // texte affiché en haut à gauche de la vue (vide : rien)
 
+    // Choix d'arêtes (congé, chanfrein) sur une pièce : clic sur une arête = ajouter / retirer, clic sur une face =
+    // toutes ses arêtes (ou les retirer si elles y sont déjà). Échap : abandon. Les autres pièces ne réagissent pas.
+    void beginEdgePick(int part, const std::vector<TopoDS_Edge>& initial = {});
+    void endEdgePick();
+    bool isEdgePicking() const { return m_edgePickPart >= 0; }
+    const std::vector<TopoDS_Edge>& pickedEdges() const { return m_pickedEdges; }
+
 signals:
+    void edgePickChanged(int count);   // nombre d'arêtes choisies
+    void edgePickCancelled();          // Échap, ou pièces rechargées (annuler, ouverture…)
     void dragMoveAxisGrabbed(int part, const gp_Dir& dir);       // une flèche vient d'être attrapée
     void dragMoveFinished(int part, const gp_Dir& dir, double t);  // flèche relâchée après une course t (mm)
     void dragMovePartClicked(int part);                            // clic sur une autre pièce pendant le mode
@@ -174,6 +184,11 @@ private:
     std::vector<Handle(PrsDim_Dimension)> m_dims;
 
     // Déplacement à la souris
+    int m_edgePickPart = -1;
+    std::vector<TopoDS_Edge> m_pickedEdges;
+    Handle(AIS_Shape) m_edgeOverlay;
+    void updateEdgeOverlay();
+    void cancelEdgePickFromView();
     std::vector<int> m_colors;      // couleur de chaque pièce (-1 : défaut)
     void styleShape(const Handle(AIS_Shape)& ais, int rgb);
     Handle(AIS_Manipulator) m_manip;

@@ -62,6 +62,10 @@ std::string featureSummary(const Feature& f) {
     case FeatureKind::Revolve: return f.name + " — " + mm(f.angle) + "°";
     case FeatureKind::Box: return f.name + " — " + mm(f.sx) + " x " + mm(f.sy) + " x " + mm(f.sz) + " mm";
     case FeatureKind::Cylinder: return f.name + " — R " + mm(f.radius) + " x " + mm(f.height) + " mm";
+    case FeatureKind::Fillet:
+        return f.name + " — R " + mm(f.radius) + " mm, " + std::to_string(f.edges.size()) + (f.edges.size() > 1 ? " arêtes" : " arête");
+    case FeatureKind::Chamfer:
+        return f.name + " — " + mm(f.distance) + " mm, " + std::to_string(f.edges.size()) + (f.edges.size() > 1 ? " arêtes" : " arête");
     case FeatureKind::Move: {
         std::string t;
         auto add = [&](const char* axis, double v) {
@@ -100,6 +104,18 @@ IoResult featureSolid(const Feature& f, const TopoDS_Shape& current, TopoDS_Shap
             if (current.IsNull()) return fail("« " + f.name + " » : rien à déplacer.");
             out = translated(current, f.mx, f.my, f.mz);
             return ok();
+        case FeatureKind::Fillet:
+        case FeatureKind::Chamfer: {
+            if (current.IsNull()) return fail("« " + f.name + " » : pas de pièce à arrondir.");
+            int missing = 0;
+            const std::vector<TopoDS_Edge> edges = findEdges(current, f.edges, &missing);
+            if (missing > 0)
+                return fail("« " + f.name + " » : " + std::to_string(missing) + " arête(s) introuvable(s) après la modification en amont "
+                            "(l'arête a bougé ou changé de longueur). Supprimez la fonction ou refaites-la sur les nouvelles arêtes.");
+            IoResult r = f.kind == FeatureKind::Fillet ? filletEdges(current, edges, f.radius, out) : chamferEdges(current, edges, f.distance, out);
+            if (!r.ok) r.message = "« " + f.name + " » : " + r.message;
+            return r;
+        }
         case FeatureKind::Base:
         case FeatureKind::Frozen:
             if (f.shape.IsNull()) return fail("« " + f.name + " » : forme absente.");
@@ -161,7 +177,8 @@ IoResult rebuildPart(const std::vector<Feature>& history, TopoDS_Shape& out, siz
         IoResult r = featureSolid(f, current, solid);
         if (r.ok) {
             // Première fonction : crée le corps. Forme figée (modification directe) : remplace tout.
-            if (current.IsNull() || f.kind == FeatureKind::Frozen || f.kind == FeatureKind::Base || f.kind == FeatureKind::Move) {
+            if (current.IsNull() || f.kind == FeatureKind::Frozen || f.kind == FeatureKind::Base || f.kind == FeatureKind::Move ||
+                f.kind == FeatureKind::Fillet || f.kind == FeatureKind::Chamfer) {
                 current = solid;
             } else {
                 TopoDS_Shape combined;

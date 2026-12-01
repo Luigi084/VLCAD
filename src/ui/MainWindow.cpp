@@ -26,6 +26,7 @@
 #include "geom/SketchSolver.h"
 #include "geom/PartColors.h"
 #include "geom/Contact.h"
+#include "geom/EdgeFeatures.h"
 #include "geom/Feature.h"
 #include "core/UpdateInfo.h"
 #include <QDesktopServices>
@@ -404,6 +405,8 @@ void MainWindow::buildMenus() {
                            "Chaque modification s'annule avec Ctrl+Z."));
     }));
     m_modelOnly << ic("eclater-piece", add(tools, QStringLiteral("É&clater la pièce en corps séparés"), {}, [this] { explodePart(); }));
+    m_modelOnly << ic("f-conge", add(tools, QStringLiteral("Congé sur arêtes…"), {}, [this] { edgeFeatureDialog(currentPart(), false); }));
+    m_modelOnly << ic("f-chanfrein", add(tools, QStringLiteral("Chanfrein sur arêtes…"), {}, [this] { edgeFeatureDialog(currentPart(), true); }));
     m_modelOnly << ic("deplacer", add(tools, QStringLiteral("&Déplacer une pièce à la souris"), QKeySequence(Qt::Key_M), [this] {
         startDragMove(currentPart());
     }));
@@ -1008,6 +1011,12 @@ void MainWindow::showViewportMenu(const QPoint& globalPos) {
                 }
             } catch (const Standard_Failure&) {}
         }
+        if (!face.IsNull() && !geom::isMeshFace(face)) {
+            menu.addAction(ribbonIcon(QStringLiteral("f-conge")), QStringLiteral("Congé (arêtes de cette face pré-choisies)…"), this,
+                           [this, part, face] { edgeFeatureDialog(part, false, &face); });
+            menu.addAction(ribbonIcon(QStringLiteral("f-chanfrein")), QStringLiteral("Chanfrein (arêtes de cette face pré-choisies)…"), this,
+                           [this, part, face] { edgeFeatureDialog(part, true, &face); });
+        }
         menu.addAction(QStringLiteral("Couleur…"), this, [this, part] { colorDialog(part); });
         menu.addAction(ribbonIcon(QStringLiteral("deplacer")), QStringLiteral("Déplacer à la souris (flèches, accroches)"), this,
                        [this, part] { startDragMove(part); });
@@ -1045,6 +1054,8 @@ QString MainWindow::nextFeatureName(int part, geom::FeatureKind kind, geom::Feat
     case geom::FeatureKind::Extrude: base = op == geom::FeatureOp::Cut ? QStringLiteral("Enlèvement") : QStringLiteral("Extrusion"); break;
     case geom::FeatureKind::Revolve: base = op == geom::FeatureOp::Cut ? QStringLiteral("Enlèvement tourné") : QStringLiteral("Révolution"); break;
     case geom::FeatureKind::Move: base = QStringLiteral("Déplacement"); break;
+    case geom::FeatureKind::Fillet: base = QStringLiteral("Congé"); break;
+    case geom::FeatureKind::Chamfer: base = QStringLiteral("Chanfrein"); break;
     default: base = QStringLiteral("Fonction"); break;
     }
     int n = 1;
@@ -1179,6 +1190,18 @@ void MainWindow::editFeature(int part, int feature) {
         QList<double> v;
         if (!askValues(title, {"Déplacement X", "Déplacement Y", "Déplacement Z"}, {f.mx, f.my, f.mz}, v, true)) return;
         f.mx = v[0]; f.my = v[1]; f.mz = v[2];
+        break;
+    }
+    case geom::FeatureKind::Fillet: {
+        QList<double> v;
+        if (!askValues(title, {"Rayon du congé"}, {f.radius}, v)) return;
+        f.radius = v[0];
+        break;
+    }
+    case geom::FeatureKind::Chamfer: {
+        QList<double> v;
+        if (!askValues(title, {"Distance du chanfrein"}, {f.distance}, v)) return;
+        f.distance = v[0];
         break;
     }
     }
@@ -1428,6 +1451,86 @@ void MainWindow::startDragMove(int part) {
                                        "aux faces et aux axes des autres pièces ; Maj = libre. Clic sur une autre pièce pour la déplacer ; "
                                        "Échap ou clic droit pour terminer.")
                             .arg(QString::fromStdString(m_doc.part(part).name));
+    statusBar()->showMessage(msg);
+    log(msg);
+}
+
+// ---------- Congés et chanfreins sur arêtes ----------
+
+void MainWindow::edgeFeatureDialog(int part, bool chamfer, const TopoDS_Face* initialFace) {
+    const QString what = chamfer ? QStringLiteral("Chanfrein") : QStringLiteral("Congé");
+    if (part < 0 || part >= m_doc.count()) {
+        QMessageBox::information(this, what, QStringLiteral("Sélectionnez d'abord la pièce dans l'arbre (ou clic droit sur une de ses faces > %1).")
+                                                 .arg(what.toLower()));
+        return;
+    }
+    if (m_sketching) return;
+    if (m_edgeDlg) m_edgeDlg->close();
+    if (m_explodeAction && m_explodeAction->isChecked()) setExploded(false, false);
+    const QString partName = QString::fromStdString(m_doc.part(part).name);
+
+    auto* dlg = new QDialog(this, Qt::Tool);
+    dlg->setAttribute(Qt::WA_DeleteOnClose);
+    dlg->setWindowTitle(QStringLiteral("%1 — « %2 »").arg(what, partName));
+    auto* form = new QFormLayout(dlg);
+    auto* help = new QLabel(QStringLiteral("Dans la vue : clic sur une arête pour l'ajouter ou la retirer, clic sur une face pour\n"
+                                           "toutes ses arêtes. Échap ou Annuler pour abandonner."), dlg);
+    form->addRow(help);
+    auto* value = mmSpin(dlg, chamfer ? 1.0 : 2.0, 0.001, 1e5);
+    form->addRow(chamfer ? QStringLiteral("Distance") : QStringLiteral("Rayon"), value);
+    auto* count = new QLabel(dlg);
+    form->addRow(QStringLiteral("Arêtes choisies"), count);
+    auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, dlg);
+    form->addRow(box);
+    auto setCount = [count, box](int n) {
+        count->setText(n == 0 ? QStringLiteral("aucune — cliquez des arêtes dans la vue") : QString::number(n));
+        box->button(QDialogButtonBox::Ok)->setEnabled(n > 0);
+    };
+    std::vector<TopoDS_Edge> initial;
+    if (initialFace && !initialFace->IsNull()) initial = geom::faceEdges(*initialFace);
+    setCount(int(initial.size()));
+
+    connect(m_viewport, &OcctViewport::edgePickChanged, dlg, setCount);
+    connect(m_viewport, &OcctViewport::edgePickCancelled, dlg, &QDialog::close);
+    connect(box, &QDialogButtonBox::rejected, dlg, &QDialog::close);
+    connect(dlg, &QDialog::finished, this, [this] { m_viewport->endEdgePick(); });
+    connect(dlg, &QObject::destroyed, this, [this] { m_viewport->endEdgePick(); });
+    connect(box, &QDialogButtonBox::accepted, dlg, [this, dlg, part, chamfer, value, what, partName] {
+        if (part >= m_doc.count()) { dlg->close(); return; }
+        const std::vector<TopoDS_Edge> edges = m_viewport->pickedEdges();
+        const double v = value->value();
+        const TopoDS_Shape shape = m_doc.part(part).shape;
+        TopoDS_Shape result;
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        const geom::IoResult r = chamfer ? geom::chamferEdges(shape, edges, v, result) : geom::filletEdges(shape, edges, v, result);
+        QApplication::restoreOverrideCursor();
+        if (!r.ok) { showError(what, QString::fromStdString(r.message)); return; }   // le dialogue reste ouvert : corriger
+        const QString msg = QStringLiteral("« %1 » : %2 %3 %4 mm sur %5 arête(s).")
+                                .arg(partName, what.toLower(), chamfer ? QString() : QStringLiteral("R"), num(v)).arg(edges.size());
+        std::vector<geom::Feature> h = m_doc.part(part).history;
+        m_viewport->endEdgePick();
+        if (h.empty()) {
+            // Pièce importée sans historique : la forme est modifiée directement (Ctrl+Z pour annuler).
+            applyPartEdit(part, result, msg, what);
+        } else {
+            geom::Feature f;
+            f.kind = chamfer ? geom::FeatureKind::Chamfer : geom::FeatureKind::Fillet;
+            f.op = geom::FeatureOp::Add;
+            if (chamfer) f.distance = v;
+            else f.radius = v;
+            for (const TopoDS_Edge& e : edges) f.edges.push_back(geom::edgeRef(e, shape));
+            f.name = nextFeatureName(part, f.kind, f.op).toStdString();
+            h.push_back(f);
+            applyHistory(part, std::move(h), msg);
+        }
+        dlg->close();
+    });
+    m_edgeDlg = dlg;
+    m_viewport->beginEdgePick(part, initial);
+    dlg->show();
+    // À côté de la vue, sans la cacher.
+    dlg->move(mapToGlobal(QPoint(width() - dlg->sizeHint().width() - 260, 170)));
+    const QString msg = QStringLiteral("%1 sur « %2 » : cliquez les arêtes (ou une face) dans la vue, puis OK.").arg(what, partName);
     statusBar()->showMessage(msg);
     log(msg);
 }
@@ -1917,6 +2020,8 @@ void MainWindow::rebuildTree(int current) {
             case geom::FeatureKind::Cylinder: icon = "cylindre"; break;
             case geom::FeatureKind::Frozen: icon = "longueur"; break;
             case geom::FeatureKind::Move: icon = "deplacer"; break;
+            case geom::FeatureKind::Fillet: icon = "f-conge"; break;
+            case geom::FeatureKind::Chamfer: icon = "f-chanfrein"; break;
             }
             fi->setIcon(0, ribbonIcon(QLatin1String(icon)));
             fi->setToolTip(0, geom::isParametric(f.kind) || f.kind == geom::FeatureKind::Move
@@ -2185,7 +2290,7 @@ void MainWindow::buildRibbon() {
         {"aide", "Comment faire ?"}, {"sel-pieces", "Pièces"}, {"sel-faces", "Faces"}, {"mesurer", "Mesure"},
         {"cote-garder", "Conserver la cote"}, {"cotes-effacer", "Effacer les cotes"}, {"plan-2d", "Plan 2D (DXF)"},
         {"contour-face-dxf", "Contour de face (DXF)"}, {"devis", "Nouveau devis"}, {"tarifs", "Tarifs"},
-        {"dossier", "Devis enregistrés"}, {"deplacer", "Déplacer"}};
+        {"dossier", "Devis enregistrés"}, {"deplacer", "Déplacer"}, {"f-conge", "Congé"}, {"f-chanfrein", "Chanfrein"}};
     for (const auto& [icon, label] : shortLabels) {
         QAction* a = A(icon);
         QString full = a->text();
@@ -2258,6 +2363,9 @@ void MainWindow::buildRibbon() {
     g = m_ribbon->addGroup(feat, QStringLiteral("Primitives"));
     g->addLarge(A("boite"));
     g->addLarge(A("cylindre"));
+    g = m_ribbon->addGroup(feat, QStringLiteral("Arêtes"));
+    g->addLarge(A("f-conge"));
+    g->addLarge(A("f-chanfrein"));
     g = m_ribbon->addGroup(feat, QStringLiteral("Pièce"));
     g->addLarge(A("deplacer"));
     g->addLarge(A("eclater-piece"));

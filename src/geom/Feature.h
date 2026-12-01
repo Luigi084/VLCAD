@@ -3,6 +3,7 @@
 #include <vector>
 #include <TopoDS_Shape.hxx>
 #include "Entity2D.h"
+#include "EdgeFeatures.h"
 #include "IoResult.h"
 
 namespace cao::geom {
@@ -20,7 +21,9 @@ enum class FeatureKind {
     Box,        // boîte sx x sy x sz à l'origine
     Cylinder,   // cylindre rayon r, hauteur h, axe Z à l'origine
     Frozen,     // modification directe (longueur, trou, rayon…) : résultat figé dans shape
-    Move        // déplacement de toute la pièce : mx, my, mz (mm)
+    Move,       // déplacement de toute la pièce : mx, my, mz (mm)
+    Fillet,     // congé de rayon « radius » sur les arêtes « edges »
+    Chamfer     // chanfrein de distance « distance » sur les arêtes « edges »
 };
 
 enum class FeatureOp {
@@ -49,6 +52,8 @@ struct Feature {
     double radius = 15, height = 40;
     // Déplacement
     double mx = 0, my = 0, mz = 0;
+    // Congé / chanfrein : arêtes désignées par milieu + longueur (retrouvées après recalcul)
+    std::vector<EdgeRef> edges;
     // Base / Frozen
     TopoDS_Shape shape;
 };

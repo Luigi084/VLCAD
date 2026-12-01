@@ -171,7 +171,22 @@ void TestProject::historyIsRestored() {
     mv.kind = geom::FeatureKind::Move;
     mv.name = "Déplacement 1";
     mv.mx = 0; mv.my = -12.5; mv.mz = 3;
-    box.history = {bf, mv};
+    geom::Feature ch;   // chanfrein 0,25 sur l'arête Z (x = 0, y = 0) de la boîte
+    ch.kind = geom::FeatureKind::Chamfer;
+    ch.op = geom::FeatureOp::Add;
+    ch.name = "Chanfrein 1";
+    ch.distance = 0.25;
+    geom::EdgeRef er;
+    er.mid = gp_Pnt(0, 0, 1.75);
+    er.length = 3.5;
+    er.type = 1;
+    er.dir = gp::DZ();
+    er.planarFaces = 2;
+    er.n1 = gp_Dir(-1, 0, 0);
+    er.n2 = gp_Dir(0, -1, 0);
+    er.hasSignature = true;
+    ch.edges = {er};
+    box.history = {bf, ch, mv};
     QVERIFY(geom::rebuildPart(box.history, box.shape).ok);
     geom::Part plain;   // sans historique
     plain.name = "STEP brut";
@@ -197,16 +212,26 @@ void TestProject::historyIsRestored() {
     QVERIFY(geom::rebuildPart(std::vector<geom::Feature>(h.begin(), h.begin() + 2), again).ok);
     const double pi = 3.14159265358979323846;
     QVERIFY(std::abs(geom::computeProps(again).volume - (40 * 30 * 20 - pi * 25 * 8)) < 1e-6);
-    QCOMPARE(out.parts[1].history.size(), size_t(2));
+    QCOMPARE(out.parts[1].history.size(), size_t(3));
     QCOMPARE(out.parts[1].history[0].sz, 3.5);
-    QCOMPARE(out.parts[1].history[1].kind, geom::FeatureKind::Move);
-    QCOMPARE(out.parts[1].history[1].my, -12.5);
-    QCOMPARE(out.parts[1].history[1].mz, 3.0);
+    QCOMPARE(out.parts[1].history[1].kind, geom::FeatureKind::Chamfer);
+    QCOMPARE(out.parts[1].history[1].distance, 0.25);
+    QCOMPARE(out.parts[1].history[1].edges.size(), size_t(1));
+    QCOMPARE(out.parts[1].history[1].edges[0].length, 3.5);
+    QCOMPARE(out.parts[1].history[1].edges[0].mid.Z(), 1.75);
+    QVERIFY(out.parts[1].history[1].edges[0].hasSignature);
+    QCOMPARE(out.parts[1].history[1].edges[0].type, 1);
+    QCOMPARE(out.parts[1].history[1].edges[0].planarFaces, 2);
+    QVERIFY(out.parts[1].history[1].edges[0].n2.IsEqual(gp_Dir(0, -1, 0), 1e-12));
+    QCOMPARE(out.parts[1].history[2].kind, geom::FeatureKind::Move);
+    QCOMPARE(out.parts[1].history[2].my, -12.5);
+    QCOMPARE(out.parts[1].history[2].mz, 3.0);
     {
         TopoDS_Shape moved;
         QVERIFY(geom::rebuildPart(out.parts[1].history, moved).ok);
         const geom::ShapeProps mp = geom::computeProps(moved);
         QVERIFY(std::abs(mp.ymin - (-12.5)) < 1e-9 && std::abs(mp.zmin - 3.0) < 1e-9);
+        QVERIFY(std::abs(mp.volume - (1.5 * 2.5 * 3.5 - 0.5 * 0.25 * 0.25 * 3.5)) < 1e-9);   // chanfrein rejoué
     }
     QVERIFY(out.parts[2].history.empty());
     // Fonction d'un type inconnu : historique de la pièce ignoré, forme conservée, le reste lu.

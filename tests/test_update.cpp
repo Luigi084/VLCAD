@@ -5,7 +5,7 @@
 using namespace cao::core;
 
 namespace {
-const char* kSample = "{\n  \"tag_name\": \"v0.0.14\", \"name\": \"VLCAD alpha 0.14\", \"draft\": false, \"prerelease\": false,\n  \"html_url\": \"https://github.com/Luigi084/VLCAD/releases/tag/v0.0.14\",\n  \"body\": \"### Mises à jour automatiques\\n- vérification au démarrage\",\n  \"assets\": [\n    {\"name\": \"VLCAD-alpha-0.14-portable.zip\", \"size\": 10, \"browser_download_url\": \"https://x/zip\"},\n    {\"name\": \"VLCAD-alpha-0.14-x86_64.AppImage\", \"size\": 47185920, \"browser_download_url\": \"https://x/appimage\"},\n    {\"name\": \"VLCAD-Setup-alpha-0.14.exe\", \"size\": 41943040, \"browser_download_url\": \"https://x/setup\"}\n  ]\n}";
+const char* kSample = "{\n  \"tag_name\": \"v0.0.14\", \"name\": \"VLCAD alpha 0.14\", \"draft\": false, \"prerelease\": false,\n  \"html_url\": \"https://github.com/Luigi084/VLCAD/releases/tag/v0.0.14\",\n  \"body\": \"### Mises à jour automatiques\\n- vérification au démarrage\",\n  \"assets\": [\n    {\"name\": \"VLCAD-alpha-0.14-portable.zip\", \"size\": 10, \"browser_download_url\": \"https://x/zip\"},\n    {\"name\": \"VLCAD-alpha-0.14-x86_64.AppImage\", \"size\": 47185920, \"browser_download_url\": \"https://x/appimage\"},\n    {\"name\": \"VLCAD-Setup-alpha-0.14.exe\", \"size\": 41943040, \"browser_download_url\": \"https://x/setup\"},\n    {\"name\": \"VLCAD-0.0.14-macos-universal.dmg\", \"size\": 99614720, \"browser_download_url\": \"https://x/dmg\"}\n  ]\n}";
 }
 
 class TestUpdate : public QObject {
@@ -44,6 +44,16 @@ void TestUpdate::releaseForEachPlatform() {
     QVERIFY(parseRelease(kSample, Platform::Linux, l));
     QCOMPARE(l.assetName, QStringLiteral("VLCAD-alpha-0.14-x86_64.AppImage"));
     QCOMPARE(l.assetSize, qint64(47185920));
+    ReleaseInfo m;
+    QVERIFY(parseRelease(kSample, Platform::MacOS, m));
+    QCOMPARE(m.assetName, QStringLiteral("VLCAD-0.0.14-macos-universal.dmg"));
+    QCOMPARE(m.assetUrl, QStringLiteral("https://x/dmg"));
+    QCOMPARE(m.assetSize, qint64(99614720));
+    // Version publiée sans .dmg (compilation macOS en échec) : pas de fichier, la page de la version sera ouverte.
+    ReleaseInfo none;
+    QVERIFY(parseRelease(R"({"tag_name":"v0.0.20","assets":[{"name":"VLCAD-Setup-alpha-0.20.exe","size":1,"browser_download_url":"https://x/s"}]})",
+                         Platform::MacOS, none));
+    QVERIFY(none.assetUrl.isEmpty());
 }
 
 void TestUpdate::invalidReplies() {

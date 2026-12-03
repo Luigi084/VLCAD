@@ -142,10 +142,80 @@ jobs:
             dist/*-portable.zip
           if-no-files-found: error
 
+  # macOS : compilé séparément sur Mac Apple Silicon (arm64) et sur Mac Intel (x86_64), chaque version testée
+  # sur sa propre machine, puis les deux sont fusionnées en une application universelle (macos-universal).
+  macos:
+    name: macOS ${{ matrix.arch }}
+    needs: version
+    if: ${{ needs.version.outputs.package == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+            triplet: arm64-osx-vlcad
+          - arch: x86_64
+            runner: macos-15-intel
+            triplet: x64-osx-vlcad
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 300
+    env:
+      VCPKG_ROOT: ${{ github.workspace }}/vcpkg
+      VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/vcpkg-cache
+    steps:
+      - uses: actions/checkout@v4
+      - name: Outils
+        run: brew install ninja pkg-config autoconf autoconf-archive automake libtool nasm || true
+      - name: vcpkg
+        run: |
+          git clone https://github.com/microsoft/vcpkg.git "$VCPKG_ROOT"
+          git -C "$VCPKG_ROOT" checkout "$VCPKG_COMMIT"
+          "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
+          mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
+      # Qt et OpenCASCADE compilés une fois par architecture (une à deux heures), puis réutilisés depuis ce cache.
+      - name: Cache des bibliothèques compilées par vcpkg
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/vcpkg-cache
+          key: vcpkg-${{ matrix.triplet }}-${{ env.VCPKG_COMMIT }}-${{ hashFiles('vcpkg.json', 'triplets/*.cmake') }}
+          restore-keys: vcpkg-${{ matrix.triplet }}-${{ env.VCPKG_COMMIT }}-
+      - name: Compilation, tests, application autonome (auto-test inclus)
+        run: ./package_macos.sh ${{ matrix.arch }}
+      - name: Journaux vcpkg (en cas d'échec)
+        if: failure()
+        run: find "$VCPKG_ROOT/buildtrees" -name '*-err.log' -size +0 -exec sh -c 'echo "=== $1"; tail -n 60 "$1"' _ {} \; || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vlcad-macos-${{ matrix.arch }}
+          path: dist/VLCAD-${{ matrix.arch }}.app.tar.gz
+          if-no-files-found: error
+
+  macos-universal:
+    name: macOS universel (dmg)
+    needs: [version, macos]
+    if: ${{ needs.version.outputs.package == 'true' }}
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: vlcad-macos-*
+          path: dist
+          merge-multiple: true
+      - name: Application universelle et image disque (auto-tests arm64 et x86_64)
+        run: ./package_macos_universal.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vlcad-macos
+          path: dist/VLCAD-*-macos-universal.dmg
+          if-no-files-found: error
+
   release:
     name: Publication
-    needs: [version, linux, windows]
-    if: ${{ needs.version.outputs.publish == 'true' }}
+    needs: [version, linux, windows, macos-universal]
+    # Linux et Windows obligatoires ; si macOS échoue, la version sort quand même (sans .dmg, avec un avertissement).
+    if: ${{ always() && needs.version.outputs.publish == 'true' && needs.linux.result == 'success' && needs.windows.result == 'success' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -154,6 +224,13 @@ jobs:
           path: artefacts
           merge-multiple: true
       - name: Fichiers publiés
+        # Les deux applications macOS mono-architecture servent seulement à fabriquer l'universelle.
+        run: |
+          rm -f artefacts/VLCAD-arm64.app.tar.gz artefacts/VLCAD-x86_64.app.tar.gz
+          if ! ls artefacts/*-macos-universal.dmg >/dev/null 2>&1; then
+            echo "::warning title=Pas de version macOS::La compilation macOS a échoué : cette version est publiée sans .dmg (voir les jobs macOS)."
+          fi
+      - name: Liste
         run: ls -l artefacts
       - name: Publier la version
         env:

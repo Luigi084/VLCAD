@@ -1,4 +1,5 @@
 #include "MeshIO.h"
+#include "NumParse.h"
 
 #include <algorithm>
 #include <cctype>
@@ -50,8 +51,8 @@ bool isSpace(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n' ||
 // Nombre décimal indépendant de la langue du système (pas de virgule décimale).
 bool parseDouble(std::string_view s, double& v) {
     if (!s.empty() && s.front() == '+') s.remove_prefix(1);
-    const auto r = std::from_chars(s.data(), s.data() + s.size(), v);
-    return r.ec == std::errc() && r.ptr == s.data() + s.size();
+    if (s.empty() || isSpace(s.front())) return false;
+    return parseDecimal(s.data(), s.data() + s.size(), v) == s.data() + s.size();
 }
 
 bool parseLong(std::string_view s, long& v) {

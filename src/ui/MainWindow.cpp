@@ -139,8 +139,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     statusBar()->addPermanentWidget(m_busy);
     statusBar()->addPermanentWidget(m_info);
     log(QStringLiteral("VLCAD %1 — tapez « aide » pour la liste des commandes.").arg(QStringLiteral(VLCAD_VERSION_LABEL)));
-    log(QStringLiteral("Souris (3D) : molette = zoom ; molette enfoncée = rotation ; clic droit glissé, ou Ctrl / Maj + molette "
-                       "enfoncée = translation ; clic droit = menu."));
+    log(QStringLiteral("Souris (3D) : molette = zoom ; molette enfoncée, ou Alt (Option sur Mac) + clic gauche glissé = rotation ; "
+                       "clic droit glissé, ou Ctrl / Maj + molette enfoncée = translation ; clic droit = menu."));
 
     // Projet : compteur de modifications de l'esquisse, titre « nom.vlcad* » tenu à jour.
     connect(m_canvas, &SketchCanvas::changed, this, [this] { ++m_sketchRev; });

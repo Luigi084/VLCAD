@@ -1,5 +1,27 @@
 # Historique des versions de VLCAD
 
+## alpha 0.20 — 3 décembre 2026
+
+### Version macOS
+- **VLCAD pour Mac**, en **application universelle** : une seule `VLCAD.app` pour les Mac **Intel** et
+  **Apple Silicon** (M1 à M4), livrée en image disque `VLCAD-0.0.20-macos-universal.dmg`. macOS 14.4 (Sonoma)
+  minimum, limite fixée par Qt 6.12.
+- Fabrication : Qt et OpenCASCADE compilés par vcpkg pour chaque architecture (Mac Apple Silicon et Mac Intel
+  de GitHub), tests et auto-test de l'application sur chacun, puis fusion des deux en binaires universels
+  (`lipo`), contrôle que chaque fichier contient les deux architectures, signature ad hoc et auto-test depuis
+  l'image disque.
+- Vue 3D sur Mac : fenêtre Cocoa native d'OpenCASCADE ; affichage Retina demandé.
+- **Rotation de la vue par Alt (Option sur Mac) + clic gauche glissé**, sur tous les systèmes : indispensable sur
+  trackpad et Magic Mouse, qui n'ont pas de bouton du milieu. Le zoom se fait au défilement à deux doigts.
+- Mises à jour automatiques sur Mac : la nouvelle image disque est téléchargée dans Téléchargements et ouverte ;
+  glisser VLCAD dans Applications (Remplacer).
+- Application non signée par un compte développeur Apple : à la première ouverture, Réglages Système >
+  Confidentialité et sécurité > « Ouvrir quand même » (voir le README).
+- Lecture des nombres décimaux (STL, OBJ, DXF, SVG) rendue portable : la bibliothèque C++ d'Apple ne fournit pas
+  `std::from_chars` pour les nombres à virgule.
+- Si la compilation macOS échoue, la version sort quand même pour Windows et Linux (avertissement « Pas de
+  version macOS » dans GitHub Actions).
+
 ## alpha 0.19 — 1er décembre 2026
 
 ### Congés et chanfreins sur arêtes (fonctions 3D)

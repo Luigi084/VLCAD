@@ -184,6 +184,7 @@ private:
     std::vector<Handle(PrsDim_Dimension)> m_dims;
 
     // Déplacement à la souris
+    bool m_altRotate = false;      // rotation par Alt (Option) + clic gauche glissé
     int m_edgePickPart = -1;
     std::vector<TopoDS_Edge> m_pickedEdges;
     Handle(AIS_Shape) m_edgeOverlay;

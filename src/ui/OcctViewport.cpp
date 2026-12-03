@@ -54,8 +54,10 @@
 #include <TopoDS.hxx>
 #include <gp_Circ.hxx>
 #include <gp_Pln.hxx>
-#ifdef _WIN32
+#if defined(_WIN32)
 #include <WNT_Window.hxx>
+#elif defined(__APPLE__)
+#include <Cocoa_Window.hxx>
 #else
 #include <Xw_Window.hxx>
 #endif
@@ -86,8 +88,11 @@ bool OcctViewport::initViewer() {
         m_ctx->SetPixelTolerance(4);   // arêtes et sommets plus faciles à attraper
 
         m_view = m_viewer->CreateView();
-#ifdef _WIN32
+#if defined(_WIN32)
         Handle(WNT_Window) window = new WNT_Window(reinterpret_cast<Aspect_Handle>(winId()));
+#elif defined(__APPLE__)
+        // macOS : winId() est la NSView native du widget ; OpenCASCADE y attache son contexte OpenGL.
+        Handle(Cocoa_Window) window = new Cocoa_Window(reinterpret_cast<NSView*>(winId()));
 #else
         // Linux : fenêtre X11 (sous Wayland, VLCAD force la plateforme Qt "xcb", voir main.cpp).
         Handle(Xw_Window) window = new Xw_Window(display, static_cast<Aspect_Drawable>(winId()));
@@ -539,6 +544,12 @@ void OcctViewport::mousePressEvent(QMouseEvent* e) {
             return;
         }
     }
+    // Alt (Option sur Mac) + clic gauche glissé : rotation, pour les souris et trackpads sans bouton du milieu.
+    if (e->button() == Qt::LeftButton && (e->modifiers() & Qt::AltModifier)) {
+        m_altRotate = true;
+        m_view->StartRotation(m_last.x(), m_last.y());
+        return;
+    }
     // Molette enfoncée : rotation ; avec Maj ou Ctrl (comme SolidWorks) : translation.
     if (e->button() == Qt::MiddleButton && !(e->modifiers() & (Qt::ShiftModifier | Qt::ControlModifier)))
         m_view->StartRotation(m_last.x(), m_last.y());
@@ -563,6 +574,13 @@ void OcctViewport::mouseMoveEvent(QMouseEvent* e) {
             m_view->Redraw();
         }
         m_dragged = true;
+        m_last = p;
+        return;
+    }
+    if (m_altRotate && (e->buttons() & Qt::LeftButton)) {
+        m_view->Rotation(p.x(), p.y());
+        m_dragged = true;
+        m_view->Redraw();
         m_last = p;
         return;
     }
@@ -621,6 +639,10 @@ void OcctViewport::handleMeasureClick() {
 
 void OcctViewport::mouseReleaseEvent(QMouseEvent* e) {
     if (!m_ready) return;
+    if (m_altRotate && e->button() == Qt::LeftButton) {   // fin de la rotation Alt + clic gauche (pas un clic)
+        m_altRotate = false;
+        return;
+    }
     if (m_moveActive && e->button() == Qt::LeftButton) {
         const double t = m_moveT;
         const gp_Dir d = m_moveDir;

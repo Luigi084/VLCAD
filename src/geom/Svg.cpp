@@ -1,4 +1,5 @@
 #include "Svg.h"
+#include "NumParse.h"
 
 #include <algorithm>
 #include <cctype>
@@ -216,11 +217,10 @@ struct Scanner {
                 j = k;
             }
         }
-        // from_chars n'accepte pas le '+' initial
+        // le '+' initial est ignoré ; le nombre doit occuper tout [b, j)
         size_t b = i;
         if (s[b] == '+') ++b;
-        const auto r = std::from_chars(s.data() + b, s.data() + j, v);
-        if (r.ec != std::errc()) return false;
+        if (b >= j || parseDecimal(s.data() + b, s.data() + j, v) != s.data() + j) return false;
         i = j;
         return true;
     }

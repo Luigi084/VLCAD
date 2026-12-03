@@ -10,7 +10,7 @@ namespace cao::core {
 inline const char* kRepository = "Luigi084/VLCAD";
 inline const char* kWebsite = "https://vlcad.crea-dictive.fr";
 
-enum class Platform { Windows, Linux };
+enum class Platform { Windows, Linux, MacOS };
 
 struct Version {
     int major = -1, minor = 0, patch = 0;

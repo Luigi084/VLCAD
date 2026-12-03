@@ -30,12 +30,20 @@ Les versions sont disponibles sur **[vlcad.crea-dictive.fr](https://vlcad.crea-d
   c'est tout. Pour mettre à jour, il suffit de lancer le nouvel installateur : réglages, tarifs et devis sont conservés.
 - **Linux (64 bits)** : `VLCAD-…-x86_64.AppImage`. Rendez le fichier exécutable (clic droit > Propriétés >
   « Exécutable », ou `chmod +x`), puis double-clic. Rien à installer.
+- **macOS 14.4 (Sonoma) ou plus récent, Mac Intel et Apple Silicon** : `VLCAD-…-macos-universal.dmg`
+  (application universelle, une seule pour tous les Mac). Ouvrez l'image disque et glissez VLCAD sur le
+  dossier Applications.
 - **Mises à jour automatiques** : à chaque lancement, si une nouvelle version est publiée, une fenêtre présente
   ses nouveautés et propose de l'installer en un clic, ou de sauter cette version (menu Aide pour vérifier à la main
   ou désactiver).
 
 L'installateur n'est pas signé : Windows peut afficher « Windows a protégé votre ordinateur » ; cliquez sur
 « Informations complémentaires » puis « Exécuter quand même ».
+
+Sur Mac, l'application n'est pas encore signée par un compte développeur Apple : à la première ouverture, macOS
+refuse de la lancer. Ouvrez **Réglages Système > Confidentialité et sécurité**, descendez jusqu'au message
+concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, dans le Terminal :
+`xattr -dr com.apple.quarantine /Applications/VLCAD.app`
 
 ## Aperçu
 
@@ -90,7 +98,8 @@ L'installateur n'est pas signé : Windows peut afficher « Windows a protégé v
 
 **3D**
 - Affichage rapide et multithread, vue éclatée animée, sélection de pièces ou de faces, plans XY / XZ / YZ et origine.
-- Souris : molette = zoom, molette enfoncée = rotation, clic droit glissé (ou Ctrl / Maj + molette) = translation.
+- Souris : molette = zoom, molette enfoncée (ou Alt / Option + clic gauche glissé, pratique sur trackpad) = rotation,
+  clic droit glissé (ou Ctrl / Maj + molette) = translation.
 - Mesures : distances, diamètres, rayons, angles, entraxes, courbures ; cotes conservées à l'écran.
 - Primitives (boîte, cylindre), éclatement d'une pièce en solides séparés.
 
@@ -135,6 +144,9 @@ Feuille de route vers un modeleur paramétrique complet (ordre prévu) :
 - **Linux** : `./build_linux.sh` (indique les paquets à installer), puis `./package_linux.sh` pour l'AppImage.
 - **Windows** : Visual Studio 2022, CMake et vcpkg (`VCPKG_ROOT`), puis `build_windows.bat` et
   `package_windows.bat` (Inno Setup 6.3+ pour l'installateur).
+- **macOS** : Xcode, CMake, Ninja et vcpkg (`VCPKG_ROOT`), puis `./build_macos.sh` ; `./package_macos.sh` pour
+  une application autonome (une architecture). L'application universelle est assemblée par la publication
+  automatique (compilations Intel et Apple Silicon fusionnées, `package_macos_universal.sh`).
 - Détails : [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md), [docs/INSTALLATEUR.md](docs/INSTALLATEUR.md),
   [docs/APPIMAGE.md](docs/APPIMAGE.md). Publication d'une version : [docs/PUBLIER.md](docs/PUBLIER.md).
 

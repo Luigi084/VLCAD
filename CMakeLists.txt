@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
-project(VLCAD VERSION 0.0.19 LANGUAGES CXX)
+project(VLCAD VERSION 0.0.20 LANGUAGES CXX)
 # Libellé affiché à l'utilisateur (titre, À propos, installateur).
-set(VLCAD_VERSION_LABEL "alpha 0.19")
+set(VLCAD_VERSION_LABEL "alpha 0.20")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -90,7 +90,7 @@ target_include_directories(cao_project PUBLIC src)
 target_link_libraries(cao_project PUBLIC cao_geom Qt6::Core)
 
 # --- Application ---
-add_executable(vlcad WIN32
+add_executable(vlcad WIN32 MACOSX_BUNDLE
     src/main.cpp
     src/ui/MainWindow.cpp src/ui/MainWindow.h
     src/ui/OcctViewport.cpp src/ui/OcctViewport.h
@@ -103,6 +103,22 @@ add_executable(vlcad WIN32
     src/resources/icons.qrc)
 if(WIN32)
     target_sources(vlcad PRIVATE src/resources/vlcad.rc)
+endif()
+if(APPLE)
+    # macOS : application « VLCAD.app » (icône, version, identifiant, affichage Retina).
+    set(VLCAD_ICNS ${CMAKE_SOURCE_DIR}/src/resources/icons/vlcad.icns)
+    target_sources(vlcad PRIVATE ${VLCAD_ICNS})
+    set_source_files_properties(${VLCAD_ICNS} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+    set_target_properties(vlcad PROPERTIES
+        OUTPUT_NAME VLCAD
+        MACOSX_BUNDLE_INFO_PLIST ${CMAKE_SOURCE_DIR}/cmake/MacOSXBundleInfo.plist.in
+        MACOSX_BUNDLE_BUNDLE_NAME VLCAD
+        MACOSX_BUNDLE_GUI_IDENTIFIER fr.crea-dictive.vlcad
+        MACOSX_BUNDLE_ICON_FILE vlcad.icns
+        MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}
+        MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
+        MACOSX_BUNDLE_INFO_STRING "VLCAD ${VLCAD_VERSION_LABEL}"
+        MACOSX_BUNDLE_COPYRIGHT "Luigi Laplace et Vincent Belloy")
 endif()
 target_compile_definitions(vlcad PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_link_libraries(vlcad PRIVATE cao_core cao_geom cao_quote cao_project Qt6::Widgets Qt6::Network)

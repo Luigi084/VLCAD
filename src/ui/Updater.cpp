@@ -32,8 +32,10 @@ namespace {
 QSettings settings() { return QSettings(QStringLiteral("VLCAD"), QStringLiteral("VLCAD")); }
 
 core::Platform currentPlatform() {
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN)
     return core::Platform::Windows;
+#elif defined(Q_OS_MACOS)
+    return core::Platform::MacOS;
 #else
     return core::Platform::Linux;
 #endif
@@ -181,6 +183,11 @@ void Updater::install(const core::ReleaseInfo& r) {
             QDesktopServices::openUrl(QUrl(r.pageUrl));
             return;
         }
+    } else if (currentPlatform() == core::Platform::MacOS) {
+        // macOS : l'image disque va dans Téléchargements (l'utilisateur la retrouve et peut la supprimer ensuite).
+        QString dir = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
+        if (dir.isEmpty() || !QFileInfo(dir).isWritable()) dir = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
+        target = QDir(dir).filePath(r.assetName);
     } else {
         target = QDir(QStandardPaths::writableLocation(QStandardPaths::TempLocation)).filePath(r.assetName);
     }
@@ -245,6 +252,20 @@ void Updater::finishDownload(const core::ReleaseInfo& r, const QString& file) {
     if (m_beforeQuit && !m_beforeQuit()) {
         QMessageBox::information(m_window, QStringLiteral("Mise à jour"),
             QStringLiteral("Installation reportée. Le fichier est prêt : %1").arg(QDir::toNativeSeparators(file)));
+        return;
+    }
+    if (currentPlatform() == core::Platform::MacOS) {
+        // Le Finder monte l'image disque et l'affiche ; l'utilisateur glisse VLCAD dans Applications (remplacer).
+        if (!QDesktopServices::openUrl(QUrl::fromLocalFile(file))) {
+            QMessageBox::warning(m_window, QStringLiteral("Mise à jour"),
+                QStringLiteral("Nouvelle version téléchargée : %1\nOuvrez-la depuis le Finder.").arg(file));
+            return;
+        }
+        QMessageBox::information(m_window, QStringLiteral("Mise à jour"),
+            QStringLiteral("L'image disque de VLCAD %1 est ouverte dans le Finder.\n\n"
+                           "VLCAD va se fermer : glissez la nouvelle application VLCAD sur le dossier Applications "
+                           "(choisissez « Remplacer »), puis relancez-la.").arg(label(r.version)));
+        QApplication::quit();
         return;
     }
     if (currentPlatform() == core::Platform::Windows) {

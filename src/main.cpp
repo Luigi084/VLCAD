@@ -126,9 +126,9 @@ int selfTest(int argc, char* argv[]) {
 int main(int argc, char* argv[]) {
     if (hasArg(argc, argv, "--selftest")) return selfTest(argc, argv);
 
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__APPLE__)
     // La vue 3D OpenCASCADE utilise une fenetre X11 : sous Wayland (Fedora KDE),
-    // on passe par XWayland, sauf si l'utilisateur a impose une plateforme.
+    // on passe par XWayland, sauf si l'utilisateur a impose une plateforme. (macOS : Cocoa natif.)
     if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM")) qputenv("QT_QPA_PLATFORM", "xcb");
 #endif
     QApplication app(argc, argv);

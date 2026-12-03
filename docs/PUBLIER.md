@@ -18,9 +18,11 @@ proposée à tous ceux qui ont VLCAD installé. Aucune étiquette à créer à l
    git pull <paquet>.bundle main     (ou git add -A puis git commit -m "alpha 0.15")
    git push
    ```
-4. GitHub Actions voit que la version `v0.0.15` n'existe pas encore : il compile Windows et Linux, lance tous
-   les tests et l'auto-test des paquets, puis crée l'étiquette `v0.0.15` sur ce commit et publie la version avec
-   `VLCAD-Setup-alpha-0.15.exe`, `VLCAD-alpha-0.15-x86_64.AppImage` et le zip portable.
+4. GitHub Actions voit que la version `v0.0.15` n'existe pas encore : il compile Windows, Linux et macOS, lance
+   tous les tests et l'auto-test des paquets, puis crée l'étiquette `v0.0.15` sur ce commit et publie la version
+   avec `VLCAD-Setup-alpha-0.15.exe`, le zip portable, `VLCAD-alpha-0.15-x86_64.AppImage` et
+   `VLCAD-0.0.15-macos-universal.dmg`. Si seul macOS échoue, la version est publiée sans .dmg (avertissement
+   « Pas de version macOS » dans le résumé de l'exécution).
    Suivi : onglet **Actions** du dépôt. Si un test échoue, rien n'est publié (corriger puis pousser à nouveau,
    même numéro : la version n'existant toujours pas, elle sera publiée au push suivant).
 5. Facultatif : déposer les mêmes fichiers sur https://vlcad.crea-dictive.fr.
@@ -35,6 +37,8 @@ L'ancienne méthode reste acceptée : pousser une étiquette `vX.Y.Z` égale au 
 - Première compilation Windows : plus d'une heure (vcpkg compile Qt et OpenCASCADE), mise en cache ensuite
   (environ 15 à 25 min). Le cache est refait si `vcpkg.json` ou le commit vcpkg (`VCPKG_COMMIT`) changent.
 - Linux (AppImage, compilée sur Ubuntu 24.04 : fonctionne sur les distributions de 2024 et plus récentes) : ~10 min.
+- macOS : deux compilations en parallèle (Mac Apple Silicon `macos-15`, Mac Intel `macos-15-intel`), chacune avec
+  son propre cache vcpkg (première fois : une à deux heures), puis l'assemblage universel (~5 min).
 
 ## Essayer sans publier
 
@@ -51,3 +55,10 @@ téléchargeables, sans créer de version (les utilisateurs ne voient rien).
 - Mise à jour sous Windows : VLCAD télécharge l'installateur dans le dossier temporaire et le lance
   (demande d'autorisation Windows). Sous Linux : la nouvelle AppImage remplace l'ancienne dans le même dossier.
 - Image Windows de GitHub figée sur `windows-2022` (Visual Studio 2022, attendu par `CMakePresets.json`).
+- macOS : application universelle = binaires arm64 et x86_64 fusionnés (`tools/macos/make_universal.py`) ; la
+  fusion refuse tout binaire présent pour une seule architecture. macOS 14.4 minimum (Qt 6.12, triplets
+  `triplets/*-osx-vlcad.cmake`). Signature ad hoc seulement (pas de compte développeur Apple) : première ouverture
+  par Réglages Système > Confidentialité et sécurité > « Ouvrir quand même ». Mise à jour sur Mac : l'image disque
+  est téléchargée dans Téléchargements et ouverte, l'utilisateur remplace l'application dans Applications.
+- Les Mac Intel de GitHub (`macos-15-intel`) restent disponibles jusqu'au retrait de l'image macOS 15 (automne 2027) ;
+  ensuite il faudra une autre machine Intel (ou abandonner Intel, comme Apple).

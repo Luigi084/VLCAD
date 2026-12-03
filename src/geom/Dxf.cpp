@@ -1,4 +1,5 @@
 #include "Dxf.h"
+#include "NumParse.h"
 
 #include <algorithm>
 #include <cctype>
@@ -75,8 +76,7 @@ bool parseDouble(const std::string& s, double& v) {
     while (j > i && std::isspace(static_cast<unsigned char>(s[j - 1]))) --j;
     if (i < j && s[i] == '+') ++i;
     if (i >= j) return false;
-    const auto r = std::from_chars(s.data() + i, s.data() + j, v);
-    return r.ec == std::errc();
+    return parseDecimal(s.data() + i, s.data() + j, v) != s.data() + i;
 }
 
 bool parseInt(const std::string& s, int& v) {

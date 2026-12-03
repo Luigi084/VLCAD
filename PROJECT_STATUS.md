@@ -1,6 +1,6 @@
 # PROJECT_STATUS — VLCAD
 
-Version actuelle : **alpha 0.19** (CMake : 0.0.19). Historique détaillé : `CHANGELOG.md`.
+Version actuelle : **alpha 0.20** (CMake : 0.0.20). Historique détaillé : `CHANGELOG.md`.
 
 ## Architecture
 - `cao_core` : tâches en arrière-plan (`TaskScheduler`), registre des commandes texte, version générée (`core/Version.h`). Sans GUI, sans OpenCASCADE.
@@ -50,10 +50,22 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Longueur d'un axe depuis sa face cylindrique (côté clic ou opposé) | **alpha 0.18** | 1 test + 4 axes M200 + essai GUI |
 | Couleurs par objet (identiques = même couleur), clic droit > Couleur… avec objets identiques, couleur enregistrée | **alpha 0.19** | 2 + 1 tests + M200 + cube_gears.3mf + OBJ + essai GUI |
 | Congés et chanfreins sur arêtes (fonctions de l'arbre, arêtes retrouvées après recalcul) ; pièces STEP en direct | **alpha 0.19** | 4 + 1 tests + essai GUI (boîte, M200) |
+| Version macOS universelle (Intel + Apple Silicon, .dmg, macOS 14.4+), mises à jour sur Mac | **alpha 0.20** | CI (non exécutée avant publication) + contrôles locaux, voir ci-dessous |
 | Contraintes d'esquisse (11 relations) et cotes pilotantes, solveur, degrés de liberté, refus des conflits | **alpha 0.16** | 11 tests + essai GUI Linux (rectangle, tangente, cotes, extrusion) |
 | Import OBJ et 3MF (objets, composants, fichiers séparés, unités) | **alpha 0.16** | 10 tests + 80 fichiers 3MF du consortium + 24 OBJ + essai GUI |
 | Clic droit sur face / pièce (mesures, vue normale, esquisse, édition directe, masquer / isoler) | **alpha 0.16** | essai GUI Linux (M200 et 3MF) |
 | Import SVG dans l'esquisse (logos), courbes en segments + arcs | **alpha 0.11** | 12 tests + 1 500 SVG réels + essai GUI Linux (import puis extrusion) |
+
+## Vérifié pour l'alpha 0.20
+- Mises à jour : `test_update` : fichier `…-macos-universal.dmg` choisi pour macOS, version sans .dmg -> page de la version.
+- Lecture des nombres (Strtod d'OpenCASCADE, toujours en point décimal) : les 17 suites passent en locale C et fr_FR.
+- Fusion universelle (`tools/macos/make_universal.py`) essayée sous Linux avec de faux binaires Mach-O : frameworks et
+  liens symboliques recréés, droits d'exécution conservés, refus (code 1) si un binaire n'existe que pour une architecture.
+- Branche Cocoa de la vue 3D : compilée avec les en-têtes OpenCASCADE (`Cocoa_Window(NSView*)`, `__APPLE__`).
+- Tout le code compilé avec clang + libc++ 18 (proches d'Xcode), sans erreur.
+- **Non vérifié** : aucune compilation sur un vrai Mac avant la publication (elle se fait dans GitHub Actions :
+  Qt et OpenCASCADE à compiler par vcpkg une à deux heures par architecture la première fois) ; affichage Retina,
+  souris et raccourcis (Cmd au lieu de Ctrl) sur Mac ; Hackintosh.
 
 ## Vérifié pour l'alpha 0.19
 - `geom/EdgeFeatures` : suite `test_edgefeatures` (4 cas) : congé R 2 sur une arête de boîte (volume − (4 − π)·30, exact à 1e-3), chanfrein 2 (− 60 exact), arête donnée deux fois, rayon trop grand refusé ; contour d'une face (4 arêtes), cylindre (couture exclue), erreurs (aucune arête, rayon nul, arête d'une autre pièce) ; fonction de l'arbre : largeur modifiée en amont puis rayon 2 -> 3 (volumes exacts), ancienne référence sans signature refusée proprement, chanfrein paramétrique ; signature : boîte 50 x 30 x 20 -> 80 x 45 x 35 avec congé sur 5 arêtes (les 5 retrouvées, arêtes déplacées suivies), trou Ø 6 -> Ø 8 (cercle du dessus retrouvé, pas celui du dessous), deux trous à égale distance -> ambiguïté refusée, trou décalé de 4 mm -> retrouvé.
@@ -208,7 +220,7 @@ Feuille de route validée par l'utilisateur le 23/11/2026 (« allons-y ») :
 - Plus tard : import .blend (reporté par l'utilisateur).
 
 ## Dernière compilation réussie
-- Linux : alpha 0.19 (Claude), 17 suites, tests 100 % en langue C et fr_FR. Fedora 44 (utilisateur) : compilation OK en 0.08, 2 suites en échec (virgule décimale) corrigées en 0.09.
+- Linux : alpha 0.20 (Claude), 17 suites, tests 100 % en langue C et fr_FR. Fedora 44 (utilisateur) : compilation OK en 0.08, 2 suites en échec (virgule décimale) corrigées en 0.09.
 - Windows : alpha 0.06 — `ctest` 6/6 vert chez l'utilisateur (OCCT 8.0.1, Qt 6.11.3).
 
 ## Dépôt et publication

@@ -22,6 +22,9 @@
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <Prs3d_DatumParts.hxx>
+#include <Graphic3d_HorizontalTextAlignment.hxx>
+#include <Graphic3d_VerticalTextAlignment.hxx>
+#include <Font_FontAspect.hxx>
 #include <QWheelEvent>
 
 #include <Aspect_DisplayConnection.hxx>
@@ -388,15 +391,15 @@ void OcctViewport::fitAll() {
     if (!m_ready) return;
     // Cadrage sur les pièces seulement : les plans de référence sont retirés le temps du calcul.
     std::vector<Handle(AIS_InteractiveObject)> refs;
-    for (int k = 0; k < 3; ++k) {
+    for (int k = 0; k < 3; ++k)
         if (!m_planes[k].IsNull()) refs.push_back(m_planes[k]);
-        if (!m_planeLabels[k].IsNull()) refs.push_back(m_planeLabels[k]);
-    }
     if (!m_origin.IsNull()) refs.push_back(m_origin);
     bool anyPart = false;
     for (size_t i = 0; i < m_shapes.size(); ++i) anyPart = anyPart || m_visible[i];
-    // Le repère d'angle (taille en pixels) ne compte jamais dans le cadrage.
+    // Le repère d'angle et les noms des plans (taille en pixels) ne comptent jamais dans le cadrage.
     if (!m_cornerAxes.IsNull()) m_ctx->Erase(m_cornerAxes, false);
+    for (int k = 0; k < 6; ++k)
+        if (!m_planeLabels[k].IsNull()) m_ctx->Erase(m_planeLabels[k], false);
     if (anyPart)
         for (const auto& r : refs) m_ctx->Erase(r, false);
     // Perspective : le cadrage d'OpenCASCADE se fait sur la sphère englobante, les coins proches de l'œil
@@ -407,12 +410,11 @@ void OcctViewport::fitAll() {
             m_ctx->Display(r, false);
             if (!m_supportPick || r == m_origin) m_ctx->Deactivate(r);
         }
-    for (int k = 0; k < 3; ++k)
-        if (!m_planeLabels[k].IsNull()) m_ctx->Deactivate(m_planeLabels[k]);
     if (!m_cornerAxes.IsNull()) {
         m_ctx->Display(m_cornerAxes, false);
         m_ctx->Deactivate(m_cornerAxes);
     }
+    updatePlaneLabelSides();
     m_view->ZFitAll();
     m_view->Redraw();
 }
@@ -646,6 +648,7 @@ void OcctViewport::mouseMoveEvent(QMouseEvent* e) {
     }
     if (m_altRotate && (e->buttons() & Qt::LeftButton)) {
         m_view->Rotation(p.x(), p.y());
+        updatePlaneLabelSides();
         m_dragged = true;
         m_view->Redraw();
         m_last = p;
@@ -654,8 +657,10 @@ void OcctViewport::mouseMoveEvent(QMouseEvent* e) {
     if (e->buttons() & Qt::MiddleButton) {
         if (e->modifiers() & (Qt::ShiftModifier | Qt::ControlModifier))
             m_view->Pan(p.x() - m_last.x(), m_last.y() - p.y());
-        else
+        else {
             m_view->Rotation(p.x(), p.y());
+            updatePlaneLabelSides();
+        }
         m_dragged = true;
         m_view->Redraw();
     } else if ((e->buttons() & Qt::RightButton) && (m_dragged || (p - m_press).manhattanLength() > 4)) {
@@ -1050,8 +1055,10 @@ void OcctViewport::updatePlanes() {
     const bool show = m_showPlanes || m_supportPick;
     for (int k = 0; k < 3; ++k) {
         if (!m_planes[k].IsNull()) m_ctx->Remove(m_planes[k], false);
-        if (!m_planeLabels[k].IsNull()) m_ctx->Remove(m_planeLabels[k], false);
         m_planes[k].Nullify();
+    }
+    for (int k = 0; k < 6; ++k) {
+        if (!m_planeLabels[k].IsNull()) m_ctx->Remove(m_planeLabels[k], false);
         m_planeLabels[k].Nullify();
     }
     if (!m_origin.IsNull()) m_ctx->Remove(m_origin, false);
@@ -1071,12 +1078,11 @@ void OcctViewport::updatePlanes() {
         // Demi-côté : dépasse les pièces (les plans restent cliquables autour d'un modèle centré sur l'origine).
         half = std::max({half, std::abs(x0), std::abs(x1), std::abs(y0), std::abs(y1), std::abs(z0), std::abs(z1)}) * 1.15;
     }
-    struct Def { gp_Dir n, x; Quantity_Color c; const char* name; };
+    struct Def { gp_Dir n, x; Quantity_Color c; };
     const Def defs[3] = {
-        // Noms des vues (comme SolidWorks, demande de Vincent) : chaque plan se regarde de ses deux côtés.
-        {gp::DZ(), gp::DX(), Quantity_Color(0.25, 0.55, 0.95, Quantity_TOC_RGB), "Dessus / Dessous"},
-        {gp::DY().Reversed(), gp::DX(), Quantity_Color(0.30, 0.75, 0.40, Quantity_TOC_RGB), "Face / Arrière"},
-        {gp::DX(), gp::DY(), Quantity_Color(0.90, 0.40, 0.35, Quantity_TOC_RGB), "Gauche / Droite"},
+        {gp::DZ(), gp::DX(), Quantity_Color(0.25, 0.55, 0.95, Quantity_TOC_RGB)},           // Dessus / Dessous
+        {gp::DY().Reversed(), gp::DX(), Quantity_Color(0.30, 0.75, 0.40, Quantity_TOC_RGB)}, // Face / Arrière
+        {gp::DX(), gp::DY(), Quantity_Color(0.90, 0.40, 0.35, Quantity_TOC_RGB)},           // Gauche / Droite
     };
     for (int k = 0; k < 3; ++k) {
         const gp_Ax3 ax(gp::Origin(), defs[k].n, defs[k].x);
@@ -1092,17 +1098,35 @@ void OcctViewport::updatePlanes() {
         m_ctx->Display(pl, AIS_Shaded, 0, false);
         if (!m_supportPick) m_ctx->Deactivate(pl);
         m_planes[k] = pl;
-        // Nom du plan dans un coin.
-        const gp_Vec xv(defs[k].x), yv(gp_Vec(defs[k].n) ^ gp_Vec(defs[k].x));
-        Handle(AIS_TextLabel) label = new AIS_TextLabel();
-        label->SetText(TCollection_ExtendedString(defs[k].name, Standard_True));
-        label->SetPosition(gp::Origin().Translated(xv * (half * 0.92) + yv * (half * 0.92)));
-        label->SetColor(defs[k].c);
-        label->SetHeight(13);
-        m_ctx->Display(label, false);
-        m_ctx->Deactivate(label);
-        m_planeLabels[k] = label;
     }
+    // Noms des vues écrits DANS chaque plan, de chaque côté (comme SolidWorks, demande de Vincent) : « Face » se lit
+    // depuis l'avant, « Arrière » depuis l'arrière… Chaque nom n'est affiché que depuis son côté (sinon il paraîtrait
+    // à l'envers à travers le plan transparent). Texte blanc de taille fixe à l'écran, dans le coin haut gauche vu de ce côté.
+    struct Side { const char* name; gp_Dir eye, right; };
+    const Side sides[6] = {
+        {"Dessus", gp::DZ(), gp::DX()},              {"Dessous", gp_Dir(0, 0, -1), gp::DX()},
+        {"Face", gp_Dir(0, -1, 0), gp::DX()},        {"Arrière", gp::DY(), gp_Dir(-1, 0, 0)},
+        {"Gauche", gp_Dir(-1, 0, 0), gp_Dir(0, -1, 0)}, {"Droite", gp::DX(), gp::DY()},
+    };
+    m_planeHalf = half;
+    for (int k = 0; k < 6; ++k) {
+        const gp_Vec right(sides[k].right), up = gp_Vec(sides[k].eye) ^ gp_Vec(sides[k].right);
+        Handle(AIS_TextLabel) label = new AIS_TextLabel();
+        label->SetText(TCollection_ExtendedString(sides[k].name, Standard_True));
+        const gp_Pnt at = gp::Origin().Translated(right * (-half * 0.94) + up * (half * 0.94));
+        label->SetPosition(at);
+        label->SetOrientation3D(gp_Ax2(at, sides[k].eye, sides[k].right));
+        m_planeLabelRight[k] = sides[k].right;   // réorienté selon la caméra par updatePlaneLabelSides()
+        label->SetZoomable(Standard_False);      // taille fixe à l'écran : lisible à tous les zooms
+        label->SetHeight(18);
+        label->SetHJustification(Graphic3d_HTA_LEFT);
+        label->SetVJustification(Graphic3d_VTA_TOP);
+        label->SetFontAspect(Font_FA_Bold);
+        label->SetColor(Quantity_Color(1.0, 1.0, 1.0, Quantity_TOC_sRGB));
+        m_planeLabels[k] = label;
+        m_planeLabelSide[k] = sides[k].eye;
+    }
+    updatePlaneLabelSides();
     // Origine : les trois axes (intersections des plans) en pointillés, comme SolidWorks.
     {
         BRep_Builder bb;
@@ -1119,6 +1143,51 @@ void OcctViewport::updatePlanes() {
         m_origin = ax;
     }
     m_ctx->UpdateCurrentViewer();
+}
+
+void OcctViewport::updatePlaneLabelSides() {
+    if (!m_ready) return;
+    const gp_Vec eye(eyeDirection());
+    Standard_Real ux, uy, uz;
+    m_view->Up(ux, uy, uz);
+    gp_Vec screenRight = gp_Vec(ux, uy, uz) ^ eye;   // droite de l'écran (œil vers −eye, haut = up)
+    if (screenRight.SquareMagnitude() < 1e-12) screenRight = gp_Vec(1, 0, 0);
+    for (int k = 0; k < 6; ++k) {
+        const Handle(AIS_InteractiveObject)& l = m_planeLabels[k];
+        if (l.IsNull()) continue;
+        // Visible depuis son côté seulement ; vu presque par la tranche (< 3°), aucun des deux noms.
+        const bool show = eye.Dot(gp_Vec(m_planeLabelSide[k])) > 0.05;
+        if (show) {
+            // Sens de lecture : l'axe du plan (±) le plus proche de la droite de l'écran, pour que le nom reste à
+            // l'endroit quelle que soit la rotation, aligné sur les bords du plan, dans le coin haut gauche.
+            const gp_Dir n = m_planeLabelSide[k];
+            const gp_Dir a = std::abs(n.X()) > 0.5 ? gp::DY() : gp::DX();
+            const gp_Dir b = gp_Dir(gp_Vec(n) ^ gp_Vec(a));
+            gp_Dir best = a;
+            double bestDot = -2;
+            for (const gp_Dir& c : {a, a.Reversed(), b, b.Reversed()}) {
+                const double d = gp_Vec(c).Dot(screenRight);
+                if (d > bestDot) { bestDot = d; best = c; }
+            }
+            if (!best.IsEqual(m_planeLabelRight[k], 1e-6)) {
+                m_planeLabelRight[k] = best;
+                const gp_Vec up = gp_Vec(n) ^ gp_Vec(best);
+                const gp_Pnt at = gp::Origin().Translated(gp_Vec(best) * (-m_planeHalf * 0.94) + up * (m_planeHalf * 0.94));
+                Handle(AIS_TextLabel) tl = Handle(AIS_TextLabel)::DownCast(l);
+                tl->SetPosition(at);
+                tl->SetOrientation3D(gp_Ax2(at, n, best));
+                // Masqué, le nom garde son ancien tracé : il doit être recalculé à son prochain affichage.
+                if (m_ctx->IsDisplayed(l)) m_ctx->Redisplay(l, Standard_False);
+                else l->SetToUpdate();
+            }
+        }
+        if (show && !m_ctx->IsDisplayed(l)) {
+            m_ctx->Display(l, false);
+            m_ctx->Deactivate(l);
+        } else if (!show && m_ctx->IsDisplayed(l)) {
+            m_ctx->Erase(l, false);
+        }
+    }
 }
 
 void OcctViewport::setShowPlanes(bool on) {

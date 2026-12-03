@@ -1,6 +1,6 @@
 # PROJECT_STATUS — VLCAD
 
-Version actuelle : **alpha 0.22** (CMake : 0.0.22). Historique détaillé : `CHANGELOG.md`.
+Version actuelle : **alpha 0.23** (CMake : 0.0.23). Historique détaillé : `CHANGELOG.md`.
 
 ## Architecture
 - `cao_core` : tâches en arrière-plan (`TaskScheduler`), registre des commandes texte, version générée (`core/Version.h`). Sans GUI, sans OpenCASCADE.
@@ -57,6 +57,14 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Import OBJ et 3MF (objets, composants, fichiers séparés, unités) | **alpha 0.16** | 10 tests + 80 fichiers 3MF du consortium + 24 OBJ + essai GUI |
 | Clic droit sur face / pièce (mesures, vue normale, esquisse, édition directe, masquer / isoler) | **alpha 0.16** | essai GUI Linux (M200 et 3MF) |
 | Import SVG dans l'esquisse (logos), courbes en segments + arcs | **alpha 0.11** | 12 tests + 1 500 SVG réels + essai GUI Linux (import puis extrusion) |
+
+## Vérifié pour l'alpha 0.23
+- Noms des plans écrits dans les plans, un par côté : essai GUI (Xvfb) en isométrique (Face, Dessus, Droite), vues
+  Arrière, Dessous, Gauche puis rotations à la souris : le nom du côté vu s'affiche, l'autre non, texte à l'endroit.
+  Défauts trouvés et corrigés pendant l'essai : texte trop petit en hauteur « mm » (passé en pixels), noms et repère
+  d'angle exclus du cadrage (sinon la vue se cadrait mal), tracé périmé d'un nom réaffiché (recalcul forcé).
+  API AIS_TextLabel / SetToUpdate vérifiées dans OCCT 8.0.1. Remarque : une version « 0.22.5 » ne serait pas vue par
+  la mise à jour automatique (versions à 3 nombres), d'où la 0.23.
 
 ## Vérifié pour l'alpha 0.22
 - Plans nommés par les vues (Face / Arrière, Dessus / Dessous, Gauche / Droite), origine en pointillés, repère d'angle :

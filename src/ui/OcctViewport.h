@@ -191,7 +191,13 @@ private:
     bool m_supportPick = false;
     PickMode m_modeBeforePick = PickMode::Part;
     Handle(AIS_InteractiveObject) m_planes[3];
-    Handle(AIS_InteractiveObject) m_planeLabels[3];
+    // Nom de chaque côté des plans (Dessus, Dessous, Face, Arrière, Gauche, Droite), écrit dans le plan et affiché
+    // seulement depuis son côté ; m_planeLabelSide : direction vers laquelle le nom est lisible.
+    Handle(AIS_InteractiveObject) m_planeLabels[6];
+    gp_Dir m_planeLabelSide[6];
+    gp_Dir m_planeLabelRight[6];       // sens de lecture actuel (axe du plan le plus proche de la droite de l'écran)
+    double m_planeHalf = 50;           // demi-côté des plans affichés (mm)
+    void updatePlaneLabelSides();      // affiche le nom du côté vu par l'observateur
     Handle(AIS_InteractiveObject) m_origin;        // axes de l'origine en pointillés (comme SolidWorks)
     Handle(AIS_InteractiveObject) m_cornerAxes;    // repère X / Y / Z en bas à gauche de la vue
     std::vector<Picked> m_measureSel;

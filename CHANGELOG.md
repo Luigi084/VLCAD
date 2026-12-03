@@ -1,5 +1,15 @@
 # Historique des versions de VLCAD
 
+## alpha 0.23 — 3 décembre 2026
+
+### Noms des plans écrits dans les plans, de chaque côté (demande de Vincent)
+- Chaque plan porte ses **deux noms, chacun sur son côté**, écrits **dans le plan** comme dans SolidWorks :
+  « Face » se lit depuis l'avant et « Arrière » depuis l'arrière, de même « Dessus » / « Dessous » et
+  « Gauche » / « Droite ». Seul le côté vu par l'observateur est affiché (pas de texte à l'envers à travers le plan).
+- Texte **blanc**, gras, de taille fixe à l'écran (lisible à tous les zooms), dans le coin haut gauche du plan vu de
+  ce côté ; il reste **à l'endroit** quand on tourne la vue (sens de lecture recalculé selon la caméra, toujours
+  aligné sur les bords du plan).
+
 ## alpha 0.22 — 3 décembre 2026
 
 ### Plans nommés comme dans SolidWorks (demande de Vincent)

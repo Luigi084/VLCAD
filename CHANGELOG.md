@@ -1,16 +1,29 @@
 # Historique des versions de VLCAD
 
+## alpha 0.22 — 3 décembre 2026
+
+### Plans nommés comme dans SolidWorks (demande de Vincent)
+- Plans de référence nommés par les vues : **« Face / Arrière », « Dessus / Dessous », « Gauche / Droite »** au lieu
+  de XZ, XY, YZ (vue 3D, menu Esquisse, arbre).
+- **Origine en pointillés** : les trois axes, intersections des plans, tracés en tirets (comme SolidWorks).
+- Petit **repère X / Y / Z en bas à gauche** de la vue : il suit la rotation, pas le zoom.
+- Document vide : la vue se cadre sur les plans (100 mm) au lieu de les laisser minuscules au centre.
+
+### Vue en coupe
+- Plan de coupe désigné par la vue : **Face, Arrière, Dessus, Dessous, Gauche, Droite** ; le côté de l'observateur
+  de cette vue est retiré (Face : l'avant est enlevé ; Arrière : l'arrière). Coupe selon une face plane : inchangée
+  (côté tourné vers l'observateur retiré).
+
 ## alpha 0.21 — 3 décembre 2026
 
 Première version publiée **avec l'image disque Mac** (`VLCAD-0.0.21-macos-universal.dmg`) : le paquet construit par
 la compilation automatique a été lancé avec succès sur un Mac Intel sous macOS 15 (Hackintosh de Luigi).
 
 ### Vue en coupe (réunion du 3/12 avec Vincent)
-- **Vue en coupe** (Accueil > Vue en coupe, Évaluer > Coupe, menu Vue, clic droit) : plan de coupe désigné par la
-  vue, comme dans SolidWorks — **Face, Arrière, Dessus, Dessous, Gauche, Droite** (le côté de l'observateur de cette
-  vue est retiré) — ou **parallèle à une face plane** (clic droit sur la face > Vue en coupe selon cette face, côté
-  tourné vers l'observateur retiré) ; **déplacé au curseur** ou à la valeur près (« Inverser le côté coupé » pour
-  l'autre côté). La coupe est **remplie en bleu**, comme dans SolidWorks. Affichage
+- **Vue en coupe** (Accueil > Vue en coupe, Évaluer > Coupe, menu Vue, clic droit) : un plan de coupe choisi parmi
+  Face (XZ), Dessus (XY), Droite (YZ) ou **parallèle à une face plane** (clic droit sur la face > Vue en coupe selon
+  cette face), **déplacé au curseur** ou à la valeur près ; le côté masqué est celui tourné vers l'observateur
+  (« Inverser le côté coupé » pour l'autre). La coupe est **remplie en bleu**, comme dans SolidWorks. Affichage
   seulement : le document n'est pas modifié.
 - **Propriétés de la section** : aire (mm²), nombre de zones, centre de gravité et moments quadratiques autour des
   axes du plan passant par le centre de gravité (et polaire), **par pièce et au total des pièces cochées** (théorème de
@@ -18,10 +31,6 @@ la compilation automatique a été lancé avec succès sur un Mac Intel sous mac
   matière définie : ils sont signalés et ignorés.
 
 ### Affichage
-- **Plans nommés comme dans SolidWorks** (demande de Vincent) : « Face / Arrière », « Dessus / Dessous »,
-  « Gauche / Droite » au lieu de XZ, XY, YZ (vue 3D, menus d'esquisse, arbre). **Origine en pointillés** : les
-  trois axes, intersections des plans, en tirets ; petit **repère X / Y / Z en bas à gauche** de la vue (suit la
-  rotation). Document vide : la vue se cadre sur les plans (100 mm).
 - **Styles d'affichage** (Accueil > Style, menu Vue, clic droit dans le vide) : ombré avec arêtes, ombré, **lignes
   cachées supprimées** (faces unies masquantes : juste sur tout l'assemblage, une pièce derrière une autre est bien
   cachée), **lignes cachées apparentes** (en pointillés gris), **filaire** ; style mémorisé.

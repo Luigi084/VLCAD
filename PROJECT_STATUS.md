@@ -1,6 +1,6 @@
 # PROJECT_STATUS — VLCAD
 
-Version actuelle : **alpha 0.21** (CMake : 0.0.21). Historique détaillé : `CHANGELOG.md`.
+Version actuelle : **alpha 0.22** (CMake : 0.0.22). Historique détaillé : `CHANGELOG.md`.
 
 ## Architecture
 - `cao_core` : tâches en arrière-plan (`TaskScheduler`), registre des commandes texte, version générée (`core/Version.h`). Sans GUI, sans OpenCASCADE.
@@ -45,7 +45,7 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Ruban à icônes (7 onglets, 57 icônes sombre / clair), onglet Esquisse automatique | **alpha 0.15** | essai GUI Linux (Xvfb, 1400 px, 2 thèmes) |
 | Arbre de construction : fonctions modifiables (extrusion, enlèvement, révolution, boîte, cylindre, déplacement), esquisse rouverte, recalcul | **alpha 0.17** | 4 + 1 tests + essai GUI (boîte 80 mm, trou Ø 6 -> Ø 12 à travers tout, volumes vérifiés) |
 | Déplacer une pièce (X, Y, Z, normale de face), aller au contact | **alpha 0.17** | 2 tests (boîtes, diagonale, cylindre, sphère, maillage) + essai GUI + M200 |
-| Plans de référence (nommés Face / Arrière, Dessus / Dessous, Gauche / Droite depuis la 0.21) + origine en pointillés, choix du plan d'esquisse au clic, translation souris | **alpha 0.17** | essai GUI |
+| Plans de référence (nommés Face / Arrière, Dessus / Dessous, Gauche / Droite depuis la 0.22) + origine en pointillés, choix du plan d'esquisse au clic, translation souris | **alpha 0.17** | essai GUI |
 | Déplacer à la souris (trièdre de flèches) avec accroches : contact, faces, axes, centres ; pas d'arrondi selon le zoom | **alpha 0.18** | 3 tests + essai GUI (boîtes, M200) |
 | Longueur d'un axe depuis sa face cylindrique (côté clic ou opposé) | **alpha 0.18** | 1 test + 4 axes M200 + essai GUI |
 | Couleurs par objet (identiques = même couleur), clic droit > Couleur… avec objets identiques, couleur enregistrée | **alpha 0.19** | 2 + 1 tests + M200 + cube_gears.3mf + OBJ + essai GUI |
@@ -57,6 +57,12 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Import OBJ et 3MF (objets, composants, fichiers séparés, unités) | **alpha 0.16** | 10 tests + 80 fichiers 3MF du consortium + 24 OBJ + essai GUI |
 | Clic droit sur face / pièce (mesures, vue normale, esquisse, édition directe, masquer / isoler) | **alpha 0.16** | essai GUI Linux (M200 et 3MF) |
 | Import SVG dans l'esquisse (logos), courbes en segments + arcs | **alpha 0.11** | 12 tests + 1 500 SVG réels + essai GUI Linux (import puis extrusion) |
+
+## Vérifié pour l'alpha 0.22
+- Plans nommés par les vues (Face / Arrière, Dessus / Dessous, Gauche / Droite), origine en pointillés, repère d'angle :
+  essai GUI sur document vide (cadrage sur les plans) et sur le M200 ; coupes Face et Arrière : côtés opposés retirés.
+  18 suites sur 18 ; MainWindow et OcctViewport compilés aussi avec clang + libc++ ; API du repère d'angle vérifiées
+  dans OCCT 8.0.1.
 
 ## Vérifié pour l'alpha 0.21
 - **Mac** : exécution manuelle de la compilation (run #17) : les deux Mac (arm64, x86_64) compilent, passent les
@@ -73,8 +79,6 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
   perspective, vue de dessous ; fond « Clair » appliqué en direct et retrouvé au redémarrage ; menu Espace.
 - API OpenCASCADE utilisées vérifiées dans les sources d'OCCT 8.0.1 (Windows et Mac) : plan de coupe et bouchage,
   modèle d'ombrage « Unlit », lignes cachées, caméra, fond.
-- Plans nommés par les vues (Face / Arrière, Dessus / Dessous, Gauche / Droite), origine en pointillés, repère d'angle :
-  essai GUI sur document vide (cadrage sur les plans) et sur le M200 ; coupes Face et Arrière : côtés opposés retirés.
 - Correction : la touche M était en double (Mesure et Déplacer) depuis la 0.18, aucune des deux ne fonctionnait
   (« Ambiguous shortcut overload: M ») ; M = Mesure, G = Déplacer, vérifié.
 

@@ -33,7 +33,7 @@ jobs:
             prefix: "vcpkg-x64-osx-vlcad-"
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       # Même commit vcpkg que la compilation (lu dans build.yml, pour ne pas le recopier ici).
       - name: Commit vcpkg
         id: commit
@@ -44,7 +44,7 @@ jobs:
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - name: Lecture du cache
         id: restore
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: ${{ github.workspace }}${{ matrix.sep }}vcpkg-cache
           # Clé introuvable exprès : seule la recherche par préfixe sert (le cache le plus récent est relu).

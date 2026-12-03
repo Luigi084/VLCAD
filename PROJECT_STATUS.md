@@ -1,6 +1,6 @@
 # PROJECT_STATUS — VLCAD
 
-Version actuelle : **alpha 0.20** (CMake : 0.0.20). Historique détaillé : `CHANGELOG.md`.
+Version actuelle : **alpha 0.21** (CMake : 0.0.21). Historique détaillé : `CHANGELOG.md`.
 
 ## Architecture
 - `cao_core` : tâches en arrière-plan (`TaskScheduler`), registre des commandes texte, version générée (`core/Version.h`). Sans GUI, sans OpenCASCADE.
@@ -50,7 +50,7 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Longueur d'un axe depuis sa face cylindrique (côté clic ou opposé) | **alpha 0.18** | 1 test + 4 axes M200 + essai GUI |
 | Couleurs par objet (identiques = même couleur), clic droit > Couleur… avec objets identiques, couleur enregistrée | **alpha 0.19** | 2 + 1 tests + M200 + cube_gears.3mf + OBJ + essai GUI |
 | Congés et chanfreins sur arêtes (fonctions de l'arbre, arêtes retrouvées après recalcul) ; pièces STEP en direct | **alpha 0.19** | 4 + 1 tests + essai GUI (boîte, M200) |
-| Version macOS universelle (Intel + Apple Silicon, .dmg, macOS 14.4+), mises à jour sur Mac | **alpha 0.20** | CI (non exécutée avant publication) + contrôles locaux, voir ci-dessous |
+| Version macOS universelle (Intel + Apple Silicon, .dmg, macOS 14.4+), mises à jour sur Mac | **alpha 0.20** (.dmg livré à partir de la 0.21) | CI complète (2 Mac, 17 tests, auto-tests) + **utilisateur : .dmg lancé sur Mac Intel, macOS 15** |
 | Vue en coupe (Face / Dessus / Droite / face plane, curseur, coupe remplie), propriétés de section par pièce et au total | **alpha 0.21** | 4 tests (aires, inerties, Huygens, plan incliné, pièces partagées) + essai GUI (boîte, M200) |
 | Styles d'affichage (5), perspective, fond réglable, Espace = orientation | **alpha 0.21** | essai GUI (M200, captures de chaque style) |
 | Contraintes d'esquisse (11 relations) et cotes pilotantes, solveur, degrés de liberté, refus des conflits | **alpha 0.16** | 11 tests + essai GUI Linux (rectangle, tangente, cotes, extrusion) |
@@ -58,7 +58,11 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Clic droit sur face / pièce (mesures, vue normale, esquisse, édition directe, masquer / isoler) | **alpha 0.16** | essai GUI Linux (M200 et 3MF) |
 | Import SVG dans l'esquisse (logos), courbes en segments + arcs | **alpha 0.11** | 12 tests + 1 500 SVG réels + essai GUI Linux (import puis extrusion) |
 
-## Vérifié pour l'alpha 0.21 (en préparation)
+## Vérifié pour l'alpha 0.21
+- **Mac** : exécution manuelle de la compilation (run #17) : les deux Mac (arm64, x86_64) compilent, passent les
+  17 tests et l'auto-test de l'application autonome (fix_bundle.py) ; la fusion universelle, d'abord bloquée par
+  un manque de Mac Apple Silicon chez GitHub, relancée avec succès ; **.dmg ouvert et VLCAD lancé par l'utilisateur
+  sur son Hackintosh (Intel, macOS 15)**. Reste à essayer sur un Mac Apple Silicon réel.
 - `test_section` : boîte 10 × 20 × 30 coupée (aire 200, Iu = 10·20³/12, Iv = 20·10³/12), tube R10 / r6 (aire et
   inerties de la couronne), sphère (disque de rayon 8), plan hors pièce, deux pièces cumulées = section de l'ensemble
   (Huygens), plan incliné à 45° (100 × 20√2), pièce partagée déplacée (géométrie d'origine intacte). 18 suites sur 18

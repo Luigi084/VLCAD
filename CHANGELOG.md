@@ -1,6 +1,9 @@
 # Historique des versions de VLCAD
 
-## alpha 0.21 — en préparation
+## alpha 0.21 — 3 décembre 2026
+
+Première version publiée **avec l'image disque Mac** (`VLCAD-0.0.21-macos-universal.dmg`) : le paquet construit par
+la compilation automatique a été lancé avec succès sur un Mac Intel sous macOS 15 (Hackintosh de Luigi).
 
 ### Vue en coupe (réunion du 3/12 avec Vincent)
 - **Vue en coupe** (Accueil > Vue en coupe, Évaluer > Coupe, menu Vue, clic droit) : un plan de coupe choisi parmi
@@ -41,6 +44,8 @@
   chaque demande comparée à VLCAD, ordre de réalisation des versions 0.21 à 0.27.
 
 ### Publication
+- Actions GitHub passées aux versions Node.js 24 (checkout v5, upload-artifact v6, download-artifact v7, cache v5) :
+  plus d'avertissement « Node.js 20 is deprecated ».
 - Cache macOS enregistré même si la compilation échoue après les bibliothèques (Qt et OpenCASCADE ne sont plus
   recompilés à l'essai suivant) ; nouvel entretien hebdomadaire des caches vcpkg (Windows et les deux Mac), pour
   qu'ils ne soient pas effacés après 7 jours sans publication.

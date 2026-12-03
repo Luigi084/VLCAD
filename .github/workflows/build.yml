@@ -39,7 +39,7 @@ jobs:
       publish: ${{ steps.v.outputs.publish }}
       package: ${{ steps.v.outputs.package }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - id: v
         run: |
           version=$(sed -n 's/^project(VLCAD VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
@@ -78,7 +78,7 @@ jobs:
     needs: version
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Dépendances
         run: |
           sudo apt-get update
@@ -93,7 +93,7 @@ jobs:
       - name: AppImage (compile, teste, assemble, auto-teste)
         if: ${{ needs.version.outputs.package == 'true' }}
         run: ./package_linux.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: ${{ needs.version.outputs.package == 'true' }}
         with:
           name: vlcad-linux
@@ -110,7 +110,7 @@ jobs:
       VCPKG_ROOT: ${{ github.workspace }}\vcpkg
       VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}\vcpkg-cache
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: vcpkg
         shell: pwsh
         run: |
@@ -120,7 +120,7 @@ jobs:
           New-Item -ItemType Directory -Force $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
       # Qt et OpenCASCADE compilés une fois (plus d'une heure), puis réutilisés depuis ce cache.
       - name: Cache des bibliothèques compilées par vcpkg
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ${{ github.workspace }}\vcpkg-cache
           key: vcpkg-${{ env.VCPKG_COMMIT }}-${{ hashFiles('vcpkg.json') }}
@@ -134,7 +134,7 @@ jobs:
       - name: Installateur (auto-test inclus)
         shell: pwsh
         run: .\package_windows.ps1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: vlcad-windows
           path: |
@@ -164,7 +164,7 @@ jobs:
       VCPKG_ROOT: ${{ github.workspace }}/vcpkg
       VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/vcpkg-cache
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Outils
         run: brew install ninja pkg-config autoconf autoconf-archive automake libtool nasm || true
       - name: vcpkg
@@ -178,7 +178,7 @@ jobs:
       # (sinon une erreur de paquet après deux heures de compilation ferait tout recompiler à l'essai suivant).
       - name: Cache vcpkg (restauration)
         id: vcpkg-restore
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: ${{ github.workspace }}/vcpkg-cache
           key: vcpkg-${{ matrix.triplet }}-${{ env.VCPKG_COMMIT }}-${{ hashFiles('triplets/*.cmake') }}-${{ github.run_id }}
@@ -198,7 +198,7 @@ jobs:
           if [ "$after" -gt "${VCPKG_CACHE_BEFORE:-0}" ]; then echo "VCPKG_CACHE_SAVE=true" >> "$GITHUB_ENV"; fi
       - name: Cache vcpkg (envoi)
         if: ${{ always() && env.VCPKG_CACHE_SAVE == 'true' }}
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: ${{ github.workspace }}/vcpkg-cache
           key: vcpkg-${{ matrix.triplet }}-${{ env.VCPKG_COMMIT }}-${{ hashFiles('triplets/*.cmake') }}-${{ github.run_id }}
@@ -207,7 +207,7 @@ jobs:
       - name: Journaux vcpkg (en cas d'échec)
         if: failure()
         run: find "$VCPKG_ROOT/buildtrees" -name '*-err.log' -size +0 -exec sh -c 'echo "=== $1"; tail -n 60 "$1"' _ {} \; || true
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: vlcad-macos-${{ matrix.arch }}
           path: dist/VLCAD-${{ matrix.arch }}.app.tar.gz
@@ -219,15 +219,15 @@ jobs:
     if: ${{ needs.version.outputs.package == 'true' }}
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v7
         with:
           pattern: vlcad-macos-*
           path: dist
           merge-multiple: true
       - name: Application universelle et image disque (auto-tests arm64 et x86_64)
         run: ./package_macos_universal.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: vlcad-macos
           path: dist/VLCAD-*-macos-universal.dmg
@@ -240,8 +240,8 @@ jobs:
     if: ${{ always() && needs.version.outputs.publish == 'true' && needs.linux.result == 'success' && needs.windows.result == 'success' }}
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v7
         with:
           path: artefacts
           merge-multiple: true

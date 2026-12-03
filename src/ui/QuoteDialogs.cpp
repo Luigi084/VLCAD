@@ -1,4 +1,5 @@
 #include "QuoteDialogs.h"
+#include "ui/RecentDirs.h"
 
 #include <algorithm>
 
@@ -178,9 +179,10 @@ TariffsDialog::TariffsDialog(const quote::Tariffs& tariffs, QWidget* parent) : Q
     logoRow->addWidget(m_logo);
     logoRow->addWidget(browse);
     connect(browse, &QPushButton::clicked, this, [this] {
-        const QString p = QFileDialog::getOpenFileName(this, QStringLiteral("Logo du devis"), m_logo->text(),
+        const QString p = QFileDialog::getOpenFileName(this, QStringLiteral("Logo du devis"),
+                                                       m_logo->text().isEmpty() ? lastDir(DirKind::Open) : m_logo->text(),
                                                        QStringLiteral("Images (*.png *.jpg *.jpeg *.bmp)"));
-        if (!p.isEmpty()) m_logo->setText(p);
+        if (!p.isEmpty()) { m_logo->setText(p); rememberDir(DirKind::Open, p); }
     });
     cf->addRow(QStringLiteral("Raison sociale"), m_company);
     cf->addRow(QStringLiteral("Adresse"), m_address);
@@ -574,9 +576,10 @@ void QuoteDialog::exportPdf() {
         QMessageBox::question(this, QStringLiteral("Devis"), QStringLiteral("Aucun client n'est indiqué. Exporter quand même ?")) != QMessageBox::Yes)
         return;
     const QString number = nextNumber();
-    QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Exporter le devis"), number + QStringLiteral(".pdf"),
+    QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Exporter le devis"), inLastDir(DirKind::Save, number + QStringLiteral(".pdf")),
                                                 QStringLiteral("PDF (*.pdf)"));
     if (path.isEmpty()) return;
+    rememberDir(DirKind::Save, path);
     if (!path.endsWith(QStringLiteral(".pdf"), Qt::CaseInsensitive)) path += QStringLiteral(".pdf");
 
     QPdfWriter writer(path);
@@ -628,9 +631,10 @@ void QuoteDialog::saveHistory(const QString& number, const QString& pdfPath) con
 }
 
 void QuoteDialog::exportCsv() {
-    QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Exporter en CSV"), QStringLiteral("devis.csv"),
+    QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Exporter en CSV"), inLastDir(DirKind::Save, QStringLiteral("devis.csv")),
                                                 QStringLiteral("CSV (*.csv)"));
     if (path.isEmpty()) return;
+    rememberDir(DirKind::Save, path);
     if (!path.endsWith(QStringLiteral(".csv"), Qt::CaseInsensitive)) path += QStringLiteral(".csv");
     auto cell = [](QString s) {
         s.replace(QLatin1Char('"'), QStringLiteral("\"\""));

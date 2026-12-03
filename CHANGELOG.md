@@ -1,5 +1,22 @@
 # Historique des versions de VLCAD
 
+## alpha 0.25 — 3 décembre 2026
+
+### Corrections
+- **Vue 3D dessinée dans un petit carré en bas à gauche au lancement** (zone noire autour) tant que la fenêtre
+  n'était pas redimensionnée, sous Windows (signalé sur 2 PC), depuis l'alpha 0.21. Cause : le fond et le style
+  mémorisés étaient appliqués pendant l'écran d'accueil, ce qui créait la vue 3D avant l'affichage de la fenêtre,
+  à une taille provisoire jamais mise à jour. Les réglages sont maintenant appliqués quand la vue est créée, à
+  l'affichage ; en plus, la vue vérifie à chaque dessin que sa taille correspond à celle de la fenêtre. Reproduit
+  puis vérifié corrigé sous Linux avec l'écran d'accueil (document vide et fichier ouvert au lancement).
+- Le **style d'affichage mémorisé** (ombré sans arêtes, filaire…) n'était pas réappliqué au démarrage : corrigé par
+  la même occasion.
+
+### Dossiers mémorisés
+- VLCAD retient le **dernier dossier où l'on a ouvert ou importé** un fichier (ouvrir, import DXF / SVG, profil DXF,
+  logo du devis) et, séparément, le **dernier dossier d'enregistrement ou d'export** (projet, STEP, STL, DXF, plan 2D,
+  image, devis PDF / CSV), d'une session à l'autre. Premier lancement : le dossier Documents.
+
 ## alpha 0.24 — 3 décembre 2026
 
 Deuxième lot de la réunion du 3/12 avec Vincent (voir `docs/REUNION_2026-12-03.md`).

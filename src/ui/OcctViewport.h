@@ -238,6 +238,11 @@ private:
     void cancelMoveDrag();
 
     DisplayStyle m_style = DisplayStyle::ShadedEdges;
+    // Fond demandé avant l'initialisation de la vue (appliqué par initViewer) ; -1 : fond par défaut.
+    int m_bgTop = -1, m_bgBottom = -1;
+    bool m_bgGradient = true;
+    void applyBackground();
+    void syncWindowSize();             // la vue suit la taille réelle de la fenêtre (Windows : taille provisoire au démarrage)
     bool m_perspective = false;
     int shapeDisplayMode() const;              // AIS_Shaded ou AIS_WireFrame selon le style
     Handle(Graphic3d_ClipPlane) m_clip;

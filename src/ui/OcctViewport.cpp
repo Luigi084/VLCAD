@@ -27,6 +27,7 @@
 #include <Graphic3d_VerticalTextAlignment.hxx>
 #include <Font_FontAspect.hxx>
 #include <QWheelEvent>
+#include <QTimer>
 
 #include <Aspect_DisplayConnection.hxx>
 #include <Aspect_GradientFillMethod.hxx>
@@ -142,6 +143,10 @@ bool OcctViewport::initViewer() {
             m_cornerAxes = corner;
         }
         m_ready = true;
+        // Réglages demandés avant l'affichage (fond, style, perspective mémorisés) : appliqués maintenant.
+        applyBackground();
+        if (m_style != DisplayStyle::ShadedEdges) setDisplayStyle(m_style);
+        if (m_perspective) setPerspective(true);
         return true;
     } catch (const Standard_Failure& e) {
         emit errorOccurred(QStringLiteral("Impossible d'initialiser l'affichage 3D : %1")
@@ -622,10 +627,17 @@ void OcctViewport::clearAnnotations() {
 void OcctViewport::showEvent(QShowEvent* e) {
     QWidget::showEvent(e);
     initViewer();
+    if (m_ready) {
+        m_view->MustBeResized();
+        // La fenêtre native peut recevoir sa taille définitive juste après l'affichage : nouvelle vérification.
+        QTimer::singleShot(0, this, [this] { syncWindowSize(); if (m_ready) m_view->Redraw(); });
+    }
 }
 
 void OcctViewport::paintEvent(QPaintEvent*) {
-    if (m_ready) m_view->Redraw();
+    if (!m_ready) return;
+    syncWindowSize();
+    m_view->Redraw();
 }
 
 void OcctViewport::resizeEvent(QResizeEvent*) {
@@ -1301,17 +1313,35 @@ void OcctViewport::setPerspective(bool on) {
 }
 
 void OcctViewport::setBackground(int top, int bottom, bool gradient) {
-    if (!initViewer()) return;
+    m_bgTop = top;
+    m_bgBottom = bottom;
+    m_bgGradient = gradient;
+    // Pas d'initialisation ici : la vue ne doit être créée qu'une fois affichée à sa vraie taille (sinon, sous Windows,
+    // elle restait dessinée en 200 × 200 dans un coin jusqu'au premier redimensionnement de la fenêtre).
+    if (!m_ready) return;
+    applyBackground();
+    m_view->Redraw();
+}
+
+void OcctViewport::applyBackground() {
+    if (!m_ready || m_bgTop < 0) return;
     auto col = [](int rgb) {
         return Quantity_Color(((rgb >> 16) & 0xFF) / 255.0, ((rgb >> 8) & 0xFF) / 255.0, (rgb & 0xFF) / 255.0, Quantity_TOC_sRGB);
     };
-    if (gradient) {
-        m_view->SetBgGradientColors(col(top), col(bottom), Aspect_GFM_VER, Standard_False);
+    if (m_bgGradient) {
+        m_view->SetBgGradientColors(col(m_bgTop), col(m_bgBottom), Aspect_GFM_VER, Standard_False);
     } else {
         m_view->SetBgGradientStyle(Aspect_GFM_NONE, Standard_False);
-        m_view->SetBackgroundColor(col(top));
+        m_view->SetBackgroundColor(col(m_bgTop));
     }
-    m_view->Redraw();
+}
+
+void OcctViewport::syncWindowSize() {
+    if (!m_ready || m_view->Window().IsNull()) return;
+    Standard_Integer w = 0, h = 0;
+    m_view->Window()->Size(w, h);
+    const QSize px = viewPixelSize();
+    if (w != px.width() || h != px.height()) m_view->MustBeResized();
 }
 
 // ---------- Vue en coupe ----------

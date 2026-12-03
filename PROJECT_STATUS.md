@@ -1,6 +1,6 @@
 # PROJECT_STATUS — VLCAD
 
-Version actuelle : **alpha 0.24** (CMake : 0.0.24). Historique détaillé : `CHANGELOG.md`.
+Version actuelle : **alpha 0.25** (CMake : 0.0.25). Historique détaillé : `CHANGELOG.md`.
 
 ## Architecture
 - `cao_core` : tâches en arrière-plan (`TaskScheduler`), registre des commandes texte, version générée (`core/Version.h`). Sans GUI, sans OpenCASCADE.
@@ -60,6 +60,15 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Import OBJ et 3MF (objets, composants, fichiers séparés, unités) | **alpha 0.16** | 10 tests + 80 fichiers 3MF du consortium + 24 OBJ + essai GUI |
 | Clic droit sur face / pièce (mesures, vue normale, esquisse, édition directe, masquer / isoler) | **alpha 0.16** | essai GUI Linux (M200 et 3MF) |
 | Import SVG dans l'esquisse (logos), courbes en segments + arcs | **alpha 0.11** | 12 tests + 1 500 SVG réels + essai GUI Linux (import puis extrusion) |
+
+## Vérifié pour l'alpha 0.25
+- Bug d'affichage au lancement (vue 3D en 200 × 200 dans le coin, signalé sous Windows) **reproduit sous Linux** en
+  lançant avec l'écran d'accueil (les essais précédents utilisaient `--no-splash`), puis vérifié corrigé : document
+  vide, fichier STEP passé au lancement, style « Ombré » mémorisé réappliqué. `Aspect_Window::Size` vérifiée dans
+  OCCT 8.0.1. À confirmer par l'utilisateur sous Windows.
+- Dossiers mémorisés : ouverture du M200 puis nouveau dialogue Ouvrir dans son dossier ; export STEP dans /tmp puis
+  nouveau dialogue d'export dans /tmp (clés `dirs/open`, `dirs/save`). 13 dialogues de fichiers concernés.
+- 20 suites sur 20 ; MainWindow, OcctViewport, QuoteDialogs compilés aussi avec clang + libc++.
 
 ## Vérifié pour l'alpha 0.24
 - `test_materials` : 72 matériaux, noms uniques, masses volumiques dans les plages de chaque famille, familles

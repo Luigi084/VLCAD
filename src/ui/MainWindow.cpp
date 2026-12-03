@@ -23,6 +23,7 @@
 #include "project/Project.h"
 #include "ui/Updater.h"
 #include "ui/Ribbon.h"
+#include "ui/RecentDirs.h"
 #include "geom/SketchSolver.h"
 #include "geom/PartColors.h"
 #include "geom/Contact.h"
@@ -1923,11 +1924,12 @@ bool MainWindow::saveProjectAs() {
     QString start = m_projectPath;
     if (start.isEmpty()) {
         const QString first = m_doc.empty() ? QStringLiteral("projet") : QString::fromStdString(m_doc.part(0).name);
-        start = QDir(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)).filePath(first + QStringLiteral(".vlcad"));
+        start = inLastDir(DirKind::Save, first + QStringLiteral(".vlcad"));
     }
     QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Enregistrer le projet"), start,
                                                 QStringLiteral("Projet VLCAD (*.vlcad)"));
     if (path.isEmpty()) return false;
+    rememberDir(DirKind::Save, path);
     if (!path.endsWith(QStringLiteral(".vlcad"), Qt::CaseInsensitive)) path += QStringLiteral(".vlcad");
     return writeProject(path);
 }
@@ -1967,10 +1969,11 @@ void MainWindow::rebuildRecentMenu() {
 
 void MainWindow::openFiles() {
     const QStringList paths = QFileDialog::getOpenFileNames(
-        this, QStringLiteral("Ouvrir"), QString(),
+        this, QStringLiteral("Ouvrir"), lastDir(DirKind::Open),
         QStringLiteral("Projets et modèles 3D (*.vlcad *.step *.stp *.stl *.obj *.3mf);;Projets VLCAD (*.vlcad);;"
                        "Modèles 3D (*.step *.stp *.stl *.obj *.3mf);;STEP (*.step *.stp);;"
                        "Maillages STL, OBJ, 3MF (*.stl *.obj *.3mf);;Tous les fichiers (*)"));
+    if (!paths.isEmpty()) rememberDir(DirKind::Open, paths.first());
     for (const QString& p : paths) loadFile(p);
 }
 
@@ -2179,9 +2182,10 @@ void MainWindow::exportAs(bool stl) {
     }
     QString path = QFileDialog::getSaveFileName(
         this, stl ? QStringLiteral("Exporter en STL") : QStringLiteral("Exporter en STEP"),
-        QString::fromStdString(m_doc.part(0).name),
+        inLastDir(DirKind::Save, QString::fromStdString(m_doc.part(0).name)),
         stl ? QStringLiteral("STL (*.stl)") : QStringLiteral("STEP (*.step *.stp)"));
     if (path.isEmpty()) return;
+    rememberDir(DirKind::Save, path);
     const QString lower = path.toLower();
     if (stl && !lower.endsWith(".stl")) path += ".stl";
     if (!stl && !lower.endsWith(".step") && !lower.endsWith(".stp")) path += ".step";
@@ -2275,8 +2279,9 @@ void MainWindow::createCylinder() {
 
 void MainWindow::importDxfExtrude() {
     const QString path = QFileDialog::getOpenFileName(
-        this, QStringLiteral("Importer un profil DXF"), QString(), QStringLiteral("DXF (*.dxf)"));
+        this, QStringLiteral("Importer un profil DXF"), lastDir(DirKind::Open), QStringLiteral("DXF (*.dxf)"));
     if (path.isEmpty()) return;
+    rememberDir(DirKind::Open, path);
     QList<double> v;
     if (!askValues(QStringLiteral("Extrusion"), {QStringLiteral("Distance d'extrusion")}, {10}, v)) return;
     const double dist = v[0];
@@ -2330,8 +2335,9 @@ void MainWindow::exportFaceDxf() {
         return;
     }
     QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Exporter le contour en DXF"),
-                                                QStringLiteral("contour"), QStringLiteral("DXF (*.dxf)"));
+                                                inLastDir(DirKind::Save, QStringLiteral("contour")), QStringLiteral("DXF (*.dxf)"));
     if (path.isEmpty()) return;
+    rememberDir(DirKind::Save, path);
     if (!path.toLower().endsWith(QStringLiteral(".dxf"))) path += QStringLiteral(".dxf");
     const geom::IoResult wr = geom::writeDxf(path.toStdString(), drawing);
     if (!wr.ok) {
@@ -3013,8 +3019,9 @@ void MainWindow::setExploded(bool on, bool animate) {
 
 void MainWindow::importDxfIntoSketch() {
     const QString path = QFileDialog::getOpenFileName(
-        this, QStringLiteral("Importer un DXF dans l'esquisse"), QString(), QStringLiteral("DXF (*.dxf)"));
+        this, QStringLiteral("Importer un DXF dans l'esquisse"), lastDir(DirKind::Open), QStringLiteral("DXF (*.dxf)"));
     if (path.isEmpty()) return;
+    rememberDir(DirKind::Open, path);
     geom::Drawing drawing;
     geom::DxfReport report;
     const geom::IoResult r = geom::readDxf(path.toStdString(), drawing, report);
@@ -3035,8 +3042,9 @@ void MainWindow::importDxfIntoSketch() {
 
 void MainWindow::importSvgIntoSketch() {
     const QString path = QFileDialog::getOpenFileName(
-        this, QStringLiteral("Importer un SVG dans l'esquisse"), QString(), QStringLiteral("SVG (*.svg)"));
+        this, QStringLiteral("Importer un SVG dans l'esquisse"), lastDir(DirKind::Open), QStringLiteral("SVG (*.svg)"));
     if (path.isEmpty()) return;
+    rememberDir(DirKind::Open, path);
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
         showError(QStringLiteral("Import SVG impossible"), QStringLiteral("Lecture impossible : %1").arg(file.errorString()));
@@ -3131,8 +3139,9 @@ void MainWindow::exportSketchDxf() {
         return;
     }
     QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Exporter l'esquisse en DXF"),
-                                                QStringLiteral("esquisse"), QStringLiteral("DXF (*.dxf)"));
+                                                inLastDir(DirKind::Save, QStringLiteral("esquisse")), QStringLiteral("DXF (*.dxf)"));
     if (path.isEmpty()) return;
+    rememberDir(DirKind::Save, path);
     if (!path.toLower().endsWith(QStringLiteral(".dxf"))) path += QStringLiteral(".dxf");
     const geom::IoResult r = geom::writeDxf(path.toStdString(), m_canvas->drawing());
     if (!r.ok) {
@@ -3548,9 +3557,10 @@ void MainWindow::projectTo2D(bool toSketch) {
         if (!confirmReplaceSketch()) return;
     } else {
         dxfPath = QFileDialog::getSaveFileName(this, QStringLiteral("Enregistrer le plan DXF"),
-                                               QString::fromStdString(parts.size() == 1 ? parts[0].name : std::string("plan")),
+                                               inLastDir(DirKind::Save, QString::fromStdString(parts.size() == 1 ? parts[0].name : std::string("plan"))),
                                                QStringLiteral("DXF (*.dxf)"));
         if (dxfPath.isEmpty()) return;
+        rememberDir(DirKind::Save, dxfPath);
         if (!dxfPath.endsWith(QStringLiteral(".dxf"), Qt::CaseInsensitive)) dxfPath += QStringLiteral(".dxf");
     }
     // Fenêtre de progression : pièces projetées / total, temps écoulé, annulation.
@@ -4102,9 +4112,8 @@ void MainWindow::exportImage() {
     const QSize wanted = sizes[size->currentIndex()];
 
     QString base = m_projectPath.isEmpty() ? QStringLiteral("vue") : QFileInfo(m_projectPath).completeBaseName();
-    const QString dir = QSettings().value(QStringLiteral("export/imageDir"), QStandardPaths::writableLocation(QStandardPaths::PicturesLocation)).toString();
     QString selected;
-    const QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Exporter l'image de la vue"), QDir(dir).filePath(base + QStringLiteral(".png")),
+    const QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Exporter l'image de la vue"), inLastDir(DirKind::Save, base + QStringLiteral(".png")),
                                                       QStringLiteral("Image PNG (*.png);;Image JPEG (*.jpg *.jpeg)"), &selected);
     if (path.isEmpty()) return;
     QString file = path;
@@ -4120,7 +4129,7 @@ void MainWindow::exportImage() {
                                                .arg(QDir::toNativeSeparators(file), jpeg ? QStringLiteral(" (format JPEG indisponible ? essayez PNG)") : QString()));
         return;
     }
-    QSettings().setValue(QStringLiteral("export/imageDir"), QFileInfo(file).absolutePath());
+    rememberDir(DirKind::Save, file);
     const QString msg = QStringLiteral("Image enregistrée : %1 (%2 × %3)").arg(QDir::toNativeSeparators(file)).arg(img.width()).arg(img.height());
     statusBar()->showMessage(msg, 8000);
     log(msg);

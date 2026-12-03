@@ -174,12 +174,34 @@ jobs:
           "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
           mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
       # Qt et OpenCASCADE compilés une fois par architecture (une à deux heures), puis réutilisés depuis ce cache.
-      - name: Cache des bibliothèques compilées par vcpkg
-        uses: actions/cache@v4
+      # Restauration et enregistrement séparés : le cache est enregistré même si une étape suivante échoue
+      # (sinon une erreur de paquet après deux heures de compilation ferait tout recompiler à l'essai suivant).
+      - name: Cache vcpkg (restauration)
+        id: vcpkg-restore
+        uses: actions/cache/restore@v4
         with:
           path: ${{ github.workspace }}/vcpkg-cache
-          key: vcpkg-${{ matrix.triplet }}-${{ env.VCPKG_COMMIT }}-${{ hashFiles('vcpkg.json', 'triplets/*.cmake') }}
-          restore-keys: vcpkg-${{ matrix.triplet }}-${{ env.VCPKG_COMMIT }}-
+          key: vcpkg-${{ matrix.triplet }}-${{ env.VCPKG_COMMIT }}-${{ hashFiles('triplets/*.cmake') }}-${{ github.run_id }}
+          restore-keys: vcpkg-${{ matrix.triplet }}-${{ env.VCPKG_COMMIT }}-${{ hashFiles('triplets/*.cmake') }}-
+      - name: Bibliothèques (Qt, OpenCASCADE, zlib) par vcpkg
+        run: |
+          before=$(find "$VCPKG_DEFAULT_BINARY_CACHE" -type f | wc -l | tr -d ' ')
+          echo "VCPKG_CACHE_BEFORE=$before" >> "$GITHUB_ENV"
+          echo "Cache restauré : $before archive(s)."
+          "$VCPKG_ROOT/vcpkg" install --triplet ${{ matrix.triplet }} --host-triplet ${{ matrix.triplet }} \
+            --overlay-triplets="$PWD/triplets" --x-install-root="$PWD/vcpkg_installed"
+      - name: Cache vcpkg (enregistrement, même en cas d'échec)
+        if: ${{ always() }}
+        run: |
+          after=$(find "$VCPKG_DEFAULT_BINARY_CACHE" -type f | wc -l | tr -d ' ')
+          echo "Archives : ${VCPKG_CACHE_BEFORE:-0} -> $after"
+          if [ "$after" -gt "${VCPKG_CACHE_BEFORE:-0}" ]; then echo "VCPKG_CACHE_SAVE=true" >> "$GITHUB_ENV"; fi
+      - name: Cache vcpkg (envoi)
+        if: ${{ always() && env.VCPKG_CACHE_SAVE == 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ github.workspace }}/vcpkg-cache
+          key: vcpkg-${{ matrix.triplet }}-${{ env.VCPKG_COMMIT }}-${{ hashFiles('triplets/*.cmake') }}-${{ github.run_id }}
       - name: Compilation, tests, application autonome (auto-test inclus)
         run: ./package_macos.sh ${{ matrix.arch }}
       - name: Journaux vcpkg (en cas d'échec)

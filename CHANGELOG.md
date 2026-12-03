@@ -1,5 +1,12 @@
 # Historique des versions de VLCAD
 
+## alpha 0.21 — en préparation
+
+### Publication
+- Cache macOS enregistré même si la compilation échoue après les bibliothèques (Qt et OpenCASCADE ne sont plus
+  recompilés à l'essai suivant) ; nouvel entretien hebdomadaire des caches vcpkg (Windows et les deux Mac), pour
+  qu'ils ne soient pas effacés après 7 jours sans publication.
+
 ## alpha 0.20 — 3 décembre 2026
 
 ### Version macOS

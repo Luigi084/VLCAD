@@ -1,0 +1,61 @@
+# Garde en vie les caches vcpkg (Qt, OpenCASCADE déjà compilés) : GitHub efface un cache non utilisé
+# pendant 7 jours, et le recompiler prend une à deux heures (Windows, Mac Apple Silicon, Mac Intel).
+# Chaque lundi, ce workflow relit simplement chaque cache, sans rien compiler ni publier.
+name: Caches vcpkg (entretien)
+
+on:
+  schedule:
+    - cron: "17 4 * * 1"   # lundi 4 h 17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  keepalive:
+    name: Cache ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Chemin écrit exactement comme dans build.yml (il fait partie de la clé du cache : « \ » sous Windows).
+          - name: Windows
+            runner: windows-2022
+            sep: '\'
+            prefix: "vcpkg-"
+          - name: macOS arm64
+            runner: macos-15
+            sep: '/'
+            prefix: "vcpkg-arm64-osx-vlcad-"
+          - name: macOS x86_64
+            runner: macos-15-intel
+            sep: '/'
+            prefix: "vcpkg-x64-osx-vlcad-"
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      # Même commit vcpkg que la compilation (lu dans build.yml, pour ne pas le recopier ici).
+      - name: Commit vcpkg
+        id: commit
+        shell: bash
+        run: |
+          sha=$(sed -n 's/^ *VCPKG_COMMIT: *\([0-9a-f]*\).*/\1/p' .github/workflows/build.yml | head -1)
+          echo "Commit vcpkg : $sha"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Lecture du cache
+        id: restore
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ github.workspace }}${{ matrix.sep }}vcpkg-cache
+          # Clé introuvable exprès : seule la recherche par préfixe sert (le cache le plus récent est relu).
+          key: keepalive-${{ github.run_id }}
+          restore-keys: |
+            ${{ matrix.prefix }}${{ steps.commit.outputs.sha }}-
+      - name: Résultat
+        shell: bash
+        run: |
+          if [ -n "${{ steps.restore.outputs.cache-matched-key }}" ]; then
+            echo "Cache relu : ${{ steps.restore.outputs.cache-matched-key }}"
+          else
+            echo "::warning title=Cache absent::Aucun cache ${{ matrix.name }} pour ce commit vcpkg : la prochaine compilation sera longue."
+          fi

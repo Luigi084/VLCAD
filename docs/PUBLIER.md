@@ -38,7 +38,13 @@ L'ancienne méthode reste acceptée : pousser une étiquette `vX.Y.Z` égale au 
   (environ 15 à 25 min). Le cache est refait si `vcpkg.json` ou le commit vcpkg (`VCPKG_COMMIT`) changent.
 - Linux (AppImage, compilée sur Ubuntu 24.04 : fonctionne sur les distributions de 2024 et plus récentes) : ~10 min.
 - macOS : deux compilations en parallèle (Mac Apple Silicon `macos-15`, Mac Intel `macos-15-intel`), chacune avec
-  son propre cache vcpkg (première fois : une à deux heures), puis l'assemblage universel (~5 min).
+  son propre cache vcpkg (première fois : une à deux heures, ensuite quelques minutes pour les bibliothèques),
+  puis l'assemblage universel (~5 min). Le cache macOS est enregistré dès que de nouvelles bibliothèques ont été
+  compilées, **même si la suite du job échoue** : une erreur de paquet ne fait pas tout recompiler.
+- Entretien des caches : GitHub efface un cache inutilisé depuis 7 jours. Le workflow « Caches vcpkg
+  (entretien) » (`.github/workflows/cache-keepalive.yml`) les relit chaque lundi (Windows, Mac Apple Silicon,
+  Mac Intel), sans compiler ; lancement manuel possible depuis l'onglet Actions. Avertissement « Cache absent »
+  si un cache a disparu (la compilation suivante sera longue). Quota GitHub : 10 Go de caches par dépôt.
 
 ## Essayer sans publier
 

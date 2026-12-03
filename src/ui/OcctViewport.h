@@ -192,7 +192,8 @@ private:
     PickMode m_modeBeforePick = PickMode::Part;
     Handle(AIS_InteractiveObject) m_planes[3];
     Handle(AIS_InteractiveObject) m_planeLabels[3];
-    Handle(AIS_InteractiveObject) m_origin;
+    Handle(AIS_InteractiveObject) m_origin;        // axes de l'origine en pointillés (comme SolidWorks)
+    Handle(AIS_InteractiveObject) m_cornerAxes;    // repère X / Y / Z en bas à gauche de la vue
     std::vector<Picked> m_measureSel;
     Handle(PrsDim_Dimension) m_tempDim;
     Handle(AIS_Shape) m_overlay;

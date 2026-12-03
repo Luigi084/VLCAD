@@ -88,12 +88,12 @@ private:
     void colorDialog(int part);
     // Congé (chamfer = false) ou chanfrein sur des arêtes choisies dans la vue ; initialFace : ses arêtes
     // sont pré-choisies (clic droit sur une face).
-    // Vue en coupe (un plan : Face, Dessus, Droite ou une face plane), translatable au curseur ; propriétés de la
+    // Vue en coupe (un plan : Face, Arrière, Dessus, Dessous, Gauche, Droite ou une face plane), translatable au curseur ; propriétés de la
     // section (aire, centre de gravité, moments quadratiques) par pièce et au total.
     void sectionDialog(const TopoDS_Face* face = nullptr);
     void sectionPropsDialog();
     struct SectionState {
-        int mode = 0;                  // 0 Face (XZ), 1 Dessus (XY), 2 Droite (YZ), 3 face choisie
+        int mode = 0;                  // 0 Face, 1 Arrière, 2 Dessus, 3 Dessous, 4 Gauche, 5 Droite, 6 face choisie
         gp_Pnt origin;                 // point de référence du plan
         gp_Dir hide = gp_Dir(0, -1, 0);   // côté masqué (vers l'observateur)
         gp_Dir measure = gp_Dir(0, 1, 0); // sens de la valeur affichée

@@ -45,13 +45,13 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Ruban à icônes (7 onglets, 57 icônes sombre / clair), onglet Esquisse automatique | **alpha 0.15** | essai GUI Linux (Xvfb, 1400 px, 2 thèmes) |
 | Arbre de construction : fonctions modifiables (extrusion, enlèvement, révolution, boîte, cylindre, déplacement), esquisse rouverte, recalcul | **alpha 0.17** | 4 + 1 tests + essai GUI (boîte 80 mm, trou Ø 6 -> Ø 12 à travers tout, volumes vérifiés) |
 | Déplacer une pièce (X, Y, Z, normale de face), aller au contact | **alpha 0.17** | 2 tests (boîtes, diagonale, cylindre, sphère, maillage) + essai GUI + M200 |
-| Plans XY / XZ / YZ + origine, choix du plan d'esquisse au clic, translation souris | **alpha 0.17** | essai GUI |
+| Plans de référence (nommés Face / Arrière, Dessus / Dessous, Gauche / Droite depuis la 0.21) + origine en pointillés, choix du plan d'esquisse au clic, translation souris | **alpha 0.17** | essai GUI |
 | Déplacer à la souris (trièdre de flèches) avec accroches : contact, faces, axes, centres ; pas d'arrondi selon le zoom | **alpha 0.18** | 3 tests + essai GUI (boîtes, M200) |
 | Longueur d'un axe depuis sa face cylindrique (côté clic ou opposé) | **alpha 0.18** | 1 test + 4 axes M200 + essai GUI |
 | Couleurs par objet (identiques = même couleur), clic droit > Couleur… avec objets identiques, couleur enregistrée | **alpha 0.19** | 2 + 1 tests + M200 + cube_gears.3mf + OBJ + essai GUI |
 | Congés et chanfreins sur arêtes (fonctions de l'arbre, arêtes retrouvées après recalcul) ; pièces STEP en direct | **alpha 0.19** | 4 + 1 tests + essai GUI (boîte, M200) |
 | Version macOS universelle (Intel + Apple Silicon, .dmg, macOS 14.4+), mises à jour sur Mac | **alpha 0.20** (.dmg livré à partir de la 0.21) | CI complète (2 Mac, 17 tests, auto-tests) + **utilisateur : .dmg lancé sur Mac Intel, macOS 15** |
-| Vue en coupe (Face / Dessus / Droite / face plane, curseur, coupe remplie), propriétés de section par pièce et au total | **alpha 0.21** | 4 tests (aires, inerties, Huygens, plan incliné, pièces partagées) + essai GUI (boîte, M200) |
+| Vue en coupe (Face, Arrière, Dessus, Dessous, Gauche, Droite / face plane, curseur, coupe remplie), propriétés de section par pièce et au total | **alpha 0.21** | 4 tests (aires, inerties, Huygens, plan incliné, pièces partagées) + essai GUI (boîte, M200) |
 | Styles d'affichage (5), perspective, fond réglable, Espace = orientation | **alpha 0.21** | essai GUI (M200, captures de chaque style) |
 | Contraintes d'esquisse (11 relations) et cotes pilotantes, solveur, degrés de liberté, refus des conflits | **alpha 0.16** | 11 tests + essai GUI Linux (rectangle, tangente, cotes, extrusion) |
 | Import OBJ et 3MF (objets, composants, fichiers séparés, unités) | **alpha 0.16** | 10 tests + 80 fichiers 3MF du consortium + 24 OBJ + essai GUI |
@@ -73,6 +73,8 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
   perspective, vue de dessous ; fond « Clair » appliqué en direct et retrouvé au redémarrage ; menu Espace.
 - API OpenCASCADE utilisées vérifiées dans les sources d'OCCT 8.0.1 (Windows et Mac) : plan de coupe et bouchage,
   modèle d'ombrage « Unlit », lignes cachées, caméra, fond.
+- Plans nommés par les vues (Face / Arrière, Dessus / Dessous, Gauche / Droite), origine en pointillés, repère d'angle :
+  essai GUI sur document vide (cadrage sur les plans) et sur le M200 ; coupes Face et Arrière : côtés opposés retirés.
 - Correction : la touche M était en double (Mesure et Déplacer) depuis la 0.18, aucune des deux ne fonctionnait
   (« Ambiguous shortcut overload: M ») ; M = Mesure, G = Déplacer, vérifié.
 

@@ -64,7 +64,7 @@ concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, d
 | ![Choix des arêtes d'un congé](docs/images/conge-aretes.png) | ![Congé suivi après modification](docs/images/conge.png) |
 | **Congés et chanfreins** : clic sur les arêtes ou sur une face (toutes ses arêtes), surlignées en orange. | Le congé est une **fonction de l'arbre** : rayon modifiable, suivi quand la pièce change (ici boîte passée de 50 à 80 mm). |
 | ![Vue en coupe](docs/images/coupe.png) | ![Lignes cachées supprimées](docs/images/lignes-cachees.png) |
-| **Vue en coupe** : un plan (Face, Dessus, Droite ou une face plane) déplacé au curseur, coupe remplie en bleu ; **propriétés de la section** (aire en mm², centre de gravité, moments quadratiques) par pièce et au total. | **Styles d'affichage** comme SolidWorks : ombré avec ou sans arêtes, lignes cachées supprimées (ici) ou en pointillés, filaire ; perspective, fond réglable. |
+| **Vue en coupe** : un plan (Face, Arrière, Dessus, Dessous, Gauche, Droite ou une face plane) déplacé au curseur, coupe remplie en bleu ; **propriétés de la section** (aire en mm², centre de gravité, moments quadratiques) par pièce et au total. | **Styles d'affichage** comme SolidWorks : ombré avec ou sans arêtes, lignes cachées supprimées (ici) ou en pointillés, filaire ; perspective, fond réglable. |
 
 ## Fonctions disponibles
 
@@ -99,9 +99,10 @@ concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, d
 - Import DXF et SVG dans l'esquisse, export DXF (calques, traits cachés en pointillés).
 
 **3D**
-- Affichage rapide et multithread, vue éclatée animée, sélection de pièces ou de faces, plans XY / XZ / YZ et origine.
-- Vue en coupe : plan Face, Dessus, Droite ou parallèle à une face plane (clic droit), déplacé au curseur, côté coupé
-  inversable, coupe remplie en bleu. Propriétés de la section : aire (mm²), centre de gravité, moments quadratiques,
+- Affichage rapide et multithread, vue éclatée animée, sélection de pièces ou de faces, plans Face / Arrière,
+  Dessus / Dessous, Gauche / Droite et origine en pointillés, repère X / Y / Z en bas à gauche.
+- Vue en coupe : plan Face, Arrière, Dessus, Dessous, Gauche, Droite ou parallèle à une face plane (clic droit),
+  déplacé au curseur, côté coupé inversable, coupe remplie en bleu. Propriétés de la section : aire (mm²), centre de gravité, moments quadratiques,
   par pièce et au total des pièces cochées, copiables.
 - Styles d'affichage : ombré avec arêtes, ombré, lignes cachées supprimées, lignes cachées en pointillés, filaire ;
   perspective ou projection parallèle ; fond en dégradé ou uni, couleurs au choix (modèles VLCAD, clair, SolidWorks,

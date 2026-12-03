@@ -324,7 +324,7 @@ void MainWindow::buildMenus() {
     m_modelOnly << ic("supprimer", add(edit, QStringLiteral("&Supprimer la pièce sélectionnée"), QKeySequence::Delete, [this] { deletePart(); }));
 
     QMenu* sk = menuBar()->addMenu(QStringLiteral("E&squisse"));
-    ic("esquisse-plan", add(sk, QStringLiteral("Nouvelle esquisse — plan &XY (dessus)"), {}, [this] { startSketch(geom::SketchPlane::XY); }));
+    ic("esquisse-plan", add(sk, QStringLiteral("Nouvelle esquisse — plan &Dessus / Dessous"), {}, [this] { startSketch(geom::SketchPlane::XY); }));
     ic("esquisse-nouvelle", add(sk, QStringLiteral("&Nouvelle esquisse… (cliquer un plan ou une face)"), {}, [this] {
         if (m_featEdit.part >= 0) cancelFeatureEdit();
         if (m_sketching) setSketching(false);
@@ -332,8 +332,8 @@ void MainWindow::buildMenus() {
         m_hasSketch = false;
         chooseSketchSupport();
     }));
-    add(sk, QStringLiteral("Nouvelle esquisse — plan X&Z (face)"), {}, [this] { startSketch(geom::SketchPlane::XZ); });
-    add(sk, QStringLiteral("Nouvelle esquisse — plan &YZ (droite)"), {}, [this] { startSketch(geom::SketchPlane::YZ); });
+    add(sk, QStringLiteral("Nouvelle esquisse — plan &Face / Arrière"), {}, [this] { startSketch(geom::SketchPlane::XZ); });
+    add(sk, QStringLiteral("Nouvelle esquisse — plan &Gauche / Droite"), {}, [this] { startSketch(geom::SketchPlane::YZ); });
     ic("esquisse-face", add(sk, QStringLiteral("Nouvelle esquisse sur la &face sélectionnée"), {}, [this] { startSketchOnFace(false); }));
     ic("esquisse-contour", add(sk, QStringLiteral("Esquisse à partir du &contour de la face sélectionnée"), {}, [this] { startSketchOnFace(true); }));
     m_modelOnly << ic("projection", add(sk, QStringLiteral("Esquisse depuis les pièces 3D (&projection)…"), {}, [this] { projectTo2D(true); }));
@@ -433,7 +433,7 @@ void MainWindow::buildMenus() {
     for (QAction* a : {m_mode3D, m_modeSketch}) { a->setCheckable(true); modeGroup->addAction(a); }
     m_mode3D->setChecked(true);
     m_mode3D->setToolTip(QStringLiteral("Vue 3D (F3). L'esquisse en cours reste affichée en bleu à sa place."));
-    m_modeSketch->setToolTip(QStringLiteral("Revenir à l'esquisse en cours, ou en commencer une sur le plan XY (F3)."));
+    m_modeSketch->setToolTip(QStringLiteral("Revenir à l'esquisse en cours, ou en commencer une sur le plan Dessus (F3)."));
     connect(m_mode3D, &QAction::triggered, this, [this] { if (m_sketching) toggleSketch3D(); });
     connect(m_modeSketch, &QAction::triggered, this, [this] { if (!m_sketching) toggleSketch3D(); });
     m_explodeAction = setActionIcon(new QAction(QStringLiteral("Vue éclatée"), this), QStringLiteral("vue-eclatee"));
@@ -469,7 +469,7 @@ void MainWindow::buildMenus() {
         // Plans de référence et origine (demande de Vincent), état mémorisé.
         QAction* planes = ic("plans", add(view, QStringLiteral("&Plans et origine"), {}, [] {}));
         planes->setCheckable(true);
-        planes->setToolTip(QStringLiteral("Affiche les plans XY, XZ, YZ et l'origine (axes X rouge, Y vert, Z bleu)."));
+        planes->setToolTip(QStringLiteral("Affiche les plans Face / Arrière, Dessus / Dessous, Gauche / Droite et l'origine (axes en pointillés)."));
         planes->setChecked(QSettings().value(QStringLiteral("view/planes"), true).toBool());
         connect(planes, &QAction::toggled, this, [this](bool on) {
             m_viewport->setShowPlanes(on);
@@ -2318,9 +2318,9 @@ void MainWindow::exportFaceDxf() {
 namespace {
 QString planeName(geom::SketchPlane p) {
     switch (p) {
-    case geom::SketchPlane::XY: return QStringLiteral("XY (dessus)");
-    case geom::SketchPlane::XZ: return QStringLiteral("XZ (face)");
-    case geom::SketchPlane::YZ: return QStringLiteral("YZ (droite)");
+    case geom::SketchPlane::XY: return QStringLiteral("Dessus / Dessous");
+    case geom::SketchPlane::XZ: return QStringLiteral("Face / Arrière");
+    case geom::SketchPlane::YZ: return QStringLiteral("Gauche / Droite");
     }
     return QString();
 }
@@ -2355,7 +2355,7 @@ void MainWindow::buildRibbon() {
     const std::pair<const char*, const char*> shortLabels[] = {
         {"nouveau", "Nouveau"}, {"ouvrir", "Ouvrir"}, {"enregistrer-sous", "Enregistrer sous"},
         {"export-step", "Export STEP"}, {"export-stl", "Export STL"}, {"ajuster", "Ajuster"},
-        {"esquisse-plan", "Sur le plan XY"}, {"esquisse-face", "Sur une face"}, {"esquisse-contour", "Contour d'une face"},
+        {"esquisse-plan", "Sur le plan Dessus"}, {"esquisse-face", "Sur une face"}, {"esquisse-contour", "Contour d'une face"},
         {"projection", "Projection"}, {"eclater-polylignes", "Éclater"}, {"import-dxf", "Importer DXF"},
         {"import-svg", "Importer SVG"}, {"export-dxf", "Exporter DXF"}, {"extruder", "Extruder"},
         {"revolution", "Révolution"}, {"quitter-esquisse", "Quitter"}, {"boite", "Boîte"}, {"cylindre", "Cylindre"},
@@ -2633,7 +2633,7 @@ void MainWindow::chooseSketchSupport() {
         return;
     }
     m_viewport->beginSketchSupportPick();
-    const QString msg = QStringLiteral("Nouvelle esquisse : cliquez un plan (XY, XZ, YZ) ou une face plane d'une pièce. Échap ou clic droit : annuler.");
+    const QString msg = QStringLiteral("Nouvelle esquisse : cliquez un plan (Face, Dessus, Droite…) ou une face plane d'une pièce. Échap ou clic droit : annuler.");
     statusBar()->showMessage(msg);
     log(msg);
 }
@@ -3696,10 +3696,15 @@ void MainWindow::sectionDialog(const TopoDS_Face* face) {
     dlg->setWindowTitle(QStringLiteral("Vue en coupe"));
     auto* form = new QFormLayout(dlg);
     auto* plane = new QComboBox(dlg);
-    plane->addItem(ribbonIcon(QStringLiteral("vue-face")), QStringLiteral("Face (plan XZ)"));
-    plane->addItem(ribbonIcon(QStringLiteral("vue-dessus")), QStringLiteral("Dessus (plan XY)"));
-    plane->addItem(ribbonIcon(QStringLiteral("vue-droite")), QStringLiteral("Droite (plan YZ)"));
-    if (hasFace) plane->addItem(ribbonIcon(QStringLiteral("sel-faces")), QStringLiteral("Face choisie (parallèle)"));
+    // Comme SolidWorks : le plan est désigné par la vue depuis laquelle on regarde la coupe ; le côté masqué est
+    // celui de l'observateur de cette vue (Face : on enlève l'avant et on voit l'intérieur de face).
+    plane->addItem(ribbonIcon(QStringLiteral("vue-face")), QStringLiteral("Face"));
+    plane->addItem(QStringLiteral("Arrière"));
+    plane->addItem(ribbonIcon(QStringLiteral("vue-dessus")), QStringLiteral("Dessus"));
+    plane->addItem(QStringLiteral("Dessous"));
+    plane->addItem(QStringLiteral("Gauche"));
+    plane->addItem(ribbonIcon(QStringLiteral("vue-droite")), QStringLiteral("Droite"));
+    if (hasFace) plane->addItem(ribbonIcon(QStringLiteral("sel-faces")), QStringLiteral("Parallèle à la face choisie"));
     form->addRow(QStringLiteral("Plan de coupe"), plane);
     auto* slider = new QSlider(Qt::Horizontal, dlg);
     slider->setRange(0, 1000);
@@ -3726,21 +3731,25 @@ void MainWindow::sectionDialog(const TopoDS_Face* face) {
         st.mode = mode;
         const gp_Pnt c((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
         st.origin = gp::Origin();
+        // Côté masqué = côté de l'œil de la vue nommée (Face : œil vers −Y, Dessus : +Z, Droite : +X…).
         switch (mode) {
-        case 0: st.hide = gp::DY(); st.measure = gp::DY(); st.xdir = gp::DX(); st.uName = "X"; st.vName = "Z"; break;
-        case 1: st.hide = gp::DZ(); st.measure = gp::DZ(); st.xdir = gp::DX(); st.uName = "X"; st.vName = "Y"; break;
-        case 2: st.hide = gp::DX(); st.measure = gp::DX(); st.xdir = gp::DY(); st.uName = "Y"; st.vName = "Z"; break;
+        case 0: st.hide = gp_Dir(0, -1, 0); st.measure = gp::DY(); st.xdir = gp::DX(); st.uName = "X"; st.vName = "Z"; break;
+        case 1: st.hide = gp::DY();         st.measure = gp::DY(); st.xdir = gp::DX(); st.uName = "X"; st.vName = "Z"; break;
+        case 2: st.hide = gp::DZ();         st.measure = gp::DZ(); st.xdir = gp::DX(); st.uName = "X"; st.vName = "Y"; break;
+        case 3: st.hide = gp_Dir(0, 0, -1); st.measure = gp::DZ(); st.xdir = gp::DX(); st.uName = "X"; st.vName = "Y"; break;
+        case 4: st.hide = gp_Dir(-1, 0, 0); st.measure = gp::DX(); st.xdir = gp::DY(); st.uName = "Y"; st.vName = "Z"; break;
+        case 5: st.hide = gp::DX();         st.measure = gp::DX(); st.xdir = gp::DY(); st.uName = "Y"; st.vName = "Z"; break;
         default:
+            // Face choisie : côté masqué tourné vers l'observateur (on voit l'intérieur depuis la vue actuelle).
             st.origin = facePln.Location();
             st.hide = facePln.Axis().Direction();
             st.xdir = facePln.XAxis().Direction();
             st.uName = "u"; st.vName = "v";
+            if (gp_Vec(st.hide).Dot(gp_Vec(m_viewport->eyeDirection())) < 0) st.hide.Reverse();
             break;
         }
-        // Côté masqué : celui tourné vers l'observateur (on voit l'intérieur depuis la vue actuelle).
-        if (gp_Vec(st.hide).Dot(gp_Vec(m_viewport->eyeDirection())) < 0) st.hide.Reverse();
         // Face choisie : la valeur est la distance depuis la face, comptée vers le milieu des pièces (positive).
-        if (mode == 3) {
+        if (mode == 6) {
             st.measure = st.hide;
             if (gp_Vec(st.origin, c).Dot(gp_Vec(st.measure)) < 0) st.measure.Reverse();
         }
@@ -3755,8 +3764,8 @@ void MainWindow::sectionDialog(const TopoDS_Face* face) {
         *range = {lo - margin, hi + margin};
         // Départ : la coupe passe par le milieu des pièces.
         st.d = gp_Vec(st.origin, c).Dot(gp_Vec(st.measure));
-        valueLabel->setText(mode == 3 ? QStringLiteral("Distance depuis la face")
-                                      : QStringLiteral("Position %1").arg(mode == 0 ? QStringLiteral("Y") : mode == 1 ? QStringLiteral("Z") : QStringLiteral("X")));
+        valueLabel->setText(mode == 6 ? QStringLiteral("Distance depuis la face")
+                                      : QStringLiteral("Position (%1)").arg(mode <= 1 ? QStringLiteral("Y") : mode <= 3 ? QStringLiteral("Z") : QStringLiteral("X")));
         const QSignalBlocker b1(slider), b2(value);
         value->setRange(range->first, range->second);
         value->setValue(st.d);
@@ -3786,8 +3795,8 @@ void MainWindow::sectionDialog(const TopoDS_Face* face) {
 
     m_section.flip = false;
     m_sectionDlg = dlg;
-    plane->setCurrentIndex(hasFace ? 3 : 0);
-    setMode(hasFace ? 3 : 0);
+    plane->setCurrentIndex(hasFace ? 6 : 0);
+    setMode(hasFace ? 6 : 0);
     // En haut à droite de la vue 3D : la coupe reste visible.
     dlg->adjustSize();
     dlg->move(m_viewport->mapToGlobal(QPoint(std::max(0, m_viewport->width() - dlg->width() - 12), 12)));
@@ -3820,8 +3829,9 @@ void MainWindow::sectionPropsDialog() {
     auto* lay = new QVBoxLayout(&dlg);
     const gp_Pnt o = pln.Location();
     lay->addWidget(new QLabel(QStringLiteral("Plan de coupe : %1, passant par (%2 ; %3 ; %4) mm.")
-                                  .arg(m_section.mode == 0 ? QStringLiteral("Face (XZ)") : m_section.mode == 1 ? QStringLiteral("Dessus (XY)")
-                                       : m_section.mode == 2 ? QStringLiteral("Droite (YZ)") : QStringLiteral("parallèle à la face choisie"),
+                                  .arg(m_section.mode < 6 ? QStringList{QStringLiteral("Face"), QStringLiteral("Arrière"), QStringLiteral("Dessus"),
+                                                                        QStringLiteral("Dessous"), QStringLiteral("Gauche"), QStringLiteral("Droite")}[m_section.mode]
+                                                          : QStringLiteral("parallèle à la face choisie"),
                                        num(o.X()), num(o.Y()), num(o.Z())), &dlg));
     auto* table = new QTreeWidget(&dlg);
     table->setRootIsDecorated(false);

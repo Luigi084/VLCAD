@@ -20,6 +20,8 @@
 #include <Graphic3d_TransformPers.hxx>
 #include <Graphic3d_Vec2.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepBuilderAPI_MakeEdge.hxx>
+#include <Prs3d_DatumParts.hxx>
 #include <QWheelEvent>
 
 #include <Aspect_DisplayConnection.hxx>
@@ -115,6 +117,23 @@ bool OcctViewport::initViewer() {
                                     Aspect_GFM_VER);
         m_view->SetProj(V3d_XposYnegZpos);
         m_view->MustBeResized();
+        // Repère X (rouge), Y (vert), Z (bleu) en bas à gauche : il suit la rotation de la vue, pas le zoom.
+        {
+            Handle(AIS_Trihedron) corner = new AIS_Trihedron(new Geom_Axis2Placement(gp::XOY()));
+            corner->SetSize(42);
+            corner->SetDatumPartColor(Prs3d_DatumParts_XAxis, Quantity_Color(0.90, 0.25, 0.22, Quantity_TOC_sRGB));
+            corner->SetDatumPartColor(Prs3d_DatumParts_YAxis, Quantity_Color(0.25, 0.75, 0.30, Quantity_TOC_sRGB));
+            corner->SetDatumPartColor(Prs3d_DatumParts_ZAxis, Quantity_Color(0.25, 0.50, 0.95, Quantity_TOC_sRGB));
+            corner->SetArrowColor(Prs3d_DatumParts_XAxis, Quantity_Color(0.90, 0.25, 0.22, Quantity_TOC_sRGB));
+            corner->SetArrowColor(Prs3d_DatumParts_YAxis, Quantity_Color(0.25, 0.75, 0.30, Quantity_TOC_sRGB));
+            corner->SetArrowColor(Prs3d_DatumParts_ZAxis, Quantity_Color(0.25, 0.50, 0.95, Quantity_TOC_sRGB));
+            corner->SetTextColor(Quantity_Color(0.92, 0.93, 0.95, Quantity_TOC_sRGB));
+            corner->SetTransformPersistence(new Graphic3d_TransformPers(Graphic3d_TMF_TriedronPers, Aspect_TOTP_LEFT_LOWER,
+                                                                        Graphic3d_Vec2i(62, 62)));
+            m_ctx->Display(corner, false);
+            m_ctx->Deactivate(corner);
+            m_cornerAxes = corner;
+        }
         m_ready = true;
         return true;
     } catch (const Standard_Failure& e) {
@@ -281,6 +300,11 @@ void OcctViewport::clear() {
     m_dims.clear();
     m_tempDim.Nullify();
     m_overlay.Nullify();
+    if (!m_cornerAxes.IsNull()) {   // repère d'angle : fait partie de la vue, pas du document
+        m_ctx->Display(m_cornerAxes, false);
+        m_ctx->Deactivate(m_cornerAxes);
+    }
+    if (m_showPlanes || m_supportPick) updatePlanes();
     m_ctx->UpdateCurrentViewer();
 }
 
@@ -371,6 +395,8 @@ void OcctViewport::fitAll() {
     if (!m_origin.IsNull()) refs.push_back(m_origin);
     bool anyPart = false;
     for (size_t i = 0; i < m_shapes.size(); ++i) anyPart = anyPart || m_visible[i];
+    // Le repère d'angle (taille en pixels) ne compte jamais dans le cadrage.
+    if (!m_cornerAxes.IsNull()) m_ctx->Erase(m_cornerAxes, false);
     if (anyPart)
         for (const auto& r : refs) m_ctx->Erase(r, false);
     // Perspective : le cadrage d'OpenCASCADE se fait sur la sphère englobante, les coins proches de l'œil
@@ -383,6 +409,10 @@ void OcctViewport::fitAll() {
         }
     for (int k = 0; k < 3; ++k)
         if (!m_planeLabels[k].IsNull()) m_ctx->Deactivate(m_planeLabels[k]);
+    if (!m_cornerAxes.IsNull()) {
+        m_ctx->Display(m_cornerAxes, false);
+        m_ctx->Deactivate(m_cornerAxes);
+    }
     m_view->ZFitAll();
     m_view->Redraw();
 }
@@ -1034,7 +1064,7 @@ void OcctViewport::updatePlanes() {
     Bnd_Box box;
     for (size_t i = 0; i < m_shapes.size(); ++i)
         if (m_visible[i]) BRepBndLib::Add(m_shapes[i]->Shape(), box);
-    double half = 20;
+    double half = 50;   // document vide : plans de 100 mm
     if (!box.IsVoid()) {
         double x0, y0, z0, x1, y1, z1;
         box.Get(x0, y0, z0, x1, y1, z1);
@@ -1043,9 +1073,10 @@ void OcctViewport::updatePlanes() {
     }
     struct Def { gp_Dir n, x; Quantity_Color c; const char* name; };
     const Def defs[3] = {
-        {gp::DZ(), gp::DX(), Quantity_Color(0.25, 0.55, 0.95, Quantity_TOC_RGB), "Plan XY (dessus)"},
-        {gp::DY().Reversed(), gp::DX(), Quantity_Color(0.30, 0.75, 0.40, Quantity_TOC_RGB), "Plan XZ (face)"},
-        {gp::DX(), gp::DY(), Quantity_Color(0.90, 0.40, 0.35, Quantity_TOC_RGB), "Plan YZ (droite)"},
+        // Noms des vues (comme SolidWorks, demande de Vincent) : chaque plan se regarde de ses deux côtés.
+        {gp::DZ(), gp::DX(), Quantity_Color(0.25, 0.55, 0.95, Quantity_TOC_RGB), "Dessus / Dessous"},
+        {gp::DY().Reversed(), gp::DX(), Quantity_Color(0.30, 0.75, 0.40, Quantity_TOC_RGB), "Face / Arrière"},
+        {gp::DX(), gp::DY(), Quantity_Color(0.90, 0.40, 0.35, Quantity_TOC_RGB), "Gauche / Droite"},
     };
     for (int k = 0; k < 3; ++k) {
         const gp_Ax3 ax(gp::Origin(), defs[k].n, defs[k].x);
@@ -1072,17 +1103,31 @@ void OcctViewport::updatePlanes() {
         m_ctx->Deactivate(label);
         m_planeLabels[k] = label;
     }
-    Handle(AIS_Trihedron) tri = new AIS_Trihedron(new Geom_Axis2Placement(gp::XOY()));
-    tri->SetSize(half * 0.25);
-    m_ctx->Display(tri, false);
-    m_ctx->Deactivate(tri);
-    m_origin = tri;
+    // Origine : les trois axes (intersections des plans) en pointillés, comme SolidWorks.
+    {
+        BRep_Builder bb;
+        TopoDS_Compound axes;
+        bb.MakeCompound(axes);
+        const double L = half * 1.05;
+        for (const gp_Dir& d : {gp::DX(), gp::DY(), gp::DZ()})
+            bb.Add(axes, BRepBuilderAPI_MakeEdge(gp::Origin().Translated(gp_Vec(d) * -L), gp::Origin().Translated(gp_Vec(d) * L)).Edge());
+        Handle(AIS_Shape) ax = new AIS_Shape(axes);
+        ax->SetColor(Quantity_Color(0.12, 0.13, 0.15, Quantity_TOC_sRGB));
+        ax->Attributes()->SetWireAspect(new Prs3d_LineAspect(Quantity_Color(0.12, 0.13, 0.15, Quantity_TOC_sRGB), Aspect_TOL_DASH, 1.2));
+        m_ctx->Display(ax, AIS_WireFrame, -1, false);
+        m_ctx->Deactivate(ax);
+        m_origin = ax;
+    }
     m_ctx->UpdateCurrentViewer();
 }
 
 void OcctViewport::setShowPlanes(bool on) {
     m_showPlanes = on;
     updatePlanes();
+    // Document vide : la vue se cadre sur les plans (sinon ils restent minuscules au centre).
+    bool anyPart = false;
+    for (size_t i = 0; i < m_shapes.size(); ++i) anyPart = anyPart || m_visible[i];
+    if (on && !anyPart && m_ready) fitAll();
 }
 
 void OcctViewport::beginSketchSupportPick() {

@@ -13,6 +13,7 @@
 #include <AIS_Trihedron.hxx>
 #include <AIS_TextLabel.hxx>
 #include "geom/EdgeFeatures.h"
+#include "geom/Materials.h"
 #include <TopoDS_Compound.hxx>
 #include <BRep_Builder.hxx>
 #include <Aspect_TypeOfDisplayText.hxx>
@@ -47,6 +48,9 @@
 #include <Prs3d_IsoAspect.hxx>
 #include <Prs3d_TypeOfHLR.hxx>
 #include <Graphic3d_Camera.hxx>
+#include <Image_PixMap.hxx>
+#include <V3d_ImageDumpOptions.hxx>
+#include <cstring>
 #include <Graphic3d_MaterialAspect.hxx>
 #include <Graphic3d_AspectFillArea3d.hxx>
 #include <Prs3d_ShadingAspect.hxx>
@@ -195,7 +199,8 @@ int OcctViewport::addShape(const TopoDS_Shape& shape) {
     m_shapes.push_back(ais);
     m_visible.push_back(true);
     m_colors.push_back(-1);
-    styleShape(ais, -1);
+    m_finish.push_back(-1);
+    styleShape(ais, -1, -1);
     displayShape(ais, true);
     m_centersValid = false;
     if (m_explode > 1e-9) applyExplode();
@@ -215,6 +220,7 @@ void OcctViewport::setParts(const std::vector<geom::Part>& parts) {
     m_shapes.clear();
     m_visible.clear();
     m_colors.clear();
+    m_finish.clear();
     m_measureSel.clear();
     m_pickedFace = TopoDS_Face();
     m_pickedIndex = -1;
@@ -223,7 +229,9 @@ void OcctViewport::setParts(const std::vector<geom::Part>& parts) {
         m_shapes.push_back(ais);
         m_visible.push_back(p.visible);
         m_colors.push_back(p.color);
-        styleShape(ais, p.color);
+        const geom::IndustrialMaterial* mat = geom::findMaterial(p.material);
+        m_finish.push_back(mat ? static_cast<int>(mat->finish) : -1);
+        styleShape(ais, p.color, m_finish.back());
         displayShape(ais, p.visible);
     }
     m_centersValid = false;
@@ -238,7 +246,7 @@ void OcctViewport::setParts(const std::vector<geom::Part>& parts) {
 }
 
 // Couleur unie sur un matériau satiné (le matériau par défaut, laiton, impose sa propre teinte).
-void OcctViewport::styleShape(const Handle(AIS_Shape)& ais, int rgb) {
+void OcctViewport::styleShape(const Handle(AIS_Shape)& ais, int rgb, int finish) {
     const bool hlr = m_style == DisplayStyle::HiddenRemoved;
     if (hlr) {
         // Lignes cachées supprimées, valable sur tout l'assemblage : faces pleines unies (non éclairées) qui masquent
@@ -264,15 +272,34 @@ void OcctViewport::styleShape(const Handle(AIS_Shape)& ais, int rgb) {
         ais->SetMaterial(Graphic3d_NameOfMaterial_Brass);
         return;
     }
-    ais->SetMaterial(Graphic3d_NameOfMaterial_Satin);
+    // Aspect selon le matériau de la pièce : métal brillant, plastique satiné, bois et élastomère mats.
+    Graphic3d_NameOfMaterial m = Graphic3d_NameOfMaterial_Satin;
+    switch (finish) {
+    case static_cast<int>(geom::MaterialFinish::Metal): m = Graphic3d_NameOfMaterial_Metalized; break;
+    case static_cast<int>(geom::MaterialFinish::Plastic): m = Graphic3d_NameOfMaterial_Plastified; break;
+    case static_cast<int>(geom::MaterialFinish::Wood):
+    case static_cast<int>(geom::MaterialFinish::Rubber): m = Graphic3d_NameOfMaterial_Plastered; break;
+    default: break;
+    }
+    ais->SetMaterial(m);
     ais->SetColor(Quantity_Color(((rgb >> 16) & 0xFF) / 255.0, ((rgb >> 8) & 0xFF) / 255.0, (rgb & 0xFF) / 255.0, Quantity_TOC_sRGB));
+}
+
+void OcctViewport::setShapeLook(int index, int rgb, int finish) {
+    if (!m_ready || index < 0 || index >= static_cast<int>(m_shapes.size())) return;
+    m_colors[static_cast<size_t>(index)] = rgb;
+    m_finish[static_cast<size_t>(index)] = finish;
+    const Handle(AIS_Shape)& ais = m_shapes[static_cast<size_t>(index)];
+    styleShape(ais, rgb, finish);
+    if (m_ctx->IsDisplayed(ais)) m_ctx->Redisplay(ais, Standard_False);
+    m_ctx->UpdateCurrentViewer();
 }
 
 void OcctViewport::setShapeColor(int index, int rgb) {
     if (!m_ready || index < 0 || index >= static_cast<int>(m_shapes.size())) return;
     m_colors[static_cast<size_t>(index)] = rgb;
     const Handle(AIS_Shape)& ais = m_shapes[static_cast<size_t>(index)];
-    styleShape(ais, rgb);
+    styleShape(ais, rgb, m_finish[static_cast<size_t>(index)]);
     if (m_ctx->IsDisplayed(ais)) m_ctx->Redisplay(ais, Standard_False);
     m_ctx->UpdateCurrentViewer();
 }
@@ -298,6 +325,7 @@ void OcctViewport::clear() {
     m_shapes.clear();
     m_visible.clear();
     m_colors.clear();
+    m_finish.clear();
     m_measureSel.clear();
     m_centersValid = false;
     m_dims.clear();
@@ -317,6 +345,15 @@ void OcctViewport::select(int index) {
     m_ctx->ClearSelected(false);
     if (index >= 0 && index < static_cast<int>(m_shapes.size()) && m_visible[static_cast<size_t>(index)])
         m_ctx->AddOrRemoveSelected(m_shapes[static_cast<size_t>(index)], false);
+    m_ctx->UpdateCurrentViewer();
+}
+
+void OcctViewport::selectMany(const std::vector<int>& indices) {
+    if (!m_ready || m_mode != PickMode::Part) return;
+    m_ctx->ClearSelected(false);
+    for (int index : indices)
+        if (index >= 0 && index < static_cast<int>(m_shapes.size()) && m_visible[static_cast<size_t>(index)])
+            m_ctx->AddOrRemoveSelected(m_shapes[static_cast<size_t>(index)], false);
     m_ctx->UpdateCurrentViewer();
 }
 
@@ -362,7 +399,7 @@ void OcctViewport::replaceShape(int index, const TopoDS_Shape& shape) {
     m_ctx->Remove(m_shapes[static_cast<size_t>(index)], false);
     Handle(AIS_Shape) ais = new AIS_Shape(shape);
     m_shapes[static_cast<size_t>(index)] = ais;
-    styleShape(ais, m_colors[static_cast<size_t>(index)]);
+    styleShape(ais, m_colors[static_cast<size_t>(index)], m_finish[static_cast<size_t>(index)]);
     displayShape(ais, m_visible[static_cast<size_t>(index)]);
     if (manipHere) attachManipulator();
     m_pickedFace = TopoDS_Face();
@@ -1243,7 +1280,7 @@ void OcctViewport::setDisplayStyle(DisplayStyle style) {
     m_view->SetComputedMode(style == DisplayStyle::HiddenVisible);
     for (size_t i = 0; i < m_shapes.size(); ++i) {
         const Handle(AIS_Shape)& ais = m_shapes[i];
-        styleShape(ais, m_colors[i]);
+        styleShape(ais, m_colors[i], m_finish[i]);
         if (m_ctx->IsDisplayed(ais)) {
             m_ctx->SetDisplayMode(ais, shapeDisplayMode(), Standard_False);   // le contexte suit le mode affiché
             m_ctx->Redisplay(ais, Standard_False);
@@ -1324,6 +1361,28 @@ gp_Dir OcctViewport::eyeDirection() const {
     m_view->Proj(x, y, z);
     if (x * x + y * y + z * z < 1e-18) return gp_Dir(1, -1, 1);
     return gp_Dir(x, y, z);
+}
+
+QSize OcctViewport::viewPixelSize() const {
+    const qreal r = devicePixelRatioF();
+    return QSize(qRound(width() * r), qRound(height() * r));
+}
+
+QImage OcctViewport::renderImage(int w, int h) {
+    if (!m_ready || w <= 0 || h <= 0) return QImage();
+    Image_PixMap pix;
+    V3d_ImageDumpOptions opt;
+    opt.Width = w;
+    opt.Height = h;
+    opt.BufferType = Graphic3d_BT_RGBA;
+    opt.ToAdjustAspect = Standard_True;
+    if (!m_view->ToPixMap(pix, opt) || pix.IsEmpty()) return QImage();
+    QImage img(int(pix.SizeX()), int(pix.SizeY()), QImage::Format_RGBA8888);
+    const size_t rowBytes = std::min<size_t>(size_t(img.bytesPerLine()), pix.SizeX() * 4);
+    for (size_t y = 0; y < pix.SizeY(); ++y)   // Row(0) : ligne du haut, quel que soit le sens de stockage
+        std::memcpy(img.scanLine(int(y)), pix.Row(y), rowBytes);
+    m_view->Redraw();
+    return img.convertToFormat(QImage::Format_RGB32);   // fond opaque (JPEG)
 }
 
 void OcctViewport::lookAlong(const gp_Dir& eyeDir) {

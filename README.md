@@ -65,6 +65,8 @@ concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, d
 | **Congés et chanfreins** : clic sur les arêtes ou sur une face (toutes ses arêtes), surlignées en orange. | Le congé est une **fonction de l'arbre** : rayon modifiable, suivi quand la pièce change (ici boîte passée de 50 à 80 mm). |
 | ![Vue en coupe](docs/images/coupe.png) | ![Lignes cachées supprimées](docs/images/lignes-cachees.png) |
 | **Vue en coupe** : un plan (Face, Arrière, Dessus, Dessous, Gauche, Droite ou une face plane) déplacé au curseur, coupe remplie en bleu ; **propriétés de la section** (aire en mm², centre de gravité, moments quadratiques) par pièce et au total. | **Styles d'affichage** comme SolidWorks : ombré avec ou sans arêtes, lignes cachées supprimées (ici) ou en pointillés, filaire ; perspective, fond réglable. |
+| ![Choix du matériau](docs/images/materiau.png) | ![Copier-coller d'un assemblage](docs/images/copier-coller.png) |
+| **Matériaux de l'industrie** (72, désignations EN / AISI) : recherche, masse de la pièce, aspect métal ou plastique ; masse totale et centre de gravité de l'ensemble. | **Ctrl+C / Ctrl+V** : la copie arrive décalée à côté (ici le M200 complet collé deux fois), historique et matériau conservés ; aussi dans l'esquisse, avec les contraintes. |
 
 ## Fonctions disponibles
 
@@ -110,6 +112,11 @@ concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, d
 - Souris : molette = zoom, molette enfoncée (ou Alt / Option + clic gauche glissé, pratique sur trackpad) = rotation,
   clic droit glissé (ou Ctrl / Maj + molette) = translation.
 - Mesures (touche M) : distances, diamètres, rayons, angles, entraxes, courbures ; cotes conservées à l'écran.
+- Matériaux de l'industrie (72, désignations normalisées) par pièce, avec leur aspect ; masse de chaque pièce dans les
+  propriétés, fenêtre Masse (total et centre de gravité des pièces cochées).
+- Copier / coller (Ctrl+C / Ctrl+V : copie décalée à côté, historique conservé), Ctrl+A, sélection multiple
+  (Ctrl / Maj + clic), suppression de plusieurs pièces ; dans l'esquisse, copier-coller avec les contraintes.
+- Export d'image de la vue (PNG, JPEG, jusqu'à 4K).
 - Primitives (boîte, cylindre), éclatement d'une pièce en solides séparés.
 
 **Édition directe des pièces importées** (sans historique de construction)

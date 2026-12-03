@@ -41,6 +41,11 @@ public:
     // Modifie l'entité sélectionnée (longueur, angle, rayon…) ou l'angle entre deux lignes sélectionnées.
     void editSelection();
     void explodeSelectedPolylines();
+    // Presse-papiers (Ctrl+C / Ctrl+V / Ctrl+A) : entités sélectionnées et leurs contraintes internes ; le n-ième
+    // collage arrive décalé de n pas vers la droite (largeur + 10 %), les copies sont sélectionnées.
+    geom::Drawing copySelection() const;
+    int pasteDrawing(const geom::Drawing& clip, int n);   // nombre d'entités collées (0 : refusé)
+    void selectAll();
     // Saisie numérique : "x;y" (point absolu), "longueur;angle", "largeur;hauteur", "rayon" selon l'outil.
     void enterValues(const QString& text);
 

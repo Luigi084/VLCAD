@@ -33,6 +33,8 @@
 #include "QuoteDialogs.h"
 #include "geom/ShapeProps.h"
 #include "geom/Section.h"
+#include "geom/Materials.h"
+#include "geom/SketchClipboard.h"
 
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepBndLib.hxx>
@@ -182,6 +184,7 @@ void MainWindow::buildLayout() {
     auto* treeDock = new QDockWidget(QStringLiteral("Pièces"), this);
     m_tree = new QTreeWidget(treeDock);
     m_tree->setHeaderHidden(true);
+    m_tree->setSelectionMode(QAbstractItemView::ExtendedSelection);   // Ctrl / Maj + clic : plusieurs pièces
     m_tree->setEditTriggers(QAbstractItemView::EditKeyPressed | QAbstractItemView::SelectedClicked);
     m_tree->setToolTip(QStringLiteral("Case à cocher : afficher / masquer. F2 ou clic sur la pièce sélectionnée : renommer."));
     treeDock->setWidget(m_tree);
@@ -215,9 +218,13 @@ void MainWindow::buildLayout() {
     connect(m_tree, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* cur) {
         if (m_treeSync) return;
         const int idx = cur ? cur->data(0, Qt::UserRole).toInt() : -1;
-        m_viewport->select(idx);
+        if (m_tree->selectedItems().size() > 1) syncViewportSelection();
+        else m_viewport->select(idx);
         if (m_viewport->pickMode() != OcctViewport::PickMode::Measure || m_viewport->measureSelection().empty())
             showProps(idx);
+    });
+    connect(m_tree, &QTreeWidget::itemSelectionChanged, this, [this] {
+        if (!m_treeSync && m_tree->selectedItems().size() > 1) syncViewportSelection();
     });
     // Case à cocher = visibilité ; texte modifié = renommage.
     connect(m_tree, &QTreeWidget::itemChanged, this, [this](QTreeWidgetItem* item, int) {
@@ -251,10 +258,19 @@ void MainWindow::buildLayout() {
     connect(m_viewport, &OcctViewport::measureSelectionChanged, this, [this] { onMeasureChanged(); });
     // Vue 3D -> arbre
     connect(m_viewport, &OcctViewport::shapePicked, this, [this](int idx) {
-        if (idx >= 0 && idx < m_tree->topLevelItemCount())
-            m_tree->setCurrentItem(m_tree->topLevelItem(idx));
-        else
+        const bool add = QApplication::keyboardModifiers() & (Qt::ControlModifier | Qt::ShiftModifier);
+        if (idx >= 0 && idx < m_tree->topLevelItemCount()) {
+            if (add) {   // Ctrl / Maj + clic dans la vue : ajoute ou retire la pièce de la sélection
+                QTreeWidgetItem* it = m_tree->topLevelItem(idx);
+                m_tree->setCurrentItem(it, 0, it->isSelected() ? QItemSelectionModel::Deselect : QItemSelectionModel::Select);
+                syncViewportSelection();
+            } else {
+                m_tree->setCurrentItem(m_tree->topLevelItem(idx));
+            }
+        } else if (!add) {
             m_tree->setCurrentItem(nullptr);
+            m_tree->clearSelection();
+        }
     });
     connect(m_viewport, &OcctViewport::contextMenuRequested, this, [this](const QPoint& p) { showViewportMenu(p); });
     connect(m_viewport, &OcctViewport::dragMoveAxisGrabbed, this, &MainWindow::dragMoveGrabbed);
@@ -306,6 +322,7 @@ void MainWindow::buildMenus() {
     file->addSeparator();
     ic("export-step", add(file, QStringLiteral("Exporter en &STEP…"), {}, [this] { exportAs(false); }));
     ic("export-stl", add(file, QStringLiteral("Exporter en S&TL…"), {}, [this] { exportAs(true); }));
+    m_modelOnly << ic("export-image", add(file, QStringLiteral("Exporter l'&image de la vue (PNG, JPEG)…"), {}, [this] { exportImage(); }));
     file->addSeparator();
     add(file, QStringLiteral("Importer un profil &DXF et l'extruder…"), {}, [this] { importDxfExtrude(); });
     ic("contour-face-dxf", add(file, QStringLiteral("Exporter le contour de la &face sélectionnée (DXF)…"), {}, [this] { exportFaceDxf(); }));
@@ -321,7 +338,16 @@ void MainWindow::buildMenus() {
     ic("annuler", add(edit, QStringLiteral("&Annuler"), QKeySequence::Undo, [this] { undoAction(); }));
     ic("retablir", add(edit, QStringLiteral("&Rétablir"), QKeySequence::Redo, [this] { redoAction(); }));
     edit->addSeparator();
-    m_modelOnly << ic("supprimer", add(edit, QStringLiteral("&Supprimer la pièce sélectionnée"), QKeySequence::Delete, [this] { deletePart(); }));
+    // Presse-papiers (CATIA / SolidWorks) : pièces en 3D, entités en esquisse. Les champs de texte (ligne de commande,
+    // journal) gardent leur propre Ctrl+C / Ctrl+V.
+    ic("copier", add(edit, QStringLiteral("&Copier"), QKeySequence::Copy, [this] { copyAction(); }))
+        ->setToolTip(QStringLiteral("Copier les pièces sélectionnées (ou les entités de l'esquisse) — Ctrl+C"));
+    ic("coller", add(edit, QStringLiteral("C&oller"), QKeySequence::Paste, [this] { pasteAction(); }))
+        ->setToolTip(QStringLiteral("Coller : la copie arrive décalée à côté de l'original — Ctrl+V"));
+    ic("tout-selectionner", add(edit, QStringLiteral("&Tout sélectionner"), QKeySequence::SelectAll, [this] { selectAllAction(); }))
+        ->setToolTip(QStringLiteral("Sélectionner toutes les pièces (ou toutes les entités de l'esquisse) — Ctrl+A"));
+    edit->addSeparator();
+    m_modelOnly << ic("supprimer", add(edit, QStringLiteral("&Supprimer les pièces sélectionnées"), QKeySequence::Delete, [this] { deletePart(); }));
 
     QMenu* sk = menuBar()->addMenu(QStringLiteral("E&squisse"));
     ic("esquisse-plan", add(sk, QStringLiteral("Nouvelle esquisse — plan &Dessus / Dessous"), {}, [this] { startSketch(geom::SketchPlane::XY); }));
@@ -413,6 +439,9 @@ void MainWindow::buildMenus() {
     m_modelOnly << ic("eclater-piece", add(tools, QStringLiteral("É&clater la pièce en corps séparés"), {}, [this] { explodePart(); }));
     m_modelOnly << ic("f-conge", add(tools, QStringLiteral("Congé sur arêtes…"), {}, [this] { edgeFeatureDialog(currentPart(), false); }));
     m_modelOnly << ic("f-chanfrein", add(tools, QStringLiteral("Chanfrein sur arêtes…"), {}, [this] { edgeFeatureDialog(currentPart(), true); }));
+    tools->addSeparator();
+    m_modelOnly << ic("materiau", add(tools, QStringLiteral("&Matériau de la pièce…"), {}, [this] { materialDialog(currentPart()); }));
+    m_modelOnly << ic("masse", add(tools, QStringLiteral("Masse des pièces…"), {}, [this] { massDialog(); }));
     m_modelOnly << ic("deplacer", add(tools, QStringLiteral("&Déplacer une pièce à la souris"), QKeySequence(Qt::Key_G), [this] {
         startDragMove(currentPart());
     }));
@@ -1090,6 +1119,7 @@ void MainWindow::showViewportMenu(const QPoint& globalPos) {
                            [this, part, face] { edgeFeatureDialog(part, true, &face); });
         }
         menu.addAction(QStringLiteral("Couleur…"), this, [this, part] { colorDialog(part); });
+        menu.addAction(ribbonIcon(QStringLiteral("materiau")), QStringLiteral("Matériau…"), this, [this, part] { materialDialog(part); });
         menu.addAction(ribbonIcon(QStringLiteral("deplacer")), QStringLiteral("Déplacer à la souris (flèches, accroches)"), this,
                        [this, part] { startDragMove(part); });
         menu.addAction(QStringLiteral("Déplacer d'une distance… (axe, jusqu'au contact)"), this,
@@ -1367,6 +1397,7 @@ void MainWindow::showTreeMenu(const QPoint& pos) {
     if (!item->parent()) {
         m_tree->setCurrentItem(item);
         menu.addAction(QStringLiteral("Couleur…"), this, [this, part] { colorDialog(part); });
+        menu.addAction(ribbonIcon(QStringLiteral("materiau")), QStringLiteral("Matériau…"), this, [this, part] { materialDialog(part); });
         menu.addAction(ribbonIcon(QStringLiteral("deplacer")), QStringLiteral("Déplacer à la souris"), this, [this, part] { startDragMove(part); });
         menu.addAction(QStringLiteral("Déplacer d'une distance…"), this, [this, part] { movePartDialog(part); });
         menu.addAction(QStringLiteral("Renommer"), this, [this, item] { m_tree->editItem(item, 0); });
@@ -2354,7 +2385,7 @@ void MainWindow::buildRibbon() {
     // Libellés courts du ruban (les menus gardent le texte complet, repris en info-bulle).
     const std::pair<const char*, const char*> shortLabels[] = {
         {"nouveau", "Nouveau"}, {"ouvrir", "Ouvrir"}, {"enregistrer-sous", "Enregistrer sous"},
-        {"export-step", "Export STEP"}, {"export-stl", "Export STL"}, {"ajuster", "Ajuster"},
+        {"export-step", "Export STEP"}, {"export-stl", "Export STL"}, {"export-image", "Export image"}, {"ajuster", "Ajuster"},
         {"esquisse-plan", "Sur le plan Dessus"}, {"esquisse-face", "Sur une face"}, {"esquisse-contour", "Contour d'une face"},
         {"projection", "Projection"}, {"eclater-polylignes", "Éclater"}, {"import-dxf", "Importer DXF"},
         {"import-svg", "Importer SVG"}, {"export-dxf", "Exporter DXF"}, {"extruder", "Extruder"},
@@ -2366,7 +2397,9 @@ void MainWindow::buildRibbon() {
         {"contour-face-dxf", "Contour de face (DXF)"}, {"devis", "Nouveau devis"}, {"tarifs", "Tarifs"},
         {"dossier", "Devis enregistrés"}, {"deplacer", "Déplacer"}, {"f-conge", "Congé"}, {"f-chanfrein", "Chanfrein"},
         {"style-affichage", "Style"}, {"coupe", "Vue en coupe"}, {"section-props", "Propriétés de section"},
-        {"orientation", "Orientation"}, {"perspective", "Perspective"}, {"fond", "Fond"}};
+        {"orientation", "Orientation"}, {"perspective", "Perspective"}, {"fond", "Fond"},
+        {"materiau", "Matériau"}, {"masse", "Masse"}, {"copier", "Copier"}, {"coller", "Coller"},
+        {"tout-selectionner", "Tout sélectionner"}};
     for (const auto& [icon, label] : shortLabels) {
         QAction* a = A(icon);
         QString full = a->text();
@@ -2449,6 +2482,9 @@ void MainWindow::buildRibbon() {
     g->addLarge(A("f-conge"));
     g->addLarge(A("f-chanfrein"));
     g = m_ribbon->addGroup(feat, QStringLiteral("Pièce"));
+    g->addSmall(A("copier"));
+    g->addSmall(A("coller"));
+    g->addSmall(A("tout-selectionner"));
     g->addLarge(A("deplacer"));
     g->addLarge(A("eclater-piece"));
     g->addLarge(A("supprimer"));
@@ -2470,6 +2506,9 @@ void MainWindow::buildRibbon() {
     g = m_ribbon->addGroup(eval, QStringLiteral("Cotes"));
     g->addLarge(A("cote-garder"));
     g->addLarge(A("cotes-effacer"));
+    g = m_ribbon->addGroup(eval, QStringLiteral("Masse"));
+    g->addLarge(A("materiau"));
+    g->addLarge(A("masse"));
     g = m_ribbon->addGroup(eval, QStringLiteral("Coupe"));
     g->addLarge(A("coupe"));
     g->addLarge(A("section-props"));
@@ -2479,6 +2518,7 @@ void MainWindow::buildRibbon() {
     g->addLarge(A("projection"));
     g->addLarge(A("plan-2d"));
     g->addLarge(A("contour-face-dxf"));
+    g->addLarge(A("export-image"));
 
     const int quote = m_ribbon->addTab(QStringLiteral("Devis"));
     g = m_ribbon->addGroup(quote, QStringLiteral("Chiffrage"));
@@ -3263,14 +3303,144 @@ void MainWindow::explodePart() {
 
 void MainWindow::deletePart() {
     if (m_featEdit.part >= 0) cancelFeatureEdit();   // les indices de pièces / fonctions vont changer
-    const int idx = currentPart();
-    if (idx < 0) return;
-    const QString name = QString::fromStdString(m_doc.part(idx).name);
+    std::vector<int> parts = selectedParts();
+    if (parts.empty()) return;
+    const QString name = parts.size() == 1 ? QStringLiteral("« %1 » supprimée").arg(QString::fromStdString(m_doc.part(parts.front()).name))
+                                           : QStringLiteral("%1 pièces supprimées").arg(parts.size());
     m_doc.checkpoint();
-    m_doc.remove(idx);
+    std::sort(parts.rbegin(), parts.rend());
+    for (int i : parts) m_doc.remove(i);
     m_viewport->setParts(m_doc.parts());
-    rebuildTree(std::min(idx, m_doc.count() - 1));
-    statusBar()->showMessage(QStringLiteral("« %1 » supprimée (Ctrl+Z pour annuler).").arg(name), 6000);
+    rebuildTree(std::min(parts.back(), m_doc.count() - 1));
+    statusBar()->showMessage(name + QStringLiteral(" (Ctrl+Z pour annuler)."), 6000);
+}
+
+std::vector<int> MainWindow::selectedParts() const {
+    std::vector<int> r;
+    for (int i = 0; i < m_tree->topLevelItemCount(); ++i) {
+        QTreeWidgetItem* it = m_tree->topLevelItem(i);
+        const int idx = it->data(0, Qt::UserRole).toInt();
+        if (it->isSelected() && idx >= 0 && idx < m_doc.count()) r.push_back(idx);
+    }
+    if (r.empty() && currentPart() >= 0) r.push_back(currentPart());
+    return r;
+}
+
+void MainWindow::syncViewportSelection() {
+    m_viewport->selectMany(selectedParts());
+}
+
+void MainWindow::copyAction() {
+    if (m_sketching) {
+        geom::Drawing clip = m_canvas->copySelection();
+        if (clip.entities.empty()) {
+            statusBar()->showMessage(QStringLiteral("Rien à copier : sélectionnez des entités de l'esquisse (outil Sélection)."), 6000);
+            return;
+        }
+        statusBar()->showMessage(QStringLiteral("%1 entité(s) copiée(s), %2 contrainte(s) — Ctrl+V pour coller.")
+                                     .arg(clip.entities.size()).arg(clip.constraints.size()), 6000);
+        m_sketchClip = std::move(clip);
+        m_pasteCount = 0;
+        return;
+    }
+    const std::vector<int> parts = selectedParts();
+    if (parts.empty()) {
+        statusBar()->showMessage(QStringLiteral("Rien à copier : sélectionnez une ou plusieurs pièces (arbre, Ctrl+clic)."), 6000);
+        return;
+    }
+    m_partClip.clear();
+    for (int i : parts) m_partClip.push_back(m_doc.part(i));   // la géométrie est partagée, pas recopiée
+    m_pasteCount = 0;
+    const QString what = parts.size() == 1 ? QStringLiteral("« %1 » copiée").arg(QString::fromStdString(m_doc.part(parts.front()).name))
+                                           : QStringLiteral("%1 pièces copiées").arg(parts.size());
+    statusBar()->showMessage(what + QStringLiteral(" — Ctrl+V pour coller (copie décalée)."), 6000);
+}
+
+void MainWindow::pasteAction() {
+    if (m_sketching) {
+        if (m_sketchClip.entities.empty()) {
+            statusBar()->showMessage(QStringLiteral("Rien à coller : Ctrl+C sur des entités de l'esquisse d'abord."), 6000);
+            return;
+        }
+        const int n = m_canvas->pasteDrawing(m_sketchClip, ++m_pasteCount);
+        if (n == 0) { --m_pasteCount; return; }
+        statusBar()->showMessage(QStringLiteral("%1 entité(s) collée(s), décalées à droite (Ctrl+Z pour annuler).").arg(n), 6000);
+        return;
+    }
+    if (m_partClip.empty()) {
+        statusBar()->showMessage(QStringLiteral("Rien à coller : Ctrl+C sur une pièce d'abord."), 6000);
+        return;
+    }
+    if (m_featEdit.part >= 0) cancelFeatureEdit();
+    if (m_explodeAction && m_explodeAction->isChecked()) setExploded(false, false);
+    // Copie décalée selon X de la largeur de l'ensemble copié + 10 % : elle arrive à côté, sans chevaucher.
+    Bnd_Box box;
+    for (const geom::Part& p : m_partClip) BRepBndLib::AddOptimal(p.shape, box, Standard_False, Standard_False);   // boîte exacte (sans tolérance)
+    double width = 0;
+    if (!box.IsVoid()) {
+        double x0, y0, z0, x1, y1, z1;
+        box.Get(x0, y0, z0, x1, y1, z1);
+        width = x1 - x0;
+    }
+    ++m_pasteCount;
+    const double dx = geom::pasteStep(width) * m_pasteCount;
+    auto uniqueName = [this](const std::string& base) {
+        auto exists = [this](const std::string& n) {
+            for (const geom::Part& p : m_doc.parts())
+                if (p.name == n) return true;
+            return false;
+        };
+        std::string n = base + " (copie)";
+        for (int k = 2; exists(n); ++k) n = base + " (copie " + std::to_string(k) + ")";
+        return n;
+    };
+    m_doc.checkpoint();
+    const int first = m_doc.count();
+    for (const geom::Part& src : m_partClip) {
+        geom::Part q = src;
+        q.name = uniqueName(src.name);
+        q.shape = geom::translated(src.shape, dx, 0, 0);
+        if (!q.history.empty()) {
+            // Pièce paramétrique : le décalage devient (ou complète) une fonction Déplacement, l'historique reste modifiable.
+            if (q.history.back().kind == geom::FeatureKind::Move) {
+                q.history.back().mx += dx;
+            } else {
+                geom::Feature mv;
+                mv.kind = geom::FeatureKind::Move;
+                mv.mx = dx;
+                int n = 1;
+                for (const geom::Feature& f : q.history)
+                    if (f.name.rfind("Déplacement ", 0) == 0) ++n;
+                mv.name = "Déplacement " + std::to_string(n);
+                q.history.push_back(mv);
+            }
+        }
+        m_doc.insert(m_doc.count(), std::move(q));
+    }
+    m_viewport->setParts(m_doc.parts());
+    rebuildTree(first);
+    m_treeSync = true;
+    m_tree->clearSelection();
+    for (int i = first; i < m_doc.count() && i < m_tree->topLevelItemCount(); ++i) m_tree->topLevelItem(i)->setSelected(true);
+    m_treeSync = false;
+    syncViewportSelection();
+    const QString msg = QStringLiteral("%1 pièce(s) collée(s), décalée(s) de %2 mm selon X").arg(m_partClip.size()).arg(num(dx, 1));
+    statusBar()->showMessage(msg + QStringLiteral(" (Ctrl+Z pour annuler)."), 8000);
+    log(msg);
+}
+
+void MainWindow::selectAllAction() {
+    if (m_sketching) {
+        m_canvas->selectAll();
+        return;
+    }
+    if (m_tree->topLevelItemCount() == 0) return;
+    m_treeSync = true;
+    m_tree->clearSelection();
+    for (int i = 0; i < m_tree->topLevelItemCount(); ++i) m_tree->topLevelItem(i)->setSelected(true);
+    m_treeSync = false;
+    syncViewportSelection();
+    statusBar()->showMessage(QStringLiteral("%1 pièce(s) sélectionnée(s).").arg(m_tree->topLevelItemCount()), 5000);
 }
 
 // ---------- Projection 2D, devis ----------
@@ -3511,14 +3681,21 @@ void MainWindow::openQuote() {
     });
     for (int k = 0; k < indices.size(); ++k) {
         const geom::Part& p = m_doc.part(indices[k]);
-        sources.push_back({QString::fromStdString(p.name), metrics[static_cast<size_t>(k)], QString::fromStdString(p.material)});
+        // Matériau de la bibliothèque : le devis utilise la matière équivalente de ses tarifs.
+        const geom::IndustrialMaterial* lib = geom::findMaterial(p.material);
+        const QString forQuote = QString::fromStdString(lib ? lib->tariff : p.material);
+        sources.push_back({QString::fromStdString(p.name), metrics[static_cast<size_t>(k)], forQuote});
     }
     QApplication::restoreOverrideCursor();
     QuoteDialog dlg(m_tariffs, sources, this);
     dlg.exec();
     // Les matières choisies restent affectées aux pièces (masse affichée dans les propriétés).
     const QStringList mats = dlg.chosenMaterials();
-    for (int k = 0; k < indices.size() && k < mats.size(); ++k) m_doc.setMaterial(indices[k], mats[k].toStdString());
+    for (int k = 0; k < indices.size() && k < mats.size(); ++k) {
+        // Un matériau de la bibliothèque (plus précis) n'est pas remplacé par la matière de tarif du devis.
+        if (geom::findMaterial(m_doc.part(indices[k]).material)) continue;
+        m_doc.setMaterial(indices[k], mats[k].toStdString());
+    }
     showProps(currentPart());
 }
 
@@ -3555,10 +3732,16 @@ void MainWindow::showProps(int index) {
         row(QStringLiteral("Centre de gravité (mm)"), QStringLiteral("%1 ; %2 ; %3").arg(num(p.cx), num(p.cy), num(p.cz)));
     }
     if (p.hasArea) row(QStringLiteral("Surface (mm²)"), num(p.area));
-    const int mi = m_tariffs.materialIndex(QString::fromStdString(part.material));
-    if (mi >= 0) {
-        row(QStringLiteral("Matière"), m_tariffs.materials[mi].name);
-        if (p.hasVolume) row(QStringLiteral("Masse (kg)"), num(quote::massKg(p.volume, m_tariffs.materials[mi].density)));
+    QString matLabel;
+    const double rho = partDensity(index, &matLabel);
+    if (rho > 0) {
+        row(QStringLiteral("Matériau"), matLabel);
+        if (const geom::IndustrialMaterial* m = geom::findMaterial(part.material))
+            row(QStringLiteral("Désignation"), QString::fromStdString(m->designation));
+        row(QStringLiteral("Masse volumique (g/cm³)"), num(rho, 2));
+        if (p.hasVolume) row(QStringLiteral("Masse (kg)"), num(geom::massKg(p.volume, rho), 4));
+    } else {
+        row(QStringLiteral("Matériau"), QStringLiteral("non défini (clic droit > Matériau…)"));
     }
     m_props->resizeColumnToContents(0);
 }
@@ -3890,6 +4073,305 @@ void MainWindow::sectionPropsDialog() {
         // Journal : le total, pour garder une trace.
         log(QStringLiteral("Section : ") + QString(*text).replace(QLatin1Char('\n'), QStringLiteral(" | ")));
     }
+    dlg.exec();
+}
+
+// ---------- Image de la vue ----------
+
+void MainWindow::exportImage() {
+    if (m_sketching) return;
+    const QSize view = m_viewport->viewPixelSize();
+    QDialog dlg(this);
+    dlg.setWindowTitle(QStringLiteral("Exporter l'image de la vue"));
+    auto* form = new QFormLayout(&dlg);
+    form->addRow(new QLabel(QStringLiteral("L'image reprend la vue actuelle : orientation, coupe, style d'affichage et fond.\n"
+                                           "Réglez la vue avant d'exporter (vue de face, en coupe…)."), &dlg));
+    auto* size = new QComboBox(&dlg);
+    const QList<QSize> sizes = {view, view * 2, QSize(1920, 1080), QSize(3840, 2160), QSize(2480, 3508)};
+    const QStringList names = {QStringLiteral("Taille de la vue (%1 × %2)").arg(view.width()).arg(view.height()),
+                               QStringLiteral("Double (%1 × %2)").arg(view.width() * 2).arg(view.height() * 2),
+                               QStringLiteral("Full HD (1920 × 1080)"), QStringLiteral("4K (3840 × 2160)"),
+                               QStringLiteral("A4 portrait 300 dpi (2480 × 3508)")};
+    size->addItems(names);
+    form->addRow(QStringLiteral("Taille"), size);
+    auto* bb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    form->addRow(bb);
+    connect(bb, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(bb, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    if (dlg.exec() != QDialog::Accepted) return;
+    const QSize wanted = sizes[size->currentIndex()];
+
+    QString base = m_projectPath.isEmpty() ? QStringLiteral("vue") : QFileInfo(m_projectPath).completeBaseName();
+    const QString dir = QSettings().value(QStringLiteral("export/imageDir"), QStandardPaths::writableLocation(QStandardPaths::PicturesLocation)).toString();
+    QString selected;
+    const QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Exporter l'image de la vue"), QDir(dir).filePath(base + QStringLiteral(".png")),
+                                                      QStringLiteral("Image PNG (*.png);;Image JPEG (*.jpg *.jpeg)"), &selected);
+    if (path.isEmpty()) return;
+    QString file = path;
+    const bool jpeg = file.endsWith(QStringLiteral(".jpg"), Qt::CaseInsensitive) || file.endsWith(QStringLiteral(".jpeg"), Qt::CaseInsensitive)
+                      || (QFileInfo(file).suffix().isEmpty() && selected.contains(QStringLiteral("JPEG")));
+    if (QFileInfo(file).suffix().isEmpty()) file += jpeg ? QStringLiteral(".jpg") : QStringLiteral(".png");
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const QImage img = m_viewport->renderImage(wanted.width(), wanted.height());
+    QApplication::restoreOverrideCursor();
+    if (img.isNull()) { showError(QStringLiteral("Image"), QStringLiteral("Le rendu de la vue a échoué.")); return; }
+    if (!img.save(file, jpeg ? "JPG" : "PNG", jpeg ? 92 : -1)) {
+        showError(QStringLiteral("Image"), QStringLiteral("Impossible d'enregistrer %1%2.")
+                                               .arg(QDir::toNativeSeparators(file), jpeg ? QStringLiteral(" (format JPEG indisponible ? essayez PNG)") : QString()));
+        return;
+    }
+    QSettings().setValue(QStringLiteral("export/imageDir"), QFileInfo(file).absolutePath());
+    const QString msg = QStringLiteral("Image enregistrée : %1 (%2 × %3)").arg(QDir::toNativeSeparators(file)).arg(img.width()).arg(img.height());
+    statusBar()->showMessage(msg, 8000);
+    log(msg);
+}
+
+// ---------- Matériaux et masse ----------
+
+double MainWindow::partDensity(int part, QString* label) const {
+    if (part < 0 || part >= m_doc.count()) return 0;
+    const std::string& name = m_doc.part(part).material;
+    if (const geom::IndustrialMaterial* m = geom::findMaterial(name)) {
+        if (label) *label = QString::fromStdString(m->name);
+        return m->density;
+    }
+    const int mi = m_tariffs.materialIndex(QString::fromStdString(name));   // projets anciens : matière des tarifs
+    if (mi >= 0) {
+        if (label) *label = m_tariffs.materials[mi].name;
+        return m_tariffs.materials[mi].density;
+    }
+    return 0;
+}
+
+namespace {
+QIcon swatchIcon(int rgb) {
+    QPixmap px(16, 16);
+    px.fill(Qt::transparent);
+    QPainter pa(&px);
+    pa.setRenderHint(QPainter::Antialiasing);
+    pa.setPen(QColor(0, 0, 0, 120));
+    pa.setBrush(QColor(QRgb(rgb)));
+    pa.drawRoundedRect(QRectF(1.5, 1.5, 13, 13), 3, 3);
+    return QIcon(px);
+}
+}
+
+void MainWindow::materialDialog(int part) {
+    if (part < 0 || part >= m_doc.count()) {
+        QMessageBox::information(this, QStringLiteral("Matériau"), QStringLiteral("Sélectionnez d'abord une pièce (arbre ou clic droit sur la pièce)."));
+        return;
+    }
+    const QString name = QString::fromStdString(m_doc.part(part).name);
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const std::vector<int> same = identicalParts(part);
+    const geom::ShapeProps props = geom::computeProps(m_doc.part(part).shape);
+    QApplication::restoreOverrideCursor();
+
+    QDialog dlg(this);
+    dlg.setWindowTitle(QStringLiteral("Matériau de « %1 »").arg(name));
+    auto* lay = new QVBoxLayout(&dlg);
+    auto* search = new QLineEdit(&dlg);
+    search->setPlaceholderText(QStringLiteral("Rechercher : nom, désignation (ex. 316, 1.0038, POM, CW614N)…"));
+    search->setClearButtonEnabled(true);
+    lay->addWidget(search);
+    auto* list = new QTreeWidget(&dlg);
+    list->setHeaderLabels({QStringLiteral("Matériau"), QStringLiteral("Désignation"), QStringLiteral("ρ (g/cm³)")});
+    list->setMinimumSize(640, 380);
+    list->setUniformRowHeights(true);
+    const auto& lib = geom::materialLibrary();
+    QHash<QString, QTreeWidgetItem*> families;
+    QTreeWidgetItem* current = nullptr;
+    for (size_t i = 0; i < lib.size(); ++i) {
+        const geom::IndustrialMaterial& m = lib[i];
+        const QString fam = QString::fromStdString(m.family);
+        QTreeWidgetItem*& f = families[fam];
+        if (!f) {
+            f = new QTreeWidgetItem(list, {fam});
+            f->setFlags(Qt::ItemIsEnabled);
+            QFont b = f->font(0);
+            b.setBold(true);
+            f->setFont(0, b);
+        }
+        auto* it = new QTreeWidgetItem(f, {QString::fromStdString(m.name), QString::fromStdString(m.designation), num(m.density, 2)});
+        it->setIcon(0, swatchIcon(m.rgb));
+        it->setData(0, Qt::UserRole, int(i));
+        it->setTextAlignment(2, Qt::AlignRight | Qt::AlignVCenter);
+        if (m.name == m_doc.part(part).material) current = it;
+    }
+    list->expandAll();
+    list->resizeColumnToContents(0);
+    list->resizeColumnToContents(2);
+    list->header()->setSectionResizeMode(1, QHeaderView::Stretch);
+    lay->addWidget(list);
+    auto* info = new QLabel(&dlg);
+    lay->addWidget(info);
+    QCheckBox* sameBox = nullptr;
+    if (!same.empty()) {
+        sameBox = new QCheckBox(QStringLiteral("Appliquer aussi aux %1 objet(s) identique(s)").arg(same.size()), &dlg);
+        sameBox->setChecked(true);
+        lay->addWidget(sameBox);
+    }
+    auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    QPushButton* none = box->addButton(QStringLiteral("Aucun matériau"), QDialogButtonBox::ResetRole);
+    lay->addWidget(box);
+
+    auto selected = [list]() -> int {
+        QTreeWidgetItem* it = list->currentItem();
+        return (it && it->parent()) ? it->data(0, Qt::UserRole).toInt() : -1;
+    };
+    auto refresh = [&, selected] {
+        const int i = selected();
+        box->button(QDialogButtonBox::Ok)->setEnabled(i >= 0);
+        if (i < 0) { info->setText(QStringLiteral("Choisissez un matériau dans la liste.")); return; }
+        const geom::IndustrialMaterial& m = lib[size_t(i)];
+        QString t = QStringLiteral("%1 — %2 — %3 g/cm³").arg(QString::fromStdString(m.name), QString::fromStdString(m.designation), num(m.density, 2));
+        if (props.hasVolume) t += QStringLiteral("\nMasse de la pièce : %1 kg (volume %2 cm³)").arg(num(geom::massKg(props.volume, m.density), 4), num(props.volume / 1000.0, 3));
+        else t += QStringLiteral("\nMaillage sans volume défini : masse non calculable.");
+        info->setText(t);
+    };
+    connect(list, &QTreeWidget::currentItemChanged, &dlg, refresh);
+    connect(list, &QTreeWidget::itemDoubleClicked, &dlg, [&, selected](QTreeWidgetItem*) { if (selected() >= 0) dlg.accept(); });
+    connect(search, &QLineEdit::textChanged, &dlg, [list](const QString& text) {
+        const QString q = text.trimmed();
+        for (int f = 0; f < list->topLevelItemCount(); ++f) {
+            QTreeWidgetItem* fam = list->topLevelItem(f);
+            int shown = 0;
+            for (int c = 0; c < fam->childCount(); ++c) {
+                QTreeWidgetItem* it = fam->child(c);
+                const bool ok = q.isEmpty() || it->text(0).contains(q, Qt::CaseInsensitive) || it->text(1).contains(q, Qt::CaseInsensitive)
+                                || fam->text(0).contains(q, Qt::CaseInsensitive);
+                it->setHidden(!ok);
+                shown += ok;
+            }
+            fam->setHidden(shown == 0);
+        }
+        // Le premier résultat visible est sélectionné : Entrée valide directement.
+        QTreeWidgetItem* cur = list->currentItem();
+        if (!cur || cur->isHidden() || !cur->parent() || cur->parent()->isHidden()) {
+            for (int f = 0; f < list->topLevelItemCount(); ++f) {
+                QTreeWidgetItem* fam = list->topLevelItem(f);
+                if (fam->isHidden()) continue;
+                for (int c = 0; c < fam->childCount(); ++c)
+                    if (!fam->child(c)->isHidden()) { list->setCurrentItem(fam->child(c)); return; }
+            }
+        }
+    });
+    connect(search, &QLineEdit::returnPressed, &dlg, [&, selected] { if (selected() >= 0) dlg.accept(); });
+    bool clear = false;
+    connect(none, &QPushButton::clicked, &dlg, [&] { clear = true; dlg.accept(); });
+    connect(box, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(box, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    if (current) list->setCurrentItem(current);
+    refresh();
+    search->setFocus();
+    if (dlg.exec() != QDialog::Accepted) return;
+
+    std::vector<int> targets{part};
+    if (sameBox && sameBox->isChecked()) targets.insert(targets.end(), same.begin(), same.end());
+    m_doc.checkpoint();
+    QString msg;
+    if (clear) {
+        for (int i : targets) {
+            m_doc.setMaterial(i, std::string());
+            m_viewport->setShapeLook(i, m_doc.part(i).color, -1);
+        }
+        msg = QStringLiteral("« %1 » : matériau retiré").arg(name);
+    } else {
+        const int sel = selected();
+        if (sel < 0) return;
+        const geom::IndustrialMaterial& m = lib[size_t(sel)];
+        for (int i : targets) {
+            m_doc.setMaterial(i, m.name);
+            m_doc.setColor(i, m.rgb);   // aspect du matériau (la couleur reste modifiable par Couleur…)
+            m_viewport->setShapeLook(i, m.rgb, static_cast<int>(m.finish));
+        }
+        msg = QStringLiteral("« %1 » : %2 (%3 g/cm³)").arg(name, QString::fromStdString(m.name), num(m.density, 2));
+    }
+    if (targets.size() > 1) msg += QStringLiteral(", et %1 objet(s) identique(s)").arg(targets.size() - 1);
+    rebuildTree(part);
+    showProps(part);
+    statusBar()->showMessage(msg + QStringLiteral(" (Ctrl+Z pour annuler)"), 8000);
+    log(msg);
+}
+
+void MainWindow::massDialog() {
+    std::vector<int> idx;
+    for (int i = 0; i < m_doc.count(); ++i)
+        if (m_doc.part(i).visible) idx.push_back(i);
+    if (idx.empty()) {
+        QMessageBox::information(this, QStringLiteral("Masse"), QStringLiteral("Aucune pièce visible."));
+        return;
+    }
+    std::vector<geom::ShapeProps> props(idx.size());
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    geom::parallelFor(int(idx.size()), [&](int k) { props[size_t(k)] = geom::computeProps(m_doc.part(idx[size_t(k)]).shape); });
+    QApplication::restoreOverrideCursor();
+
+    QDialog dlg(this);
+    dlg.setWindowTitle(QStringLiteral("Masse des pièces"));
+    auto* lay = new QVBoxLayout(&dlg);
+    auto* table = new QTreeWidget(&dlg);
+    table->setRootIsDecorated(false);
+    table->setHeaderLabels({QStringLiteral("Pièce"), QStringLiteral("Matériau"), QStringLiteral("Volume (cm³)"), QStringLiteral("Masse (kg)")});
+    struct Row { double mass = 0; bool ok = false; gp_Pnt c; };
+    auto rows = std::make_shared<std::vector<Row>>(idx.size());
+    int noMat = 0;
+    for (size_t k = 0; k < idx.size(); ++k) {
+        QString mat;
+        const double rho = partDensity(idx[k], &mat);
+        const geom::ShapeProps& p = props[k];
+        Row& r = (*rows)[k];
+        r.ok = rho > 0 && p.hasVolume;
+        if (r.ok) { r.mass = geom::massKg(p.volume, rho); r.c = gp_Pnt(p.cx, p.cy, p.cz); }
+        if (rho <= 0) ++noMat;
+        auto* it = new QTreeWidgetItem(table, {QString::fromStdString(m_doc.part(idx[k]).name),
+                                               rho > 0 ? mat : QStringLiteral("—"),
+                                               p.hasVolume ? num(p.volume / 1000.0, 3) : QStringLiteral("—"),
+                                               r.ok ? num(r.mass, 4) : QStringLiteral("—")});
+        it->setCheckState(0, Qt::Checked);
+        it->setTextAlignment(2, Qt::AlignRight | Qt::AlignVCenter);
+        it->setTextAlignment(3, Qt::AlignRight | Qt::AlignVCenter);
+    }
+    table->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+    table->resizeColumnToContents(1);
+    table->setMinimumSize(680, 360);
+    lay->addWidget(table);
+    auto* total = new QLabel(&dlg);
+    total->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    lay->addWidget(total);
+    auto* box = new QDialogButtonBox(QDialogButtonBox::Close, &dlg);
+    QPushButton* copy = box->addButton(QStringLiteral("Copier"), QDialogButtonBox::ActionRole);
+    lay->addWidget(box);
+    auto text = std::make_shared<QString>();
+    auto update = [rows, table, total, text, noMat] {
+        double m = 0, x = 0, y = 0, z = 0;
+        int n = 0, missing = 0;
+        for (int i = 0; i < table->topLevelItemCount(); ++i) {
+            if (table->topLevelItem(i)->checkState(0) != Qt::Checked) continue;
+            const Row& r = (*rows)[size_t(i)];
+            if (!r.ok) { ++missing; continue; }
+            ++n;
+            m += r.mass;
+            x += r.c.X() * r.mass; y += r.c.Y() * r.mass; z += r.c.Z() * r.mass;
+        }
+        *text = QStringLiteral("Masse totale (%1 pièce(s)) : %2 kg").arg(n).arg(num(m, 4));
+        if (m > 0) *text += QStringLiteral("\nCentre de gravité : X %1 ; Y %2 ; Z %3 mm").arg(num(x / m), num(y / m), num(z / m));
+        if (missing) *text += QStringLiteral("\n%1 pièce(s) cochée(s) sans matériau ou sans volume, non comptée(s) : clic droit > Matériau…").arg(missing);
+        (void)noMat;
+        total->setText(*text);
+    };
+    connect(table, &QTreeWidget::itemChanged, &dlg, update);
+    connect(copy, &QPushButton::clicked, &dlg, [table, text] {
+        QString all;
+        for (int i = 0; i < table->topLevelItemCount(); ++i) {
+            const QTreeWidgetItem* it = table->topLevelItem(i);
+            all += QStringList{it->text(0), it->text(1), it->text(2), it->text(3)}.join(QLatin1Char('\t')) + QLatin1Char('\n');
+        }
+        QGuiApplication::clipboard()->setText(all + *text + QLatin1Char('\n'));
+    });
+    connect(box, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    update();
+    log(QStringLiteral("Masse : ") + QString(*text).replace(QLatin1Char('\n'), QStringLiteral(" | ")));
     dlg.exec();
 }
 

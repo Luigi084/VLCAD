@@ -1,4 +1,5 @@
 #include "SketchCanvas.h"
+#include "geom/SketchClipboard.h"
 
 #include <algorithm>
 #include <cmath>
@@ -229,6 +230,33 @@ void SketchCanvas::deleteSelected() {
     m_selected = -1;
     m_selection.clear();
     emit changed();
+    update();
+}
+
+geom::Drawing SketchCanvas::copySelection() const {
+    return geom::copyEntities(m_model.drawing(), m_selection);
+}
+
+int SketchCanvas::pasteDrawing(const geom::Drawing& clip, int n) {
+    if (clip.entities.empty()) return 0;
+    const geom::Bounds2D b = geom::boundsOf(clip);
+    const double step = geom::pasteStep(b.valid ? b.xmax - b.xmin : 0.0) * std::max(1, n);
+    geom::Drawing d = m_model.drawing();
+    const std::vector<int> added = geom::pasteEntities(d, clip, step, 0);
+    const geom::Drawing before = m_model.drawing();
+    if (!commit(std::move(d), 0, &before)) return 0;
+    m_selection = added;
+    m_selected = added.empty() ? -1 : added.back();
+    emit changed();
+    update();
+    return static_cast<int>(added.size());
+}
+
+void SketchCanvas::selectAll() {
+    m_selection.clear();
+    for (int i = 0; i < static_cast<int>(m_model.drawing().entities.size()); ++i) m_selection.push_back(i);
+    m_selected = m_selection.empty() ? -1 : m_selection.back();
+    announceSelection();
     update();
 }
 

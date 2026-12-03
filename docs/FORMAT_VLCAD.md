@@ -49,7 +49,7 @@ qu'il connaît.
 { "name": "Châssis", "visible": true, "material": "Acier S235", "color": "#4c8bf5", "history": [ … ] }
 ```
 
-`material`, `color` et `history` sont facultatifs. `color` : couleur d'affichage `#rrggbb` (hexadécimal) ;
+`material`, `color` et `history` sont facultatifs. `material` : nom d'un matériau de la bibliothèque industrielle (ex. `"Inox 316L"`, `"Aluminium 6061"`, liste dans `src/geom/Materials.cpp`) ou, pour les projets antérieurs à l'alpha 0.24, d'une matière des tarifs du devis. `color` : couleur d'affichage `#rrggbb` (hexadécimal) ;
 absente ou illisible, la pièce prend la couleur par défaut. La forme de la pièce (`geometry`) fait foi : elle est toujours
 présente, même si l'historique ne peut pas être rejoué.
 

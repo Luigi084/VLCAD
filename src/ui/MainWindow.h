@@ -86,6 +86,12 @@ private:
     void applyPartMove(int part, const gp_Vec& v, const QString& message);
     void startDragMove(int part);
     void colorDialog(int part);
+    // Matériau (bibliothèque industrielle) d'une pièce, avec option « objets identiques » ; aspect et masse suivent.
+    void materialDialog(int part);
+    // Masse de l'ensemble : pièces visibles, matériau, volume, masse, total et centre de gravité.
+    void massDialog();
+    // Masse volumique (g/cm³) du matériau de la pièce : bibliothèque, sinon tarifs du devis ; 0 si aucun.
+    double partDensity(int part, QString* materialLabel = nullptr) const;
     // Congé (chamfer = false) ou chanfrein sur des arêtes choisies dans la vue ; initialFace : ses arêtes
     // sont pré-choisies (clic droit sur une face).
     // Vue en coupe (un plan : Face, Arrière, Dessus, Dessous, Gauche, Droite ou une face plane), translatable au curseur ; propriétés de la
@@ -168,12 +174,22 @@ private:
     int m_ctxFacePart = -1;
     void explodePart();
     void deletePart();
+    // Sélection multiple (arbre, Ctrl+clic) et presse-papiers (Ctrl+C / Ctrl+V / Ctrl+A), pièces ou esquisse.
+    std::vector<int> selectedParts() const;   // pièces sélectionnées (ordre de l'arbre) ; sinon la pièce courante
+    void syncViewportSelection();
+    void copyAction();
+    void pasteAction();
+    void selectAllAction();
+    std::vector<geom::Part> m_partClip;       // pièces copiées
+    geom::Drawing m_sketchClip;               // entités d'esquisse copiées
+    int m_pasteCount = 0;                     // collages depuis la dernière copie (décalage croissant)
     void projectTo2D(bool toSketch);
     void beginBusy(const QString& text);   // barre d'activité de la barre d'état (tâches en arrière-plan)
     void endBusy();
     void openQuote();
     void editTariffs();
     void exportAs(bool stl);
+    void exportImage();                    // image de la vue 3D (PNG / JPEG)
     void createBox();
     void createCylinder();
     void importDxfExtrude();

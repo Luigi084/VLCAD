@@ -1,6 +1,6 @@
 # PROJECT_STATUS — VLCAD
 
-Version actuelle : **alpha 0.23** (CMake : 0.0.23). Historique détaillé : `CHANGELOG.md`.
+Version actuelle : **alpha 0.24** (CMake : 0.0.24). Historique détaillé : `CHANGELOG.md`.
 
 ## Architecture
 - `cao_core` : tâches en arrière-plan (`TaskScheduler`), registre des commandes texte, version générée (`core/Version.h`). Sans GUI, sans OpenCASCADE.
@@ -53,10 +53,26 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Version macOS universelle (Intel + Apple Silicon, .dmg, macOS 14.4+), mises à jour sur Mac | **alpha 0.20** (.dmg livré à partir de la 0.21) | CI complète (2 Mac, 17 tests, auto-tests) + **utilisateur : .dmg lancé sur Mac Intel, macOS 15** |
 | Vue en coupe (Face, Arrière, Dessus, Dessous, Gauche, Droite / face plane, curseur, coupe remplie), propriétés de section par pièce et au total | **alpha 0.21** | 4 tests (aires, inerties, Huygens, plan incliné, pièces partagées) + essai GUI (boîte, M200) |
 | Styles d'affichage (5), perspective, fond réglable, Espace = orientation | **alpha 0.21** | essai GUI (M200, captures de chaque style) |
+| Bibliothèque de 72 matériaux (désignations normalisées), matériau par pièce (aspect), masse automatique, masse totale et centre de gravité | **alpha 0.24** | 3 tests (cohérence, masses, liens devis) + essai GUI (M200 : 3,4642 kg en 5754 et 10,3796 kg en 316L, recalculés à la main) |
+| Copier / coller / tout sélectionner (pièces décalées avec historique, esquisse avec contraintes), sélection multiple | **alpha 0.24** | 3 tests (contraintes internes, renumérotation, décalage) + essai GUI (68 pièces collées 2 fois, esquisse) |
+| Export image de la vue (PNG / JPEG, jusqu'à 4K) | **alpha 0.24** | essai GUI (JPEG taille de vue, PNG 3840 × 2160) |
 | Contraintes d'esquisse (11 relations) et cotes pilotantes, solveur, degrés de liberté, refus des conflits | **alpha 0.16** | 11 tests + essai GUI Linux (rectangle, tangente, cotes, extrusion) |
 | Import OBJ et 3MF (objets, composants, fichiers séparés, unités) | **alpha 0.16** | 10 tests + 80 fichiers 3MF du consortium + 24 OBJ + essai GUI |
 | Clic droit sur face / pièce (mesures, vue normale, esquisse, édition directe, masquer / isoler) | **alpha 0.16** | essai GUI Linux (M200 et 3MF) |
 | Import SVG dans l'esquisse (logos), courbes en segments + arcs | **alpha 0.11** | 12 tests + 1 500 SVG réels + essai GUI Linux (import puis extrusion) |
+
+## Vérifié pour l'alpha 0.24
+- `test_materials` : 72 matériaux, noms uniques, masses volumiques dans les plages de chaque famille, familles
+  groupées, masse d'un cube d'acier et d'un bloc d'alu, chaque lien vers les tarifs du devis existe.
+- `test_clipboard` : copie d'un rectangle contraint + cercle tangent (8 contraintes gardées ; copie partielle : seules
+  les contraintes internes), collage : identifiants uniques, contraintes reportées sur les copies, décalage 45 mm.
+- Essai GUI : châssis du M200 en Aluminium 5754 (3,4642 kg = 1 297,449 cm³ × 2,67) puis Inox 316L par recherche
+  « inox 316 » + Entrée (10,3796 kg = × 8,00) ; propriétés et fenêtre Masse (total, centre de gravité, pièces sans
+  matériau signalées) ; Ctrl+A / Ctrl+C / Ctrl+V du M200 complet : copies à 381,7 puis 763,4 mm (347 + 10 %),
+  noms « (copie) », « (copie 2) », centre de gravité décalé d'autant ; une pièce de 20 mm collée à 25,0 mm (boîte
+  exacte) ; esquisse : rectangle + cercle collés avec leurs relations H / V ; export JPEG (taille de la vue) et PNG 4K.
+- 20 suites sur 20 (locales C et fr_FR) ; fichiers modifiés compilés aussi avec clang + libc++ ; API
+  OpenCASCADE utilisées (matériaux d'affichage, ToPixMap, Image_PixMap) vérifiées dans OCCT 8.0.1.
 
 ## Vérifié pour l'alpha 0.23
 - Noms des plans écrits dans les plans, un par côté : essai GUI (Xvfb) en isométrique (Face, Dessus, Droite), vues

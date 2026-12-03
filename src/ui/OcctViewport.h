@@ -2,6 +2,7 @@
 #include <optional>
 #include <vector>
 #include <QWidget>
+#include <QImage>
 
 #include <AIS_InteractiveContext.hxx>
 #include <AIS_Shape.hxx>
@@ -53,9 +54,12 @@ public:
     int addShape(const TopoDS_Shape& shape);   // renvoie l'index de la forme affichée
     void setParts(const std::vector<geom::Part>& parts);   // réaffiche tout le document (mêmes index)
     void setShapeColor(int index, int rgb);   // 0xRRGGBB, -1 : couleur par défaut
+    // Couleur et aspect (finish : -1 standard, sinon geom::MaterialFinish) : aspect du matériau de la pièce.
+    void setShapeLook(int index, int rgb, int finish);
     void setShapeVisible(int index, bool on);
     void clear();
     void select(int index);                    // -1 pour tout désélectionner
+    void selectMany(const std::vector<int>& indices);   // plusieurs pièces en surbrillance (sélection de l'arbre)
     void setStdView(StdView view);
     void setDisplayStyle(DisplayStyle style);
     DisplayStyle displayStyle() const { return m_style; }
@@ -90,7 +94,10 @@ public:
     const ContextPick& contextPick() const { return m_ctxPick; }
     // Oriente la vue pour regarder dans la direction -eyeDir (la face de normale eyeDir est vue de face).
     void lookAlong(const gp_Dir& eyeDir);
-    gp_Dir eyeDirection() const;               // de la cible vers l'œil (repère du document)
+    gp_Dir eyeDirection() const;
+    // Image de la vue telle qu'affichée (orientation, coupe, style), rendue à la taille demandée ; nulle si échec.
+    QImage renderImage(int width, int height);
+    QSize viewPixelSize() const;               // de la cible vers l'œil (repère du document)
 
     // Plans de référence XY / XZ / YZ et origine (trièdre), taille adaptée aux pièces.
     void setShowPlanes(bool on);
@@ -218,7 +225,8 @@ private:
     void updateEdgeOverlay();
     void cancelEdgePickFromView();
     std::vector<int> m_colors;      // couleur de chaque pièce (-1 : défaut)
-    void styleShape(const Handle(AIS_Shape)& ais, int rgb);
+    std::vector<int> m_finish;      // aspect de chaque pièce : -1 standard, sinon geom::MaterialFinish (métal, plastique…)
+    void styleShape(const Handle(AIS_Shape)& ais, int rgb, int finish);
     Handle(AIS_Manipulator) m_manip;
     Handle(AIS_TextLabel) m_moveLabel;
     int m_dragMovePart = -1;

@@ -358,6 +358,38 @@ def _():
     return (cube(16, 17, 8) + arrow(16, 4, 16, 1.5, "A", 1.6, 2.5) + arrow(28, 25, 31, 27, "A", 1.6, 2.5) +
             arrow(4, 25, 1, 27, "A", 1.6, 2.5))
 
+# Matériau et masse (alpha 0.24)
+@icon("materiau")
+def _():
+    # trois échantillons de matière (métal, plastique, bois) en pastilles
+    return (rect(4, 6, 11, 11, "S", "F", rx=2, sw=1.8) + circ(22, 11.5, 5.5, "A", "A", 1.6) +
+            rect(9, 18, 15, 9, "S", "none", rx=2, sw=1.8) + P("M12 22.5 H21", "G", 1.2) + P("M13 20.5 H19", "G", 1))
+
+@icon("masse")
+def _():
+    # poids de balance avec « kg »
+    return (P("M7 12 H25 L28 28 H4 Z", "S", 1.8, "F") + circ(16, 7.5, 3.5, "S", "none", 1.8) + text(16, 24, "kg", "A", 8))
+
+# Presse-papiers (alpha 0.24)
+@icon("copier")
+def _():
+    return rect(5, 4, 14, 18, "S", "none", rx=1.5, sw=1.8) + rect(12, 10, 14, 18, "A", "F", rx=1.5, sw=1.8)
+
+@icon("coller")
+def _():
+    return (rect(5, 6, 18, 22, "S", "none", rx=1.5, sw=1.8) + rect(10, 3, 8, 5, "S", "F", rx=1, sw=1.6) +
+            rect(14, 14, 13, 14, "A", "F", rx=1.5, sw=1.8))
+
+@icon("tout-selectionner")
+def _():
+    return (rect(4, 4, 24, 24, "A", "none", rx=1, sw=1.6) + rect(8, 8, 7, 7, "A", "F", rx=1, sw=1.4) +
+            rect(17, 8, 7, 7, "A", "F", rx=1, sw=1.4) + rect(8, 17, 7, 7, "A", "F", rx=1, sw=1.4) + rect(17, 17, 7, 7, "A", "F", rx=1, sw=1.4))
+
+@icon("export-image")
+def _():
+    return (rect(4, 6, 20, 16, "S", "none", rx=1.5, sw=1.8) + P("M6 20 L11 14 L15 18 L18 15 L22 20", "A", 1.6) +
+            circ(18, 10.5, 1.8, "A", "A", 1) + arrow(20, 26, 29, 26))
+
 def main():
     import shutil
     if shutil.which("rsvg-convert") is None:

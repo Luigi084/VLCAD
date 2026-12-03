@@ -1,5 +1,43 @@
 # Historique des versions de VLCAD
 
+## alpha 0.24 — 3 décembre 2026
+
+Deuxième lot de la réunion du 3/12 avec Vincent (voir `docs/REUNION_2026-12-03.md`).
+
+### Matériaux de l'industrie et masse
+- **Bibliothèque de 72 matériaux** en 11 familles, avec leur **désignation normalisée** et leur masse volumique :
+  aciers (S235JR, S355J2, C45, 42CrMo4, 16MnCr5, 100Cr6, 11SMnPb30, DC01, DX51D+Z), inox (304, 304L, 316L, 303,
+  430, 420, 17-4 PH), fontes (EN-GJL-250, EN-GJS-400-15), aluminiums (1050A, 2017A, 2024, 5083, 5754, 6060, 6061,
+  6082, 7075, AlSi10Mg), cuivreux (Cu-ETP, CuZn39Pb3, CuZn37, CuSn8, CuSn12-C, CuAl10Fe5Ni5, CuBe2), titane (grades 2
+  et 5), Zamak 5, magnésium AZ91D, plastiques techniques (POM-C / H, PA6, PA66, PA6 GF30, PEHD, PE-UHMW, PP, PVC,
+  PMMA, PC, ABS, PTFE, PEEK, PET), impression 3D (PLA, PETG, ABS, ASA, TPU, PA12-CF, PA12 SLS / MJF, résine), bois
+  (hêtre, chêne, contreplaqué, MDF), élastomères (NBR, EPDM, silicone).
+- **Clic droit > Matériau…** (ou Évaluer > Matériau) : recherche par nom ou désignation (« 316 », « 1.0038 »,
+  « CW614N »…, Entrée valide le premier résultat), familles, aperçu de la **masse de la pièce** ; option « appliquer
+  aux objets identiques » ; « Aucun matériau ».
+- **Aspect du matériau** dans la vue : couleur et rendu métal (brillant), plastique, bois ou élastomère (mats) ;
+  la couleur reste modifiable par Couleur….
+- **Masse automatique** dans les propriétés (matériau, désignation, masse volumique, masse) ; **Évaluer > Masse** :
+  tableau des pièces visibles (matériau, volume, masse), **masse totale et centre de gravité** des pièces cochées,
+  copiable.
+- Devis : un matériau de la bibliothèque est chiffré avec la matière équivalente de ses tarifs, et le devis ne le
+  remplace plus. Projets anciens : les matières des tarifs restent reconnues (masse comprise).
+
+### Copier, coller, tout sélectionner (Ctrl+C / Ctrl+V / Ctrl+A)
+- **Pièces** : Ctrl+C copie les pièces sélectionnées, **Ctrl+V les colle décalées** à côté de l'original (largeur
+  de l'ensemble + 10 %, au moins 5 mm, selon X ; chaque nouveau collage un pas plus loin), noms « (copie) »,
+  « (copie 2) »…, couleur, matériau et **historique conservés** (le décalage devient une fonction Déplacement) ;
+  un seul Ctrl+Z annule le collage.
+- **Esquisse** : Ctrl+C / Ctrl+V sur les entités sélectionnées, **avec leurs contraintes internes** (relations et
+  cotes entre entités copiées), copie décalée et sélectionnée.
+- **Ctrl+A** : toutes les pièces (ou toutes les entités de l'esquisse). **Sélection multiple** dans l'arbre
+  (Ctrl / Maj + clic) et dans la vue (Ctrl + clic) ; Suppr supprime toutes les pièces sélectionnées.
+- Les champs de texte (ligne de commande, journal) gardent leur propre Ctrl+C / Ctrl+V.
+
+### Export d'image
+- **Mise en plan > Export image** (et menu Fichier) : PNG ou JPEG de la vue telle qu'affichée (orientation, coupe,
+  style, fond), à la taille de la vue, double, Full HD, 4K ou A4 300 dpi.
+
 ## alpha 0.23 — 3 décembre 2026
 
 ### Noms des plans écrits dans les plans, de chaque côté (demande de Vincent)

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
-project(VLCAD VERSION 0.0.23 LANGUAGES CXX)
+project(VLCAD VERSION 0.0.24 LANGUAGES CXX)
 # Libellé affiché à l'utilisateur (titre, À propos, installateur).
-set(VLCAD_VERSION_LABEL "alpha 0.23")
+set(VLCAD_VERSION_LABEL "alpha 0.24")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -61,6 +61,8 @@ add_library(cao_geom STATIC
     src/geom/PartColors.cpp src/geom/PartColors.h
     src/geom/EdgeFeatures.cpp src/geom/EdgeFeatures.h
     src/geom/Section.cpp src/geom/Section.h
+    src/geom/Materials.cpp src/geom/Materials.h
+    src/geom/SketchClipboard.cpp src/geom/SketchClipboard.h
     src/geom/Parallel.h
     src/geom/OcctAliases.h
     src/geom/NumFormat.h
@@ -173,6 +175,12 @@ add_test(NAME test_edgefeatures COMMAND test_edgefeatures)
 add_executable(test_section tests/test_section.cpp)
 target_link_libraries(test_section PRIVATE cao_geom Qt6::Test)
 add_test(NAME test_section COMMAND test_section)
+add_executable(test_materials tests/test_materials.cpp)
+target_link_libraries(test_materials PRIVATE cao_geom cao_quote Qt6::Test)
+add_test(NAME test_materials COMMAND test_materials)
+add_executable(test_clipboard tests/test_clipboard.cpp)
+target_link_libraries(test_clipboard PRIVATE cao_geom Qt6::Test)
+add_test(NAME test_clipboard COMMAND test_clipboard)
 
 add_executable(test_partcolors tests/test_partcolors.cpp)
 target_link_libraries(test_partcolors PRIVATE cao_geom Qt6::Test)

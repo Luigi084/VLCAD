@@ -2,6 +2,28 @@
 
 ## alpha 0.21 — en préparation
 
+### Vue en coupe (réunion du 3/12 avec Vincent)
+- **Vue en coupe** (Accueil > Vue en coupe, Évaluer > Coupe, menu Vue, clic droit) : un plan de coupe choisi parmi
+  Face (XZ), Dessus (XY), Droite (YZ) ou **parallèle à une face plane** (clic droit sur la face > Vue en coupe selon
+  cette face), **déplacé au curseur** ou à la valeur près ; le côté masqué est celui tourné vers l'observateur
+  (« Inverser le côté coupé » pour l'autre). La coupe est **remplie en bleu**, comme dans SolidWorks. Affichage
+  seulement : le document n'est pas modifié.
+- **Propriétés de la section** : aire (mm²), nombre de zones, centre de gravité et moments quadratiques autour des
+  axes du plan passant par le centre de gravité (et polaire), **par pièce et au total des pièces cochées** (théorème de
+  Huygens pour le total) ; texte copiable, total recopié dans le journal. Les maillages (STL, OBJ, 3MF) n'ont pas de
+  matière définie : ils sont signalés et ignorés.
+
+### Affichage
+- **Styles d'affichage** (Accueil > Style, menu Vue, clic droit dans le vide) : ombré avec arêtes, ombré, **lignes
+  cachées supprimées** (faces unies masquantes : juste sur tout l'assemblage, une pièce derrière une autre est bien
+  cachée), **lignes cachées apparentes** (en pointillés gris), **filaire** ; style mémorisé.
+- **Perspective** ou projection parallèle (mémorisée) ; cadrage adapté à la perspective.
+- **Fond de la vue** réglable : dégradé haut / bas ou couleur unie, couleurs au choix, modèles (VLCAD, clair,
+  SolidWorks, CATIA, gris, noir, blanc), aperçu en direct, mémorisé.
+- Touche **Espace** : menu d'orientation (isométrique, face, arrière, dessus, dessous, gauche, droite, normale à la
+  face sélectionnée, perspective). Nouvelles vues arrière, dessous et gauche.
+- Ruban Accueil : nouveau groupe « Affichage » ; « Plans et origine » en petit bouton (le ruban tient sur 1 400 px).
+
 ### macOS
 - Correction du paquet Mac (la 0.20 est sortie sans .dmg) : les plugins Qt (Cocoa, styles, formats d'image)
   pointaient vers des noms de bibliothèques absents de l'application, Qt de vcpkg étant fourni en .dylib et non

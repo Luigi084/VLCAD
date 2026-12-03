@@ -322,6 +322,42 @@ def _():
     return (P("M3 20 L13 26 L29 18 L19 12 Z", "S", 1.8, "F") + P("M10 19 L15 16 L21 19", "A", 2) +
             L((24, 3), (24, 11), c="A", w=2.4) + L((20, 7), (28, 7), c="A", w=2.4))
 
+# Vue en coupe, propriétés de section, styles d'affichage, projection, fond (alpha 0.21)
+@icon("coupe")
+def _():
+    # tube coupé par le milieu : moitié arrière visible, parois coupées en bleu, plan de coupe en trait fin
+    return (P("M6 9 A10 4 0 0 1 26 9", "S", 1.8) + P("M10 9 A6 2.4 0 0 1 22 9", "S", 1.4) +
+            P("M10 9 V24 M22 9 V24", "G", 1.2) + P("M10 24 A6 2.4 0 0 1 22 24", "G", 1.2) +
+            rect(6, 9, 4, 17, "A", "A", rx=0.3, sw=1.2) + rect(22, 9, 4, 17, "A", "A", rx=0.3, sw=1.2) +
+            P("M10 26 H22", "A", 2.2) + P("M2 5 L30 5 M2 30 L30 30", "G", 1))
+
+@icon("section-props")
+def _():
+    return (rect(5, 6, 16, 16, "A", "F", rx=0.3, sw=1.8) + rect(9.5, 10.5, 7, 7, "S", "none", rx=0.3, sw=1.4) +
+            text(23, 30, "mm²", "A", 7.5))
+
+@icon("style-affichage")
+def _():
+    return (cube(11, 13, 7) + P("M17 19 L25 14.5 L31 18 L23 22.5 Z", "S", 1.4) + P("M17 19 V27 L23 30.5 V22.5", "S", 1.4) +
+            P("M31 18 V26 L23 30.5", "S", 1.4, ) + P("M23 22.5 L31 26", "G", 1, ) )
+
+@icon("perspective")
+def _():
+    return (P("M4 8 L28 4 V28 L4 24 Z", "S", 1.8, "F") + P("M4 16 L28 16", "G", 1) + P("M10 7 L10 25", "G", 1) +
+            P("M17 5.8 L17 26.2", "G", 1) + P("M4 8 L28 16 L4 24", "A", 1.6))
+
+@icon("fond")
+def _():
+    return ('<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{A}"/>'
+            '<stop offset="1" stop-color="{S}" stop-opacity="0.15"/></linearGradient></defs>'
+            '<rect x="4" y="5" width="24" height="22" rx="2" fill="url(#g)" stroke="{S}" stroke-width="1.8"/>' +
+            cube(16, 17, 5))
+
+@icon("orientation")
+def _():
+    return (cube(16, 17, 8) + arrow(16, 4, 16, 1.5, "A", 1.6, 2.5) + arrow(28, 25, 31, 27, "A", 1.6, 2.5) +
+            arrow(4, 25, 1, 27, "A", 1.6, 2.5))
+
 def main():
     import shutil
     if shutil.which("rsvg-convert") is None:

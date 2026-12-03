@@ -60,6 +60,7 @@ add_library(cao_geom STATIC
     src/geom/MoveSnap.cpp src/geom/MoveSnap.h
     src/geom/PartColors.cpp src/geom/PartColors.h
     src/geom/EdgeFeatures.cpp src/geom/EdgeFeatures.h
+    src/geom/Section.cpp src/geom/Section.h
     src/geom/Parallel.h
     src/geom/OcctAliases.h
     src/geom/NumFormat.h
@@ -169,6 +170,9 @@ add_test(NAME test_contact COMMAND test_contact)
 add_executable(test_edgefeatures tests/test_edgefeatures.cpp)
 target_link_libraries(test_edgefeatures PRIVATE cao_geom Qt6::Test)
 add_test(NAME test_edgefeatures COMMAND test_edgefeatures)
+add_executable(test_section tests/test_section.cpp)
+target_link_libraries(test_section PRIVATE cao_geom Qt6::Test)
+add_test(NAME test_section COMMAND test_section)
 
 add_executable(test_partcolors tests/test_partcolors.cpp)
 target_link_libraries(test_partcolors PRIVATE cao_geom Qt6::Test)

@@ -32,6 +32,7 @@
 #include <QDesktopServices>
 #include "QuoteDialogs.h"
 #include "geom/ShapeProps.h"
+#include "geom/Section.h"
 
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepBndLib.hxx>
@@ -80,6 +81,10 @@
 #include <QElapsedTimer>
 #include <QPlainTextEdit>
 #include <QColorDialog>
+#include <QClipboard>
+#include <QGuiApplication>
+#include <QSignalBlocker>
+#include <QCursor>
 #include <QPainter>
 #include <QPointer>
 #include <QShortcut>
@@ -93,6 +98,7 @@
 #include <QStatusBar>
 #include <QStyle>
 #include <QToolBar>
+#include <QToolButton>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
@@ -470,6 +476,67 @@ void MainWindow::buildMenus() {
             QSettings().setValue(QStringLiteral("view/planes"), on);
         });
         QTimer::singleShot(0, this, [this, planes] { m_viewport->setShowPlanes(planes->isChecked()); });
+    }
+    view->addSeparator();
+    {
+        // Affichage façon SolidWorks (réunion du 03/12) : styles, perspective, fond, orientation, coupe.
+        QMenu* styles = view->addMenu(QStringLiteral("&Style d'affichage"));
+        auto* group = new QActionGroup(this);
+        using DS = OcctViewport::DisplayStyle;
+        const struct { const char* text; DS style; const char* key; } defs[] = {
+            {"Ombré avec arêtes", DS::ShadedEdges, "shaded-edges"},
+            {"Ombré", DS::Shaded, "shaded"},
+            {"Lignes cachées supprimées", DS::HiddenRemoved, "hidden-removed"},
+            {"Lignes cachées apparentes", DS::HiddenVisible, "hidden-visible"},
+            {"Filaire (toutes les arêtes)", DS::Wireframe, "wireframe"},
+        };
+        const QString saved = QSettings().value(QStringLiteral("view/style"), QStringLiteral("shaded-edges")).toString();
+        for (const auto& d : defs) {
+            QAction* a = styles->addAction(QString::fromUtf8(d.text));
+            a->setCheckable(true);
+            group->addAction(a);
+            const DS style = d.style;
+            const QString key = QString::fromLatin1(d.key);
+            connect(a, &QAction::triggered, this, [this, style, key] {
+                m_viewport->setDisplayStyle(style);
+                QSettings().setValue(QStringLiteral("view/style"), key);
+            });
+            if (key == saved) {
+                a->setChecked(true);
+                QTimer::singleShot(0, this, [this, style] { m_viewport->setDisplayStyle(style); });
+            }
+        }
+        QAction* styleAction = setActionIcon(new QAction(QStringLiteral("Style d'affichage"), this), QStringLiteral("style-affichage"));
+        styleAction->setMenu(styles);
+        styleAction->setToolTip(QStringLiteral("Ombré avec ou sans arêtes, lignes cachées, filaire"));
+
+        QAction* persp = ic("perspective", add(view, QStringLiteral("&Perspective"), {}, [] {}));
+        persp->setCheckable(true);
+        persp->setToolTip(QStringLiteral("Perspective (cochée) ou projection parallèle, comme une vue isométrique (décochée)"));
+        persp->setChecked(QSettings().value(QStringLiteral("view/perspective"), false).toBool());
+        connect(persp, &QAction::toggled, this, [this](bool on) {
+            m_viewport->setPerspective(on);
+            QSettings().setValue(QStringLiteral("view/perspective"), on);
+        });
+        QTimer::singleShot(0, this, [this, persp] {
+            m_viewport->setPerspective(persp->isChecked());
+            QSettings st;
+            m_viewport->setBackground(st.value(QStringLiteral("view/bgTop"), 0xA2ADBF).toInt(),
+                                      st.value(QStringLiteral("view/bgBottom"), 0x595961).toInt(),
+                                      st.value(QStringLiteral("view/bgGradient"), true).toBool());
+        });
+        ic("fond", add(view, QStringLiteral("&Fond de la vue…"), {}, [this] { backgroundDialog(); }))
+            ->setToolTip(QStringLiteral("Couleur du fond : dégradé haut / bas ou uni"));
+        QAction* orient = ic("orientation", add(view, QStringLiteral("&Orientation…"), QKeySequence(Qt::Key_Space), [this] { showOrientationMenu(); }));
+        orient->setToolTip(QStringLiteral("Choisir l'orientation de la vue (Espace)"));
+        m_modelOnly << orient;
+        view->addSeparator();
+        QAction* cut = ic("coupe", add(view, QStringLiteral("Vue en &coupe…"), {}, [this] { sectionDialog(); }));
+        cut->setToolTip(QStringLiteral("Couper les pièces par un plan déplaçable (Face, Dessus, Droite ou une face plane)"));
+        m_modelOnly << cut;
+        QAction* sprops = ic("section-props", add(view, QStringLiteral("Propriétés de la &section…"), {}, [this] { sectionPropsDialog(); }));
+        sprops->setToolTip(QStringLiteral("Aire de la coupe (mm²), centre de gravité et moments quadratiques, par pièce et au total"));
+        m_modelOnly << sprops;
     }
 
     QMenu* help = menuBar()->addMenu(QStringLiteral("&Aide"));
@@ -863,6 +930,8 @@ void MainWindow::showViewportMenu(const QPoint& globalPos) {
         // Clic dans le vide.
         viewItems(&menu);
         if (anyHidden) menu.addAction(QStringLiteral("Afficher toutes les pièces"), this, showAll);
+        menu.addAction(iconAction(QStringLiteral("style-affichage")));
+        menu.addAction(iconAction(QStringLiteral("coupe")));
         menu.addSeparator();
         menu.addAction(m_pickPart);
         menu.addAction(m_pickFace);
@@ -917,6 +986,9 @@ void MainWindow::showViewportMenu(const QPoint& globalPos) {
         if (isPlane) {
             menu.addAction(ribbonIcon(QStringLiteral("vue-face")), QStringLiteral("Regarder cette face (vue normale)"), this,
                            [this, normal] { m_viewport->lookAlong(normal); });
+            if (!isMesh)
+                menu.addAction(ribbonIcon(QStringLiteral("coupe")), QStringLiteral("Vue en coupe selon cette face"), this,
+                               [this, face] { sectionDialog(&face); });
         }
 
         if (!isMesh && isPlane) {
@@ -1713,6 +1785,7 @@ void MainWindow::newProject() {
     if (!maybeSave()) return;
     m_featEdit = {};
     m_viewport->endDragMove();
+    if (m_sectionDlg) m_sectionDlg->close();   // la coupe porte sur les anciennes pièces
     setExploded(false, false);
     m_doc.clear();
     syncFromDocument();
@@ -1731,6 +1804,7 @@ void MainWindow::newProject() {
 void MainWindow::openProjectFile(const QString& path) {
     if (!maybeSave()) return;
     m_viewport->endDragMove();
+    if (m_sectionDlg) m_sectionDlg->close();
     beginBusy(QStringLiteral("Ouverture du projet %1…").arg(QFileInfo(path).fileName()));
     core::TaskScheduler::instance().submit([this, path](const core::CancelToken&) {
         auto data = std::make_shared<project::ProjectData>();
@@ -2290,7 +2364,9 @@ void MainWindow::buildRibbon() {
         {"aide", "Comment faire ?"}, {"sel-pieces", "Pièces"}, {"sel-faces", "Faces"}, {"mesurer", "Mesure"},
         {"cote-garder", "Conserver la cote"}, {"cotes-effacer", "Effacer les cotes"}, {"plan-2d", "Plan 2D (DXF)"},
         {"contour-face-dxf", "Contour de face (DXF)"}, {"devis", "Nouveau devis"}, {"tarifs", "Tarifs"},
-        {"dossier", "Devis enregistrés"}, {"deplacer", "Déplacer"}, {"f-conge", "Congé"}, {"f-chanfrein", "Chanfrein"}};
+        {"dossier", "Devis enregistrés"}, {"deplacer", "Déplacer"}, {"f-conge", "Congé"}, {"f-chanfrein", "Chanfrein"},
+        {"style-affichage", "Style"}, {"coupe", "Vue en coupe"}, {"section-props", "Propriétés de section"},
+        {"orientation", "Orientation"}, {"perspective", "Perspective"}, {"fond", "Fond"}};
     for (const auto& [icon, label] : shortLabels) {
         QAction* a = A(icon);
         QString full = a->text();
@@ -2318,7 +2394,13 @@ void MainWindow::buildRibbon() {
     g->addSmall(A("vue-face"));
     g->addSmall(A("vue-dessus"));
     g->addSmall(A("vue-droite"));
-    g->addLarge(A("plans"));
+    g->addSmall(A("plans"));
+    g = m_ribbon->addGroup(home, QStringLiteral("Affichage"));
+    if (QToolButton* b = g->addLarge(A("style-affichage"))) b->setPopupMode(QToolButton::InstantPopup);
+    g->addLarge(A("coupe"));
+    g->addSmall(A("orientation"));
+    g->addSmall(A("perspective"));
+    g->addSmall(A("fond"));
     g = m_ribbon->addGroup(home, QStringLiteral("Historique"));
     g->addLarge(A("annuler"));
     g->addLarge(A("retablir"));
@@ -2388,6 +2470,9 @@ void MainWindow::buildRibbon() {
     g = m_ribbon->addGroup(eval, QStringLiteral("Cotes"));
     g->addLarge(A("cote-garder"));
     g->addLarge(A("cotes-effacer"));
+    g = m_ribbon->addGroup(eval, QStringLiteral("Coupe"));
+    g->addLarge(A("coupe"));
+    g->addLarge(A("section-props"));
 
     const int drawing = m_ribbon->addTab(QStringLiteral("Mise en plan"));
     g = m_ribbon->addGroup(drawing, QStringLiteral("Plan"));
@@ -3562,6 +3647,355 @@ void MainWindow::applyTheme(bool dark) {
              dark ? QStringLiteral("#3a4454") : QStringLiteral("#d4dae2"),
              dark ? QStringLiteral("#36404f") : QStringLiteral("#e6edf5"))
         .arg(dark ? QStringLiteral("#1d3a57") : QStringLiteral("#d6e9fb")));
+}
+
+// ---------- Vue en coupe ----------
+
+gp_Pln MainWindow::sectionPlane() const {
+    const SectionState& st = m_section;
+    const gp_Pnt p = st.origin.Translated(gp_Vec(st.measure) * st.d);
+    const gp_Dir n = st.flip ? st.hide.Reversed() : st.hide;
+    return gp_Pln(gp_Ax3(p, n, st.xdir));
+}
+
+void MainWindow::sectionDialog(const TopoDS_Face* face) {
+    if (m_sketching) return;
+    // Face plane imposée (clic droit) : le dialogue repart sur ce plan.
+    if (m_sectionDlg && !(face && !face->IsNull())) {
+        m_sectionDlg->raise();
+        m_sectionDlg->activateWindow();
+        return;
+    }
+    if (m_sectionDlg) m_sectionDlg->close();
+    if (m_explodeAction && m_explodeAction->isChecked()) setExploded(false, false);
+    double x0, y0, z0, x1, y1, z1;
+    if (!m_viewport->visibleBounds(x0, y0, z0, x1, y1, z1)) {
+        QMessageBox::information(this, QStringLiteral("Vue en coupe"), QStringLiteral("Aucune pièce visible à couper."));
+        return;
+    }
+    // Plan de la face choisie (repère du document).
+    gp_Pln facePln;
+    bool hasFace = false;
+    if (face && !face->IsNull()) {
+        try {
+            BRepAdaptor_Surface surf(*face, true);
+            if (surf.GetType() == GeomAbs_Plane) {
+                facePln = surf.Plane();
+                if (face->Orientation() == TopAbs_REVERSED) facePln.SetAxis(facePln.Axis().Reversed());
+                hasFace = true;
+            }
+        } catch (const Standard_Failure&) {}
+        if (!hasFace) {
+            QMessageBox::information(this, QStringLiteral("Vue en coupe"), QStringLiteral("La coupe selon une face demande une face plane."));
+            return;
+        }
+    }
+
+    auto* dlg = new QDialog(this, Qt::Tool);
+    dlg->setAttribute(Qt::WA_DeleteOnClose);
+    dlg->setWindowTitle(QStringLiteral("Vue en coupe"));
+    auto* form = new QFormLayout(dlg);
+    auto* plane = new QComboBox(dlg);
+    plane->addItem(ribbonIcon(QStringLiteral("vue-face")), QStringLiteral("Face (plan XZ)"));
+    plane->addItem(ribbonIcon(QStringLiteral("vue-dessus")), QStringLiteral("Dessus (plan XY)"));
+    plane->addItem(ribbonIcon(QStringLiteral("vue-droite")), QStringLiteral("Droite (plan YZ)"));
+    if (hasFace) plane->addItem(ribbonIcon(QStringLiteral("sel-faces")), QStringLiteral("Face choisie (parallèle)"));
+    form->addRow(QStringLiteral("Plan de coupe"), plane);
+    auto* slider = new QSlider(Qt::Horizontal, dlg);
+    slider->setRange(0, 1000);
+    slider->setMinimumWidth(260);
+    form->addRow(QStringLiteral("Position"), slider);
+    auto* value = mmSpin(dlg, 0);
+    auto* valueLabel = new QLabel(dlg);
+    form->addRow(valueLabel, value);
+    auto* flip = new QCheckBox(QStringLiteral("Inverser le côté coupé"), dlg);
+    form->addRow(flip);
+    auto* help = new QLabel(QStringLiteral("Glissez le curseur (ou la molette sur le curseur) pour déplacer la coupe.\n"
+                                           "Clic droit sur une face plane > Vue en coupe selon cette face."), dlg);
+    help->setStyleSheet(QStringLiteral("color: gray;"));
+    form->addRow(help);
+    auto* box = new QDialogButtonBox(QDialogButtonBox::Close, dlg);
+    QPushButton* propsBtn = box->addButton(QStringLiteral("Propriétés de la section…"), QDialogButtonBox::ActionRole);
+    propsBtn->setIcon(ribbonIcon(QStringLiteral("section-props")));
+    form->addRow(box);
+
+    // Bornes de la position le long de « measure » : étendue des pièces visibles (avec une petite marge).
+    auto range = std::make_shared<std::pair<double, double>>(0.0, 0.0);
+    auto setMode = [this, x0, y0, z0, x1, y1, z1, facePln, range, slider, value, valueLabel](int mode) {
+        SectionState& st = m_section;
+        st.mode = mode;
+        const gp_Pnt c((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+        st.origin = gp::Origin();
+        switch (mode) {
+        case 0: st.hide = gp::DY(); st.measure = gp::DY(); st.xdir = gp::DX(); st.uName = "X"; st.vName = "Z"; break;
+        case 1: st.hide = gp::DZ(); st.measure = gp::DZ(); st.xdir = gp::DX(); st.uName = "X"; st.vName = "Y"; break;
+        case 2: st.hide = gp::DX(); st.measure = gp::DX(); st.xdir = gp::DY(); st.uName = "Y"; st.vName = "Z"; break;
+        default:
+            st.origin = facePln.Location();
+            st.hide = facePln.Axis().Direction();
+            st.xdir = facePln.XAxis().Direction();
+            st.uName = "u"; st.vName = "v";
+            break;
+        }
+        // Côté masqué : celui tourné vers l'observateur (on voit l'intérieur depuis la vue actuelle).
+        if (gp_Vec(st.hide).Dot(gp_Vec(m_viewport->eyeDirection())) < 0) st.hide.Reverse();
+        // Face choisie : la valeur est la distance depuis la face, comptée vers le milieu des pièces (positive).
+        if (mode == 3) {
+            st.measure = st.hide;
+            if (gp_Vec(st.origin, c).Dot(gp_Vec(st.measure)) < 0) st.measure.Reverse();
+        }
+        double lo = 1e300, hi = -1e300;
+        for (int k = 0; k < 8; ++k) {
+            const gp_Pnt q((k & 1) ? x1 : x0, (k & 2) ? y1 : y0, (k & 4) ? z1 : z0);
+            const double t = gp_Vec(st.origin, q).Dot(gp_Vec(st.measure));
+            lo = std::min(lo, t);
+            hi = std::max(hi, t);
+        }
+        const double margin = std::max(0.01 * (hi - lo), 0.01);
+        *range = {lo - margin, hi + margin};
+        // Départ : la coupe passe par le milieu des pièces.
+        st.d = gp_Vec(st.origin, c).Dot(gp_Vec(st.measure));
+        valueLabel->setText(mode == 3 ? QStringLiteral("Distance depuis la face")
+                                      : QStringLiteral("Position %1").arg(mode == 0 ? QStringLiteral("Y") : mode == 1 ? QStringLiteral("Z") : QStringLiteral("X")));
+        const QSignalBlocker b1(slider), b2(value);
+        value->setRange(range->first, range->second);
+        value->setValue(st.d);
+        slider->setValue(int(std::lround((st.d - range->first) / (range->second - range->first) * 1000)));
+        m_viewport->setSection(sectionPlane());
+    };
+    connect(plane, qOverload<int>(&QComboBox::currentIndexChanged), dlg, setMode);
+    connect(slider, &QSlider::valueChanged, dlg, [this, range, value](int v) {
+        m_section.d = range->first + (range->second - range->first) * v / 1000.0;
+        const QSignalBlocker b(value);
+        value->setValue(m_section.d);
+        m_viewport->setSection(sectionPlane());
+    });
+    connect(value, qOverload<double>(&QDoubleSpinBox::valueChanged), dlg, [this, range, slider](double v) {
+        m_section.d = v;
+        const QSignalBlocker b(slider);
+        slider->setValue(int(std::lround((v - range->first) / (range->second - range->first) * 1000)));
+        m_viewport->setSection(sectionPlane());
+    });
+    connect(flip, &QCheckBox::toggled, dlg, [this](bool on) {
+        m_section.flip = on;
+        m_viewport->setSection(sectionPlane());
+    });
+    connect(propsBtn, &QPushButton::clicked, this, [this] { sectionPropsDialog(); });
+    connect(box, &QDialogButtonBox::rejected, dlg, &QDialog::close);
+    connect(dlg, &QObject::destroyed, this, [this] { m_viewport->clearSection(); });
+
+    m_section.flip = false;
+    m_sectionDlg = dlg;
+    plane->setCurrentIndex(hasFace ? 3 : 0);
+    setMode(hasFace ? 3 : 0);
+    // En haut à droite de la vue 3D : la coupe reste visible.
+    dlg->adjustSize();
+    dlg->move(m_viewport->mapToGlobal(QPoint(std::max(0, m_viewport->width() - dlg->width() - 12), 12)));
+    dlg->show();
+    log(QStringLiteral("Vue en coupe : glissez le curseur pour déplacer le plan ; Fermer pour revenir à la vue complète."));
+}
+
+void MainWindow::sectionPropsDialog() {
+    if (!m_sectionDlg) {
+        sectionDialog();
+        if (!m_sectionDlg) return;
+    }
+    const gp_Pln pln = sectionPlane();
+    // Une section par pièce visible (solides seulement) ; le total suit les cases cochées.
+    struct Row { int part; geom::SectionProps s; };
+    auto rows = std::make_shared<std::vector<Row>>();
+    int meshes = 0;
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    for (int i = 0; i < m_doc.count(); ++i) {
+        const geom::Part& p = m_doc.part(i);
+        if (!p.visible) continue;
+        if (!TopExp_Explorer(p.shape, TopAbs_SOLID).More()) { ++meshes; continue; }
+        geom::SectionProps s = geom::sectionOf(p.shape, pln);
+        if (s.ok) rows->push_back({i, std::move(s)});
+    }
+    QApplication::restoreOverrideCursor();
+
+    QDialog dlg(this);
+    dlg.setWindowTitle(QStringLiteral("Propriétés de la section"));
+    auto* lay = new QVBoxLayout(&dlg);
+    const gp_Pnt o = pln.Location();
+    lay->addWidget(new QLabel(QStringLiteral("Plan de coupe : %1, passant par (%2 ; %3 ; %4) mm.")
+                                  .arg(m_section.mode == 0 ? QStringLiteral("Face (XZ)") : m_section.mode == 1 ? QStringLiteral("Dessus (XY)")
+                                       : m_section.mode == 2 ? QStringLiteral("Droite (YZ)") : QStringLiteral("parallèle à la face choisie"),
+                                       num(o.X()), num(o.Y()), num(o.Z())), &dlg));
+    auto* table = new QTreeWidget(&dlg);
+    table->setRootIsDecorated(false);
+    table->setHeaderLabels({QStringLiteral("Pièce"), QStringLiteral("Aire (mm²)"), QStringLiteral("Zones")});
+    for (const Row& r : *rows) {
+        auto* it = new QTreeWidgetItem(table, {QString::fromStdString(m_doc.part(r.part).name), num(r.s.area), QString::number(r.s.faceCount)});
+        it->setCheckState(0, Qt::Checked);
+        it->setTextAlignment(1, Qt::AlignRight | Qt::AlignVCenter);
+    }
+    table->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+    table->setMinimumSize(520, 220);
+    lay->addWidget(table);
+    auto* total = new QLabel(&dlg);
+    total->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    lay->addWidget(total);
+    if (rows->empty()) {
+        total->setText(meshes ? QStringLiteral("Le plan ne coupe aucune pièce volumique (les maillages STL / OBJ / 3MF n'ont pas de matière définie).")
+                              : QStringLiteral("Le plan ne coupe aucune pièce visible."));
+    }
+    auto* box = new QDialogButtonBox(QDialogButtonBox::Close, &dlg);
+    QPushButton* copy = box->addButton(QStringLiteral("Copier"), QDialogButtonBox::ActionRole);
+    lay->addWidget(box);
+    auto text = std::make_shared<QString>();
+    const QString u = m_section.uName, v = m_section.vName;
+    auto update = [rows, table, total, text, pln, u, v, meshes] {
+        std::vector<geom::SectionProps> sel;
+        for (int i = 0; i < table->topLevelItemCount(); ++i)
+            if (table->topLevelItem(i)->checkState(0) == Qt::Checked) sel.push_back((*rows)[size_t(i)].s);
+        if (rows->empty()) return;
+        const geom::SectionProps t = geom::combineSections(sel.data(), int(sel.size()), pln);
+        if (!t.ok) {
+            *text = QStringLiteral("Aucune pièce cochée.");
+        } else {
+            *text = QStringLiteral("Pièces cochées : %1 — aire totale %2 mm²\n"
+                                   "Centre de gravité : X %3 ; Y %4 ; Z %5 mm\n"
+                                   "Moments quadratiques au centre de gravité : I%6 = %7 mm⁴ ; I%8 = %9 mm⁴ ; polaire = %10 mm⁴")
+                        .arg(sel.size()).arg(num(t.area))
+                        .arg(num(t.centroid.X()), num(t.centroid.Y()), num(t.centroid.Z()))
+                        .arg(u, num(t.iu, 2), v, num(t.iv, 2), num(t.ip, 2));
+        }
+        if (meshes) *text += QStringLiteral("\n%1 maillage(s) ignoré(s) (pas de matière définie).").arg(meshes);
+        total->setText(*text);
+    };
+    connect(table, &QTreeWidget::itemChanged, &dlg, update);
+    connect(copy, &QPushButton::clicked, &dlg, [table, text] {
+        QString all;
+        for (int i = 0; i < table->topLevelItemCount(); ++i) {
+            const QTreeWidgetItem* it = table->topLevelItem(i);
+            all += it->text(0) + QLatin1Char('\t') + it->text(1) + QStringLiteral(" mm²\n");
+        }
+        QGuiApplication::clipboard()->setText(all + *text + QLatin1Char('\n'));
+    });
+    connect(box, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    update();
+    if (!rows->empty()) {
+        // Journal : le total, pour garder une trace.
+        log(QStringLiteral("Section : ") + QString(*text).replace(QLatin1Char('\n'), QStringLiteral(" | ")));
+    }
+    dlg.exec();
+}
+
+// ---------- Fond et orientation ----------
+
+void MainWindow::backgroundDialog() {
+    QSettings st;
+    int top = st.value(QStringLiteral("view/bgTop"), 0xA2ADBF).toInt();
+    int bottom = st.value(QStringLiteral("view/bgBottom"), 0x595961).toInt();
+    bool grad = st.value(QStringLiteral("view/bgGradient"), true).toBool();
+    const int oldTop = top, oldBottom = bottom;
+    const bool oldGrad = grad;
+
+    QDialog dlg(this);
+    dlg.setWindowTitle(QStringLiteral("Fond de la vue 3D"));
+    auto* form = new QFormLayout(&dlg);
+    auto* presets = new QComboBox(&dlg);
+    struct Preset { const char* name; int top, bottom; bool grad; };
+    static const Preset kPresets[] = {
+        {"VLCAD (bleu-gris, dégradé)", 0xA2ADBF, 0x595961, true},
+        {"Clair (dégradé, confort des yeux)", 0xF2F4F7, 0xB8C2CF, true},
+        {"SolidWorks (blanc bleuté)", 0xFFFFFF, 0xC9D7E8, true},
+        {"CATIA (bleu nuit)", 0x6E86B8, 0x1C2440, true},
+        {"Gris uni", 0x8A9099, 0x8A9099, false},
+        {"Noir uni", 0x101012, 0x101012, false},
+        {"Blanc uni", 0xFFFFFF, 0xFFFFFF, false},
+    };
+    presets->addItem(QStringLiteral("Personnalisé"));
+    for (const Preset& p : kPresets) presets->addItem(QString::fromUtf8(p.name));
+    form->addRow(QStringLiteral("Modèle"), presets);
+    auto* gradBox = new QCheckBox(QStringLiteral("Dégradé du haut vers le bas"), &dlg);
+    form->addRow(gradBox);
+    auto* topBtn = new QPushButton(&dlg);
+    auto* bottomBtn = new QPushButton(&dlg);
+    form->addRow(QStringLiteral("Couleur du haut"), topBtn);
+    form->addRow(QStringLiteral("Couleur du bas"), bottomBtn);
+    auto* bb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    form->addRow(bb);
+    auto swatch = [](QPushButton* b, int rgb) {
+        QPixmap px(48, 16);
+        px.fill(QColor::fromRgb(QRgb(rgb)));
+        b->setIcon(QIcon(px));
+        b->setIconSize(px.size());
+        b->setText(QColor::fromRgb(QRgb(rgb)).name());
+    };
+    auto apply = [this, &top, &bottom, &grad, topBtn, bottomBtn, gradBox, swatch] {
+        swatch(topBtn, top);
+        swatch(bottomBtn, bottom);
+        bottomBtn->setEnabled(grad);
+        const QSignalBlocker b(gradBox);
+        gradBox->setChecked(grad);
+        m_viewport->setBackground(top, bottom, grad);   // aperçu en direct
+    };
+    connect(presets, qOverload<int>(&QComboBox::currentIndexChanged), &dlg, [&, apply](int i) {
+        if (i <= 0) return;
+        const Preset& p = kPresets[i - 1];
+        top = p.top; bottom = p.bottom; grad = p.grad;
+        apply();
+    });
+    connect(gradBox, &QCheckBox::toggled, &dlg, [&, apply](bool on) { grad = on; presets->setCurrentIndex(0); apply(); });
+    auto pick = [&, apply](int& rgb, const QString& title) {
+        const QColor c = QColorDialog::getColor(QColor::fromRgb(QRgb(rgb)), &dlg, title);
+        if (!c.isValid()) return;
+        rgb = int(c.rgb() & 0xFFFFFF);
+        presets->setCurrentIndex(0);
+        apply();
+    };
+    connect(topBtn, &QPushButton::clicked, &dlg, [&, pick] { pick(top, QStringLiteral("Couleur du haut")); });
+    connect(bottomBtn, &QPushButton::clicked, &dlg, [&, pick] { pick(bottom, QStringLiteral("Couleur du bas")); });
+    connect(bb, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(bb, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    apply();
+    if (dlg.exec() != QDialog::Accepted) {
+        m_viewport->setBackground(oldTop, oldBottom, oldGrad);
+        return;
+    }
+    st.setValue(QStringLiteral("view/bgTop"), top);
+    st.setValue(QStringLiteral("view/bgBottom"), bottom);
+    st.setValue(QStringLiteral("view/bgGradient"), grad);
+}
+
+void MainWindow::showOrientationMenu() {
+    if (m_sketching) return;
+    QMenu menu(this);
+    using V = OcctViewport::StdView;
+    auto add = [this, &menu](const char* icon, const QString& text, V v) {
+        menu.addAction(icon ? ribbonIcon(QString::fromLatin1(icon)) : QIcon(), text, this, [this, v] { m_viewport->setStdView(v); });
+    };
+    add("vue-iso", QStringLiteral("Isométrique"), V::Iso);
+    menu.addSeparator();
+    add("vue-face", QStringLiteral("Face"), V::Front);
+    add(nullptr, QStringLiteral("Arrière"), V::Back);
+    add("vue-dessus", QStringLiteral("Dessus"), V::Top);
+    add(nullptr, QStringLiteral("Dessous"), V::Bottom);
+    add(nullptr, QStringLiteral("Gauche"), V::Left);
+    add("vue-droite", QStringLiteral("Droite"), V::Right);
+    TopoDS_Face f;
+    int part = -1;
+    if (selectedFace(f, part)) {
+        try {
+            BRepAdaptor_Surface surf(f, true);
+            if (surf.GetType() == GeomAbs_Plane) {
+                gp_Dir n = surf.Plane().Axis().Direction();
+                if (f.Orientation() == TopAbs_REVERSED) n.Reverse();
+                menu.addSeparator();
+                menu.addAction(ribbonIcon(QStringLiteral("sel-faces")), QStringLiteral("Normal à la face sélectionnée"), this,
+                               [this, n] { m_viewport->lookAlong(n); });
+            }
+        } catch (const Standard_Failure&) {}
+    }
+    menu.addSeparator();
+    menu.addAction(iconAction(QStringLiteral("perspective")));
+    QPoint at = QCursor::pos();
+    if (!m_viewport->rect().contains(m_viewport->mapFromGlobal(at)))
+        at = m_viewport->mapToGlobal(m_viewport->rect().center());
+    menu.exec(at);
 }
 
 } // namespace cao::ui

@@ -55,6 +55,8 @@
         <file>icons/ribbon/dark/cotes-effacer@2x.png</file>
         <file>icons/ribbon/dark/cotes.png</file>
         <file>icons/ribbon/dark/cotes@2x.png</file>
+        <file>icons/ribbon/dark/coupe.png</file>
+        <file>icons/ribbon/dark/coupe@2x.png</file>
         <file>icons/ribbon/dark/cylindre.png</file>
         <file>icons/ribbon/dark/cylindre@2x.png</file>
         <file>icons/ribbon/dark/deplacer.png</file>
@@ -93,6 +95,8 @@
         <file>icons/ribbon/dark/f-conge@2x.png</file>
         <file>icons/ribbon/dark/f-enlevement.png</file>
         <file>icons/ribbon/dark/f-enlevement@2x.png</file>
+        <file>icons/ribbon/dark/fond.png</file>
+        <file>icons/ribbon/dark/fond@2x.png</file>
         <file>icons/ribbon/dark/grille.png</file>
         <file>icons/ribbon/dark/grille@2x.png</file>
         <file>icons/ribbon/dark/import-dxf.png</file>
@@ -115,8 +119,12 @@
         <file>icons/ribbon/dark/modifier@2x.png</file>
         <file>icons/ribbon/dark/nouveau.png</file>
         <file>icons/ribbon/dark/nouveau@2x.png</file>
+        <file>icons/ribbon/dark/orientation.png</file>
+        <file>icons/ribbon/dark/orientation@2x.png</file>
         <file>icons/ribbon/dark/ouvrir.png</file>
         <file>icons/ribbon/dark/ouvrir@2x.png</file>
+        <file>icons/ribbon/dark/perspective.png</file>
+        <file>icons/ribbon/dark/perspective@2x.png</file>
         <file>icons/ribbon/dark/plan-2d.png</file>
         <file>icons/ribbon/dark/plan-2d@2x.png</file>
         <file>icons/ribbon/dark/plans.png</file>
@@ -131,12 +139,16 @@
         <file>icons/ribbon/dark/retablir@2x.png</file>
         <file>icons/ribbon/dark/revolution.png</file>
         <file>icons/ribbon/dark/revolution@2x.png</file>
+        <file>icons/ribbon/dark/section-props.png</file>
+        <file>icons/ribbon/dark/section-props@2x.png</file>
         <file>icons/ribbon/dark/sel-faces.png</file>
         <file>icons/ribbon/dark/sel-faces@2x.png</file>
         <file>icons/ribbon/dark/sel-pieces.png</file>
         <file>icons/ribbon/dark/sel-pieces@2x.png</file>
         <file>icons/ribbon/dark/selection.png</file>
         <file>icons/ribbon/dark/selection@2x.png</file>
+        <file>icons/ribbon/dark/style-affichage.png</file>
+        <file>icons/ribbon/dark/style-affichage@2x.png</file>
         <file>icons/ribbon/dark/supprimer.png</file>
         <file>icons/ribbon/dark/supprimer@2x.png</file>
         <file>icons/ribbon/dark/tarifs.png</file>
@@ -209,6 +221,8 @@
         <file>icons/ribbon/light/cotes-effacer@2x.png</file>
         <file>icons/ribbon/light/cotes.png</file>
         <file>icons/ribbon/light/cotes@2x.png</file>
+        <file>icons/ribbon/light/coupe.png</file>
+        <file>icons/ribbon/light/coupe@2x.png</file>
         <file>icons/ribbon/light/cylindre.png</file>
         <file>icons/ribbon/light/cylindre@2x.png</file>
         <file>icons/ribbon/light/deplacer.png</file>
@@ -247,6 +261,8 @@
         <file>icons/ribbon/light/f-conge@2x.png</file>
         <file>icons/ribbon/light/f-enlevement.png</file>
         <file>icons/ribbon/light/f-enlevement@2x.png</file>
+        <file>icons/ribbon/light/fond.png</file>
+        <file>icons/ribbon/light/fond@2x.png</file>
         <file>icons/ribbon/light/grille.png</file>
         <file>icons/ribbon/light/grille@2x.png</file>
         <file>icons/ribbon/light/import-dxf.png</file>
@@ -269,8 +285,12 @@
         <file>icons/ribbon/light/modifier@2x.png</file>
         <file>icons/ribbon/light/nouveau.png</file>
         <file>icons/ribbon/light/nouveau@2x.png</file>
+        <file>icons/ribbon/light/orientation.png</file>
+        <file>icons/ribbon/light/orientation@2x.png</file>
         <file>icons/ribbon/light/ouvrir.png</file>
         <file>icons/ribbon/light/ouvrir@2x.png</file>
+        <file>icons/ribbon/light/perspective.png</file>
+        <file>icons/ribbon/light/perspective@2x.png</file>
         <file>icons/ribbon/light/plan-2d.png</file>
         <file>icons/ribbon/light/plan-2d@2x.png</file>
         <file>icons/ribbon/light/plans.png</file>
@@ -285,12 +305,16 @@
         <file>icons/ribbon/light/retablir@2x.png</file>
         <file>icons/ribbon/light/revolution.png</file>
         <file>icons/ribbon/light/revolution@2x.png</file>
+        <file>icons/ribbon/light/section-props.png</file>
+        <file>icons/ribbon/light/section-props@2x.png</file>
         <file>icons/ribbon/light/sel-faces.png</file>
         <file>icons/ribbon/light/sel-faces@2x.png</file>
         <file>icons/ribbon/light/sel-pieces.png</file>
         <file>icons/ribbon/light/sel-pieces@2x.png</file>
         <file>icons/ribbon/light/selection.png</file>
         <file>icons/ribbon/light/selection@2x.png</file>
+        <file>icons/ribbon/light/style-affichage.png</file>
+        <file>icons/ribbon/light/style-affichage@2x.png</file>
         <file>icons/ribbon/light/supprimer.png</file>
         <file>icons/ribbon/light/supprimer@2x.png</file>
         <file>icons/ribbon/light/tarifs.png</file>

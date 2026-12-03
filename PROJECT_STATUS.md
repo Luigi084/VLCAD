@@ -51,10 +51,26 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Couleurs par objet (identiques = même couleur), clic droit > Couleur… avec objets identiques, couleur enregistrée | **alpha 0.19** | 2 + 1 tests + M200 + cube_gears.3mf + OBJ + essai GUI |
 | Congés et chanfreins sur arêtes (fonctions de l'arbre, arêtes retrouvées après recalcul) ; pièces STEP en direct | **alpha 0.19** | 4 + 1 tests + essai GUI (boîte, M200) |
 | Version macOS universelle (Intel + Apple Silicon, .dmg, macOS 14.4+), mises à jour sur Mac | **alpha 0.20** | CI (non exécutée avant publication) + contrôles locaux, voir ci-dessous |
+| Vue en coupe (Face / Dessus / Droite / face plane, curseur, coupe remplie), propriétés de section par pièce et au total | **alpha 0.21** | 4 tests (aires, inerties, Huygens, plan incliné, pièces partagées) + essai GUI (boîte, M200) |
+| Styles d'affichage (5), perspective, fond réglable, Espace = orientation | **alpha 0.21** | essai GUI (M200, captures de chaque style) |
 | Contraintes d'esquisse (11 relations) et cotes pilotantes, solveur, degrés de liberté, refus des conflits | **alpha 0.16** | 11 tests + essai GUI Linux (rectangle, tangente, cotes, extrusion) |
 | Import OBJ et 3MF (objets, composants, fichiers séparés, unités) | **alpha 0.16** | 10 tests + 80 fichiers 3MF du consortium + 24 OBJ + essai GUI |
 | Clic droit sur face / pièce (mesures, vue normale, esquisse, édition directe, masquer / isoler) | **alpha 0.16** | essai GUI Linux (M200 et 3MF) |
 | Import SVG dans l'esquisse (logos), courbes en segments + arcs | **alpha 0.11** | 12 tests + 1 500 SVG réels + essai GUI Linux (import puis extrusion) |
+
+## Vérifié pour l'alpha 0.21 (en préparation)
+- `test_section` : boîte 10 × 20 × 30 coupée (aire 200, Iu = 10·20³/12, Iv = 20·10³/12), tube R10 / r6 (aire et
+  inerties de la couronne), sphère (disque de rayon 8), plan hors pièce, deux pièces cumulées = section de l'ensemble
+  (Huygens), plan incliné à 45° (100 × 20√2), pièce partagée déplacée (géométrie d'origine intacte). 18 suites sur 18
+  en locale C et fr_FR. Fichiers modifiés compilés aussi avec clang + libc++ (comme sur Mac).
+- Essai GUI (Xvfb) : coupe d'une boîte (remplissage bleu), du M200 sur les 3 plans, curseur, propriétés (châssis
+  2 162,760 mm² + courroie 16,300 mm², décocher une pièce met le total à jour), coupe selon une face intérieure de
+  paroi (côté masqué tourné vers l'observateur, distance comptée vers les pièces) ; les 5 styles sur le M200 ;
+  perspective, vue de dessous ; fond « Clair » appliqué en direct et retrouvé au redémarrage ; menu Espace.
+- API OpenCASCADE utilisées vérifiées dans les sources d'OCCT 8.0.1 (Windows et Mac) : plan de coupe et bouchage,
+  modèle d'ombrage « Unlit », lignes cachées, caméra, fond.
+- Correction : la touche M était en double (Mesure et Déplacer) depuis la 0.18, aucune des deux ne fonctionnait
+  (« Ambiguous shortcut overload: M ») ; M = Mesure, G = Déplacer, vérifié.
 
 ## Vérifié pour l'alpha 0.20
 - Mises à jour : `test_update` : fichier `…-macos-universal.dmg` choisi pour macOS, version sans .dmg -> page de la version.
@@ -208,6 +224,11 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 - Congés / chanfreins : une arête est retrouvée après recalcul par sa signature (type, direction, faces planes voisines) ; si deux candidates se valent, le recalcul s'arrête (message) ; rayon constant (pas de rayon variable) ; pas d'aperçu avant OK.
 - Historique : plans d'esquisse absolus (une esquisse posée sur une face ne suit pas la face si la pièce change en amont) ; les modifications directes restent figées (non recalculables) ; pas encore de congés / chanfreins 3D, perçages ni répétitions comme fonctions ; « à travers tout » dans un seul sens depuis le plan.
 - Contact : calculé sur maillage (exact sur faces planes, ±0,05 mm sur faces courbes) ; pièces déjà imbriquées au départ non détectées ; pas encore de déplacement à la souris ni de contraintes d'assemblage.
+- Vue en coupe : un seul plan à la fois ; le remplissage demande des solides fermés (un maillage ouvert ou une coque
+  n'est pas rempli) ; les propriétés de section ignorent les maillages ; la vue éclatée est désactivée à l'ouverture
+  de la coupe.
+- Lignes cachées apparentes : calcul d'OpenCASCADE pièce par pièce (une arête cachée par une AUTRE pièce reste en trait
+  plein). « Lignes cachées supprimées » n'a pas cette limite.
 - Case « masquée » peu visible dans le thème sombre (le nom grisé compense).
 - Sous Wayland, la vue 3D passe par XWayland (`QT_QPA_PLATFORM=xcb` forcé si non défini).
 - Chargement STL jugé lent par l'utilisateur au départ (lecture RWStl ajoutée, plus rapide d'après lui).

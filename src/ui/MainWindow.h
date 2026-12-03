@@ -5,6 +5,8 @@
 #include <QHash>
 #include <gp_Dir.hxx>
 #include <gp_Vec.hxx>
+#include <gp_Pln.hxx>
+#include <gp_Pnt.hxx>
 #include <vector>
 #include <QList>
 
@@ -86,6 +88,25 @@ private:
     void colorDialog(int part);
     // Congé (chamfer = false) ou chanfrein sur des arêtes choisies dans la vue ; initialFace : ses arêtes
     // sont pré-choisies (clic droit sur une face).
+    // Vue en coupe (un plan : Face, Dessus, Droite ou une face plane), translatable au curseur ; propriétés de la
+    // section (aire, centre de gravité, moments quadratiques) par pièce et au total.
+    void sectionDialog(const TopoDS_Face* face = nullptr);
+    void sectionPropsDialog();
+    struct SectionState {
+        int mode = 0;                  // 0 Face (XZ), 1 Dessus (XY), 2 Droite (YZ), 3 face choisie
+        gp_Pnt origin;                 // point de référence du plan
+        gp_Dir hide = gp_Dir(0, -1, 0);   // côté masqué (vers l'observateur)
+        gp_Dir measure = gp_Dir(0, 1, 0); // sens de la valeur affichée
+        gp_Dir xdir = gp_Dir(1, 0, 0);    // axe u du plan (moments quadratiques)
+        QString uName, vName;          // noms des axes u, v (X, Y, Z ou u, v)
+        double d = 0;                  // position (mm) le long de « measure » depuis « origin »
+        bool flip = false;             // côté masqué inversé
+    };
+    SectionState m_section;
+    gp_Pln sectionPlane() const;       // plan courant ; sa normale pointe vers la matière masquée
+    QPointer<QDialog> m_sectionDlg;
+    void backgroundDialog();           // couleurs du fond de la vue 3D (dégradé haut / bas ou uni)
+    void showOrientationMenu();        // touche Espace : choix de l'orientation de la vue
     void edgeFeatureDialog(int part, bool chamfer, const TopoDS_Face* initialFace = nullptr);                     // couleur d'une pièce (et de ses pièces identiques)
     std::vector<int> identicalParts(int part) const; // autres pièces identiques à « part »
     void setPartColors(const std::vector<int>& parts, int rgb, const QString& message);       // déplacement à la souris (flèches + accroches)

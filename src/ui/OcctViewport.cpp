@@ -39,6 +39,10 @@
 #include <Prs3d_DimensionAspect.hxx>
 #include <Prs3d_Drawer.hxx>
 #include <Prs3d_LineAspect.hxx>
+#include <Prs3d_IsoAspect.hxx>
+#include <Prs3d_TypeOfHLR.hxx>
+#include <Graphic3d_Camera.hxx>
+#include <Graphic3d_MaterialAspect.hxx>
 #include <Graphic3d_AspectFillArea3d.hxx>
 #include <Prs3d_ShadingAspect.hxx>
 #include <Prs3d_TextAspect.hxx>
@@ -85,6 +89,13 @@ bool OcctViewport::initViewer() {
         m_ctx = new AIS_InteractiveContext(m_viewer);
         m_ctx->SetDisplayMode(AIS_Shaded, false);
         m_ctx->DefaultDrawer()->SetFaceBoundaryDraw(true);
+        // Filaire et lignes cachées : arêtes seulement (pas d'isoparamétriques), lignes cachées calculées sur
+        // maillage (rapide sur un assemblage complet), en gris pointillé quand elles sont affichées.
+        m_ctx->DefaultDrawer()->UIsoAspect()->SetNumber(0);
+        m_ctx->DefaultDrawer()->VIsoAspect()->SetNumber(0);
+        m_ctx->DefaultDrawer()->SetTypeOfHLR(Prs3d_TOH_PolyAlgo);
+        m_ctx->DefaultDrawer()->SetHiddenLineAspect(
+            new Prs3d_LineAspect(Quantity_Color(0.55, 0.57, 0.60, Quantity_TOC_RGB), Aspect_TOL_DASH, 1.0));
         m_ctx->SetPixelTolerance(4);   // arêtes et sommets plus faciles à attraper
 
         m_view = m_viewer->CreateView();
@@ -149,7 +160,7 @@ void OcctViewport::displayShape(const Handle(AIS_Shape)& ais, bool visible) {
     if (visible) {
         // Afficher avec un mode de sélection (0) : avec -1, OpenCASCADE n'enregistre pas l'objet
         // auprès du sélecteur et il ne peut plus jamais être cliqué, même après Activate().
-        m_ctx->Display(ais, AIS_Shaded, 0, false);
+        m_ctx->Display(ais, shapeDisplayMode(), 0, false);
         activateModes(ais);
     } else {
         m_ctx->Erase(ais, false);
@@ -162,6 +173,7 @@ int OcctViewport::addShape(const TopoDS_Shape& shape) {
     m_shapes.push_back(ais);
     m_visible.push_back(true);
     m_colors.push_back(-1);
+    styleShape(ais, -1);
     displayShape(ais, true);
     m_centersValid = false;
     if (m_explode > 1e-9) applyExplode();
@@ -205,6 +217,26 @@ void OcctViewport::setParts(const std::vector<geom::Part>& parts) {
 
 // Couleur unie sur un matériau satiné (le matériau par défaut, laiton, impose sa propre teinte).
 void OcctViewport::styleShape(const Handle(AIS_Shape)& ais, int rgb) {
+    const bool hlr = m_style == DisplayStyle::HiddenRemoved;
+    if (hlr) {
+        // Lignes cachées supprimées, valable sur tout l'assemblage : faces pleines unies (non éclairées) qui masquent
+        // par la profondeur les arêtes situées derrière elles, quelle que soit la pièce ; arêtes sombres par-dessus.
+        // (Le calcul de lignes cachées d'OpenCASCADE travaille pièce par pièce et laisserait voir une pièce à travers
+        // une autre.)
+        ais->SetMaterial(Graphic3d_NameOfMaterial_Plastified);
+        ais->SetColor(Quantity_Color(0.93, 0.94, 0.95, Quantity_TOC_sRGB));
+        ais->Attributes()->ShadingAspect()->Aspect()->SetShadingModel(Graphic3d_TypeOfShadingModel_Unlit);
+        ais->Attributes()->SetFaceBoundaryDraw(true);
+        ais->Attributes()->SetFaceBoundaryAspect(new Prs3d_LineAspect(Quantity_Color(0.11, 0.13, 0.16, Quantity_TOC_sRGB), Aspect_TOL_SOLID, 1.4));
+        return;
+    }
+    if (ais->Attributes()->HasOwnShadingAspect())
+        ais->Attributes()->ShadingAspect()->Aspect()->SetShadingModel(Graphic3d_TypeOfShadingModel_DEFAULT);
+    ais->Attributes()->UnsetOwnFaceBoundaryDraw();       // suit le style général (avec ou sans arêtes)
+    if (ais->Attributes()->HasOwnFaceBoundaryAspect()) {  // arêtes par défaut (celles du contexte)
+        const Handle(Graphic3d_AspectLine3d)& d = m_ctx->DefaultDrawer()->FaceBoundaryAspect()->Aspect();
+        ais->Attributes()->SetFaceBoundaryAspect(new Prs3d_LineAspect(d->Color(), d->Type(), d->Width()));
+    }
     if (rgb < 0) {
         ais->UnsetColor();
         ais->SetMaterial(Graphic3d_NameOfMaterial_Brass);
@@ -321,6 +353,9 @@ void OcctViewport::setStdView(StdView v) {
     case StdView::Top:   m_view->SetProj(V3d_Zpos); break;
     case StdView::Right: m_view->SetProj(V3d_Xpos); break;
     case StdView::Iso:   m_view->SetProj(V3d_XposYnegZpos); break;
+    case StdView::Back:   m_view->SetProj(V3d_Ypos); break;
+    case StdView::Bottom: m_view->SetProj(V3d_Zneg); break;
+    case StdView::Left:   m_view->SetProj(V3d_Xneg); break;
     }
     fitAll();
 }
@@ -338,7 +373,9 @@ void OcctViewport::fitAll() {
     for (size_t i = 0; i < m_shapes.size(); ++i) anyPart = anyPart || m_visible[i];
     if (anyPart)
         for (const auto& r : refs) m_ctx->Erase(r, false);
-    m_view->FitAll(0.05, false);
+    // Perspective : le cadrage d'OpenCASCADE se fait sur la sphère englobante, les coins proches de l'œil
+    // débordent ; marge plus large.
+    m_view->FitAll(m_perspective ? 0.2 : 0.05, false);
     if (anyPart)
         for (const auto& r : refs) {
             m_ctx->Display(r, false);
@@ -1072,6 +1109,107 @@ void OcctViewport::endSketchSupportPick() {
     for (size_t i = 0; i < m_shapes.size(); ++i)
         if (m_visible[i]) activateModes(m_shapes[i]);
     updatePlanes();
+}
+
+// ---------- Affichage : styles, projection, fond ----------
+
+int OcctViewport::shapeDisplayMode() const {
+    return (m_style == DisplayStyle::HiddenVisible || m_style == DisplayStyle::Wireframe) ? AIS_WireFrame : AIS_Shaded;
+}
+
+void OcctViewport::setDisplayStyle(DisplayStyle style) {
+    m_style = style;
+    if (!m_ready) return;
+    const Handle(Prs3d_Drawer)& dr = m_ctx->DefaultDrawer();
+    dr->SetFaceBoundaryDraw(style == DisplayStyle::ShadedEdges);
+    if (style == DisplayStyle::HiddenVisible) dr->EnableDrawHiddenLine();
+    else dr->DisableDrawHiddenLine();
+    // Lignes cachées apparentes : la vue calcule les lignes cachées (mode « calculé », pièce par pièce) et les
+    // trace en pointillés. Lignes cachées supprimées : faces unies masquantes (voir styleShape).
+    m_view->SetComputedMode(style == DisplayStyle::HiddenVisible);
+    for (size_t i = 0; i < m_shapes.size(); ++i) {
+        const Handle(AIS_Shape)& ais = m_shapes[i];
+        styleShape(ais, m_colors[i]);
+        if (m_ctx->IsDisplayed(ais)) {
+            m_ctx->SetDisplayMode(ais, shapeDisplayMode(), Standard_False);   // le contexte suit le mode affiché
+            m_ctx->Redisplay(ais, Standard_False);
+        } else {
+            ais->SetDisplayMode(shapeDisplayMode());
+        }
+    }
+    m_ctx->UpdateCurrentViewer();
+}
+
+void OcctViewport::setPerspective(bool on) {
+    m_perspective = on;
+    if (!m_ready) return;
+    m_view->Camera()->SetProjectionType(on ? Graphic3d_Camera::Projection_Perspective
+                                           : Graphic3d_Camera::Projection_Orthographic);
+    if (on) m_view->Camera()->SetFOVy(30.0);   // perspective modérée (45° par défaut : déformation forte)
+    fitAll();   // la perspective change l'échelle apparente : on recadre
+}
+
+void OcctViewport::setBackground(int top, int bottom, bool gradient) {
+    if (!initViewer()) return;
+    auto col = [](int rgb) {
+        return Quantity_Color(((rgb >> 16) & 0xFF) / 255.0, ((rgb >> 8) & 0xFF) / 255.0, (rgb & 0xFF) / 255.0, Quantity_TOC_sRGB);
+    };
+    if (gradient) {
+        m_view->SetBgGradientColors(col(top), col(bottom), Aspect_GFM_VER, Standard_False);
+    } else {
+        m_view->SetBgGradientStyle(Aspect_GFM_NONE, Standard_False);
+        m_view->SetBackgroundColor(col(top));
+    }
+    m_view->Redraw();
+}
+
+// ---------- Vue en coupe ----------
+
+bool OcctViewport::visibleBounds(double& x0, double& y0, double& z0, double& x1, double& y1, double& z1) const {
+    Bnd_Box box;
+    for (size_t i = 0; i < m_shapes.size(); ++i)
+        if (m_visible[i]) BRepBndLib::Add(m_shapes[i]->Shape(), box);
+    if (box.IsVoid()) return false;
+    box.Get(x0, y0, z0, x1, y1, z1);
+    return true;
+}
+
+void OcctViewport::setSection(const gp_Pln& plane) {
+    if (!initViewer()) return;
+    // OpenCASCADE garde la matière du côté où l'équation du plan est positive : plan retourné pour masquer
+    // le côté de la normale (on regarde la coupe en suivant la normale vers soi).
+    gp_Pln keep = plane;
+    keep.SetAxis(plane.Axis().Reversed());
+    if (m_clip.IsNull()) {
+        m_clip = new Graphic3d_ClipPlane(keep);
+        m_clip->SetCapping(Standard_True);
+        m_clip->SetUseObjectMaterial(Standard_False);
+        m_clip->SetUseObjectTexture(Standard_False);
+        m_clip->SetUseObjectShader(Standard_False);
+        // Bleu de coupe (comme SolidWorks), sans éclairage : la normale du bouchage s'éloigne de l'observateur
+        // (côté conservé), une surface éclairée paraîtrait noire.
+        m_clip->SetCappingColor(Quantity_Color(0.23, 0.56, 0.95, Quantity_TOC_sRGB));
+        m_clip->CappingAspect()->SetShadingModel(Graphic3d_TypeOfShadingModel_Unlit);
+        m_view->AddClipPlane(m_clip);
+    } else {
+        m_clip->SetEquation(keep);
+    }
+    m_view->Redraw();
+}
+
+void OcctViewport::clearSection() {
+    if (m_clip.IsNull()) return;
+    m_view->RemoveClipPlane(m_clip);
+    m_clip.Nullify();
+    m_view->Redraw();
+}
+
+gp_Dir OcctViewport::eyeDirection() const {
+    if (!m_ready) return gp_Dir(1, -1, 1);
+    Standard_Real x, y, z;
+    m_view->Proj(x, y, z);
+    if (x * x + y * y + z * z < 1e-18) return gp_Dir(1, -1, 1);
+    return gp_Dir(x, y, z);
 }
 
 void OcctViewport::lookAlong(const gp_Dir& eyeDir) {

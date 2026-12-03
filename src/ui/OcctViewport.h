@@ -16,6 +16,8 @@
 #include <functional>
 #include <AIS_Manipulator.hxx>
 #include <AIS_TextLabel.hxx>
+#include <Graphic3d_ClipPlane.hxx>
+#include <gp_Pln.hxx>
 
 #include "geom/Document.h"
 #include "geom/Measure.h"
@@ -28,7 +30,10 @@ namespace cao::ui {
 class OcctViewport : public QWidget {
     Q_OBJECT
 public:
-    enum class StdView { Front, Top, Right, Iso };
+    enum class StdView { Front, Top, Right, Iso, Back, Bottom, Left };
+    // Style d'affichage des pièces (comme SolidWorks) : ombré avec ou sans arêtes, lignes cachées supprimées
+    // ou visibles en pointillés, filaire (toutes les arêtes).
+    enum class DisplayStyle { ShadedEdges, Shaded, HiddenRemoved, HiddenVisible, Wireframe };
     // Ce que sélectionne un clic gauche.
     enum class PickMode {
         Part,      // pièce entière
@@ -52,6 +57,20 @@ public:
     void clear();
     void select(int index);                    // -1 pour tout désélectionner
     void setStdView(StdView view);
+    void setDisplayStyle(DisplayStyle style);
+    DisplayStyle displayStyle() const { return m_style; }
+    void setPerspective(bool on);              // faux : projection parallèle (isométrique / orthogonale)
+    bool perspective() const { return m_perspective; }
+    // Fond : dégradé vertical (haut → bas) ou couleur unie (couleur du haut). Couleurs 0xRRGGBB.
+    void setBackground(int topRgb, int bottomRgb, bool gradient);
+
+    // Vue en coupe : la matière située du côté de la normale du plan est masquée, la coupe est remplie (bouchage)
+    // d'une couleur unie. Un seul plan ; affichage seulement, le document n'est pas modifié.
+    void setSection(const gp_Pln& plane);
+    void clearSection();
+    bool hasSection() const { return !m_clip.IsNull(); }
+    // Boîte des pièces visibles (repère du document) ; faux si rien n'est visible.
+    bool visibleBounds(double& x0, double& y0, double& z0, double& x1, double& y1, double& z1) const;
     void fitAll();
     void replaceShape(int index, const TopoDS_Shape& shape);   // remplace une pièce affichée (même index)
 
@@ -71,6 +90,7 @@ public:
     const ContextPick& contextPick() const { return m_ctxPick; }
     // Oriente la vue pour regarder dans la direction -eyeDir (la face de normale eyeDir est vue de face).
     void lookAlong(const gp_Dir& eyeDir);
+    gp_Dir eyeDirection() const;               // de la cible vers l'œil (repère du document)
 
     // Plans de référence XY / XZ / YZ et origine (trièdre), taille adaptée aux pièces.
     void setShowPlanes(bool on);
@@ -201,6 +221,11 @@ private:
     MoveSnapFn m_moveSnap;
     void attachManipulator();
     void cancelMoveDrag();
+
+    DisplayStyle m_style = DisplayStyle::ShadedEdges;
+    bool m_perspective = false;
+    int shapeDisplayMode() const;              // AIS_Shaded ou AIS_WireFrame selon le style
+    Handle(Graphic3d_ClipPlane) m_clip;
 };
 
 } // namespace cao::ui

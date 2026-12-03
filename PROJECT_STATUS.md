@@ -222,6 +222,11 @@ Feuille de route validée par l'utilisateur le 23/11/2026 (« allons-y ») :
 6. Assemblages avec contraintes entre pièces.
 - Édition directe des STEP : demandée par l'utilisateur le 23/11 (paroi, alésage, trou, longueur, courbe) — faite en alpha 0.13 (sauf rayon de pli de tôlerie).
 - Plus tard : import .blend (reporté par l'utilisateur).
+- **Réunion du 03/12/2026** (Vincent, démonstration SolidWorks / CATIA) : ordre détaillé dans `docs/REUNION_2026-12-03.md`.
+  0.21 vue de coupe + propriétés de section, styles d'affichage, iso / perspective, fond, Espace = orientation ;
+  0.22 Ctrl+C / V / A, matériau et masse par pièce, mesure au survol, mini-barre, export JPEG ;
+  0.23 plans de référence, conditions de fin d'extrusion ; 0.24–0.25 coque, répétitions, symétrie, balayage,
+  cotes nommées ; 0.26 zébrures, courbure, rendu réaliste, interférences ; 0.27+ assemblages contraints.
 
 ## Dernière compilation réussie
 - Linux : alpha 0.20 (Claude), 17 suites, tests 100 % en langue C et fr_FR. Fedora 44 (utilisateur) : compilation OK en 0.08, 2 suites en échec (virgule décimale) corrigées en 0.09.

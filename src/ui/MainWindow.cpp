@@ -407,7 +407,7 @@ void MainWindow::buildMenus() {
     m_modelOnly << ic("eclater-piece", add(tools, QStringLiteral("É&clater la pièce en corps séparés"), {}, [this] { explodePart(); }));
     m_modelOnly << ic("f-conge", add(tools, QStringLiteral("Congé sur arêtes…"), {}, [this] { edgeFeatureDialog(currentPart(), false); }));
     m_modelOnly << ic("f-chanfrein", add(tools, QStringLiteral("Chanfrein sur arêtes…"), {}, [this] { edgeFeatureDialog(currentPart(), true); }));
-    m_modelOnly << ic("deplacer", add(tools, QStringLiteral("&Déplacer une pièce à la souris"), QKeySequence(Qt::Key_M), [this] {
+    m_modelOnly << ic("deplacer", add(tools, QStringLiteral("&Déplacer une pièce à la souris"), QKeySequence(Qt::Key_G), [this] {
         startDragMove(currentPart());
     }));
 

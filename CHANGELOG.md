@@ -10,6 +10,14 @@
   vérification complète. Essayé sous Linux sur de vrais binaires Mach-O arm64 et x86_64 (clang + ld64.lld),
   fusion universelle comprise. La 0.20 avait déjà prouvé sur les deux Mac : compilation complète et 17 tests sur 17.
 
+### Corrections
+- La touche **M** était attribuée à deux commandes (Mesure et Déplacer à la souris) : Qt n'en déclenchait aucune.
+  M = Mesure (comme avant l'alpha 0.18), **G** = Déplacer à la souris.
+
+### Feuille de route
+- Réunion du 3/12 avec Vincent (démonstration SolidWorks / CATIA) analysée dans `docs/REUNION_2026-12-03.md` :
+  chaque demande comparée à VLCAD, ordre de réalisation des versions 0.21 à 0.27.
+
 ### Publication
 - Cache macOS enregistré même si la compilation échoue après les bibliothèques (Qt et OpenCASCADE ne sont plus
   recompilés à l'essai suivant) ; nouvel entretien hebdomadaire des caches vcpkg (Windows et les deux Mac), pour

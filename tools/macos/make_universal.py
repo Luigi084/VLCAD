@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 
+LIPO = os.environ.get("LIPO", "lipo")   # autre outil possible pour les essais (llvm-lipo)
 THIN = {b"\xcf\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xce"}   # Mach-O 64 / 32 bits
 FAT = {b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca", b"\xca\xfe\xba\xbf"}
 
@@ -87,7 +88,7 @@ def main():
         if r not in xfiles_set or kind(x) != "thin":
             problems.append(f"Mach-O absent de la version x86_64 : {r}")
             continue
-        res = subprocess.run(["lipo", "-create", a, x, "-output", o], capture_output=True, text=True)
+        res = subprocess.run([LIPO, "-create", a, x, "-output", o], capture_output=True, text=True)
         if res.returncode != 0:
             problems.append(f"lipo a échoué pour {r} : {res.stderr.strip()}")
             continue

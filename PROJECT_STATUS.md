@@ -63,6 +63,10 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
   liens symboliques recréés, droits d'exécution conservés, refus (code 1) si un binaire n'existe que pour une architecture.
 - Branche Cocoa de la vue 3D : compilée avec les en-têtes OpenCASCADE (`Cocoa_Window(NSView*)`, `__APPLE__`).
 - Tout le code compilé avec clang + libc++ 18 (proches d'Xcode), sans erreur.
+- Exécution GitHub de la 0.20 : sur Mac arm64 ET Mac Intel, vcpkg (Qt 6.12, OpenCASCADE 8.0.1) compilé, VLCAD
+  compilé, **17 tests sur 17** ; échec au contrôle des dépendances du paquet (plugins Qt -> @rpath/libQt6Core.6.dylib
+  absent), corrigé ensuite par `tools/macos/fix_bundle.py` (essayé sous Linux sur de vrais Mach-O arm64 + x86_64,
+  puis fusion `lipo` : 6 binaires `x86_64 arm64`).
 - **Non vérifié** : aucune compilation sur un vrai Mac avant la publication (elle se fait dans GitHub Actions :
   Qt et OpenCASCADE à compiler par vcpkg une à deux heures par architecture la première fois) ; affichage Retina,
   souris et raccourcis (Cmd au lieu de Ctrl) sur Mac ; Hackintosh.

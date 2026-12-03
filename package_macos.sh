@@ -36,43 +36,20 @@ cp -R "build/macos-$ARCH/VLCAD.app" "$APP"
 info "Bibliothèques et plugins Qt dans l'application (macdeployqt)"
 "$MACDEPLOYQT" "$APP" -always-overwrite -libpath="$VCPKG_LIB" -verbose=1 || err "macdeployqt a échoué."
 
-# Fichiers Mach-O de l'application (exécutable, bibliothèques, plugins).
-machos() {
-    find "$APP" -type f | while read -r f; do
-        if file -b "$f" | grep -q "Mach-O"; then echo "$f"; fi
-    done
-}
+# Relevé avant correction (utile au diagnostic dans le journal de GitHub Actions).
+info "Après macdeployqt : contenu de Contents/Frameworks"
+ls -la "$APP/Contents/Frameworks" | sed 's/^/    /'
 
-info "Nettoyage des chemins de recherche absolus (dossier de compilation, vcpkg)"
-while read -r f; do
-    otool -l "$f" | awk '/cmd LC_RPATH/{r=1} r&&/ path /{print $2; r=0}' | while read -r rp; do
-        if [[ "$rp" == /* ]]; then install_name_tool -delete_rpath "$rp" "$f" 2>/dev/null || true; fi
-    done
-done < <(machos)
-# L'exécutable doit chercher les bibliothèques dans Contents/Frameworks.
+# vcpkg fournit Qt en .dylib : macdeployqt laisse des références incohérentes (plugins vers @rpath/libQt6Core.6.dylib,
+# copie sous libQt6Core.6.12.0.dylib…). tools/macos/fix_bundle.py garde une seule copie de chaque bibliothèque,
+# met toutes les références en @rpath/<fichier présent>, règle les chemins de recherche, retire les chemins
+# absolus, puis vérifie que tout se résout dans l'application (sinon : erreur, rien n'est livré).
+info "Références et chemins de recherche (tools/macos/fix_bundle.py)"
+python3 tools/macos/fix_bundle.py "$APP" "$VCPKG_LIB" || err "Dépendances non embarquées (voir ci-dessus)."
 EXE="$APP/Contents/MacOS/VLCAD"
-if ! otool -l "$EXE" | grep -q "@executable_path/../Frameworks"; then
-    install_name_tool -add_rpath "@executable_path/../Frameworks" "$EXE"
-fi
-
-info "Contrôle des dépendances"
-while read -r f; do
-    # Première ligne d'otool -L : le fichier lui-même ; ensuite ses dépendances.
-    otool -L "$f" | tail -n +2 | awk '{print $1}' | while read -r dep; do
-        case "$dep" in
-            /System/*|/usr/lib/*) ;;
-            @executable_path/*|@loader_path/*) ;;
-            @rpath/*)
-                name="${dep#@rpath/}"
-                [[ -e "$APP/Contents/Frameworks/$name" ]] || { echo "  $f -> $dep : absent de Contents/Frameworks"; echo BAD; } ;;
-            *) echo "  $f -> $dep : chemin hors de l'application"; echo BAD ;;
-        esac
-    done
-done < <(machos) > "$OUT/dependances.txt"
-if grep -q '^BAD$' "$OUT/dependances.txt"; then
-    grep -v '^BAD$' "$OUT/dependances.txt" >&2
-    err "Dépendances non embarquées (voir ci-dessus)."
-fi
+info "Dépendances de l'exécutable et du plugin Cocoa"
+otool -L "$EXE" | sed 's/^/    /'
+otool -L "$APP/Contents/PlugIns/platforms/libqcocoa.dylib" | sed 's/^/    /'
 
 info "Signature ad hoc"
 codesign --force --deep --sign - "$APP" || err "Signature impossible."

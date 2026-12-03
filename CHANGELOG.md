@@ -2,6 +2,14 @@
 
 ## alpha 0.21 — en préparation
 
+### macOS
+- Correction du paquet Mac (la 0.20 est sortie sans .dmg) : les plugins Qt (Cocoa, styles, formats d'image)
+  pointaient vers des noms de bibliothèques absents de l'application, Qt de vcpkg étant fourni en .dylib et non
+  en frameworks. Nouveau `tools/macos/fix_bundle.py` après macdeployqt : une seule copie de chaque bibliothèque,
+  toutes les références en `@rpath/<fichier présent>`, chemins de recherche réglés, chemins absolus retirés,
+  vérification complète. Essayé sous Linux sur de vrais binaires Mach-O arm64 et x86_64 (clang + ld64.lld),
+  fusion universelle comprise. La 0.20 avait déjà prouvé sur les deux Mac : compilation complète et 17 tests sur 17.
+
 ### Publication
 - Cache macOS enregistré même si la compilation échoue après les bibliothèques (Qt et OpenCASCADE ne sont plus
   recompilés à l'essai suivant) ; nouvel entretien hebdomadaire des caches vcpkg (Windows et les deux Mac), pour

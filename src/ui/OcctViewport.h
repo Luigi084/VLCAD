@@ -8,6 +8,7 @@
 #include <AIS_Shape.hxx>
 #include <PrsDim_Dimension.hxx>
 #include <TopoDS_Face.hxx>
+#include <SelectMgr_EntityOwner.hxx>
 #include <TopoDS_Shape.hxx>
 #include <V3d_View.hxx>
 #include <V3d_Viewer.hxx>
@@ -88,9 +89,12 @@ public:
     struct ContextPick {
         int part = -1;
         TopoDS_Face face;
+        TopoDS_Edge edge;          // arête de cette face à moins de ~8 pixels du point cliqué (sinon nulle)
         gp_Pnt point;
         bool hasPoint = false;
     };
+    // Infobulle de mesure au survol (mode Mesure) : longueur, diamètre, aire, courbure de l'élément sous le curseur.
+    void setHoverMeasure(bool on) { m_hoverMeasure = on; if (!on) hideHoverInfo(); }
     const ContextPick& contextPick() const { return m_ctxPick; }
     // Oriente la vue pour regarder dans la direction -eyeDir (la face de normale eyeDir est vue de face).
     void lookAlong(const gp_Dir& eyeDir);
@@ -152,6 +156,9 @@ signals:
     void dragMoveEnded();                                          // le mode est quitté (Échap, clic droit)
     void shapePicked(int index);               // -1 si le clic ne touche aucune forme
     void contextMenuRequested(const QPoint& globalPos);   // clic droit sans glisser
+    // Clic gauche simple (sans glisser) sur une pièce en sélection de pièces / faces : contextPick() est à jour
+    // (pièce, face, arête proche) ; sert à la barre d'outils contextuelle.
+    void faceClicked(const QPoint& globalPos);
     void sketchSupportPicked(int plane, int part, const TopoDS_Face& face);   // plane : 0 XY, 1 XZ, 2 YZ, -1 face
     void sketchSupportPickCancelled();
     void measureSelectionChanged();
@@ -167,6 +174,7 @@ protected:
     void mouseReleaseEvent(QMouseEvent*) override;
     void wheelEvent(QWheelEvent*) override;
     void keyPressEvent(QKeyEvent*) override;
+    void leaveEvent(QEvent*) override;
 
 private:
     bool initViewer();
@@ -177,6 +185,15 @@ private:
     void handleMeasureClick();
     void pickDetected();                       // sélectionne l'élément détecté (pièce ou face), émet shapePicked
     void computeContextPick();
+    void computeContextFace();
+    void findContextEdge();
+    void updateHoverInfo(const QPoint& globalPos);
+    void hideHoverInfo();
+    bool m_hoverMeasure = true;
+    Handle(SelectMgr_EntityOwner) m_hoverOwner;
+    QString m_hoverText;
+    bool m_hoverLocal = false;        // valeur qui dépend du point (courbure) : recalculée en suivant la souris
+    qint64 m_hoverLastMs = 0;
     void updatePlanes();
     double modelSize() const;
     Handle(PrsDim_Dimension) makeDimension(const geom::MeasureAnnotation& a) const;

@@ -102,6 +102,7 @@
 #include <QStyle>
 #include <QToolBar>
 #include <QToolButton>
+#include <QScreen>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
@@ -226,6 +227,7 @@ void MainWindow::buildLayout() {
     });
     connect(m_tree, &QTreeWidget::itemSelectionChanged, this, [this] {
         if (!m_treeSync && m_tree->selectedItems().size() > 1) syncViewportSelection();
+        updateActionStates();
     });
     // Case à cocher = visibilité ; texte modifié = renommage.
     connect(m_tree, &QTreeWidget::itemChanged, this, [this](QTreeWidgetItem* item, int) {
@@ -258,7 +260,9 @@ void MainWindow::buildLayout() {
     connect(m_tree, &QTreeWidget::customContextMenuRequested, this, [this](const QPoint& pos) { showTreeMenu(pos); });
     connect(m_viewport, &OcctViewport::measureSelectionChanged, this, [this] { onMeasureChanged(); });
     // Vue 3D -> arbre
+    connect(m_viewport, &OcctViewport::faceClicked, this, [this](const QPoint& g) { showMiniBar(g); });
     connect(m_viewport, &OcctViewport::shapePicked, this, [this](int idx) {
+        hideMiniBar();
         const bool add = QApplication::keyboardModifiers() & (Qt::ControlModifier | Qt::ShiftModifier);
         if (idx >= 0 && idx < m_tree->topLevelItemCount()) {
             if (add) {   // Ctrl / Maj + clic dans la vue : ajoute ou retire la pièce de la sélection
@@ -389,6 +393,7 @@ void MainWindow::buildMenus() {
             if (!on) return;
             if (mode != OcctViewport::PickMode::Part && m_explodeAction && m_explodeAction->isChecked())
                 setExploded(false, false);   // mesures et faces travaillent sur les positions réelles
+            hideMiniBar();
             m_viewport->setPickMode(mode);
             if (mode == OcctViewport::PickMode::Measure)
                 statusBar()->showMessage(QStringLiteral("Mesure : cliquez un sommet, une arête ou une face, puis éventuellement un second élément. "
@@ -560,6 +565,24 @@ void MainWindow::buildMenus() {
         QAction* orient = ic("orientation", add(view, QStringLiteral("&Orientation…"), QKeySequence(Qt::Key_Space), [this] { showOrientationMenu(); }));
         orient->setToolTip(QStringLiteral("Choisir l'orientation de la vue (Espace)"));
         m_modelOnly << orient;
+        m_miniBarAction = add(view, QStringLiteral("&Barre d'outils au clic sur une face"), {}, [] {});
+        m_miniBarAction->setCheckable(true);
+        m_miniBarAction->setChecked(QSettings().value(QStringLiteral("view/miniBar"), true).toBool());
+        m_miniBarAction->setToolTip(QStringLiteral("Au clic sur une face ou une arête : icônes des fonctions possibles à côté du curseur"));
+        connect(m_miniBarAction, &QAction::toggled, this, [this](bool on) {
+            QSettings().setValue(QStringLiteral("view/miniBar"), on);
+            if (!on) hideMiniBar();
+        });
+        QAction* hover = add(view, QStringLiteral("Mesure au &survol (mode Mesure)"), {}, [] {});
+        hover->setCheckable(true);
+        hover->setChecked(QSettings().value(QStringLiteral("view/hoverMeasure"), true).toBool());
+        hover->setToolTip(QStringLiteral("En mode Mesure : longueur, diamètre, aire, courbure de l'élément survolé"));
+        m_viewport->setHoverMeasure(hover->isChecked());
+        QTimer::singleShot(0, this, [this] { updateActionStates(); });   // état initial (document vide)
+        connect(hover, &QAction::toggled, this, [this](bool on) {
+            QSettings().setValue(QStringLiteral("view/hoverMeasure"), on);
+            m_viewport->setHoverMeasure(on);
+        });
         view->addSeparator();
         QAction* cut = ic("coupe", add(view, QStringLiteral("Vue en &coupe…"), {}, [this] { sectionDialog(); }));
         cut->setToolTip(QStringLiteral("Couper les pièces par un plan déplaçable (Face, Dessus, Droite ou une face plane)"));
@@ -982,6 +1005,28 @@ void MainWindow::showViewportMenu(const QPoint& globalPos) {
             m_ctxFacePart = -1;
         };
     };
+
+    // ---- Arête sous le curseur (à moins de ~8 pixels) : fonctions de l'arête en tête du menu.
+    if (!cp.edge.IsNull()) {
+        TopLoc_Location eloc;
+        double f0 = 0, f1 = 0;
+        const bool exact = !BRep_Tool::Curve(cp.edge, eloc, f0, f1).IsNull();
+        if (exact) {
+            const geom::MeasureResult em = geom::measureOne(cp.edge);
+            QString et = QString::fromStdString(em.title);
+            if (const geom::MeasureItem* d = em.find(geom::MeasureKind::Diameter)) et += QStringLiteral(" — %1").arg(QString::fromStdString(geom::formatValue(*d)));
+            else if (const geom::MeasureItem* l = em.find(geom::MeasureKind::Length)) et += QStringLiteral(" — %1").arg(QString::fromStdString(geom::formatValue(*l)));
+            header(QStringLiteral("Arête : %1").arg(et));
+            const TopoDS_Edge edge = cp.edge;
+            menu.addAction(ribbonIcon(QStringLiteral("f-conge")), QStringLiteral("Congé sur cette arête…"), this,
+                           [this, part, edge] { edgeFeatureDialog(part, false, nullptr, &edge); });
+            menu.addAction(ribbonIcon(QStringLiteral("f-chanfrein")), QStringLiteral("Chanfrein sur cette arête…"), this,
+                           [this, part, edge] { edgeFeatureDialog(part, true, nullptr, &edge); });
+            menu.addAction(ribbonIcon(QStringLiteral("mesurer")), QStringLiteral("Mesurer cette arête"), this,
+                           [this, em, edge, part] { showMeasure(em, edge, part); });
+            menu.addSeparator();
+        }
+    }
 
     if (!face.IsNull()) {
         // ---- Face
@@ -1561,7 +1606,7 @@ void MainWindow::startDragMove(int part) {
 
 // ---------- Congés et chanfreins sur arêtes ----------
 
-void MainWindow::edgeFeatureDialog(int part, bool chamfer, const TopoDS_Face* initialFace) {
+void MainWindow::edgeFeatureDialog(int part, bool chamfer, const TopoDS_Face* initialFace, const TopoDS_Edge* initialEdge) {
     const QString what = chamfer ? QStringLiteral("Chanfrein") : QStringLiteral("Congé");
     if (part < 0 || part >= m_doc.count()) {
         QMessageBox::information(this, what, QStringLiteral("Sélectionnez d'abord la pièce dans l'arbre (ou clic droit sur une de ses faces > %1).")
@@ -1592,6 +1637,7 @@ void MainWindow::edgeFeatureDialog(int part, bool chamfer, const TopoDS_Face* in
     };
     std::vector<TopoDS_Edge> initial;
     if (initialFace && !initialFace->IsNull()) initial = geom::faceEdges(*initialFace);
+    if (initialEdge && !initialEdge->IsNull()) initial.push_back(*initialEdge);
     setCount(int(initial.size()));
 
     connect(m_viewport, &OcctViewport::edgePickChanged, dlg, setCount);
@@ -2150,6 +2196,8 @@ void MainWindow::rebuildTree(int current) {
     m_treeSync = false;
     m_viewport->select(cur ? current : -1);
     showProps(cur ? current : -1);
+    hideMiniBar();
+    updateActionStates();
 }
 
 void MainWindow::syncFromDocument() {
@@ -2707,6 +2755,8 @@ void MainWindow::setSketching(bool on) {
     }
     for (QAction* a : m_sketchOnly) a->setEnabled(on);
     for (QAction* a : m_modelOnly) a->setEnabled(!on);
+    hideMiniBar();
+    updateActionStates();
     if (m_resumeSketchAction) m_resumeSketchAction->setEnabled(!on && m_hasSketch);
     if (on) {
         m_canvas->setFocus();
@@ -3350,6 +3400,7 @@ void MainWindow::copyAction() {
                                      .arg(clip.entities.size()).arg(clip.constraints.size()), 6000);
         m_sketchClip = std::move(clip);
         m_pasteCount = 0;
+        updateActionStates();
         return;
     }
     const std::vector<int> parts = selectedParts();
@@ -3360,6 +3411,7 @@ void MainWindow::copyAction() {
     m_partClip.clear();
     for (int i : parts) m_partClip.push_back(m_doc.part(i));   // la géométrie est partagée, pas recopiée
     m_pasteCount = 0;
+    updateActionStates();
     const QString what = parts.size() == 1 ? QStringLiteral("« %1 » copiée").arg(QString::fromStdString(m_doc.part(parts.front()).name))
                                            : QStringLiteral("%1 pièces copiées").arg(parts.size());
     statusBar()->showMessage(what + QStringLiteral(" — Ctrl+V pour coller (copie décalée)."), 6000);
@@ -4084,6 +4136,165 @@ void MainWindow::sectionPropsDialog() {
         log(QStringLiteral("Section : ") + QString(*text).replace(QLatin1Char('\n'), QStringLiteral(" | ")));
     }
     dlg.exec();
+}
+
+// ---------- Barre d'outils contextuelle ----------
+
+void MainWindow::hideMiniBar() {
+    if (m_miniBar) m_miniBar->deleteLater();
+    m_miniBar = nullptr;
+}
+
+void MainWindow::showMiniBar(const QPoint& globalPos) {
+    hideMiniBar();
+    if (m_sketching || (m_miniBarAction && !m_miniBarAction->isChecked())) return;
+    const OcctViewport::ContextPick cp = m_viewport->contextPick();
+    const int part = (cp.part >= 0 && cp.part < m_doc.count()) ? cp.part : -1;
+    if (part < 0 || cp.face.IsNull()) return;
+    const TopoDS_Face face = cp.face;
+    const TopoDS_Shape& shape = m_doc.part(part).shape;
+
+    bool isMesh = false, isPlane = false;
+    gp_Dir normal;
+    try {
+        TopLoc_Location loc;
+        isMesh = BRep_Tool::Surface(face, loc).IsNull();
+        if (!isMesh) {
+            BRepAdaptor_Surface surf(face, false);
+            if (surf.GetType() == GeomAbs_Plane) {
+                isPlane = true;
+                normal = surf.Plane().Axis().Direction();
+                if (face.Orientation() == TopAbs_REVERSED) normal.Reverse();
+            }
+        }
+    } catch (const Standard_Failure&) {}
+
+    auto* bar = new QFrame(this, Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::WindowDoesNotAcceptFocus);
+    bar->setAttribute(Qt::WA_ShowWithoutActivating);
+    bar->setAttribute(Qt::WA_DeleteOnClose);
+    bar->setFrameShape(QFrame::StyledPanel);
+    bar->setObjectName(QStringLiteral("miniBar"));
+    bar->setStyleSheet(QStringLiteral("#miniBar { border: 1px solid palette(mid); border-radius: 6px; background: palette(window); }"
+                                      "QToolButton { border: none; padding: 3px; border-radius: 4px; }"
+                                      "QToolButton:hover { background: palette(highlight); }"));
+    auto* lay = new QHBoxLayout(bar);
+    lay->setContentsMargins(4, 3, 4, 3);
+    lay->setSpacing(2);
+    auto add = [this, bar, lay](const char* icon, const QString& tip, std::function<void()> fn) {
+        auto* b = new QToolButton(bar);
+        b->setIcon(ribbonIcon(QString::fromLatin1(icon)));
+        b->setIconSize(QSize(22, 22));
+        b->setToolTip(tip);
+        b->setAutoRaise(true);
+        connect(b, &QToolButton::clicked, this, [this, fn] { hideMiniBar(); fn(); });
+        lay->addWidget(b);
+    };
+    auto onFace = [this, face, part](void (MainWindow::*fn)()) {
+        return [this, face, part, fn] {
+            m_ctxFace = face; m_ctxFacePart = part;
+            (this->*fn)();
+            m_ctxFace.Nullify(); m_ctxFacePart = -1;
+        };
+    };
+    auto sep = [bar, lay] {
+        auto* l = new QFrame(bar);
+        l->setFrameShape(QFrame::VLine);
+        l->setFrameShadow(QFrame::Sunken);
+        lay->addWidget(l);
+    };
+
+    // Arête proche du clic : ses fonctions d'abord.
+    TopLoc_Location eloc;
+    double f0 = 0, f1 = 0;
+    if (!cp.edge.IsNull() && !BRep_Tool::Curve(cp.edge, eloc, f0, f1).IsNull()) {
+        const TopoDS_Edge edge = cp.edge;
+        add("f-conge", QStringLiteral("Congé sur cette arête"), [this, part, edge] { edgeFeatureDialog(part, false, nullptr, &edge); });
+        add("f-chanfrein", QStringLiteral("Chanfrein sur cette arête"), [this, part, edge] { edgeFeatureDialog(part, true, nullptr, &edge); });
+        add("mesurer", QStringLiteral("Mesurer cette arête"), [this, edge, part] { showMeasure(geom::measureOne(edge), edge, part); });
+        sep();
+    }
+    if (!isMesh && isPlane)
+        add("esquisse-face", QStringLiteral("Nouvelle esquisse sur cette face"), [this, face, part] {
+            m_ctxFace = face; m_ctxFacePart = part;
+            startSketchOnFace(false);
+            m_ctxFace.Nullify(); m_ctxFacePart = -1;
+        });
+    if (isPlane) add("vue-face", QStringLiteral("Regarder cette face (vue normale)"), [this, normal] { m_viewport->lookAlong(normal); });
+    if (!isMesh) {
+        geom::StretchInfo si;
+        geom::HoleInfo hi;
+        try {
+            if (geom::analyseStretch(shape, face, si, cp.hasPoint ? &cp.point : nullptr).ok)
+                add("longueur", si.alongAxis ? QStringLiteral("Longueur de l'axe (%1 mm)").arg(num(si.length()))
+                                             : QStringLiteral("Changer la longueur (%1 mm)").arg(num(si.length())),
+                    onFace(&MainWindow::stretchDialog));
+            if (geom::analyseHole(shape, face, hi).ok)
+                add("trou-diametre", QStringLiteral("Diamètre du trou (Ø %1)").arg(num(hi.diameter)), [this, face, part] {
+                    m_ctxFace = face; m_ctxFacePart = part;
+                    resizeHoleDialog();
+                    m_ctxFace.Nullify(); m_ctxFacePart = -1;
+                });
+        } catch (const Standard_Failure&) {}
+        add("f-conge", QStringLiteral("Congé sur les arêtes de cette face"), [this, part, face] { edgeFeatureDialog(part, false, &face); });
+        add("f-chanfrein", QStringLiteral("Chanfrein sur les arêtes de cette face"), [this, part, face] { edgeFeatureDialog(part, true, &face); });
+        if (isPlane) add("coupe", QStringLiteral("Vue en coupe selon cette face"), [this, face] { sectionDialog(&face); });
+    }
+    add("mesurer", QStringLiteral("Mesurer cette face"), [this, face, part, cp] {
+        showMeasure(geom::measureOne(face, cp.hasPoint ? std::optional<gp_Pnt>(cp.point) : std::nullopt), face, part);
+    });
+    sep();
+    add("materiau", QStringLiteral("Matériau de la pièce"), [this, part] { materialDialog(part); });
+    add("deplacer", QStringLiteral("Déplacer la pièce à la souris"), [this, part] { startDragMove(part); });
+
+    bar->adjustSize();
+    // Au-dessus à droite du curseur, sans cacher le point cliqué ; reste dans l'écran.
+    QPoint at = globalPos + QPoint(14, -bar->height() - 14);
+    if (const QScreen* scr = QGuiApplication::screenAt(globalPos)) {
+        const QRect r = scr->availableGeometry();
+        at.setX(std::clamp(at.x(), r.left(), r.right() - bar->width()));
+        if (at.y() < r.top()) at.setY(globalPos.y() + 20);
+    }
+    bar->move(at);
+    bar->setWindowOpacity(1.0);
+    bar->show();
+    m_miniBar = bar;
+    m_miniBarAnchor = globalPos;
+    // S'efface quand la souris s'éloigne (comme SolidWorks) : opaque près de la barre, transparente puis fermée au loin.
+    auto* timer = new QTimer(bar);
+    connect(timer, &QTimer::timeout, bar, [this, bar] {
+        const QPoint c = QCursor::pos();
+        const QRect r = bar->frameGeometry().adjusted(-12, -12, 12, 12);
+        const int dx = std::max({r.left() - c.x(), 0, c.x() - r.right()});
+        const int dy = std::max({r.top() - c.y(), 0, c.y() - r.bottom()});
+        const double d = std::hypot(double(dx), double(dy));
+        const double near = std::hypot(double(c.x() - m_miniBarAnchor.x()), double(c.y() - m_miniBarAnchor.y())) < 24 ? 0 : d;
+        const double op = 1.0 - std::clamp((near - 30.0) / 140.0, 0.0, 1.0);
+        if (op < 0.12) { hideMiniBar(); return; }
+        bar->setWindowOpacity(op);
+    });
+    timer->start(40);
+}
+
+// ---------- Commandes grisées ----------
+
+void MainWindow::updateActionStates() {
+    const bool model = !m_sketching;
+    const bool hasDoc = !m_doc.empty();
+    const bool hasSel = model && !selectedParts().empty();
+    auto set = [this](const char* name, bool on) {
+        if (QAction* a = iconAction(QString::fromLatin1(name))) a->setEnabled(on);
+    };
+    // Pièces sélectionnées requises.
+    for (const char* n : {"supprimer", "materiau", "deplacer", "eclater-piece"}) set(n, model && hasSel);
+    // Document non vide requis.
+    for (const char* n : {"export-step", "export-stl", "export-image", "coupe", "section-props", "masse"})
+        set(n, model && hasDoc);
+    // Presse-papiers : copier = une sélection (ou des entités en esquisse) ; coller = quelque chose de copié.
+    set("copier", m_sketching || hasSel);
+    set("coller", m_sketching ? !m_sketchClip.entities.empty() : !m_partClip.empty());
+    set("tout-selectionner", m_sketching || hasDoc);
+    set("f-conge", model && hasSel);
+    set("f-chanfrein", model && hasSel);
 }
 
 // ---------- Image de la vue ----------

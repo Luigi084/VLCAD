@@ -1,5 +1,30 @@
 # Historique des versions de VLCAD
 
+## alpha 0.26 — 4 décembre 2026
+
+Troisième lot de la réunion du 3/12 avec Vincent : sélection et mesure « à la SolidWorks ».
+
+### Barre d'outils au clic
+- **Clic sur une face** (sélection de pièces ou de faces) : une petite barre d'icônes apparaît à côté du curseur
+  avec les fonctions possibles pour cette face — nouvelle esquisse, regarder la face, changer la longueur, diamètre
+  du trou, congé / chanfrein de ses arêtes, vue en coupe, mesurer — puis matériau et déplacement de la pièce. Elle
+  **s'efface quand la souris s'éloigne** (transparence progressive), ou au clic suivant, au changement de mode.
+  Désactivable : Vue > Barre d'outils au clic sur une face.
+- **Clic près d'une arête** (à moins de ~8 pixels) : la barre commence par les fonctions de l'arête — **congé**,
+  **chanfrein** (arête présélectionnée) et mesure.
+- **Clic droit près d'une arête** : menu « Arête : Arête droite — 245,000 mm » avec congé, chanfrein et mesure
+  de cette arête, avant les fonctions de la face.
+
+### Mesure au survol
+- En **mode Mesure**, une infobulle donne en direct la mesure de l'élément survolé : longueur d'arête, diamètre et
+  rayon, aire de face, **courbure et rayon de courbure** au point survolé sur les surfaces gauches. Désactivable :
+  Vue > Mesure au survol.
+
+### Commandes grisées
+- Les commandes qui ne s'appliquent pas sont **grisées** : exports, vue en coupe, propriétés de section et masse
+  sans pièce ; supprimer, copier, matériau, déplacer, congé, chanfrein, éclater en corps sans pièce sélectionnée ;
+  coller sans rien de copié.
+
 ## alpha 0.25 — 3 décembre 2026
 
 ### Corrections

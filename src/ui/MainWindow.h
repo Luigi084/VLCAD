@@ -1,11 +1,13 @@
 #pragma once
 #include <QMainWindow>
 #include <QPointer>
+#include <QFrame>
 #include <QString>
 #include <QHash>
 #include <gp_Dir.hxx>
 #include <gp_Vec.hxx>
 #include <gp_Pln.hxx>
+#include <TopoDS_Edge.hxx>
 #include <gp_Pnt.hxx>
 #include <vector>
 #include <QList>
@@ -113,7 +115,16 @@ private:
     QPointer<QDialog> m_sectionDlg;
     void backgroundDialog();           // couleurs du fond de la vue 3D (dégradé haut / bas ou uni)
     void showOrientationMenu();        // touche Espace : choix de l'orientation de la vue
-    void edgeFeatureDialog(int part, bool chamfer, const TopoDS_Face* initialFace = nullptr);                     // couleur d'une pièce (et de ses pièces identiques)
+    // Barre d'outils contextuelle (comme SolidWorks) : au clic sur une face ou une arête, quelques icônes à côté du
+    // curseur avec les fonctions possibles ; elle s'efface quand la souris s'en éloigne.
+    void showMiniBar(const QPoint& globalPos);
+    void hideMiniBar();
+    QPointer<QFrame> m_miniBar;
+    QPoint m_miniBarAnchor;
+    QAction* m_miniBarAction = nullptr;
+    // Commandes grisées quand elles ne s'appliquent pas (rien de sélectionné, document vide, presse-papiers vide).
+    void updateActionStates();
+    void edgeFeatureDialog(int part, bool chamfer, const TopoDS_Face* initialFace = nullptr, const TopoDS_Edge* initialEdge = nullptr);                     // couleur d'une pièce (et de ses pièces identiques)
     std::vector<int> identicalParts(int part) const; // autres pièces identiques à « part »
     void setPartColors(const std::vector<int>& parts, int rgb, const QString& message);       // déplacement à la souris (flèches + accroches)
     void dragMoveGrabbed(int part, const gp_Dir& dir);

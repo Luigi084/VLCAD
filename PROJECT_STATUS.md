@@ -1,6 +1,6 @@
 # PROJECT_STATUS — VLCAD
 
-Version actuelle : **alpha 0.25** (CMake : 0.0.25). Historique détaillé : `CHANGELOG.md`.
+Version actuelle : **alpha 0.26** (CMake : 0.0.26). Historique détaillé : `CHANGELOG.md`.
 
 ## Architecture
 - `cao_core` : tâches en arrière-plan (`TaskScheduler`), registre des commandes texte, version générée (`core/Version.h`). Sans GUI, sans OpenCASCADE.
@@ -56,10 +56,22 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Bibliothèque de 72 matériaux (désignations normalisées), matériau par pièce (aspect), masse automatique, masse totale et centre de gravité | **alpha 0.24** | 3 tests (cohérence, masses, liens devis) + essai GUI (M200 : 3,4642 kg en 5754 et 10,3796 kg en 316L, recalculés à la main) |
 | Copier / coller / tout sélectionner (pièces décalées avec historique, esquisse avec contraintes), sélection multiple | **alpha 0.24** | 3 tests (contraintes internes, renumérotation, décalage) + essai GUI (68 pièces collées 2 fois, esquisse) |
 | Export image de la vue (PNG / JPEG, jusqu'à 4K) | **alpha 0.24** | essai GUI (JPEG taille de vue, PNG 3840 × 2160) |
+| Barre d'outils au clic sur face / arête, menu clic droit d'arête, mesure au survol, commandes grisées selon la sélection | **alpha 0.26** | essai GUI (M200) |
 | Contraintes d'esquisse (11 relations) et cotes pilotantes, solveur, degrés de liberté, refus des conflits | **alpha 0.16** | 11 tests + essai GUI Linux (rectangle, tangente, cotes, extrusion) |
 | Import OBJ et 3MF (objets, composants, fichiers séparés, unités) | **alpha 0.16** | 10 tests + 80 fichiers 3MF du consortium + 24 OBJ + essai GUI |
 | Clic droit sur face / pièce (mesures, vue normale, esquisse, édition directe, masquer / isoler) | **alpha 0.16** | essai GUI Linux (M200 et 3MF) |
 | Import SVG dans l'esquisse (logos), courbes en segments + arcs | **alpha 0.11** | 12 tests + 1 500 SVG réels + essai GUI Linux (import puis extrusion) |
+
+## Vérifié pour l'alpha 0.26
+- Essai GUI sur le M200 : clic sur la tôle du dessus près d'un bord → barre avec groupe arête (congé, chanfrein,
+  mesure) puis face (esquisse, regarder, longueur, congé, chanfrein, coupe, mesure) et pièce (matériau, déplacer) ;
+  barre fermée en s'éloignant et au passage en mode Mesure ; clic droit près de l'arête → « Arête : Arête droite —
+  245,000 mm », « Congé sur cette arête » ouvre le congé avec 1 arête présélectionnée, congé R 2 appliqué.
+  Mode Mesure : infobulle « Face cylindrique Ø 8,000 / R 4,000 / aire 8 737,712 mm² » sur une tige, « Arête droite
+  245,000 mm » sur un bord. Document vide : exports, coupe, congé, chanfrein, copier, coller, déplacer, supprimer,
+  éclater grisés.
+- La transparence progressive de la barre n'est pas visible sous Xvfb (pas de compositeur) : à voir sous Windows /
+  macOS. 20 suites sur 20 (C et fr_FR) ; MainWindow et OcctViewport compilés aussi avec clang + libc++.
 
 ## Vérifié pour l'alpha 0.25
 - Bug d'affichage au lancement (vue 3D en 200 × 200 dans le coin, signalé sous Windows) **reproduit sous Linux** en

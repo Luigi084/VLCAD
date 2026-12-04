@@ -67,6 +67,8 @@ concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, d
 | **Vue en coupe** : un plan (Face, Arrière, Dessus, Dessous, Gauche, Droite ou une face plane) déplacé au curseur, coupe remplie en bleu ; **propriétés de la section** (aire en mm², centre de gravité, moments quadratiques) par pièce et au total. | **Styles d'affichage** comme SolidWorks : ombré avec ou sans arêtes, lignes cachées supprimées (ici) ou en pointillés, filaire ; perspective, fond réglable. |
 | ![Choix du matériau](docs/images/materiau.png) | ![Copier-coller d'un assemblage](docs/images/copier-coller.png) |
 | **Matériaux de l'industrie** (72, désignations EN / AISI) : recherche, masse de la pièce, aspect métal ou plastique ; masse totale et centre de gravité de l'ensemble. | **Ctrl+C / Ctrl+V** : la copie arrive décalée à côté (ici le M200 complet collé deux fois), historique et matériau conservés ; aussi dans l'esquisse, avec les contraintes. |
+| ![Barre d'outils au clic](docs/images/barre-contextuelle.png) | ![Mesure au survol](docs/images/mesure-survol.png) |
+| **Barre d'outils au clic** sur une face ou une arête (comme SolidWorks) : esquisse, longueur, congé, chanfrein, coupe, mesure… ; elle s'efface quand la souris s'éloigne. | **Mesure au survol** en mode Mesure : diamètre, rayon, aire, longueur, courbure de l'élément sous le curseur. |
 
 ## Fonctions disponibles
 
@@ -117,6 +119,8 @@ concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, d
 - Copier / coller (Ctrl+C / Ctrl+V : copie décalée à côté, historique conservé), Ctrl+A, sélection multiple
   (Ctrl / Maj + clic), suppression de plusieurs pièces ; dans l'esquisse, copier-coller avec les contraintes.
 - Export d'image de la vue (PNG, JPEG, jusqu'à 4K).
+- Barre d'outils au clic sur une face ou une arête (fonctions possibles à côté du curseur), menu clic droit d'arête
+  (congé, chanfrein, mesure), mesure au survol en mode Mesure, commandes grisées quand elles ne s'appliquent pas.
 - Primitives (boîte, cylindre), éclatement d'une pièce en solides séparés.
 
 **Édition directe des pièces importées** (sans historique de construction)

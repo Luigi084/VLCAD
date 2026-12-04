@@ -28,6 +28,8 @@
 #include <Font_FontAspect.hxx>
 #include <QWheelEvent>
 #include <QTimer>
+#include <QToolTip>
+#include <QDateTime>
 
 #include <Aspect_DisplayConnection.hxx>
 #include <Aspect_GradientFillMethod.hxx>
@@ -62,6 +64,8 @@
 #include <Quantity_Color.hxx>
 #include <SelectMgr_EntityOwner.hxx>
 #include <StdSelect_BRepOwner.hxx>
+#include <BRep_Tool.hxx>
+#include <TopoDS_Edge.hxx>
 #include <StdSelect_ViewerSelector3d.hxx>
 #include <Standard_Failure.hxx>
 #include <TopAbs_ShapeEnum.hxx>
@@ -719,6 +723,7 @@ void OcctViewport::mouseMoveEvent(QMouseEvent* e) {
         m_view->Redraw();
     } else if (e->buttons() == Qt::NoButton) {
         m_ctx->MoveTo(p.x(), p.y(), m_view, true);   // survol
+        if (m_mode == PickMode::Measure && m_hoverMeasure && !isEdgePicking()) updateHoverInfo(e->globalPosition().toPoint());
     } else if ((p - m_press).manhattanLength() > 4) {
         m_dragged = true;
     }
@@ -861,10 +866,17 @@ void OcctViewport::mouseReleaseEvent(QMouseEvent* e) {
     const QPoint p = toPixels(e->position());
     m_ctx->MoveTo(p.x(), p.y(), m_view, false);
     if (m_mode == PickMode::Measure) {
+        hideHoverInfo();
         handleMeasureClick();
         return;
     }
     pickDetected();
+    // Clic simple sur une pièce : face et arête touchées, pour la barre d'outils contextuelle (sauf Ctrl / Maj :
+    // ajout à la sélection).
+    if (!(e->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier)) && m_ctx->HasDetected()) {
+        computeContextPick();
+        if (m_ctxPick.part >= 0 && !m_ctxPick.face.IsNull()) emit faceClicked(e->globalPosition().toPoint());
+    }
 }
 
 void OcctViewport::pickDetected() {
@@ -888,6 +900,11 @@ void OcctViewport::pickDetected() {
 }
 
 void OcctViewport::computeContextPick() {
+    computeContextFace();
+    findContextEdge();
+}
+
+void OcctViewport::computeContextFace() {
     m_ctxPick = {};
     if (!m_ctx->HasDetected()) return;
     const Handle(AIS_InteractiveObject) obj = m_ctx->DetectedInteractive();
@@ -932,6 +949,81 @@ void OcctViewport::computeContextPick() {
     } catch (const Standard_Failure&) {
         m_ctxPick.face.Nullify();
     }
+}
+
+void OcctViewport::findContextEdge() {
+    // Arête de la face touchée la plus proche du point cliqué, si elle est à moins de ~8 pixels à l'écran.
+    if (m_ctxPick.part < 0 || m_ctxPick.face.IsNull() || !m_ctxPick.hasPoint) return;
+    try {
+        const Handle(AIS_InteractiveObject)& obj = m_shapes[size_t(m_ctxPick.part)];
+        const gp_Pnt local = m_ctxPick.point.Transformed(obj->LocalTransformation().Inverted());
+        const TopoDS_Vertex v = BRepBuilderAPI_MakeVertex(local);
+        const double tol = m_view->Convert(8);   // 8 pixels en millimètres à l'échelle actuelle
+        double best = tol;
+        for (TopExp_Explorer ex(m_ctxPick.face, TopAbs_EDGE); ex.More(); ex.Next()) {
+            const TopoDS_Edge e = TopoDS::Edge(ex.Current());
+            if (BRep_Tool::Degenerated(e)) continue;
+            BRepExtrema_DistShapeShape d(v, e);
+            if (d.IsDone() && d.Value() < best) {
+                best = d.Value();
+                m_ctxPick.edge = e;
+            }
+        }
+    } catch (const Standard_Failure&) {
+        m_ctxPick.edge.Nullify();
+    }
+}
+
+void OcctViewport::updateHoverInfo(const QPoint& globalPos) {
+    if (!m_ctx->HasDetected()) {
+        hideHoverInfo();
+        return;
+    }
+    const Handle(SelectMgr_EntityOwner) owner = m_ctx->DetectedOwner();
+    const Handle(StdSelect_BRepOwner) brep = Handle(StdSelect_BRepOwner)::DownCast(owner);
+    if (brep.IsNull() || !brep->HasShape()) {
+        hideHoverInfo();
+        return;
+    }
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const bool same = owner == m_hoverOwner;
+    // Même élément : on ne recalcule que si la valeur dépend du point (courbure), au plus toutes les 80 ms.
+    if (!same || (m_hoverLocal && now - m_hoverLastMs > 80)) {
+        m_hoverLastMs = now;
+        m_hoverOwner = owner;
+        const std::optional<gp_Pnt> pt = m_ctx->MainSelector()->NbPicked() > 0
+                                             ? std::optional<gp_Pnt>(m_ctx->MainSelector()->PickedPoint(1)) : std::nullopt;
+        geom::MeasureResult r;
+        try {
+            r = geom::measureOne(brep->Shape(), pt);
+        } catch (const Standard_Failure&) {
+            hideHoverInfo();
+            return;
+        }
+        QStringList lines{QStringLiteral("<b>%1</b>").arg(QString::fromStdString(r.title).toHtmlEscaped())};
+        int shown = 0;
+        m_hoverLocal = false;
+        for (const geom::MeasureItem& it : r.items) {
+            if (it.kind == geom::MeasureKind::Info || it.kind == geom::MeasureKind::Coordinate) continue;
+            if (it.kind == geom::MeasureKind::Curvature) m_hoverLocal = true;
+            lines << QStringLiteral("%1 : %2").arg(QString::fromStdString(it.label).toHtmlEscaped(),
+                                                  QString::fromStdString(geom::formatValue(it)).toHtmlEscaped());
+            if (++shown == 4) break;
+        }
+        m_hoverText = lines.join(QStringLiteral("<br>"));
+    }
+    QToolTip::showText(globalPos + QPoint(18, 18), m_hoverText, this, QRect(), 30000);
+}
+
+void OcctViewport::hideHoverInfo() {
+    if (!m_hoverOwner.IsNull() || QToolTip::isVisible()) QToolTip::hideText();
+    m_hoverOwner.Nullify();
+    m_hoverLocal = false;
+}
+
+void OcctViewport::leaveEvent(QEvent* e) {
+    QWidget::leaveEvent(e);
+    hideHoverInfo();
 }
 
 void OcctViewport::keyPressEvent(QKeyEvent* e) {

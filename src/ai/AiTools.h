@@ -1,0 +1,65 @@
+#pragma once
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QString>
+
+#include "geom/Document.h"
+
+namespace cao::ai {
+
+// Outils que l'assistant IA appelle pour lire et modifier le document (sans interface graphique ni réseau).
+// Chaque outil prend des arguments JSON et rend un texte court (ce que l'IA lit) : l'état de la pièce après une
+// construction, une erreur claire sinon. Les faces et arêtes sont désignées par leur numéro (F1, E7…) dans la pièce
+// telle qu'elle est au moment de l'appel ; ils changent après une modification de la pièce.
+class AiTools {
+public:
+    explicit AiTools(geom::Document& doc) : m_doc(doc) {}
+
+    // Schémas des outils (nom, description, input_schema au format JSON Schema), communs aux fournisseurs.
+    static QJsonArray schemas();
+
+    struct Result {
+        QString text;           // réponse pour l'IA
+        bool ok = true;
+        bool changed = false;   // le document a été modifié (rafraîchir la vue)
+    };
+    Result run(const QString& name, const QJsonObject& args);
+    // Outil qui ne modifie pas le document (lecture, mesure).
+    static bool isReadOnly(const QString& name);
+
+    // À appeler au début de chaque demande : la première modification posera un point d'annulation, de sorte
+    // qu'un seul Ctrl+Z défasse toute la demande.
+    void beginRequest() { m_checkpointed = false; }
+
+    // État résumé du document (pièces, fonctions, plans), joint à chaque message de l'utilisateur.
+    QString documentSummary() const;
+
+private:
+    Result describePart(const QJsonObject& a) const;
+    Result planeInfo(const QJsonObject& a) const;
+    Result createExtrusion(const QJsonObject& a);
+    Result createRevolution(const QJsonObject& a);
+    Result edgeFeature(const QJsonObject& a, bool chamfer);
+    Result createRefPlane(const QJsonObject& a);
+    Result editFeature(const QJsonObject& a);
+    Result setMaterial(const QJsonObject& a);
+    Result listMaterials(const QJsonObject& a) const;
+    Result modifyPart(const QJsonObject& a);
+    Result movePart(const QJsonObject& a);
+    Result measure(const QJsonObject& a) const;
+    Result massProperties(const QJsonObject& a) const;
+
+    void checkpoint();
+    // Ajoute un solide : nouvelle pièce (op NewBody), ou ajout / enlèvement sur la pièce « part ».
+    Result applySolid(geom::Feature f, int part, const QString& newName);
+    QString partReport(int part) const;
+    QString featureName(int part, geom::FeatureKind kind, geom::FeatureOp op) const;
+
+    geom::Document& m_doc;
+    bool m_checkpointed = false;
+};
+
+// Notice complète envoyée à l'IA une fois par conversation (rôle, repères, outils, méthode de travail).
+QString aiNotice();
+
+} // namespace cao::ai

@@ -11,6 +11,8 @@
         <file>icons/ribbon/dark/arc@2x.png</file>
         <file>icons/ribbon/dark/arrondi-rayon.png</file>
         <file>icons/ribbon/dark/arrondi-rayon@2x.png</file>
+        <file>icons/ribbon/dark/assistant-ia.png</file>
+        <file>icons/ribbon/dark/assistant-ia@2x.png</file>
         <file>icons/ribbon/dark/boite.png</file>
         <file>icons/ribbon/dark/boite@2x.png</file>
         <file>icons/ribbon/dark/c-afficher.png</file>
@@ -203,6 +205,8 @@
         <file>icons/ribbon/light/arc@2x.png</file>
         <file>icons/ribbon/light/arrondi-rayon.png</file>
         <file>icons/ribbon/light/arrondi-rayon@2x.png</file>
+        <file>icons/ribbon/light/assistant-ia.png</file>
+        <file>icons/ribbon/light/assistant-ia@2x.png</file>
         <file>icons/ribbon/light/boite.png</file>
         <file>icons/ribbon/light/boite@2x.png</file>
         <file>icons/ribbon/light/c-afficher.png</file>

@@ -426,6 +426,12 @@ def _():
     return (plane(0, 0, "G", "none", 1.4) + poly([(3, 21), (13, 27), (17, 7), (7, 3)], "A", "F", 1.6) +
             L((3, 21), (13, 27), c="W", w=2.6) + P("M20 22 A9 9 0 0 0 16 13", "W", 1.4))
 
+@icon("assistant-ia")
+def _():
+    return (P("M5 6 H23 Q26 6 26 9 V18 Q26 21 23 21 H13 L7 26 V21 H5 Q2 21 2 18 V9 Q2 6 5 6 Z", "A", 1.8) +
+            P("M24 2 L25.2 5.8 L29 7 L25.2 8.2 L24 12 L22.8 8.2 L19 7 L22.8 5.8 Z", "W", 1.0, "W") +
+            dot(9, 13.5, 1.6, "W") + dot(14, 13.5, 1.6, "W") + dot(19, 13.5, 1.6, "W"))
+
 def main():
     import shutil
     if shutil.which("rsvg-convert") is None:

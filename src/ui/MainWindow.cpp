@@ -21,6 +21,7 @@
 #include "geom/SketchEdit.h"
 #include "geom/Svg.h"
 #include "project/Project.h"
+#include "ui/AiPanel.h"
 #include "ui/Updater.h"
 #include "ui/Ribbon.h"
 #include "ui/RecentDirs.h"
@@ -224,6 +225,24 @@ void MainWindow::buildLayout() {
     addDockWidget(Qt::BottomDockWidgetArea, cmdDock);
 
     connect(m_input, &QLineEdit::returnPressed, this, &MainWindow::runCommand);
+
+    // Assistant IA : à droite, en onglet avec les propriétés ; masqué jusqu'au premier usage.
+    m_aiDock = new QDockWidget(QStringLiteral("Assistant IA"), this);
+    m_aiDock->setObjectName(QStringLiteral("assistantDock"));
+    m_aiPanel = new AiPanel(m_doc, m_aiDock);
+    m_aiDock->setWidget(m_aiPanel);
+    addDockWidget(Qt::RightDockWidgetArea, m_aiDock);
+    tabifyDockWidget(propDock, m_aiDock);
+    m_aiDock->hide();
+    connect(m_aiPanel, &AiPanel::documentChanged, this, [this] {
+        // Construction de l'assistant : sortir de l'esquisse, montrer le résultat.
+        if (m_sketching) setSketching(false);
+        bool wasEmpty = true;   // aucune pièce affichée avant : cadrer sur la première construction
+        for (int i = 0; i < m_tree->topLevelItemCount(); ++i) wasEmpty = wasEmpty && m_tree->topLevelItem(i)->data(0, Qt::UserRole).toInt() < 0;
+        syncFromDocument();
+        if (wasEmpty) QTimer::singleShot(80, this, [this] { m_viewport->fitAll(); });   // après la mise en page du panneau
+        updateActionStates();
+    });
 
     // Arbre -> vue 3D + propriétés
     connect(m_tree, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* cur) {
@@ -480,6 +499,9 @@ void MainWindow::buildMenus() {
     setActionIcon(m_pickFace, QStringLiteral("sel-faces"));
     setActionIcon(m_pickMeasure, QStringLiteral("mesurer"));
     QMenu* tools = menuBar()->addMenu(QStringLiteral("&Outils"));
+    ic("assistant-ia", add(tools, QStringLiteral("&Assistant IA…"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_I), [this] { showAssistant(); }));
+    add(tools, QStringLiteral("&Réglages de l'assistant IA…"), {}, [this] { m_aiPanel->openSettings(); });
+    tools->addSeparator();
     m_modelOnly << ic("mesurer", add(tools, QStringLiteral("&Mesurer"), {}, [this] { m_pickMeasure->setChecked(true); }));
     m_modelOnly << ic("cote-garder", add(tools, QStringLiteral("&Conserver la cote affichée"), QKeySequence(Qt::CTRL | Qt::Key_K), [this] {
         if (m_viewport->keepAnnotation())
@@ -2449,6 +2471,12 @@ void MainWindow::rebuildTree(int current) {
     updateActionStates();
 }
 
+void MainWindow::showAssistant() {
+    m_aiDock->show();
+    m_aiDock->raise();
+    m_aiPanel->focusInput();
+}
+
 void MainWindow::syncFromDocument() {
     const int cur = std::min(currentPart(), m_doc.count() - 1);
     m_viewport->setParts(m_doc.parts());
@@ -2704,7 +2732,7 @@ void MainWindow::buildRibbon() {
         {"materiau", "Matériau"}, {"masse", "Masse"}, {"copier", "Copier"}, {"coller", "Coller"},
         {"tout-selectionner", "Tout sélectionner"}, {"plan-ref", "Plan"}, {"plan-decale", "Décalé"},
         {"plan-3points", "3 points"}, {"plan-milieu", "Milieu"}, {"plan-perpendiculaire", "Perpendiculaire"},
-        {"plan-incline", "Incliné"}, {"plan-incline-arete", "Incliné sur arête"}};
+        {"plan-incline", "Incliné"}, {"plan-incline-arete", "Incliné sur arête"}, {"assistant-ia", "Assistant IA"}};
     for (const auto& [icon, label] : shortLabels) {
         QAction* a = A(icon);
         QString full = a->text();
@@ -2799,6 +2827,8 @@ void MainWindow::buildRibbon() {
     g->addLarge(A("deplacer"));
     g->addLarge(A("eclater-piece"));
     g->addLarge(A("supprimer"));
+    g = m_ribbon->addGroup(feat, QStringLiteral("IA"));
+    g->addLarge(A("assistant-ia"));
 
     const int direct = m_ribbon->addTab(QStringLiteral("Édition directe"));
     g = m_ribbon->addGroup(direct, QStringLiteral("Modifier la géométrie"));

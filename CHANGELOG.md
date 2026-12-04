@@ -1,5 +1,32 @@
 # Historique des versions de VLCAD
 
+## alpha 0.29 — 4 décembre 2026
+
+### Assistant IA
+- Nouveau panneau **Assistant IA** (Outils > Assistant IA, Ctrl+Maj+I, ou onglet Fonctions > IA) : on décrit la pièce
+  ou la modification en français (« platine 120 × 80 × 8, 4 trous Ø 6,5 à 10 mm des bords, congés R5 ») et l'IA la
+  construit dans VLCAD.
+- Trois fournisseurs (Outils > Réglages de l'assistant IA) :
+  - **Claude** (API Anthropic) et **ChatGPT** (API OpenAI) : **clé API** à créer sur la console du fournisseur,
+    facturée à l'usage (un abonnement Claude.ai ou ChatGPT ne suffit pas) ;
+  - **Ollama** (serveur local ou du réseau) : adresse IP et port (11434 par défaut) ; jeton ou identifiant / mot de passe
+    facultatifs pour un serveur derrière un proxy ; taille du contexte réglable.
+  - Bouton **Lister les modèles** (interroge le fournisseur) ; modèle libre.
+- **Clés et mots de passe** rangés dans le Gestionnaire d'identification Windows ou le Trousseau macOS ; sous Linux
+  dans un fichier réservé au compte (droits 600, non chiffré). Jamais dans les projets.
+- L'IA « voit » le document sans image : à chaque demande, l'état des pièces (boîte englobante, volume, matériau,
+  historique numéroté, plans de référence) ; sur demande, les faces (plane avec normale, cylindrique trou / arbre
+  avec Ø et axe…) et les arêtes (droites, cercles, arcs avec coordonnées) numérotées.
+- 15 outils : décrire, repère d'un plan, extrusion (rectangle, cercle, polygone, polygone régulier, oblong ; toutes
+  les conditions de fin), révolution, congé, chanfrein, plan de référence (décalé, incliné, 3 points, milieu,
+  perpendiculaire), modification d'une fonction de l'historique, matériau, liste des matériaux, renommer / masquer /
+  supprimer, déplacer, mesurer, masse et centre de gravité.
+- **Notice complète** envoyée une fois par conversation (repères, méthode de travail) ; avec Claude, notice et outils
+  sont mis en cache (relus à prix réduit). Tokens lus / écrits affichés dans le panneau.
+- **Un seul Ctrl+Z** annule tout ce que l'IA a fait pendant une demande. Option **« Proposer un plan avant de
+  construire »** : l'IA peut lire le modèle mais ne construit qu'après le bouton « Construire ce plan ». Bouton
+  Arrêter ; garde-fou de 40 étapes par demande (réglable).
+
 ## alpha 0.28 — 4 décembre 2026
 
 ### Plan incliné sans pièce

@@ -1,0 +1,253 @@
+// Assistant IA : outils sur le document et formats des API (sans réseau).
+#include <QtTest>
+#include <QJsonDocument>
+#include <cmath>
+
+#include "ai/AiProtocol.h"
+#include "ai/AiTools.h"
+#include "ai/SecretStore.h"
+#include "geom/ShapeProps.h"
+
+using namespace cao;
+using namespace cao::ai;
+
+namespace {
+QJsonObject J(const char* text) { return QJsonDocument::fromJson(QByteArray(text)).object(); }
+bool approx(double a, double b, double tol = 1e-6) { return std::abs(a - b) <= tol * std::max(1.0, std::abs(b)); }
+double volumeOf(const geom::Document& d, int i) { return geom::computeProps(d.part(i).shape).volume; }
+} // namespace
+
+class TestAi : public QObject {
+    Q_OBJECT
+private slots:
+    void initTestCase() { QStandardPaths::setTestModeEnabled(true); }
+
+    void schemasAreWellFormed() {
+        const QJsonArray s = AiTools::schemas();
+        QVERIFY(s.size() >= 15);
+        QSet<QString> names;
+        for (const QJsonValue& v : s) {
+            const QJsonObject o = v.toObject();
+            QVERIFY(!o.value("name").toString().isEmpty());
+            QVERIFY(!o.value("description").toString().isEmpty());
+            QCOMPARE(o.value("input_schema").toObject().value("type").toString(), QStringLiteral("object"));
+            names.insert(o.value("name").toString());
+        }
+        QCOMPARE(names.size(), s.size());   // noms uniques
+        // Chaque outil déclaré est reconnu par run().
+        geom::Document doc;
+        AiTools t(doc);
+        for (const QString& n : names) QVERIFY2(!t.run(n, {}).text.contains("inconnu"), qPrintable(n));
+        QVERIFY(aiNotice().contains("Dessus"));
+    }
+
+    void plateWithHolesFilletAndUndo() {
+        geom::Document doc;
+        AiTools t(doc);
+        t.beginRequest();
+        // Platine 120 x 80 x 8, 4 trous Ø 6,5 à 10 mm des bords, dans la même esquisse.
+        AiTools::Result r = t.run("create_extrusion", J(R"({"plane":"Dessus","name":"Platine","operation":"new",
+            "profiles":[{"type":"rectangle","x":0,"y":0,"width":120,"height":80},
+                        {"type":"circle","center":[10,10],"diameter":6.5},{"type":"circle","center":[110,10],"diameter":6.5},
+                        {"type":"circle","center":[10,70],"diameter":6.5},{"type":"circle","center":[110,70],"diameter":6.5}],
+            "end":{"type":"blind","distance":8}})"));
+        QVERIFY2(r.ok && r.changed, qPrintable(r.text));
+        QCOMPARE(doc.count(), 1);
+        QCOMPARE(QString::fromStdString(doc.part(0).name), QStringLiteral("Platine"));
+        const double holes = 4 * 3.14159265358979 * 3.25 * 3.25 * 8;
+        QVERIFY(approx(volumeOf(doc, 0), 120 * 80 * 8 - holes, 1e-5));
+        QVERIFY(t.documentSummary().contains("Platine"));
+        // Description : faces, trous concaves, arêtes verticales repérables.
+        r = t.run("describe_part", J(R"({"part":1})"));
+        QVERIFY(r.ok);
+        QVERIFY(r.text.contains("concave (trou"));
+        QVERIFY(r.text.contains("Ø 6.5"));
+        QVERIFY(r.text.contains("normale extérieure (0 ; 0 ; 1)"));
+        // Les 4 arêtes verticales extérieures : droites de 8 mm dans les coins.
+        QList<int> vertical;
+        for (const QString& line : r.text.split('\n')) {
+            static const QRegularExpression re(R"(^\s*E(\d+) droite L 8 de \((0|120) ; (0|80) ; )");
+            const auto m = re.match(line);
+            if (m.hasMatch()) vertical << m.captured(1).toInt();
+        }
+        QCOMPARE(vertical.size(), 4);
+        QJsonObject args{{"part", 1}, {"radius", 5}};
+        QJsonArray edges;
+        for (int e : vertical) edges.append(e);
+        args["edges"] = edges;
+        r = t.run("fillet_edges", args);
+        QVERIFY2(r.ok, qPrintable(r.text));
+        QVERIFY(approx(volumeOf(doc, 0), 120 * 80 * 8 - holes - 4 * (25 - 3.14159265358979 * 25 / 4) * 8, 1e-5));
+        QCOMPARE(int(doc.part(0).history.size()), 2);
+        // Une seule annulation défait toute la demande.
+        QVERIFY(doc.undo());
+        QCOMPARE(doc.count(), 0);
+    }
+
+    void cutThroughAllEditAndMaterial() {
+        geom::Document doc;
+        AiTools t(doc);
+        t.beginRequest();
+        QVERIFY(t.run("create_extrusion", J(R"({"plane":"Dessus","profiles":[{"type":"rectangle","center":[0,0],"width":50,"height":30}],"end":{"type":"blind","distance":20}})")).ok);
+        // Trou débouchant depuis la face du dessus (repérée par describe_part puis plane_info).
+        AiTools::Result r = t.run("create_extrusion", J(R"({"plane":{"name":"Dessus","offset":20},"operation":"cut","part":1,
+            "profiles":[{"type":"circle","center":[0,0],"radius":5}],"end":{"type":"through_all"}})"));
+        QVERIFY2(r.ok, qPrintable(r.text));
+        QVERIFY(approx(volumeOf(doc, 0), 50 * 30 * 20 - 3.14159265358979 * 25 * 20, 1e-5));
+        // Hauteur changée : fonction 1 à 30 mm, le trou suit (à travers tout).
+        r = t.run("edit_feature", J(R"({"part":1,"feature":1,"distance":30})"));
+        QVERIFY2(r.ok, qPrintable(r.text));
+        QVERIFY(approx(geom::computeProps(doc.part(0).shape).zmax, 30, 1e-6));
+        r = t.run("set_material", J(R"({"part":1,"material":"inexistant"})"));
+        QVERIFY(!r.ok && r.text.contains("list_materials"));
+        r = t.run("list_materials", J(R"({"filter":"Alumin"})"));
+        QVERIFY(r.ok && r.text.contains("Aluminium"));
+        const QString firstAlu = r.text.section('\n', 1, 1).trimmed().section(" (", 0, 0);
+        r = t.run("set_material", QJsonObject{{"part", 1}, {"material", firstAlu}});
+        QVERIFY2(r.ok && r.text.contains("kg"), qPrintable(r.text));
+        r = t.run("mass_properties", {});
+        QVERIFY(r.ok && r.text.contains("Total"));
+        // Erreurs claires.
+        QVERIFY(t.run("create_extrusion", J(R"({"plane":"Inconnu","profiles":[{"type":"circle","center":[0,0],"radius":1}],"end":{}})")).text.contains("plans : Dessus"));
+        QVERIFY(t.run("fillet_edges", J(R"({"part":1,"edges":[999],"radius":1})")).text.contains("E999"));
+        QVERIFY(t.run("describe_part", J(R"({"part":7})")).text.contains("inexistante"));
+    }
+
+    void inclinedPartAndRevolution() {
+        geom::Document doc;
+        AiTools t(doc);
+        t.beginRequest();
+        AiTools::Result r = t.run("create_reference_plane", J(R"({"method":"angle","base":"Dessus","axis":"X","angle":30,"name":"Incliné 30"})"));
+        QVERIFY2(r.ok, qPrintable(r.text));
+        QCOMPARE(int(doc.refPlanes().size()), 1);
+        r = t.run("plane_info", J(R"({"plane":"Incliné 30"})"));
+        QVERIFY(r.ok && r.text.contains("normale (0 ; -0.5 ; 0.866)"));
+        r = t.run("create_extrusion", J(R"({"plane":"Incliné 30","profiles":[{"type":"rectangle","x":0,"y":0,"width":50,"height":30}],"end":{"type":"blind","distance":10}})"));
+        QVERIFY2(r.ok, qPrintable(r.text));
+        const geom::ShapeProps p = geom::computeProps(doc.part(0).shape);
+        QVERIFY(approx(p.volume, 15000, 1e-5) && approx(p.zmax - p.zmin, 23.660254, 1e-5));
+        // Arbre étagé tourné autour de l'axe X (plan Face : u = X, v = Z).
+        r = t.run("create_revolution", J(R"({"plane":"Face","name":"Arbre","axis":{"from":[0,0],"to":[1,0]},
+            "profiles":[{"type":"polygon","points":[[0,0],[40,0],[40,10],[20,10],[20,6],[0,6]]}]})"));
+        QVERIFY2(r.ok, qPrintable(r.text));
+        QVERIFY(approx(volumeOf(doc, 1), 3.14159265358979 * (36 * 20 + 100 * 20), 1e-4));
+        // Oblong et hexagone (sur plats) en enlèvement.
+        r = t.run("create_extrusion", J(R"({"plane":"Dessus","name":"Plaque","profiles":[{"type":"rectangle","x":100,"y":0,"width":80,"height":40},
+            {"type":"slot","start":[115,20],"end":[135,20],"width":8},{"type":"regular_polygon","center":[160,20],"sides":6,"across_flats":10}],
+            "end":{"type":"blind","distance":5}})"));
+        QVERIFY2(r.ok, qPrintable(r.text));
+        const double slot = (20 * 8 + 3.14159265358979 * 16) * 5, hexa = 6 * (10 / std::sqrt(3.0)) * (10 / std::sqrt(3.0)) * std::sqrt(3.0) / 4 * 5;
+        QVERIFY(approx(volumeOf(doc, 2), 80 * 40 * 5 - slot - hexa, 1e-5));
+        r = t.run("move_part", J(R"({"part":3,"dz":50})"));
+        QVERIFY(r.ok && approx(geom::computeProps(doc.part(2).shape).zmin, 50, 1e-6));
+        r = t.run("measure", J(R"({"a":{"part":3},"b":{"part":1}})"));
+        QVERIFY2(r.ok && r.text.contains("mm"), qPrintable(r.text));
+        r = t.run("modify_part", J(R"({"part":3,"delete":true})"));
+        QVERIFY(r.ok && doc.count() == 2);
+    }
+
+    void anthropicRequestAndReply() {
+        ProviderConfig cfg;
+        cfg.provider = Provider::Anthropic;
+        cfg.model = "claude-test";
+        cfg.apiKey = "sk-test";
+        std::vector<ChatMessage> msgs(3);
+        msgs[0].text = "Fais un cube";
+        msgs[1].role = ChatMessage::Role::Assistant;
+        msgs[1].calls.push_back({"toolu_1", "describe_document", {}});
+        msgs[2].role = ChatMessage::Role::Tool;
+        msgs[2].toolCallId = "toolu_1";
+        msgs[2].text = "Document vide";
+        const HttpRequest r = buildChatRequest(cfg, "NOTICE", msgs, AiTools::schemas());
+        QCOMPARE(r.url.toString(), QStringLiteral("https://api.anthropic.com/v1/messages"));
+        bool key = false;
+        for (const auto& h : r.headers) key = key || (h.first == "x-api-key" && h.second == "sk-test");
+        QVERIFY(key);
+        const QJsonObject b = QJsonDocument::fromJson(r.body).object();
+        QCOMPARE(b.value("system").toArray().first().toObject().value("cache_control").toObject().value("type").toString(), QStringLiteral("ephemeral"));
+        QVERIFY(b.value("tools").toArray().last().toObject().contains("cache_control"));
+        const QJsonArray m = b.value("messages").toArray();
+        QCOMPARE(m.size(), 3);
+        QCOMPARE(m[2].toObject().value("content").toArray().first().toObject().value("type").toString(), QStringLiteral("tool_result"));
+        const ChatReply rep = parseChatReply(Provider::Anthropic, 200, R"({"content":[{"type":"text","text":"Je regarde."},
+            {"type":"tool_use","id":"toolu_2","name":"describe_part","input":{"part":1}}],"stop_reason":"tool_use",
+            "usage":{"input_tokens":10,"cache_read_input_tokens":5000,"output_tokens":20}})");
+        QVERIFY(rep.ok);
+        QCOMPARE(rep.text, QStringLiteral("Je regarde."));
+        QCOMPARE(int(rep.calls.size()), 1);
+        QCOMPARE(rep.calls[0].args.value("part").toInt(), 1);
+        QCOMPARE(rep.cachedTokens, 5000);
+        const ChatReply bad = parseChatReply(Provider::Anthropic, 401, R"({"type":"error","error":{"message":"invalid x-api-key"}})");
+        QVERIFY(!bad.ok && bad.error.contains("clé API refusée") && bad.error.contains("invalid x-api-key"));
+    }
+
+    void openAiAndOllamaRequestAndReply() {
+        ProviderConfig cfg;
+        cfg.provider = Provider::OpenAI;
+        cfg.model = "gpt-test";
+        cfg.apiKey = "sk-o";
+        std::vector<ChatMessage> msgs(3);
+        msgs[0].text = "Bonjour";
+        msgs[1].role = ChatMessage::Role::Assistant;
+        msgs[1].calls.push_back({"call_9", "describe_part", QJsonObject{{"part", 2}}});
+        msgs[2].role = ChatMessage::Role::Tool;
+        msgs[2].toolCallId = "call_9";
+        msgs[2].toolName = "describe_part";
+        msgs[2].text = "ok";
+        HttpRequest r = buildChatRequest(cfg, "NOTICE", msgs, AiTools::schemas());
+        QCOMPARE(r.url.toString(), QStringLiteral("https://api.openai.com/v1/chat/completions"));
+        QJsonObject b = QJsonDocument::fromJson(r.body).object();
+        QCOMPARE(b.value("messages").toArray().first().toObject().value("role").toString(), QStringLiteral("system"));
+        const QJsonObject call = b.value("messages").toArray()[2].toObject().value("tool_calls").toArray().first().toObject();
+        QVERIFY(call.value("function").toObject().value("arguments").isString());   // OpenAI : arguments en texte JSON
+        QCOMPARE(b.value("tools").toArray().first().toObject().value("type").toString(), QStringLiteral("function"));
+        ChatReply rep = parseChatReply(Provider::OpenAI, 200, R"({"choices":[{"message":{"content":null,"tool_calls":[
+            {"id":"call_1","type":"function","function":{"name":"describe_document","arguments":"{}"}}]},"finish_reason":"tool_calls"}],
+            "usage":{"prompt_tokens":100,"completion_tokens":5}})");
+        QVERIFY(rep.ok && rep.calls.size() == 1 && rep.calls[0].name == "describe_document");
+
+        cfg.provider = Provider::Ollama;
+        cfg.baseUrl = "http://192.168.1.20:11434/";
+        cfg.apiKey.clear();
+        cfg.user = "luigi";
+        cfg.password = "secret";
+        cfg.contextTokens = 32768;
+        r = buildChatRequest(cfg, "NOTICE", msgs, AiTools::schemas());
+        QCOMPARE(r.url.toString(), QStringLiteral("http://192.168.1.20:11434/api/chat"));
+        bool basic = false;
+        for (const auto& h : r.headers) basic = basic || (h.first == "Authorization" && h.second == "Basic " + QByteArray("luigi:secret").toBase64());
+        QVERIFY(basic);
+        b = QJsonDocument::fromJson(r.body).object();
+        QCOMPARE(b.value("options").toObject().value("num_ctx").toInt(), 32768);
+        QCOMPARE(b.value("stream").toBool(true), false);
+        QVERIFY(b.value("messages").toArray()[2].toObject().value("tool_calls").toArray().first().toObject()
+                    .value("function").toObject().value("arguments").isObject());
+        QCOMPARE(b.value("messages").toArray()[3].toObject().value("tool_name").toString(), QStringLiteral("describe_part"));
+        rep = parseChatReply(Provider::Ollama, 200, R"({"message":{"role":"assistant","content":"","tool_calls":[
+            {"function":{"name":"create_extrusion","arguments":{"plane":"Dessus"}}}]},"done":true,"prompt_eval_count":900,"eval_count":40})");
+        QVERIFY(rep.ok && rep.calls.size() == 1 && !rep.calls[0].id.isEmpty());
+        QCOMPARE(rep.calls[0].args.value("plane").toString(), QStringLiteral("Dessus"));
+        QCOMPARE(rep.inputTokens, 900);
+        QStringList models = parseModels(Provider::Ollama, 200, R"({"models":[{"name":"qwen3:8b"},{"name":"gpt-oss:20b"}]})");
+        QCOMPARE(models, (QStringList{"gpt-oss:20b", "qwen3:8b"}));
+        models = parseModels(Provider::OpenAI, 200, R"({"data":[{"id":"gpt-x"},{"id":"text-embedding-3"},{"id":"gpt-x-audio"}]})");
+        QCOMPARE(models, QStringList{"gpt-x"});
+        QCOMPARE(buildModelsRequest(cfg).url.toString(), QStringLiteral("http://192.168.1.20:11434/api/tags"));
+    }
+
+    void secretsRoundTrip() {
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
+        // Coffre du système (Gestionnaire d'identification, Trousseau) : pas sur les machines de compilation sans
+        // session ouverte ; vérifié à la main.
+        QSKIP("coffre du système non testé en intégration continue");
+#endif
+        QVERIFY(storeSecret("test_key", "valeur-é"));
+        QCOMPARE(loadSecret("test_key"), QStringLiteral("valeur-é"));
+        deleteSecret("test_key");
+        QVERIFY(loadSecret("test_key").isEmpty());
+        QVERIFY(!secretBackendName().isEmpty());
+    }
+};
+
+QTEST_GUILESS_MAIN(TestAi)
+#include "test_ai.moc"

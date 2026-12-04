@@ -32,6 +32,7 @@ struct UpToChoice {
 };
 
 class QAction;
+class QDockWidget;
 class QCheckBox;
 class QDoubleSpinBox;
 class QActionGroup;
@@ -196,6 +197,9 @@ private:
     void onLoaded(const QString& fileName, const std::vector<geom::NamedShape>& parts, const geom::IoResult& result);
     void addPart(const QString& name, const TopoDS_Shape& shape, bool undoable = true);
     void syncFromDocument();               // arbre + vue 3D reconstruits depuis le document
+    void showAssistant();                  // panneau « Assistant IA » affiché, saisie prête
+    class AiPanel* m_aiPanel = nullptr;
+    QDockWidget* m_aiDock = nullptr;
     void rebuildTree(int current);
     int currentPart() const;
     void undoAction();

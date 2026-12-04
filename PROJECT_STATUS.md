@@ -1,9 +1,10 @@
 # PROJECT_STATUS — VLCAD
 
-Version actuelle : **alpha 0.28** (CMake : 0.0.28). Historique détaillé : `CHANGELOG.md`.
+Version actuelle : **alpha 0.29** (CMake : 0.0.29). Historique détaillé : `CHANGELOG.md`.
 
 ## Architecture
 - `cao_core` : tâches en arrière-plan (`TaskScheduler`), registre des commandes texte, version générée (`core/Version.h`). Sans GUI, sans OpenCASCADE.
+- `cao_ai` : assistant IA sans GUI — outils sur le document (`AiTools`, notice), formats des API Anthropic / OpenAI / Ollama (`AiProtocol`), coffre des clés (`SecretStore`). Panneau et réseau : `ui/AiPanel`.
 - `cao_geom` : géométrie sans GUI (OpenCASCADE) — document et historique, plans de référence (`RefGeometry`), import/export STEP/STL/DXF, import OBJ / 3MF (`MeshIO` : lecteurs, archive zip via zlib), esquisse 2D et modification des cotes (`SketchEdit`), contraintes et solveur d'esquisse (`SketchSolver`), historique de construction (`Feature` : fonctions + `rebuildPart`), déplacement jusqu'au contact (`Contact` : rayons sur maillage fin, grille 2D), profils et extrusion, booléens, trous, mesures, projection 3D → 2D (`Projection`, HLR exact), grandeurs de chiffrage (`QuoteMetrics`).
 - Projection rapide : `HLRBRep_PolyAlgo` sur des copies maillées + `CurveFit` (chaînage des segments, reconstruction droites / arcs / cercles avec garde-fou sur le pas angulaire).
 - Maillage d'affichage : `DisplayMesh` (une fois par géométrie partagée, jamais deux threads sur la même).
@@ -57,11 +58,28 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Copier / coller / tout sélectionner (pièces décalées avec historique, esquisse avec contraintes), sélection multiple | **alpha 0.24** | 3 tests (contraintes internes, renumérotation, décalage) + essai GUI (68 pièces collées 2 fois, esquisse) |
 | Export image de la vue (PNG / JPEG, jusqu'à 4K) | **alpha 0.24** | essai GUI (JPEG taille de vue, PNG 3840 × 2160) |
 | Barre d'outils au clic sur face / arête, menu clic droit d'arête, mesure au survol, commandes grisées selon la sélection | **alpha 0.26** | essai GUI (M200) |
+| Assistant IA (Claude, ChatGPT, Ollama) : 15 outils sur le document, notice, coffre des clés, plan d'abord, un Ctrl+Z par demande | **alpha 0.29** | 9 tests (`test_ai`) + essai GUI avec un faux serveur Ollama |
 | Plans de référence (décalé, 3 points, milieu, perpendiculaire à une arête, incliné sur arête ou, en 0.28, autour d'un axe de l'origine), esquisse et coupe sur un plan ; extrusion plan milieu, jusqu'à un plan / une face plane (décalage), 2 directions | **alpha 0.27** | 14 tests (`test_refplanes`) + essai GUI (bloc 60 × 40 × 30) |
 | Contraintes d'esquisse (11 relations) et cotes pilotantes, solveur, degrés de liberté, refus des conflits | **alpha 0.16** | 11 tests + essai GUI Linux (rectangle, tangente, cotes, extrusion) |
 | Import OBJ et 3MF (objets, composants, fichiers séparés, unités) | **alpha 0.16** | 10 tests + 80 fichiers 3MF du consortium + 24 OBJ + essai GUI |
 | Clic droit sur face / pièce (mesures, vue normale, esquisse, édition directe, masquer / isoler) | **alpha 0.16** | essai GUI Linux (M200 et 3MF) |
 | Import SVG dans l'esquisse (logos), courbes en segments + arcs | **alpha 0.11** | 12 tests + 1 500 SVG réels + essai GUI Linux (import puis extrusion) |
+
+## Vérifié pour l'alpha 0.29
+- `test_ai` (9 cas) : schémas des 15 outils (noms uniques, tous reconnus) ; platine avec 4 trous dans une esquisse
+  (volume exact), arêtes verticales retrouvées dans describe_part puis congés R5 (volume exact), un seul undo défait
+  tout ; trou débouchant, hauteur modifiée par edit_feature (le trou suit), matériau (refus avec suggestions, masse) ;
+  plan incliné de 30° puis pièce dessus (15 000 mm³), arbre étagé tourné (volume exact), oblong et hexagone sur plats
+  (volume exact), déplacement, mesure entre pièces, suppression ; requêtes et réponses Anthropic (cache de la notice
+  et des outils, résultats d'outils regroupés, erreur 401 expliquée), OpenAI (arguments en texte JSON), Ollama natif
+  (num_ctx, authentification Basic, identifiants d'appels générés), listes de modèles ; coffre Linux (droits 600).
+- Essai GUI avec un **faux serveur Ollama** local (réponses écrites d'avance, pas un vrai modèle) : réglages (adresse
+  « 127.0.0.1 » complétée, liste des modèles), demande envoyée (Ctrl+Entrée), boucle d'outils complète (extrusion,
+  description, congés sur les 4 arêtes repérées), vue cadrée sur la pièce, un seul Annuler l'efface ; mode plan :
+  outils de construction refusés, bouton « Construire ce plan ».
+- **Pas encore essayé avec les vrais services** (Claude, OpenAI, Ollama) : pas de clé ni de serveur ici. Le coffre
+  Windows est vérifié à la compilation (MinGW) ; le Trousseau macOS n'a pas pu être compilé ici.
+- 22 suites sur 22 (C et fr_FR).
 
 ## Vérifié pour l'alpha 0.28
 - `test_refplanes` : plan Dessus tourné de 30° autour de l'axe X de l'origine (normale (0 ; −0,5 ; 0,866)), axe

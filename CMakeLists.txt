@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
-project(VLCAD VERSION 0.0.28 LANGUAGES CXX)
+project(VLCAD VERSION 0.0.29 LANGUAGES CXX)
 # Libellé affiché à l'utilisateur (titre, À propos, installateur).
-set(VLCAD_VERSION_LABEL "alpha 0.28")
+set(VLCAD_VERSION_LABEL "alpha 0.29")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -93,10 +93,24 @@ add_library(cao_project STATIC
 target_include_directories(cao_project PUBLIC src)
 target_link_libraries(cao_project PUBLIC cao_geom Qt6::Core)
 
+# Assistant IA : outils sur le document, formats des API (Anthropic, OpenAI, Ollama), coffre des clés. Sans GUI.
+add_library(cao_ai STATIC
+    src/ai/AiTools.cpp src/ai/AiTools.h
+    src/ai/AiProtocol.cpp src/ai/AiProtocol.h
+    src/ai/SecretStore.cpp src/ai/SecretStore.h)
+target_include_directories(cao_ai PUBLIC src)
+target_link_libraries(cao_ai PUBLIC cao_geom Qt6::Core)
+if(WIN32)
+    target_link_libraries(cao_ai PRIVATE advapi32)
+elseif(APPLE)
+    target_link_libraries(cao_ai PRIVATE "-framework Security" "-framework CoreFoundation")
+endif()
+
 # --- Application ---
 add_executable(vlcad WIN32 MACOSX_BUNDLE
     src/main.cpp
     src/ui/MainWindow.cpp src/ui/MainWindow.h
+    src/ui/AiPanel.cpp src/ui/AiPanel.h
     src/ui/OcctViewport.cpp src/ui/OcctViewport.h
     src/ui/SketchCanvas.cpp src/ui/SketchCanvas.h
     src/ui/QuoteDialogs.cpp src/ui/QuoteDialogs.h
@@ -125,7 +139,7 @@ if(APPLE)
         MACOSX_BUNDLE_COPYRIGHT "Luigi Laplace et Vincent Belloy")
 endif()
 target_compile_definitions(vlcad PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
-target_link_libraries(vlcad PRIVATE cao_core cao_geom cao_quote cao_project Qt6::Widgets Qt6::Network)
+target_link_libraries(vlcad PRIVATE cao_core cao_geom cao_quote cao_project cao_ai Qt6::Widgets Qt6::Network)
 
 # Deploiement du plugin de plateforme Qt a cote de l'executable
 if(WIN32)
@@ -213,6 +227,9 @@ add_test(NAME test_project COMMAND test_project)
 add_executable(test_refplanes tests/test_refplanes.cpp)
 target_link_libraries(test_refplanes PRIVATE cao_project Qt6::Test)
 add_test(NAME test_refplanes COMMAND test_refplanes)
+add_executable(test_ai tests/test_ai.cpp)
+target_link_libraries(test_ai PRIVATE cao_ai Qt6::Test)
+add_test(NAME test_ai COMMAND test_ai)
 
 add_executable(test_quote tests/test_quote.cpp)
 target_link_libraries(test_quote PRIVATE cao_quote Qt6::Test)

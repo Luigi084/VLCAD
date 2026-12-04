@@ -324,7 +324,13 @@ void TestProjection::progressAndCancel() {
     const auto parts = overlappingAssembly(10);
     std::atomic_int last{-1}, total{-1}, calls{0};
     ProjControl c;
-    c.progress = [&](int d, int t) { ++calls; if (d > last) last = d; total = t; };
+    // Appelé depuis plusieurs threads : maximum atomique (un « if (d > last) last = d » peut perdre la plus grande valeur).
+    c.progress = [&](int d, int t) {
+        ++calls;
+        int prev = last.load();
+        while (d > prev && !last.compare_exchange_weak(prev, d)) {}
+        total = t;
+    };
     Drawing d;
     QVERIFY(projectParts(parts, ProjView::Front, ProjLayout::ThreeViews, {}, d, nullptr, &c).ok);
     QCOMPARE(total.load(), 3 * 14);          // 3 vues x 14 pièces

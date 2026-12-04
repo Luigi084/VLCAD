@@ -141,7 +141,8 @@ concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, d
 - Esquisse sur un plan, un plan de référence ou une face ; extrusion (nouvelle pièce, ajout, enlèvement) borgne,
   à travers tout, plan milieu, jusqu'à un plan ou une face plane (avec décalage), en 1 ou 2 directions ; révolution.
 - Plans de référence : décalé d'un plan ou d'une face, par 3 points, milieu de deux plans, perpendiculaire à une
-  arête, incliné autour d'une arête ; dans l'arbre, avec esquisse et vue en coupe sur le plan.
+  arête, incliné autour d'un axe X / Y / Z de l'origine (sans pièce) ou d'une arête ; dans l'arbre, avec esquisse et
+  vue en coupe sur le plan (pièces inclinées : esquisse sur un plan incliné, puis extrusion).
 - Passage esquisse ↔ 3D (F3), l'esquisse restant affichée en 3D à sa place.
 
 **Plans et fabrication**

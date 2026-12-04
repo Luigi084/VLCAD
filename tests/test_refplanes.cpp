@@ -95,6 +95,10 @@ private slots:
         QVERIFY(approx(std::abs(out.ny), 1) && approx(out.oy, 0, 1e-9));
         QVERIFY(planeAngled(frameOf(SketchPlane::XY), e, 30, out).ok);
         QVERIFY(approx(out.nz, std::cos(30 * 3.14159265358979323846 / 180)));
+        // Sans pièce : plan Dessus tourné de 30° autour de l'axe X de l'origine ; axe Z (normal au plan) refusé.
+        QVERIFY(planeAngledAboutLine(frameOf(SketchPlane::XY), gp_Pnt(0, 0, 0), gp_Vec(1, 0, 0), 30, out).ok);
+        QVERIFY(approx(out.nz, std::cos(30 * 3.14159265358979323846 / 180)) && approx(out.ny, -0.5) && approx(out.xx, 1));
+        QVERIFY(!planeAngledAboutLine(frameOf(SketchPlane::XY), gp_Pnt(0, 0, 0), gp_Vec(0, 0, 1), 30, out).ok);
         // Arête non parallèle au plan : refusé.
         const TopoDS_Edge up = BRepBuilderAPI_MakeEdge(gp_Pnt(0, 0, 0), gp_Pnt(0, 0, 10)).Edge();
         QVERIFY(!planeAngled(frameOf(SketchPlane::XY), up, 30, out).ok);

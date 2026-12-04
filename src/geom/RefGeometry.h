@@ -48,6 +48,8 @@ double edgeFractionAt(const TopoDS_Edge& edge, const gp_Pnt& p);
 // Incliné : tourne le plan de base de « angleDeg » autour d'une arête droite parallèle à ce plan ; le nouveau plan
 // contient l'arête.
 IoResult planeAngled(const Frame3& base, const TopoDS_Edge& lineEdge, double angleDeg, Frame3& out);
+// Idem autour d'une droite (point, direction) parallèle au plan de base, par exemple un axe de l'origine : sans pièce.
+IoResult planeAngledAboutLine(const Frame3& base, const gp_Pnt& p, const gp_Vec& dir, double angleDeg, Frame3& out);
 
 // Premier nom libre « Plan N ».
 std::string nextPlaneName(const std::vector<RefPlane>& planes);

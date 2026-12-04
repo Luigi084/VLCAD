@@ -1,5 +1,17 @@
 # Historique des versions de VLCAD
 
+## alpha 0.28 — 4 décembre 2026
+
+### Plan incliné sans pièce
+- Nouveau bouton **Incliné** (onglet Fonctions, groupe Référence ; aussi Créer > Plan de référence) : le plan Dessus,
+  Face, Droite ou un plan de référence **tourne d'un angle autour d'un axe X, Y ou Z de l'origine** (ou de l'axe X / Y
+  d'un plan de référence), avec aperçu. Aucun clic dans la vue : fonctionne sur un document vide comme avec des
+  pièces. Ensuite, double-clic sur le plan dans l'arbre, esquisse, extrusion : la pièce est inclinée.
+- Clic droit sur un plan de référence > **Plan incliné depuis ce plan…**.
+- L'ancienne commande (autour d'une arête droite d'une pièce) reste disponible : « Plan incliné autour d'une arête
+  de pièce… ».
+- Document sans pièce : la vue se cadre sur l'aperçu et sur le plan créé (il était minuscule).
+
 ## alpha 0.27 — 4 décembre 2026
 
 Quatrième lot de la réunion du 3/12 : géométrie de référence et conditions de fin d'extrusion, comme SolidWorks.

@@ -174,20 +174,26 @@ IoResult planeNormalToEdge(const TopoDS_Edge& edge, double fraction, Frame3& out
     }
 }
 
-IoResult planeAngled(const Frame3& base, const TopoDS_Edge& lineEdge, double angleDeg, Frame3& out) {
+IoResult planeAngledAboutLine(const Frame3& base, const gp_Pnt& p, const gp_Vec& dir, double angleDeg, Frame3& out) {
     Frame3 b = base;
     if (!normalizeFrame(b)) return fail("Plan de base invalide.");
-    BRepAdaptor_Curve c;
-    if (!edgeCurve(lineEdge, c) || c.GetType() != GeomAbs_Line) return fail("Choisissez une arête droite (axe de rotation).");
-    const gp_Lin lin = c.Line();
-    const gp_Vec d(lin.Direction());
+    if (dir.Magnitude() < 1e-12) return fail("Axe de rotation invalide.");
+    const gp_Vec d = dir.Normalized();
     if (std::abs(d.Dot(nrm(b))) > 1e-3)
-        return fail("L'arête doit être parallèle au plan de base (elle sert d'axe de rotation dans ce plan).");
-    const gp_Pnt p = c.Value(c.FirstParameter());
+        return fail("L'axe doit être parallèle au plan de base (il sert d'axe de rotation dans ce plan).");
     const gp_Vec n = nrm(b).Rotated(gp_Ax1(gp::Origin(), gp_Dir(d)), angleDeg * 3.14159265358979323846 / 180.0);
     out = makeFrame(p, n, d);
     normalizeFrame(out);
     return ok();
+}
+
+IoResult planeAngled(const Frame3& base, const TopoDS_Edge& lineEdge, double angleDeg, Frame3& out) {
+    BRepAdaptor_Curve c;
+    if (!edgeCurve(lineEdge, c) || c.GetType() != GeomAbs_Line) return fail("Choisissez une arête droite (axe de rotation).");
+    const IoResult r = planeAngledAboutLine(base, c.Value(c.FirstParameter()), gp_Vec(c.Line().Direction()), angleDeg, out);
+    if (!r.ok && r.message.rfind("L'axe", 0) == 0)
+        return fail("L'arête doit être parallèle au plan de base (elle sert d'axe de rotation dans ce plan).");
+    return r;
 }
 
 std::string nextPlaneName(const std::vector<RefPlane>& planes) {

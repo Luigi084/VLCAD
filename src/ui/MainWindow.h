@@ -149,6 +149,9 @@ private:
 
     // Plans de référence (comme SolidWorks) : désignés dans la vue (plan ou face, points, arête), puis réglés.
     enum class RefPlaneMethod { Offset, ThreePoints, Mid, NormalToEdge, Angled };
+    // Plan incliné sans désignation : plan de départ (Dessus, Face, Droite, plan de référence) tourné autour d'un de
+    // ses axes (axes de l'origine pour les trois plans principaux). baseRefPlane : plan de référence proposé d'abord.
+    void angledPlaneDialog(int baseRefPlane = -1);
     void startRefPlane(RefPlaneMethod m);
     void finishRefPlane(RefPlaneMethod m, const std::vector<OcctViewport::RefPick>& picks);
     void addRefPlane(const geom::Frame3& frame, const QString& definition);

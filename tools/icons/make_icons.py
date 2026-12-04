@@ -421,6 +421,11 @@ def _():
     return (plane(0, 0, "G", "none", 1.4) + poly([(3, 21), (13, 27), (17, 7), (7, 3)], "A", "F", 1.6) +
             P("M20 22 A9 9 0 0 0 16 13", "W", 1.4))
 
+@icon("plan-incline-arete")
+def _():
+    return (plane(0, 0, "G", "none", 1.4) + poly([(3, 21), (13, 27), (17, 7), (7, 3)], "A", "F", 1.6) +
+            L((3, 21), (13, 27), c="W", w=2.6) + P("M20 22 A9 9 0 0 0 16 13", "W", 1.4))
+
 def main():
     import shutil
     if shutil.which("rsvg-convert") is None:

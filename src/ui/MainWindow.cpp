@@ -396,7 +396,8 @@ void MainWindow::buildMenus() {
         m_modelOnly << ic("plan-3points", add(planes, QStringLiteral("Plan par &3 points"), {}, [this] { startRefPlane(RefPlaneMethod::ThreePoints); }));
         m_modelOnly << ic("plan-milieu", add(planes, QStringLiteral("Plan &milieu de deux plans ou faces"), {}, [this] { startRefPlane(RefPlaneMethod::Mid); }));
         m_modelOnly << ic("plan-perpendiculaire", add(planes, QStringLiteral("Plan &perpendiculaire à une arête…"), {}, [this] { startRefPlane(RefPlaneMethod::NormalToEdge); }));
-        m_modelOnly << ic("plan-incline", add(planes, QStringLiteral("Plan &incliné autour d'une arête…"), {}, [this] { startRefPlane(RefPlaneMethod::Angled); }));
+        m_modelOnly << ic("plan-incline", add(planes, QStringLiteral("Plan &incliné (autour d'un axe X, Y, Z)…"), {}, [this] { angledPlaneDialog(); }));
+        m_modelOnly << ic("plan-incline-arete", add(planes, QStringLiteral("Plan incliné autour d'une &arête de pièce…"), {}, [this] { startRefPlane(RefPlaneMethod::Angled); }));
         QAction* refAction = setActionIcon(new QAction(QStringLiteral("Plan de référence"), this), QStringLiteral("plan-ref"));
         refAction->setMenu(planes);
         refAction->setToolTip(QStringLiteral("Nouveau plan de référence : décalé, par 3 points, milieu, perpendiculaire à une arête, incliné"));
@@ -2703,7 +2704,7 @@ void MainWindow::buildRibbon() {
         {"materiau", "Matériau"}, {"masse", "Masse"}, {"copier", "Copier"}, {"coller", "Coller"},
         {"tout-selectionner", "Tout sélectionner"}, {"plan-ref", "Plan"}, {"plan-decale", "Décalé"},
         {"plan-3points", "3 points"}, {"plan-milieu", "Milieu"}, {"plan-perpendiculaire", "Perpendiculaire"},
-        {"plan-incline", "Incliné"}};
+        {"plan-incline", "Incliné"}, {"plan-incline-arete", "Incliné sur arête"}};
     for (const auto& [icon, label] : shortLabels) {
         QAction* a = A(icon);
         QString full = a->text();
@@ -2787,6 +2788,7 @@ void MainWindow::buildRibbon() {
     g->addSmall(A("plan-3points"));
     g->addSmall(A("plan-milieu"));
     g->addSmall(A("plan-perpendiculaire"));
+    g->addSmall(A("plan-incline"));
     g = m_ribbon->addGroup(feat, QStringLiteral("Arêtes"));
     g->addLarge(A("f-conge"));
     g->addLarge(A("f-chanfrein"));
@@ -3112,6 +3114,7 @@ void MainWindow::addRefPlane(const geom::Frame3& frame, const QString& definitio
     m_doc.checkpoint();
     m_doc.addRefPlane(rp);
     rebuildTree(currentPart());
+    if (m_doc.empty()) m_viewport->fitAll();   // pas encore de pièce : cadrer sur le plan
     const QString msg = QStringLiteral("%1 créé : %2.").arg(QString::fromStdString(rp.name), definition);
     statusBar()->showMessage(msg + QStringLiteral(" Double-clic dans l'arbre : esquisse sur ce plan (Ctrl+Z pour annuler)."), 8000);
     log(msg);
@@ -3242,6 +3245,88 @@ void MainWindow::finishRefPlane(RefPlaneMethod m, const std::vector<OcctViewport
     addRefPlane(out, def.left(1).toUpper() + def.mid(1));
 }
 
+void MainWindow::angledPlaneDialog(int baseRefPlane) {
+    if (m_sketching) setSketching(false);
+    hideMiniBar();
+    // Plans de départ et, pour chacun, les axes de rotation situés dans ce plan.
+    struct Axis { QString name; gp_Pnt p; gp_Vec d; };
+    struct Base { QString name; geom::Frame3 frame; std::vector<Axis> axes; };
+    std::vector<Base> bases;
+    const gp_Pnt o = gp::Origin();
+    const Axis ax{QStringLiteral("axe X de l'origine"), o, gp_Vec(1, 0, 0)}, ay{QStringLiteral("axe Y de l'origine"), o, gp_Vec(0, 1, 0)},
+        az{QStringLiteral("axe Z de l'origine"), o, gp_Vec(0, 0, 1)};
+    bases.push_back({QStringLiteral("plan Dessus"), geom::frameOf(geom::SketchPlane::XY), {ax, ay}});
+    bases.push_back({QStringLiteral("plan Face"), geom::frameOf(geom::SketchPlane::XZ), {ax, az}});
+    bases.push_back({QStringLiteral("plan Droite"), geom::frameOf(geom::SketchPlane::YZ), {ay, az}});
+    int start = 0;
+    for (size_t k = 0; k < m_doc.refPlanes().size(); ++k) {
+        geom::Frame3 f = m_doc.refPlanes()[k].frame;
+        if (!geom::normalizeFrame(f)) continue;
+        const gp_Vec n(f.nx, f.ny, f.nz), x(f.xx, f.xy, f.xz);
+        const gp_Pnt po(f.ox, f.oy, f.oz);
+        if (int(k) == baseRefPlane) start = int(bases.size());
+        bases.push_back({QString::fromStdString(m_doc.refPlanes()[k].name), f,
+                         {{QStringLiteral("axe X du plan"), po, x}, {QStringLiteral("axe Y du plan"), po, n ^ x}}});
+    }
+    auto preview = [this](const geom::Frame3* f) {
+        std::vector<geom::RefPlane> v = m_doc.refPlanes();
+        if (f) v.push_back({"Aperçu", *f, {}, true});
+        m_viewport->setRefPlanes(v);
+    };
+    QDialog dlg(this);
+    dlg.setWindowTitle(QStringLiteral("Plan incliné"));
+    auto* form = new QFormLayout(&dlg);
+    auto* hint = new QLabel(QStringLiteral("Le plan de départ tourne autour de l'axe choisi. Ensuite : double-clic sur le nouveau plan\n"
+                                           "dans l'arbre pour y dessiner l'esquisse de la pièce inclinée."), &dlg);
+    hint->setStyleSheet(QStringLiteral("color: gray;"));
+    form->addRow(hint);
+    auto* baseBox = new QComboBox(&dlg);
+    for (const Base& b : bases) baseBox->addItem(b.name);
+    form->addRow(QStringLiteral("Plan de départ"), baseBox);
+    auto* axisBox = new QComboBox(&dlg);
+    form->addRow(QStringLiteral("Axe de rotation"), axisBox);
+    auto* angle = new QDoubleSpinBox(&dlg);
+    angle->setRange(-180, 180);
+    angle->setDecimals(2);
+    angle->setSuffix(QStringLiteral(" °"));
+    angle->setValue(30);
+    form->addRow(QStringLiteral("Angle"), angle);
+    auto compute = [&](geom::Frame3& f) {
+        const int b = baseBox->currentIndex(), a = axisBox->currentIndex();
+        if (b < 0 || a < 0 || a >= int(bases[size_t(b)].axes.size())) return false;
+        const Axis& axis = bases[size_t(b)].axes[size_t(a)];
+        return geom::planeAngledAboutLine(bases[size_t(b)].frame, axis.p, axis.d, angle->value(), f).ok;
+    };
+    auto update = [&] {
+        geom::Frame3 f;
+        if (compute(f)) preview(&f);
+    };
+    auto fillAxes = [&] {
+        const QSignalBlocker blk(axisBox);
+        axisBox->clear();
+        for (const Axis& a : bases[size_t(std::max(0, baseBox->currentIndex()))].axes) axisBox->addItem(a.name);
+        update();
+    };
+    connect(baseBox, &QComboBox::currentIndexChanged, &dlg, fillAxes);
+    connect(axisBox, &QComboBox::currentIndexChanged, &dlg, update);
+    connect(angle, qOverload<double>(&QDoubleSpinBox::valueChanged), &dlg, update);
+    {
+        const QSignalBlocker blk(baseBox);
+        baseBox->setCurrentIndex(start);
+    }
+    fillAxes();
+    if (m_doc.empty()) m_viewport->fitAll();   // document vide : cadrer l'aperçu (sinon minuscule)
+    const bool okDlg = runDialog(dlg, form);
+    preview(nullptr);
+    if (!okDlg) return;
+    geom::Frame3 out;
+    if (!compute(out)) return;
+    const QString baseName = baseBox->currentText();
+    addRefPlane(out, QStringLiteral("Incliné de %1° sur %2%3, autour de l'%4")
+                         .arg(shortNum(angle->value()), baseName.startsWith(QStringLiteral("plan ")) ? QStringLiteral("le ") : QString(),
+                              baseName, axisBox->currentText()));
+}
+
 void MainWindow::deleteRefPlane(int index) {
     if (index < 0 || index >= int(m_doc.refPlanes().size())) return;
     const QString name = QString::fromStdString(m_doc.refPlanes()[size_t(index)].name);
@@ -3269,6 +3354,7 @@ void MainWindow::refPlaneMenu(int index, const QPoint& globalPos) {
         p.label = QString::fromStdString(rp.name);
         finishRefPlane(RefPlaneMethod::Offset, {p});
     });
+    menu.addAction(ribbonIcon(QStringLiteral("plan-incline")), QStringLiteral("Plan incliné depuis ce plan…"), this, [this, index] { angledPlaneDialog(index); });
     QAction* cut = menu.addAction(ribbonIcon(QStringLiteral("coupe")), QStringLiteral("Vue en coupe sur ce plan"), this, [this, index] { sectionDialog(nullptr, index); });
     cut->setEnabled(!m_doc.empty() && !m_sketching);
     menu.addAction(QStringLiteral("Regarder ce plan de face"), this, [this, rp] {

@@ -1,6 +1,6 @@
 # PROJECT_STATUS — VLCAD
 
-Version actuelle : **alpha 0.27** (CMake : 0.0.27). Historique détaillé : `CHANGELOG.md`.
+Version actuelle : **alpha 0.28** (CMake : 0.0.28). Historique détaillé : `CHANGELOG.md`.
 
 ## Architecture
 - `cao_core` : tâches en arrière-plan (`TaskScheduler`), registre des commandes texte, version générée (`core/Version.h`). Sans GUI, sans OpenCASCADE.
@@ -57,11 +57,20 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Copier / coller / tout sélectionner (pièces décalées avec historique, esquisse avec contraintes), sélection multiple | **alpha 0.24** | 3 tests (contraintes internes, renumérotation, décalage) + essai GUI (68 pièces collées 2 fois, esquisse) |
 | Export image de la vue (PNG / JPEG, jusqu'à 4K) | **alpha 0.24** | essai GUI (JPEG taille de vue, PNG 3840 × 2160) |
 | Barre d'outils au clic sur face / arête, menu clic droit d'arête, mesure au survol, commandes grisées selon la sélection | **alpha 0.26** | essai GUI (M200) |
-| Plans de référence (décalé, 3 points, milieu, perpendiculaire à une arête, incliné), esquisse et coupe sur un plan ; extrusion plan milieu, jusqu'à un plan / une face plane (décalage), 2 directions | **alpha 0.27** | 14 tests (`test_refplanes`) + essai GUI (bloc 60 × 40 × 30) |
+| Plans de référence (décalé, 3 points, milieu, perpendiculaire à une arête, incliné sur arête ou, en 0.28, autour d'un axe de l'origine), esquisse et coupe sur un plan ; extrusion plan milieu, jusqu'à un plan / une face plane (décalage), 2 directions | **alpha 0.27** | 14 tests (`test_refplanes`) + essai GUI (bloc 60 × 40 × 30) |
 | Contraintes d'esquisse (11 relations) et cotes pilotantes, solveur, degrés de liberté, refus des conflits | **alpha 0.16** | 11 tests + essai GUI Linux (rectangle, tangente, cotes, extrusion) |
 | Import OBJ et 3MF (objets, composants, fichiers séparés, unités) | **alpha 0.16** | 10 tests + 80 fichiers 3MF du consortium + 24 OBJ + essai GUI |
 | Clic droit sur face / pièce (mesures, vue normale, esquisse, édition directe, masquer / isoler) | **alpha 0.16** | essai GUI Linux (M200 et 3MF) |
 | Import SVG dans l'esquisse (logos), courbes en segments + arcs | **alpha 0.11** | 12 tests + 1 500 SVG réels + essai GUI Linux (import puis extrusion) |
+
+## Vérifié pour l'alpha 0.28
+- `test_refplanes` : plan Dessus tourné de 30° autour de l'axe X de l'origine (normale (0 ; −0,5 ; 0,866)), axe
+  normal au plan refusé.
+- Essai GUI, document vide : Incliné (plan Dessus, axe X, 30°) → Plan 1 cadré ; double-clic, rectangle 50 × 30,
+  extrusion 10 mm → pièce inclinée de 15 000 mm³, encombrement Y 30,981 (= 30 cos 30° + 10 sin 30°) et Z 23,660
+  (= 30 sin 30° + 10 cos 30°). Même commande avec le bloc d'essai ouvert : plan créé à travers la pièce.
+- Test de projection `progressAndCancel` : maximum atomique (échec aléatoire vu sur la CI Linux de la 0.27).
+  21 suites sur 21 (C et fr_FR).
 
 ## Vérifié pour l'alpha 0.27
 - `test_refplanes` (14 cas) : plans décalé, 3 points (alignés / confondus refusés), milieu (parallèles en vis-à-vis,

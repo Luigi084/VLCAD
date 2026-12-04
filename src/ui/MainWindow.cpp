@@ -4267,8 +4267,8 @@ void MainWindow::showMiniBar(const QPoint& globalPos) {
         const int dx = std::max({r.left() - c.x(), 0, c.x() - r.right()});
         const int dy = std::max({r.top() - c.y(), 0, c.y() - r.bottom()});
         const double d = std::hypot(double(dx), double(dy));
-        const double near = std::hypot(double(c.x() - m_miniBarAnchor.x()), double(c.y() - m_miniBarAnchor.y())) < 24 ? 0 : d;
-        const double op = 1.0 - std::clamp((near - 30.0) / 140.0, 0.0, 1.0);
+        const double dist = std::hypot(double(c.x() - m_miniBarAnchor.x()), double(c.y() - m_miniBarAnchor.y())) < 24 ? 0 : d;
+        const double op = 1.0 - std::clamp((dist - 30.0) / 140.0, 0.0, 1.0);
         if (op < 0.12) { hideMiniBar(); return; }
         bar->setWindowOpacity(op);
     });

@@ -41,6 +41,8 @@ private:
     Result createRevolution(const QJsonObject& a);
     Result edgeFeature(const QJsonObject& a, bool chamfer);
     Result createRefPlane(const QJsonObject& a);
+    Result createRefAxis(const QJsonObject& a);
+    Result createRefPoint(const QJsonObject& a);
     Result editFeature(const QJsonObject& a);
     Result setMaterial(const QJsonObject& a);
     Result listMaterials(const QJsonObject& a) const;

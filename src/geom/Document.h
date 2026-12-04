@@ -44,6 +44,13 @@ public:
     void renameRefPlane(int index, std::string name) { m_planes.at(size_t(index)).name = std::move(name); ++m_rev; }
     void setRefPlaneVisible(int index, bool on) { m_planes.at(size_t(index)).visible = on; ++m_rev; }
     void setRefPlanes(std::vector<RefPlane> planes) { m_planes = std::move(planes); ++m_rev; }
+    // Axes et points de référence (alpha 0.30), même fonctionnement.
+    const std::vector<RefAxis>& refAxes() const { return m_axes; }
+    std::vector<RefAxis>& refAxesMut() { ++m_rev; return m_axes; }
+    void setRefAxes(std::vector<RefAxis> a) { m_axes = std::move(a); ++m_rev; }
+    const std::vector<RefPoint>& refPoints() const { return m_points; }
+    std::vector<RefPoint>& refPointsMut() { ++m_rev; return m_points; }
+    void setRefPoints(std::vector<RefPoint> p) { m_points = std::move(p); ++m_rev; }
     // Compteur de modifications (sert à savoir si le projet doit être enregistré).
     unsigned long long revision() const { return m_rev; }
     // Compound des pièces (visibles seulement si visibleOnly).
@@ -60,9 +67,13 @@ private:
     struct Snapshot {
         std::vector<Part> parts;
         std::vector<RefPlane> planes;
+        std::vector<RefAxis> axes;
+        std::vector<RefPoint> points;
     };
     std::vector<Part> m_parts;
     std::vector<RefPlane> m_planes;
+    std::vector<RefAxis> m_axes;
+    std::vector<RefPoint> m_points;
     std::vector<Snapshot> m_undo, m_redo;
     unsigned long long m_rev = 0;
     static constexpr size_t kMaxHistory = 100;

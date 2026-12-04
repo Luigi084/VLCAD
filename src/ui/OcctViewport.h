@@ -116,14 +116,19 @@ public:
     // Plans de référence du document : carrés ambrés avec leur nom, cliquables pour une esquisse (support d'esquisse)
     // ou pour construire un autre plan. Les plans masqués ne sont pas affichés.
     void setRefPlanes(const std::vector<geom::RefPlane>& planes);
+    // Axes (traits mixtes ambrés) et points (étoiles) de référence, avec leur nom.
+    void setRefAxesPoints(const std::vector<geom::RefAxis>& axes, const std::vector<geom::RefPoint>& points);
     // Désignation des références d'une construction (plan de référence) : une étape par clic. Point : sommet, ou
     // point cliqué sur une arête / une face ; Edge : arête ; Plane : face plane, plan Face / Dessus / Droite ou plan de
-    // référence. Échap ou clic droit : abandon. Les plans sont affichés et cliquables le temps de la désignation.
-    enum class RefKind { Point, Edge, Plane };
+    // référence. AxisSource : arête droite ou circulaire, face de révolution ou axe de référence ; Face : face
+    // quelconque. Un axe de référence vaut une arête droite, un point de référence vaut un point.
+    // Échap ou clic droit : abandon. Les plans sont affichés et cliquables le temps de la désignation.
+    enum class RefKind { Point, Edge, Plane, AxisSource, Face };
     struct RefPick {
         RefKind kind = RefKind::Point;
         gp_Pnt point;              // point cliqué (sommet exact pour un sommet)
-        TopoDS_Edge edge;          // arête (kind == Edge)
+        TopoDS_Edge edge;          // arête (Edge, AxisSource) ; pour un axe de référence : un segment de l'axe
+        TopoDS_Face face;          // face (Face, AxisSource sur une face de révolution)
         geom::Frame3 plane;        // plan (kind == Plane), normale vers l'extérieur pour une face de pièce
         QString label;             // « plan Dessus », « Plan 1 » ; vide pour un élément de pièce
         int part = -1;             // pièce de l'élément, -1 pour un plan
@@ -258,6 +263,11 @@ private:
     std::vector<geom::RefPlane> m_refPlanes;
     std::vector<Handle(AIS_InteractiveObject)> m_refPlaneAis;      // un par plan de référence (nul si masqué)
     std::vector<Handle(AIS_InteractiveObject)> m_refPlaneLabels;
+    std::vector<geom::RefAxis> m_refAxes;
+    std::vector<geom::RefPoint> m_refPoints;
+    std::vector<Handle(AIS_InteractiveObject)> m_refAxisAis, m_refPointAis, m_refExtraLabels;
+    void updateRefAxesPoints();
+    void refreshRefActivation();   // axes cliquables aux étapes arête / axe, points aux étapes point
     std::vector<RefKind> m_refSteps;               // désignation en cours (vide : aucune)
     std::vector<RefPick> m_refPicks;
     PickMode m_modeBeforeRef = PickMode::Part;

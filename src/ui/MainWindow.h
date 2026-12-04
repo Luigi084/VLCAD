@@ -29,6 +29,7 @@ struct UpToChoice {
     QString display;
     QString label;
     cao::geom::Frame3 frame;
+    TopoDS_Shape face;   // non vide : face courbe (fin « jusqu'à une face »)
 };
 
 class QAction;
@@ -149,7 +150,17 @@ private:
     void startSketchOnRefPlane(int index);
 
     // Plans de référence (comme SolidWorks) : désignés dans la vue (plan ou face, points, arête), puis réglés.
-    enum class RefPlaneMethod { Offset, ThreePoints, Mid, NormalToEdge, Angled };
+    // Méthodes de construction de la géométrie de référence (plans, puis axes et points depuis l'alpha 0.30).
+    enum class RefPlaneMethod {
+        Offset, ThreePoints, Mid, NormalToEdge, Angled, NormalToAxis,
+        AxisTwoPoints, AxisOfElement, AxisTwoPlanes,
+        PointAt, PointCenterEdge, PointCenterFace
+    };
+    void addRefAxis(const geom::RefAxis& axis, const QString& definition);
+    void addRefPoint(const gp_Pnt& p, const QString& definition);
+    void pointCoordinatesDialog();
+    void refAxisPointMenu(int role, int index, const QPoint& globalPos);   // role 12 : axe, 13 : point
+    void deleteRefItem(int role, int index);
     // Plan incliné sans désignation : plan de départ (Dessus, Face, Droite, plan de référence) tourné autour d'un de
     // ses axes (axes de l'origine pour les trois plans principaux). baseRefPlane : plan de référence proposé d'abord.
     void angledPlaneDialog(int baseRefPlane = -1);

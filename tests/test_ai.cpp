@@ -146,6 +146,47 @@ private slots:
         QVERIFY(r.ok && doc.count() == 2);
     }
 
+    void axesPointsAndUpToFace() {
+        geom::Document doc;
+        AiTools t(doc);
+        t.beginRequest();
+        // Tube horizontal Ø 40 (axe X, z = 50), puis un pied carré qui monte du sol jusqu'à sa surface.
+        AiTools::Result r = t.run("create_extrusion", J(R"({"plane":"Droite","name":"Tube","profiles":[{"type":"circle","center":[0,50],"diameter":40}],
+            "end":{"type":"mid_plane","distance":60}})"));
+        QVERIFY2(r.ok, qPrintable(r.text));
+        r = t.run("describe_part", J(R"({"part":1,"detail":"faces"})"));
+        int cyl = 0;
+        for (const QString& line : r.text.split('\n')) {
+            static const QRegularExpression re(R"(^\s*F(\d+) cylindrique)");
+            if (const auto m = re.match(line); m.hasMatch()) cyl = m.captured(1).toInt();
+        }
+        QVERIFY(cyl > 0);
+        r = t.run("create_extrusion", QJsonObject{{"plane", "Dessus"}, {"name", "Pied"},
+            {"profiles", QJsonArray{J(R"({"type":"rectangle","center":[0,0],"width":10,"height":10})")}},
+            {"end", QJsonObject{{"type", "up_to_face"}, {"part", 1}, {"face", cyl}}}});
+        QVERIFY2(r.ok, qPrintable(r.text));
+        auto F = [](double y) { return 0.5 * (y * std::sqrt(400 - y * y) + 400 * std::asin(y / 20)); };
+        QVERIFY(approx(volumeOf(doc, 1), 10 * (50 * 10 - (F(5) - F(-5))), 1e-5));
+        // Axe du tube, plan perpendiculaire à cet axe, point au centre d'une face.
+        r = t.run("create_reference_axis", QJsonObject{{"method", "face"}, {"part", 1}, {"face", cyl}, {"name", "Axe tube"}});
+        QVERIFY2(r.ok && (r.text.contains("direction (1 ; 0 ; 0)") || r.text.contains("direction (-1 ; 0 ; 0)")), qPrintable(r.text));
+        r = t.run("create_reference_plane", J(R"({"method":"normal_to_axis","axis":"Axe tube","point":[12,0,0],"name":"Coupe"})"));
+        QVERIFY2(r.ok, qPrintable(r.text));
+        QVERIFY(approx(std::abs(doc.refPlanes().back().frame.nx), 1) && approx(doc.refPlanes().back().frame.ox, 12));
+        r = t.run("create_reference_plane", J(R"({"method":"angle","base":"Dessus","axis":"Axe tube","angle":90})"));
+        QVERIFY2(r.ok, qPrintable(r.text));
+        r = t.run("create_reference_axis", J(R"({"method":"two_planes","base":"Face","base2":"Droite"})"));
+        QVERIFY(r.ok && r.text.contains("Axe 1"));
+        r = t.run("create_reference_point", J(R"({"method":"coordinates","position":[1,2,3]})"));
+        QVERIFY(r.ok && doc.refPoints().size() == 1);
+        r = t.run("create_reference_point", QJsonObject{{"method", "face_center"}, {"part", 1}, {"face", cyl}});
+        QVERIFY2(r.ok, qPrintable(r.text));
+        QVERIFY(t.documentSummary().contains("Axes de référence") && t.documentSummary().contains("Points de référence"));
+        QVERIFY(doc.undo());   // une seule annulation pour toute la demande
+        QCOMPARE(doc.count(), 0);
+        QVERIFY(doc.refAxes().empty() && doc.refPoints().empty() && doc.refPlanes().empty());
+    }
+
     void anthropicRequestAndReply() {
         ProviderConfig cfg;
         cfg.provider = Provider::Anthropic;

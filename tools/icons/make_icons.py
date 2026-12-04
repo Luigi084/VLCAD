@@ -432,6 +432,16 @@ def _():
             P("M24 2 L25.2 5.8 L29 7 L25.2 8.2 L24 12 L22.8 8.2 L19 7 L22.8 5.8 Z", "W", 1.0, "W") +
             dot(9, 13.5, 1.6, "W") + dot(14, 13.5, 1.6, "W") + dot(19, 13.5, 1.6, "W"))
 
+@icon("axe-ref")
+def _():
+    return (P("M4 28 L28 4", "A", 2.2).replace('stroke-linecap="round"', 'stroke-dasharray="5 2 1.5 2"') + poly([(9, 13), (13, 9), (23, 19), (19, 23)], "G", "none", 1.3) +
+            L((24, 3), (29, 3), c="W", w=1.6) + L((29, 3), (29, 8), c="W", w=1.6))
+
+@icon("point-ref")
+def _():
+    return (L((16, 6), (16, 26), c="A", w=2.2) + L((6, 16), (26, 16), c="A", w=2.2) + L((9, 9), (23, 23), c="A", w=1.6) +
+            L((23, 9), (9, 23), c="A", w=1.6) + dot(16, 16, 3, "W"))
+
 def main():
     import shutil
     if shutil.which("rsvg-convert") is None:

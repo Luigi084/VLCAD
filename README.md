@@ -71,8 +71,10 @@ concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, d
 | **Barre d'outils au clic** sur une face ou une arête (comme SolidWorks) : esquisse, longueur, congé, chanfrein, coupe, mesure… ; elle s'efface quand la souris s'éloigne. | **Mesure au survol** en mode Mesure : diamètre, rayon, aire, longueur, courbure de l'élément sous le curseur. |
 | ![Plans de référence](docs/images/plans-reference.png) | ![Extrusion jusqu'à un plan](docs/images/extrusion-jusqua.png) |
 | **Plans de référence** : décalé, par 3 points, milieu, perpendiculaire à une arête, incliné ; esquisse et coupe sur un plan. Ici un cylindre ajouté depuis « Plan 1 » jusqu'à la face du dessus. | **Conditions de fin d'extrusion** : borgne, à travers tout, plan milieu, jusqu'à un plan ou une face plane (avec décalage), 2e direction. |
-| ![Assistant IA](docs/images/assistant-ia.png) | |
-| **Assistant IA** (Claude, ChatGPT ou un serveur Ollama) : la demande en français, l'IA lit les pièces (faces, arêtes, historique) et construit dans VLCAD ; un Ctrl+Z annule toute la demande. | |
+| ![Assistant IA](docs/images/assistant-ia.png) | ![Axes et points de référence](docs/images/axes-points.png) |
+| **Assistant IA** (Claude, ChatGPT ou un serveur Ollama) : la demande en français, l'IA lit les pièces (faces, arêtes, historique) et construit dans VLCAD ; un Ctrl+Z annule toute la demande. | **Axes et points de référence** : axe d'un cylindre, d'une arête, de 2 points ou de 2 plans ; points sur sommet, centre, coordonnées ; ici un plan perpendiculaire à l'axe du tube. |
+| ![Extrusion jusqu'à une face courbe](docs/images/extrusion-face-courbe.png) | |
+| **Extrusion jusqu'à une face courbe** (cylindre, cône, sphère…) : ici un pied qui monte du plan Dessus jusqu'au tube, la face est prolongée au besoin. | |
 
 ## Fonctions disponibles
 
@@ -126,7 +128,8 @@ concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, d
 - Barre d'outils au clic sur une face ou une arête (fonctions possibles à côté du curseur), menu clic droit d'arête
   (congé, chanfrein, mesure), mesure au survol en mode Mesure, commandes grisées quand elles ne s'appliquent pas.
 - Assistant IA : Claude (API Anthropic), ChatGPT (API OpenAI) ou serveur Ollama ; clés dans le coffre du système ;
-  l'IA lit le modèle et construit (esquisses, extrusions, révolutions, congés, plans, matériaux, mesures).
+  l'IA lit le modèle et construit (esquisses, extrusions, révolutions, congés, plans, axes, points, matériaux,
+  mesures).
 - Primitives (boîte, cylindre), éclatement d'une pièce en solides séparés.
 
 **Édition directe des pièces importées** (sans historique de construction)
@@ -143,10 +146,13 @@ concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, d
   fixe, milieu, point sur ; **cotes pilotantes** (longueur, Ø, R, angle, distance) modifiables par double-clic ;
   degrés de liberté restants affichés, contraintes incompatibles refusées avec la contrainte en cause.
 - Esquisse sur un plan, un plan de référence ou une face ; extrusion (nouvelle pièce, ajout, enlèvement) borgne,
-  à travers tout, plan milieu, jusqu'à un plan ou une face plane (avec décalage), en 1 ou 2 directions ; révolution.
+  à travers tout, plan milieu, jusqu'à un plan ou une face plane (avec décalage) ou une face courbe (prolongée), en
+  1 ou 2 directions ; révolution.
 - Plans de référence : décalé d'un plan ou d'une face, par 3 points, milieu de deux plans, perpendiculaire à une
   arête, incliné autour d'un axe X / Y / Z de l'origine (sans pièce) ou d'une arête ; dans l'arbre, avec esquisse et
   vue en coupe sur le plan (pièces inclinées : esquisse sur un plan incliné, puis extrusion).
+- Axes de référence (arête, cercle, cylindre ou cône, 2 points, intersection de 2 plans) et points (sommet, point
+  cliqué, centre de cercle ou de face, milieu d'arête, coordonnées) ; plan perpendiculaire à un axe par un point.
 - Passage esquisse ↔ 3D (F3), l'esquisse restant affichée en 3D à sa place.
 
 **Plans et fabrication**

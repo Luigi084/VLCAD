@@ -4,6 +4,10 @@
 
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
+#include <BRepPrimAPI_MakeCylinder.hxx>
+#include <BRepPrimAPI_MakeSphere.hxx>
+#include <BRepAdaptor_Surface.hxx>
+#include <gp_Ax2.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
 
@@ -235,6 +239,134 @@ private slots:
         Feature add = makeExtrude(rectangleSketch(0, 0, 5, 5), frameOf(SketchPlane::XY), "", FeatureOp::Add, 1, false, false);
         add.end = ExtrudeEnd::ThroughAll;
         QVERIFY(!featureSolid(add, s, s).ok);
+    }
+
+    void axesAndPoints() {
+        RefAxis a;
+        QVERIFY(axisTwoPoints(gp_Pnt(0, 0, 0), gp_Pnt(0, 0, 5), a).ok && approx(a.dz, 1));
+        QVERIFY(!axisTwoPoints(gp_Pnt(1, 1, 1), gp_Pnt(1, 1, 1), a).ok);
+        // Arête droite et arête circulaire.
+        QVERIFY(axisOfEdge(BRepBuilderAPI_MakeEdge(gp_Pnt(0, 2, 0), gp_Pnt(10, 2, 0)).Edge(), a).ok && approx(a.dx, 1) && approx(a.oy, 2));
+        const TopoDS_Shape cyl = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(5, 6, 0), gp::DZ()), 4, 20).Shape();
+        int circles = 0, cylFaces = 0;
+        for (TopExp_Explorer ex(cyl, TopAbs_EDGE); ex.More(); ex.Next()) {
+            RefAxis c;
+            if (axisOfEdge(TopoDS::Edge(ex.Current()), c).ok && approx(std::abs(c.dz), 1) && approx(c.ox, 5) && approx(c.oy, 6)) ++circles;
+            gp_Pnt ctr;
+            if (pointCenterOfEdge(TopoDS::Edge(ex.Current()), ctr).ok && approx(ctr.X(), 5) && approx(ctr.Y(), 6)) {}
+        }
+        QVERIFY(circles >= 2);
+        for (TopExp_Explorer ex(cyl, TopAbs_FACE); ex.More(); ex.Next()) {
+            RefAxis c;
+            if (axisOfFace(TopoDS::Face(ex.Current()), c).ok) {
+                ++cylFaces;
+                QVERIFY(approx(c.ox, 5) && approx(c.oy, 6) && approx(std::abs(c.dz), 1));
+                QVERIFY(approx(c.oz, 10, 1e-6));   // au droit du centre de la face
+            } else {
+                gp_Pnt ctr;   // disques : centre de la face = centre du disque
+                QVERIFY(pointCenterOfFace(TopoDS::Face(ex.Current()), ctr).ok && approx(ctr.X(), 5) && approx(ctr.Y(), 6));
+            }
+        }
+        QCOMPARE(cylFaces, 1);
+        // Intersection des plans Face (y = 0) et Droite (x = 0) : axe Z.
+        QVERIFY(axisTwoPlanes(frameOf(SketchPlane::XZ), frameOf(SketchPlane::YZ), a).ok);
+        QVERIFY(approx(std::abs(a.dz), 1) && approx(a.ox, 0, 1e-9) && approx(a.oy, 0, 1e-9));
+        // Plans décalés : x = 3 et z = 7 -> droite parallèle à Y passant par (3, ?, 7).
+        QVERIFY(axisTwoPlanes(frameAt(3, 0, 0, 1, 0, 0), frameAt(0, 0, 7, 0, 0, 1), a).ok);
+        QVERIFY(approx(std::abs(a.dy), 1) && approx(a.ox, 3) && approx(a.oz, 7));
+        QVERIFY(!axisTwoPlanes(frameOf(SketchPlane::XY), frameAt(0, 0, 5, 0, 0, 1), a).ok);   // parallèles
+        // Segment d'axe utilisable comme arête : plan incliné autour d'un axe de référence.
+        const TopoDS_Edge e = axisEdge(a, 50, gp_Pnt(3, 10, 7));
+        Frame3 f;
+        QVERIFY(planeAngled(frameAt(0, 0, 7, 0, 0, 1), e, 90, f).ok && approx(std::abs(f.nx), 1));
+        QVERIFY(planeNormalToAxis(a, gp_Pnt(1, 2, 3), f).ok && approx(std::abs(f.ny), 1) && approx(f.oy, 2));
+        std::vector<RefAxis> axes(1);
+        axes[0].name = "Axe 1";
+        QCOMPARE(nextAxisName(axes), std::string("Axe 2"));
+        QCOMPARE(nextPointName({}), std::string("Point 1"));
+    }
+
+    void extrudeUpToCurvedFace() {
+        // Carré 10 x 10 sous un cylindre horizontal R 20 d'axe X à z = 50 : extrusion jusqu'à la face cylindrique.
+        const TopoDS_Shape cyl = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(-5, 0, 50), gp::DX()), 20, 10).Shape();
+        TopoDS_Face side;
+        for (TopExp_Explorer ex(cyl, TopAbs_FACE); ex.More(); ex.Next())
+            if (BRepAdaptor_Surface(TopoDS::Face(ex.Current())).GetType() == GeomAbs_Cylinder) side = TopoDS::Face(ex.Current());
+        QVERIFY(!side.IsNull());
+        Feature f = makeExtrude(rectangleSketch(-5, -5, 10, 10), frameOf(SketchPlane::XY), "", FeatureOp::NewBody, 5, false, false);
+        f.end = ExtrudeEnd::UpToFace;
+        f.upToFace = side;
+        f.upToLabel = "face cylindrique";
+        TopoDS_Shape s;
+        const IoResult r = featureSolid(f, {}, s);
+        QVERIFY2(r.ok, r.message.c_str());
+        // Volume exact : 10 x intégrale de (50 - sqrt(400 - y²)) dy pour y de -5 à 5.
+        auto F = [](double y) { return 0.5 * (y * std::sqrt(400 - y * y) + 400 * std::asin(y / 20)); };
+        const double expected = 10 * (50 * 10 - (F(5) - F(-5)));
+        QVERIFY2(approx(computeProps(s).volume, expected, 1e-5), qPrintable(QString::number(computeProps(s).volume) + " / " + QString::number(expected)));
+        QVERIFY(approx(computeProps(s).zmax, 50 - std::sqrt(375.0), 1e-5));
+        // La face réelle ne fait que 10 mm de long : elle est prolongée (profil plus large que la face).
+        f.sketch = rectangleSketch(-30, -5, 60, 10);
+        QVERIFY(featureSolid(f, {}, s).ok);
+        QVERIFY(approx(computeProps(s).xmin, -30, 1e-6) && approx(computeProps(s).xmax, 30, 1e-6));
+        // Dans l'autre sens : jamais atteinte.
+        f.reverse = true;
+        const IoResult back = featureSolid(f, {}, s);
+        QVERIFY(!back.ok && back.message.find("Sens inverse") != std::string::npos);
+        // Sphère de rayon 30 centrée à z = 60 : arrêt sur la calotte inférieure.
+        f.reverse = false;
+        f.sketch = rectangleSketch(-2, -2, 4, 4);
+        const TopoDS_Shape sph = BRepPrimAPI_MakeSphere(gp_Pnt(0, 0, 60), 30).Shape();
+        f.upToFace = TopExp_Explorer(sph, TopAbs_FACE).Current();
+        QVERIFY(featureSolid(f, {}, s).ok);
+        QVERIFY(approx(computeProps(s).zmax, 60 - std::sqrt(900 - 8.0), 1e-5));
+        QVERIFY(usesUpToFace(f) && featureSummary(f).find("jusqu'à") != std::string::npos);
+    }
+
+    void projectAxesPointsAndFace() {
+        using namespace cao::project;
+        ProjectData data;
+        RefAxis a;
+        a.name = "Axe 1";
+        a.ox = 1; a.oy = 2; a.oz = 3;
+        a.dx = 0; a.dy = 1; a.dz = 0;
+        a.definition = "Par 2 points";
+        data.refAxes.push_back(a);
+        RefPoint p;
+        p.name = "Point 1";
+        p.x = 4; p.y = 5; p.z = 6;
+        p.visible = false;
+        data.refPoints.push_back(p);
+        const TopoDS_Shape cyl = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(-5, 0, 50), gp::DX()), 20, 10).Shape();
+        Feature f = makeExtrude(rectangleSketch(-5, -5, 10, 10), frameOf(SketchPlane::XY), "", FeatureOp::NewBody, 5, false, false);
+        for (TopExp_Explorer ex(cyl, TopAbs_FACE); ex.More(); ex.Next())
+            if (BRepAdaptor_Surface(TopoDS::Face(ex.Current())).GetType() == GeomAbs_Cylinder) f.upToFace = ex.Current();
+        f.end = ExtrudeEnd::UpToFace;
+        f.upToLabel = "face du tube";
+        Part part;
+        part.name = "Cale";
+        QVERIFY(featureSolid(f, {}, part.shape).ok);
+        part.history = {f};
+        data.parts.push_back(part);
+        const QByteArray json = projectToJson(data);
+        QVERIFY(json.contains("\"formatVersion\": 3"));
+        ProjectData back;
+        QVERIFY(projectFromJson(json, back).ok);
+        QCOMPARE(int(back.refAxes.size()), 1);
+        QVERIFY(back.refAxes[0].name == "Axe 1" && approx(back.refAxes[0].oz, 3) && approx(back.refAxes[0].dy, 1));
+        QVERIFY(back.refPoints.size() == 1 && !back.refPoints[0].visible && approx(back.refPoints[0].y, 5));
+        const Feature& g = back.parts[0].history.at(0);
+        QVERIFY(g.end == ExtrudeEnd::UpToFace && !g.upToFace.IsNull() && g.upToLabel == "face du tube");
+        TopoDS_Shape rebuilt;
+        QVERIFY(rebuildPart(back.parts[0].history, rebuilt).ok);
+        QVERIFY(approx(computeProps(rebuilt).volume, computeProps(part.shape).volume, 1e-6));
+        // Document : annuler / rétablir des axes et points.
+        Document d;
+        d.checkpoint();
+        d.setRefAxes(data.refAxes);
+        d.setRefPoints(data.refPoints);
+        QVERIFY(d.undo() && d.refAxes().empty() && d.refPoints().empty());
+        QVERIFY(d.redo() && d.refAxes().size() == 1 && d.refPoints().size() == 1);
     }
 
     void projectRoundTrip() {

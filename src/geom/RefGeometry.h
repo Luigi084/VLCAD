@@ -21,6 +21,24 @@ struct RefPlane {
     bool visible = true;
 };
 
+// Axe de référence (comme les « Axes » de SolidWorks) : droite infinie (point, direction unitaire). Sert d'axe de
+// rotation (plan incliné), de normale (plan perpendiculaire). Enregistré en absolu.
+struct RefAxis {
+    std::string name;          // « Axe 1 »…
+    double ox = 0, oy = 0, oz = 0;
+    double dx = 0, dy = 0, dz = 1;
+    std::string definition;
+    bool visible = true;
+};
+
+// Point de référence. Enregistré en absolu.
+struct RefPoint {
+    std::string name;          // « Point 1 »…
+    double x = 0, y = 0, z = 0;
+    std::string definition;
+    bool visible = true;
+};
+
 // Repère normalisé (normale et axe X unitaires et perpendiculaires) ; faux si la normale est nulle.
 bool normalizeFrame(Frame3& f);
 
@@ -53,5 +71,23 @@ IoResult planeAngledAboutLine(const Frame3& base, const gp_Pnt& p, const gp_Vec&
 
 // Premier nom libre « Plan N ».
 std::string nextPlaneName(const std::vector<RefPlane>& planes);
+std::string nextAxisName(const std::vector<RefAxis>& axes);
+std::string nextPointName(const std::vector<RefPoint>& points);
+
+// Axes : par deux points ; d'une arête (droite : son support ; cercle ou arc : l'axe du cercle) ; d'une face de
+// révolution (cylindre, cône, tore, surface de révolution) ; intersection de deux plans.
+IoResult axisTwoPoints(const gp_Pnt& a, const gp_Pnt& b, RefAxis& out);
+IoResult axisOfEdge(const TopoDS_Edge& edge, RefAxis& out);
+IoResult axisOfFace(const TopoDS_Face& face, RefAxis& out);
+IoResult axisTwoPlanes(const Frame3& a, const Frame3& b, RefAxis& out);
+// Segment de l'axe (longueur 2 * half, centré sur le point de l'axe le plus proche de « around ») : affichage et
+// désignation (il se comporte comme une arête droite).
+TopoDS_Edge axisEdge(const RefAxis& axis, double half, const gp_Pnt& around);
+
+// Points : centre d'une arête (cercle / arc : son centre ; sinon le milieu de l'arête) ; centre d'une face
+// (centre de gravité de la surface) ; plan perpendiculaire à un axe passant par un point.
+IoResult pointCenterOfEdge(const TopoDS_Edge& edge, gp_Pnt& out);
+IoResult pointCenterOfFace(const TopoDS_Face& face, gp_Pnt& out);
+IoResult planeNormalToAxis(const RefAxis& axis, const gp_Pnt& through, Frame3& out);
 
 } // namespace cao::geom

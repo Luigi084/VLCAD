@@ -5,6 +5,13 @@
 
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
+#include <BRepBuilderAPI_MakeEdge.hxx>
+#include <BRepGProp.hxx>
+#include <GProp_GProps.hxx>
+#include <gp_Circ.hxx>
+#include <gp_Cone.hxx>
+#include <gp_Cylinder.hxx>
+#include <gp_Torus.hxx>
 #include <BRep_Tool.hxx>
 #include <GCPnts_AbscissaPoint.hxx>
 #include <GeomAPI_ProjectPointOnCurve.hxx>
@@ -194,6 +201,126 @@ IoResult planeAngled(const Frame3& base, const TopoDS_Edge& lineEdge, double ang
     if (!r.ok && r.message.rfind("L'axe", 0) == 0)
         return fail("L'arête doit être parallèle au plan de base (elle sert d'axe de rotation dans ce plan).");
     return r;
+}
+
+namespace {
+template <class T>
+std::string nextName(const std::vector<T>& v, const std::string& base) {
+    for (int k = 1;; ++k) {
+        const std::string n = base + " " + std::to_string(k);
+        bool used = false;
+        for (const T& p : v) used = used || p.name == n;
+        if (!used) return n;
+    }
+}
+
+void setAxis(RefAxis& a, const gp_Pnt& p, gp_Vec d) {
+    d.Normalize();
+    a.ox = p.X(); a.oy = p.Y(); a.oz = p.Z();
+    a.dx = d.X(); a.dy = d.Y(); a.dz = d.Z();
+}
+} // namespace
+
+std::string nextAxisName(const std::vector<RefAxis>& axes) { return nextName(axes, "Axe"); }
+std::string nextPointName(const std::vector<RefPoint>& points) { return nextName(points, "Point"); }
+
+IoResult axisTwoPoints(const gp_Pnt& a, const gp_Pnt& b, RefAxis& out) {
+    if (a.Distance(b) < 1e-6) return fail("Les deux points sont confondus.");
+    setAxis(out, a, gp_Vec(a, b));
+    return ok();
+}
+
+IoResult axisOfEdge(const TopoDS_Edge& edge, RefAxis& out) {
+    BRepAdaptor_Curve c;
+    if (!edgeCurve(edge, c)) return fail("Arête sans courbe (dégénérée).");
+    switch (c.GetType()) {
+    case GeomAbs_Line: {
+        gp_Vec d(c.Line().Direction());
+        if (edge.Orientation() == TopAbs_REVERSED) d.Reverse();
+        setAxis(out, c.Value(c.FirstParameter()), d);
+        return ok();
+    }
+    case GeomAbs_Circle: {
+        const gp_Circ ci = c.Circle();
+        setAxis(out, ci.Location(), gp_Vec(ci.Axis().Direction()));
+        return ok();
+    }
+    default: return fail("Arête ni droite ni circulaire : elle ne définit pas d'axe.");
+    }
+}
+
+IoResult axisOfFace(const TopoDS_Face& face, RefAxis& out) {
+    try {
+        BRepAdaptor_Surface s(face, Standard_False);
+        gp_Ax1 ax;
+        switch (s.GetType()) {
+        case GeomAbs_Cylinder: ax = s.Cylinder().Axis(); break;
+        case GeomAbs_Cone: ax = s.Cone().Axis(); break;
+        case GeomAbs_Torus: ax = s.Torus().Axis(); break;
+        case GeomAbs_SurfaceOfRevolution: ax = s.AxeOfRevolution(); break;
+        default: return fail("Face sans axe : choisissez une face cylindrique, conique ou torique.");
+        }
+        // Point de l'axe : projection du centre de la face (axe affiché au droit de la face).
+        GProp_GProps g;
+        BRepGProp::SurfaceProperties(face, g);
+        const gp_Vec d(ax.Direction());
+        const gp_Pnt c = g.CentreOfMass();
+        const gp_Pnt p = ax.Location().Translated(d * gp_Vec(ax.Location(), c).Dot(d));
+        setAxis(out, p, d);
+        return ok();
+    } catch (const Standard_Failure&) {
+        return fail("Axe de la face introuvable.");
+    }
+}
+
+IoResult axisTwoPlanes(const Frame3& pa, const Frame3& pb, RefAxis& out) {
+    Frame3 a = pa, b = pb;
+    if (!normalizeFrame(a) || !normalizeFrame(b)) return fail("Plan invalide.");
+    const gp_Vec n1 = nrm(a), n2 = nrm(b);
+    const gp_Vec d = n1 ^ n2;
+    if (d.Magnitude() < 1e-6) return fail("Les deux plans sont parallèles : pas de droite d'intersection.");
+    // Point de la droite : p = (c1 (n2 x d) + c2 (d x n1)) / |d|²  avec ci = ni . oi.
+    const double c1 = n1.Dot(gp_Vec(org(a).XYZ())), c2 = n2.Dot(gp_Vec(org(b).XYZ()));
+    const gp_Vec p = ((n2 ^ d) * c1 + (d ^ n1) * c2) / d.SquareMagnitude();
+    setAxis(out, gp_Pnt(p.XYZ()), d);
+    return ok();
+}
+
+TopoDS_Edge axisEdge(const RefAxis& axis, double half, const gp_Pnt& around) {
+    gp_Vec d(axis.dx, axis.dy, axis.dz);
+    d.Normalize();
+    const gp_Pnt o(axis.ox, axis.oy, axis.oz);
+    const gp_Pnt c = o.Translated(d * gp_Vec(o, around).Dot(d));
+    return BRepBuilderAPI_MakeEdge(c.Translated(d * -half), c.Translated(d * half)).Edge();
+}
+
+IoResult pointCenterOfEdge(const TopoDS_Edge& edge, gp_Pnt& out) {
+    BRepAdaptor_Curve c;
+    if (!edgeCurve(edge, c)) return fail("Arête sans courbe (dégénérée).");
+    if (c.GetType() == GeomAbs_Circle) {
+        out = c.Circle().Location();
+        return ok();
+    }
+    Frame3 f;
+    if (IoResult r = planeNormalToEdge(edge, 0.5, f); !r.ok) return r;
+    out = org(f);
+    return ok();
+}
+
+IoResult pointCenterOfFace(const TopoDS_Face& face, gp_Pnt& out) {
+    GProp_GProps g;
+    BRepGProp::SurfaceProperties(face, g);
+    if (g.Mass() < 1e-12) return fail("Face d'aire nulle.");
+    out = g.CentreOfMass();
+    return ok();
+}
+
+IoResult planeNormalToAxis(const RefAxis& axis, const gp_Pnt& through, Frame3& out) {
+    gp_Vec d(axis.dx, axis.dy, axis.dz);
+    if (d.Magnitude() < 1e-12) return fail("Axe invalide.");
+    d.Normalize();
+    out = makeFrame(through, d, perpendicular(d));
+    return ok();
 }
 
 std::string nextPlaneName(const std::vector<RefPlane>& planes) {

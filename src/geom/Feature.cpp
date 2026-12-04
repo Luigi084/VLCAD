@@ -17,6 +17,23 @@
 #include <gp_Pln.hxx>
 #include <Standard_Failure.hxx>
 #include <optional>
+#include <BRepAlgoAPI_Splitter.hxx>
+#include <BRepClass3d_SolidClassifier.hxx>
+#include <BRepClass_FaceClassifier.hxx>
+#include <BRepGProp.hxx>
+#include <BRepTools.hxx>
+#include <BRep_Tool.hxx>
+#include <GProp_GProps.hxx>
+#include <GeomAdaptor_Surface.hxx>
+#include <GeomLib.hxx>
+#include <Geom_BoundedSurface.hxx>
+#include <Geom_ConicalSurface.hxx>
+#include <Geom_RectangularTrimmedSurface.hxx>
+#include <Geom_Surface.hxx>
+#include <Precision.hxx>
+#include <TopExp_Explorer.hxx>
+#include <TopTools_ListOfShape.hxx>
+#include <TopoDS.hxx>
 
 #include "Boolean.h"
 #include "NumFormat.h"
@@ -64,7 +81,82 @@ double throughLength(const TopoDS_Shape& current, const Frame3& frame) {
 struct CutPlane {
     gp_Pnt origin;
     gp_Vec away;   // normale unitaire vers le côté à retirer (opposé à l'esquisse)
+    TopoDS_Face face;   // « jusqu'à une face » : face visée (le plan n'est alors pas utilisé)
+    gp_Vec dir;         // sens de la direction concernée
+    std::string name;
 };
+
+// Face prolongée bien au-delà de ses bords (surface sous-jacente, sur « extra » mm de chaque côté), pour que
+// l'extrusion la rencontre même si la face réelle est plus petite que le profil (comme SolidWorks).
+TopoDS_Face extendedFace(const TopoDS_Face& face, double extra) {
+    Handle(Geom_Surface) s = BRep_Tool::Surface(face);
+    if (auto t = Handle(Geom_RectangularTrimmedSurface)::DownCast(s)) s = t->BasisSurface();
+    double u0, u1, v0, v1;
+    BRepTools::UVBounds(face, u0, u1, v0, v1);
+    double U0, U1, V0, V1;
+    s->Bounds(U0, U1, V0, V1);
+    const bool infU = Precision::IsInfinite(U0) || Precision::IsInfinite(U1);
+    const bool infV = Precision::IsInfinite(V0) || Precision::IsInfinite(V1);
+    if (auto b = Handle(Geom_BoundedSurface)::DownCast(s)) {
+        // Surface libre (BSpline…) : prolongée en tangence de chaque côté.
+        Handle(Geom_BoundedSurface) e = b;
+        for (int dirU = 0; dirU < 2; ++dirU)
+            for (int after = 0; after < 2; ++after) GeomLib::ExtendSurfByLength(e, extra, 1, dirU == 1, after == 1);
+        e->Bounds(u0, u1, v0, v1);
+        return BRepBuilderAPI_MakeFace(e, u0, u1, v0, v1, Precision::Confusion()).Face();
+    }
+    // Directions périodiques : tour complet ; directions infinies (plan, génératrice de cylindre…) : prolongées.
+    if (s->IsUPeriodic()) { u0 = U0; u1 = U0 + s->UPeriod(); }
+    else if (infU) { u0 -= extra; u1 += extra; }
+    if (s->IsVPeriodic()) { v0 = V0; v1 = V0 + s->VPeriod(); }
+    else if (infV) { v0 -= extra; v1 += extra; }
+    else { v0 = V0; v1 = V1; }   // sphère : de pôle à pôle
+    if (auto c = Handle(Geom_ConicalSurface)::DownCast(s)) {
+        // Cône : pas au-delà du sommet (la surface se recouperait).
+        const double apex = -c->RefRadius() / std::sin(c->SemiAngle());
+        if (apex < 0) v0 = std::max(v0, apex + 1e-6);
+        else v1 = std::min(v1, apex - 1e-6);
+    }
+    return BRepBuilderAPI_MakeFace(s, u0, u1, v0, v1, Precision::Confusion()).Face();
+}
+
+// Un point intérieur de chaque face du profil (repère local, z = 0).
+std::vector<gp_Pnt> interiorPoints(const ProfileResult& profile) {
+    std::vector<gp_Pnt> pts;
+    for (const TopoDS_Face& f : profile.faces) {
+        GProp_GProps g;
+        BRepGProp::SurfaceProperties(f, g);
+        gp_Pnt c = g.CentreOfMass();
+        Bnd_Box b;
+        BRepBndLib::Add(f, b);
+        double x0, y0, z0, x1, y1, z1;
+        b.Get(x0, y0, z0, x1, y1, z1);
+        bool found = BRepClass_FaceClassifier(f, c, 1e-7).State() == TopAbs_IN;
+        // Centre hors de la face (anneau, forme en U) : grille de plus en plus fine.
+        for (int n = 4; !found && n <= 64; n *= 2)
+            for (int i = 1; i < n && !found; ++i)
+                for (int j = 1; j < n && !found; ++j) {
+                    const gp_Pnt p(x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * j / n, 0.0);
+                    if (BRepClass_FaceClassifier(f, p, 1e-7).State() == TopAbs_IN) { c = p; found = true; }
+                }
+        if (found) pts.push_back(c);
+    }
+    return pts;
+}
+
+double volumeOf(const TopoDS_Shape& s) {
+    GProp_GProps g;
+    BRepGProp::VolumeProperties(s, g);
+    return std::abs(g.Mass());
+}
+
+// Repère local de l'esquisse -> espace.
+gp_Trsf placeTrsf(const Frame3& f) {
+    const gp_Ax3 target(gp_Pnt(f.ox, f.oy, f.oz), gp_Dir(f.nx, f.ny, f.nz), gp_Dir(f.xx, f.xy, f.xz));
+    gp_Trsf toLocal;
+    toLocal.SetTransformation(target);
+    return toLocal.Inverted();
+}
 
 // Placé dans le repère d'esquisse après un décalage dz le long de la normale (repère local).
 TopoDS_Shape placeShifted(const TopoDS_Shape& s, const Frame3& f, double dz) {
@@ -117,7 +209,18 @@ IoResult sideExtent(const ExtrudeSide& sd, bool cut, const TopoDS_Shape& current
                 for (double z : {z0, z1}) reach = std::max(reach, -gp_Vec(p0, gp_Pnt(x, y, z)).Dot(np) / k);
         if (!(reach > 1e-6)) return fail(name + " n'est pas devant l'esquisse (" + which + ").");
         len = reach * 1.01 + 1.0;
-        cp = CutPlane{p0, np * -sgn};
+        cp = CutPlane{p0, np * -sgn, {}, dir, name};
+        return ok();
+    }
+    case ExtrudeEnd::UpToFace: {
+        if (sd.upToFace.IsNull() || sd.upToFace.ShapeType() != TopAbs_FACE) return fail("face visée absente.");
+        // Longueur : assez pour traverser la face visée et le profil, quelle que soit leur position.
+        Bnd_Box all = profileBox;
+        BRepBndLib::Add(sd.upToFace, all);
+        double x0, y0, z0, x1, y1, z1;
+        all.Get(x0, y0, z0, x1, y1, z1);
+        len = 2.0 * gp_Pnt(x0, y0, z0).Distance(gp_Pnt(x1, y1, z1)) + 10.0;
+        cp = CutPlane{{}, {}, TopoDS::Face(sd.upToFace), dir, sd.upToLabel.empty() ? std::string("la face visée") : sd.upToLabel};
         return ok();
     }
     }
@@ -157,8 +260,53 @@ IoResult extrudeFeature(const Feature& f, const TopoDS_Shape& current, const Pro
     if (IoResult r = extrude(profile, zmax - zmin, tool); !r.ok) return r;
     tool = placeShifted(tool, fr, zmin);
     // « Jusqu'au plan » : ce qui dépasse le plan visé est retiré par une dalle épaisse posée sur ce plan.
+    const std::vector<gp_Pnt> inside = interiorPoints(profile);
     for (const std::optional<CutPlane>& cp : {c1, c2}) {
         if (!cp) continue;
+        if (!cp->face.IsNull()) {
+            // « Jusqu'à une face » : l'outil est découpé par la face prolongée ; on garde les morceaux qui partent
+            // de l'esquisse dans cette direction (ceux qui contiennent un point du profil, un peu en avant).
+            Bnd_Box tb;
+            BRepBndLib::Add(tool, tb);
+            const double diag = std::sqrt(tb.SquareExtent());
+            BRepAlgoAPI_Splitter sp;
+            TopTools_ListOfShape args, tools;
+            args.Append(tool);
+            tools.Append(extendedFace(cp->face, 2.0 * diag + 10.0));
+            sp.SetArguments(args);
+            sp.SetTools(tools);
+            sp.Build();
+            if (!sp.IsDone()) return fail("découpe par " + cp->name + " impossible.");
+            const gp_Vec step = cp->dir.Normalized() * std::min(0.01, 1e-4 * diag);
+            BRep_Builder bb;
+            TopoDS_Compound kept;
+            bb.MakeCompound(kept);
+            int pieces = 0, keptCount = 0;
+            bool removedAhead = false;   // un morceau retiré est bien en avant de l'esquisse dans cette direction
+            const gp_Pnt origin(fr.ox, fr.oy, fr.oz);
+            for (TopExp_Explorer ex(sp.Shape(), TopAbs_SOLID); ex.More(); ex.Next()) {
+                ++pieces;
+                bool keep = false;
+                for (const gp_Pnt& p : inside) {
+                    const gp_Pnt w = gp_Pnt(p.X(), p.Y(), 0.0).Transformed(placeTrsf(fr)).Translated(step);
+                    BRepClass3d_SolidClassifier cl(ex.Current(), w, 1e-7);
+                    keep = keep || cl.State() == TopAbs_IN;
+                }
+                if (keep) {
+                    bb.Add(kept, ex.Current());
+                    ++keptCount;
+                } else {
+                    GProp_GProps g;
+                    BRepGProp::VolumeProperties(ex.Current(), g);
+                    removedAhead = removedAhead || gp_Vec(origin, g.CentreOfMass()).Dot(cp->dir) > 0;
+                }
+            }
+            const double before = volumeOf(tool), after = keptCount ? volumeOf(kept) : 0.0;
+            if (pieces < 2 || keptCount == 0 || !removedAhead || after > before * (1 - 1e-9))
+                return fail(cp->name + " n'est pas atteinte dans ce sens : cochez « Sens inverse » ou choisissez une autre face.");
+            tool = keptCount == 1 ? TopoDS_Shape(TopExp_Explorer(kept, TopAbs_SOLID).Current()) : TopoDS_Shape(kept);
+            continue;
+        }
         Bnd_Box tb;
         BRepBndLib::Add(tool, tb);
         double x0, y0, z0, x1, y1, z1;
@@ -201,6 +349,7 @@ std::string featureSummary(const Feature& f) {
             case ExtrudeEnd::Blind: return mm(sd.distance) + " mm";
             case ExtrudeEnd::ThroughAll: return std::string("à travers tout");
             case ExtrudeEnd::MidPlane: return "plan milieu " + mm(sd.distance) + " mm";
+            case ExtrudeEnd::UpToFace: return "jusqu'à " + (sd.upToLabel.empty() ? std::string("une face") : sd.upToLabel);
             case ExtrudeEnd::UpToPlane:
                 return "jusqu'à " + (sd.upToLabel.empty() ? std::string("un plan") : sd.upToLabel) +
                        (std::abs(sd.upToOffset) > 1e-12 ? " (décalage " + mm(sd.upToOffset) + " mm)" : std::string());
@@ -256,6 +405,7 @@ ExtrudeSide side1Of(const Feature& f) {
     s.upTo = f.upTo;
     s.upToOffset = f.upToOffset;
     s.upToLabel = f.upToLabel;
+    s.upToFace = f.upToFace;
     return s;
 }
 
@@ -265,10 +415,16 @@ void setSide1(Feature& f, const ExtrudeSide& s) {
     f.upTo = s.upTo;
     f.upToOffset = s.upToOffset;
     f.upToLabel = s.upToLabel;
+    f.upToFace = s.upToFace;
+}
+
+bool usesUpToFace(const Feature& f) {
+    return f.kind == FeatureKind::Extrude && (f.end == ExtrudeEnd::UpToFace || (f.twoSided && f.side2.end == ExtrudeEnd::UpToFace));
 }
 
 bool usesExtendedExtrude(const Feature& f) {
-    return f.kind == FeatureKind::Extrude && (f.end == ExtrudeEnd::MidPlane || f.end == ExtrudeEnd::UpToPlane || f.twoSided);
+    return f.kind == FeatureKind::Extrude &&
+           (f.end == ExtrudeEnd::MidPlane || f.end == ExtrudeEnd::UpToPlane || f.end == ExtrudeEnd::UpToFace || f.twoSided);
 }
 
 namespace {

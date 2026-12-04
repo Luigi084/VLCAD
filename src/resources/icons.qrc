@@ -13,6 +13,8 @@
         <file>icons/ribbon/dark/arrondi-rayon@2x.png</file>
         <file>icons/ribbon/dark/assistant-ia.png</file>
         <file>icons/ribbon/dark/assistant-ia@2x.png</file>
+        <file>icons/ribbon/dark/axe-ref.png</file>
+        <file>icons/ribbon/dark/axe-ref@2x.png</file>
         <file>icons/ribbon/dark/boite.png</file>
         <file>icons/ribbon/dark/boite@2x.png</file>
         <file>icons/ribbon/dark/c-afficher.png</file>
@@ -155,6 +157,8 @@
         <file>icons/ribbon/dark/plan-ref@2x.png</file>
         <file>icons/ribbon/dark/plans.png</file>
         <file>icons/ribbon/dark/plans@2x.png</file>
+        <file>icons/ribbon/dark/point-ref.png</file>
+        <file>icons/ribbon/dark/point-ref@2x.png</file>
         <file>icons/ribbon/dark/projection.png</file>
         <file>icons/ribbon/dark/projection@2x.png</file>
         <file>icons/ribbon/dark/quitter-esquisse.png</file>
@@ -207,6 +211,8 @@
         <file>icons/ribbon/light/arrondi-rayon@2x.png</file>
         <file>icons/ribbon/light/assistant-ia.png</file>
         <file>icons/ribbon/light/assistant-ia@2x.png</file>
+        <file>icons/ribbon/light/axe-ref.png</file>
+        <file>icons/ribbon/light/axe-ref@2x.png</file>
         <file>icons/ribbon/light/boite.png</file>
         <file>icons/ribbon/light/boite@2x.png</file>
         <file>icons/ribbon/light/c-afficher.png</file>
@@ -349,6 +355,8 @@
         <file>icons/ribbon/light/plan-ref@2x.png</file>
         <file>icons/ribbon/light/plans.png</file>
         <file>icons/ribbon/light/plans@2x.png</file>
+        <file>icons/ribbon/light/point-ref.png</file>
+        <file>icons/ribbon/light/point-ref@2x.png</file>
         <file>icons/ribbon/light/projection.png</file>
         <file>icons/ribbon/light/projection@2x.png</file>
         <file>icons/ribbon/light/quitter-esquisse.png</file>

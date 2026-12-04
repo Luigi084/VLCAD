@@ -250,7 +250,18 @@ bool readSide(const QJsonObject& o, const geom::Document& doc, geom::ExtrudeSide
     else if (t == "through_all") sd.end = geom::ExtrudeEnd::ThroughAll;
     else if (t == "mid_plane") sd.end = geom::ExtrudeEnd::MidPlane;
     else if (t == "up_to_plane") sd.end = geom::ExtrudeEnd::UpToPlane;
-    else { err = QStringLiteral("type de fin « %1 » inconnu (blind, through_all, mid_plane, up_to_plane).").arg(t); return false; }
+    else if (t == "up_to_face") sd.end = geom::ExtrudeEnd::UpToFace;
+    else { err = QStringLiteral("type de fin « %1 » inconnu (blind, through_all, mid_plane, up_to_plane, up_to_face).").arg(t); return false; }
+    if (sd.end == geom::ExtrudeEnd::UpToFace) {
+        int part = -1;
+        if (!partIndex(doc, o.value("part"), part, err)) { err = QStringLiteral("up_to_face : ") + err; return false; }
+        const TopTools_IndexedMapOfShape faces = mapOf(doc.part(part).shape, TopAbs_FACE);
+        const int id = o.value("face").toInt();
+        if (id < 1 || id > faces.Extent()) { err = QStringLiteral("up_to_face : face F%1 inexistante.").arg(id); return false; }
+        sd.upToFace = faces(id);
+        sd.upToLabel = QStringLiteral("face F%1 de « %2 »").arg(id).arg(QString::fromStdString(doc.part(part).name)).toStdString();
+        return true;
+    }
     sd.distance = o.value("distance").toDouble(10);
     if (sd.end == geom::ExtrudeEnd::UpToPlane) {
         QString label;
@@ -379,6 +390,15 @@ QString AiTools::documentSummary() const {
         for (const geom::RefPlane& rp : m_doc.refPlanes())
             t += QStringLiteral("\n  « %1 »%2 : %3").arg(QString::fromStdString(rp.name), rp.visible ? QString() : QStringLiteral(" (masqué)"), frameText(rp.frame));
     }
+    if (!m_doc.refAxes().empty()) {
+        t += QStringLiteral("\nAxes de référence :");
+        for (const geom::RefAxis& ax : m_doc.refAxes())
+            t += QStringLiteral("\n  « %1 » : passe par %2, direction %3").arg(QString::fromStdString(ax.name), p3(ax.ox, ax.oy, ax.oz), p3(ax.dx, ax.dy, ax.dz));
+    }
+    if (!m_doc.refPoints().empty()) {
+        t += QStringLiteral("\nPoints de référence :");
+        for (const geom::RefPoint& rp : m_doc.refPoints()) t += QStringLiteral("\n  « %1 » %2").arg(QString::fromStdString(rp.name), p3(rp.x, rp.y, rp.z));
+    }
     return t;
 }
 
@@ -397,6 +417,8 @@ AiTools::Result AiTools::run(const QString& name, const QJsonObject& a) {
         if (name == "fillet_edges") return edgeFeature(a, false);
         if (name == "chamfer_edges") return edgeFeature(a, true);
         if (name == "create_reference_plane") return createRefPlane(a);
+        if (name == "create_reference_axis") return createRefAxis(a);
+        if (name == "create_reference_point") return createRefPoint(a);
         if (name == "edit_feature") return editFeature(a);
         if (name == "set_material") return setMaterial(a);
         if (name == "list_materials") return listMaterials(a);
@@ -582,9 +604,17 @@ AiTools::Result AiTools::createRefPlane(const QJsonObject& a) {
         if (axv.isString()) {
             const QString ax = axv.toString().toUpper();
             gp_Vec dir = ax == "X" ? gp_Vec(1, 0, 0) : ax == "Y" ? gp_Vec(0, 1, 0) : ax == "Z" ? gp_Vec(0, 0, 1) : gp_Vec();
-            if (dir.Magnitude() < 0.5) return error(QStringLiteral("axis : \"X\", \"Y\", \"Z\" ou {\"part\", \"edge\"}."));
-            r = geom::planeAngledAboutLine(base, gp::Origin(), dir, ang, out);
+            gp_Pnt at = gp::Origin();
             axisName = QStringLiteral("l'axe %1 de l'origine").arg(ax);
+            if (dir.Magnitude() < 0.5)   // axe de référence par son nom
+                for (const geom::RefAxis& ra : m_doc.refAxes())
+                    if (QString::fromStdString(ra.name).compare(axv.toString(), Qt::CaseInsensitive) == 0) {
+                        dir = gp_Vec(ra.dx, ra.dy, ra.dz);
+                        at = gp_Pnt(ra.ox, ra.oy, ra.oz);
+                        axisName = QString::fromStdString(ra.name);
+                    }
+            if (dir.Magnitude() < 0.5) return error(QStringLiteral("axis : \"X\", \"Y\", \"Z\", nom d'un axe de référence ou {\"part\", \"edge\"}."));
+            r = geom::planeAngledAboutLine(base, at, dir, ang, out);
         } else {
             const QJsonObject eo = axv.toObject();
             int part = -1;
@@ -620,8 +650,24 @@ AiTools::Result AiTools::createRefPlane(const QJsonObject& a) {
         const double pos = a.value("position").toDouble(0.5);
         if (geom::IoResult r = geom::planeNormalToEdge(TopoDS::Edge(edges(id)), pos, out); !r.ok) return error(QString::fromStdString(r.message));
         def = QStringLiteral("Perpendiculaire à l'arête E%1, à %2 % de sa longueur").arg(id).arg(n(pos * 100));
+    } else if (method == "normal_to_axis") {
+        const QString an = a.value("axis").toString();
+        geom::RefAxis found;
+        bool ok = false;
+        for (const geom::RefAxis& ra : m_doc.refAxes())
+            if (QString::fromStdString(ra.name).compare(an, Qt::CaseInsensitive) == 0) { found = ra; ok = true; }
+        const QString up = an.toUpper();
+        if (!ok && (up == "X" || up == "Y" || up == "Z")) {
+            found.dx = up == "X"; found.dy = up == "Y"; found.dz = up == "Z";
+            ok = true;
+        }
+        if (!ok) return error(QStringLiteral("axis : nom d'un axe de référence, ou \"X\", \"Y\", \"Z\"."));
+        gp_Vec pt;
+        if (!readVec3(a.value("point"), pt)) return error(QStringLiteral("point : [x, y, z] attendu."));
+        if (geom::IoResult r = geom::planeNormalToAxis(found, gp_Pnt(pt.XYZ()), out); !r.ok) return error(QString::fromStdString(r.message));
+        def = QStringLiteral("Perpendiculaire à %1 par %2").arg(an, p3(pt));
     } else {
-        return error(QStringLiteral("method : offset, angle, three_points, mid ou normal_to_edge."));
+        return error(QStringLiteral("method : offset, angle, three_points, mid, normal_to_edge ou normal_to_axis."));
     }
     geom::RefPlane rp;
     rp.name = a.value("name").toString().trimmed().toStdString();
@@ -634,6 +680,90 @@ AiTools::Result AiTools::createRefPlane(const QJsonObject& a) {
     checkpoint();
     m_doc.addRefPlane(rp);
     return okText(QStringLiteral("Plan « %1 » créé (%2) : %3").arg(QString::fromStdString(rp.name), def, frameText(rp.frame)), true);
+}
+
+AiTools::Result AiTools::createRefAxis(const QJsonObject& a) {
+    const QString method = a.value("method").toString();
+    geom::RefAxis ax;
+    geom::IoResult r;
+    QString def, err;
+    auto elem = [&](TopAbs_ShapeEnum t, TopoDS_Shape& out, QString& what) {
+        int part = -1;
+        if (!partIndex(m_doc, a.value("part"), part, err)) return false;
+        const TopTools_IndexedMapOfShape m = mapOf(m_doc.part(part).shape, t);
+        const QString letter = t == TopAbs_EDGE ? QStringLiteral("E") : QStringLiteral("F");
+        const int id = a.value(t == TopAbs_EDGE ? "edge" : "face").toInt();
+        if (id < 1 || id > m.Extent()) { err = QStringLiteral("%1%2 inexistante.").arg(letter).arg(id); return false; }
+        out = m(id);
+        what = QStringLiteral("%1%2 de « %3 »").arg(letter).arg(id).arg(QString::fromStdString(m_doc.part(part).name));
+        return true;
+    };
+    if (method == "edge" || method == "face") {
+        TopoDS_Shape s;
+        QString what;
+        if (!elem(method == "edge" ? TopAbs_EDGE : TopAbs_FACE, s, what)) return error(err);
+        r = method == "edge" ? geom::axisOfEdge(TopoDS::Edge(s), ax) : geom::axisOfFace(TopoDS::Face(s), ax);
+        def = QStringLiteral("Axe de %1").arg(what);
+    } else if (method == "two_points") {
+        const QJsonArray pts = a.value("points").toArray();
+        gp_Vec p, q;
+        if (pts.size() != 2 || !readVec3(pts[0], p) || !readVec3(pts[1], q)) return error(QStringLiteral("points : 2 points [x, y, z]."));
+        r = geom::axisTwoPoints(gp_Pnt(p.XYZ()), gp_Pnt(q.XYZ()), ax);
+        def = QStringLiteral("Par 2 points");
+    } else if (method == "two_planes") {
+        geom::Frame3 b1, b2;
+        QString l1, l2;
+        if (!resolvePlane(m_doc, a.value("base"), b1, l1, err) || !resolvePlane(m_doc, a.value("base2"), b2, l2, err)) return error(err);
+        r = geom::axisTwoPlanes(b1, b2, ax);
+        def = QStringLiteral("Intersection de %1 et %2").arg(l1, l2);
+    } else {
+        return error(QStringLiteral("method : edge, face, two_points ou two_planes."));
+    }
+    if (!r.ok) return error(QString::fromStdString(r.message));
+    ax.name = a.value("name").toString().trimmed().toStdString();
+    if (ax.name.empty()) ax.name = geom::nextAxisName(m_doc.refAxes());
+    for (const geom::RefAxis& o : m_doc.refAxes())
+        if (o.name == ax.name) return error(QStringLiteral("un axe s'appelle déjà « %1 ».").arg(QString::fromStdString(ax.name)));
+    ax.definition = def.toStdString();
+    checkpoint();
+    m_doc.refAxesMut().push_back(ax);
+    return okText(QStringLiteral("Axe « %1 » créé (%2) : passe par %3, direction %4.")
+                      .arg(QString::fromStdString(ax.name), def, p3(ax.ox, ax.oy, ax.oz), p3(ax.dx, ax.dy, ax.dz)), true);
+}
+
+AiTools::Result AiTools::createRefPoint(const QJsonObject& a) {
+    const QString method = a.value("method").toString("coordinates");
+    gp_Pnt p;
+    QString def, err;
+    if (method == "coordinates") {
+        gp_Vec v;
+        if (!readVec3(a.value("position"), v)) return error(QStringLiteral("position : [x, y, z] attendu."));
+        p = gp_Pnt(v.XYZ());
+        def = QStringLiteral("Par coordonnées");
+    } else if (method == "edge_center" || method == "face_center") {
+        int part = -1;
+        if (!partIndex(m_doc, a.value("part"), part, err)) return error(err);
+        const bool edge = method == "edge_center";
+        const QString letter = edge ? QStringLiteral("E") : QStringLiteral("F");
+        const TopTools_IndexedMapOfShape m = mapOf(m_doc.part(part).shape, edge ? TopAbs_EDGE : TopAbs_FACE);
+        const int id = a.value(edge ? "edge" : "face").toInt();
+        if (id < 1 || id > m.Extent()) return error(QStringLiteral("%1%2 inexistante.").arg(letter).arg(id));
+        const geom::IoResult r = edge ? geom::pointCenterOfEdge(TopoDS::Edge(m(id)), p) : geom::pointCenterOfFace(TopoDS::Face(m(id)), p);
+        if (!r.ok) return error(QString::fromStdString(r.message));
+        def = QStringLiteral("Centre de %1%2").arg(letter).arg(id);
+    } else {
+        return error(QStringLiteral("method : coordinates, edge_center ou face_center."));
+    }
+    geom::RefPoint rp;
+    rp.name = a.value("name").toString().trimmed().toStdString();
+    if (rp.name.empty()) rp.name = geom::nextPointName(m_doc.refPoints());
+    for (const geom::RefPoint& o : m_doc.refPoints())
+        if (o.name == rp.name) return error(QStringLiteral("un point s'appelle déjà « %1 ».").arg(QString::fromStdString(rp.name)));
+    rp.x = p.X(); rp.y = p.Y(); rp.z = p.Z();
+    rp.definition = def.toStdString();
+    checkpoint();
+    m_doc.refPointsMut().push_back(rp);
+    return okText(QStringLiteral("Point « %1 » créé en %2 (%3).").arg(QString::fromStdString(rp.name), p3(p), def), true);
 }
 
 AiTools::Result AiTools::editFeature(const QJsonObject& a) {
@@ -845,8 +975,8 @@ const char* kPlaneDesc =
     "{\"part\": n, \"face\": id} pour une face plane, ou {\"origin\": [x,y,z], \"normal\": [x,y,z], \"x_axis\": [x,y,z]}. "
     "Option {\"offset\": mm} le long de la normale (avec la forme objet, par ex. {\"name\": \"Dessus\", \"offset\": 20}).";
 const char* kSideDesc =
-    "Fin d'extrusion : {\"type\": \"blind\"|\"through_all\"|\"mid_plane\"|\"up_to_plane\", \"distance\": mm, \"plane\": plan visé, "
-    "\"offset\": mm avant le plan}. through_all : enlèvement seulement. mid_plane : distance totale centrée sur le plan d'esquisse.";
+    "Fin d'extrusion : {\"type\": \"blind\"|\"through_all\"|\"mid_plane\"|\"up_to_plane\"|\"up_to_face\", \"distance\": mm, \"plane\": plan visé, "
+    "\"offset\": mm avant le plan ; up_to_face : \"part\", \"face\" (face quelconque, courbe comprise, prolongée au besoin)}. through_all : enlèvement seulement. mid_plane : distance totale centrée sur le plan d'esquisse.";
 const char* kProfilesDesc =
     "Profils fermés en coordonnées (u, v) du plan d'esquisse, mm. Types : {\"type\":\"rectangle\",\"x\",\"y\",\"width\",\"height\"} (coin bas-gauche) "
     "ou avec \"center\": [u,v] ; {\"type\":\"circle\",\"center\":[u,v],\"diameter\"|\"radius\"} ; {\"type\":\"polygon\",\"points\":[[u,v],...]} ; "
@@ -890,11 +1020,25 @@ QJsonArray AiTools::schemas() {
     t.append(tool("create_reference_plane",
                   "Plan de référence : offset (base, distance), angle (base tournée de « angle » degrés autour de \"X\", \"Y\", \"Z\" de l'origine ou "
                   "d'une arête {\"part\", \"edge\"} parallèle à la base), three_points (points [[x,y,z]×3]), mid (base, base2 : plan de symétrie), "
-                  "normal_to_edge (part, edge, position 0 à 1).",
-                  obj({{"method", enumStr({"offset", "angle", "three_points", "mid", "normal_to_edge"}, "Méthode.")}, {"base", plane}, {"base2", plane},
-                       {"distance", num("mm (offset)")}, {"angle", num("degrés (angle)")}, {"axis", anyValue("\"X\", \"Y\", \"Z\" ou {\"part\", \"edge\"}")},
+                  "normal_to_edge (part, edge, position 0 à 1), normal_to_axis (axis : nom d'un axe de référence ou X / Y / Z, point [x,y,z]).",
+                  obj({{"method", enumStr({"offset", "angle", "three_points", "mid", "normal_to_edge", "normal_to_axis"}, "Méthode.")}, {"base", plane}, {"base2", plane},
+                       {"point", obj({{"type", "array"}, {"description", "[x,y,z] (normal_to_axis)"}})},
+                       {"distance", num("mm (offset)")}, {"angle", num("degrés (angle)")}, {"axis", anyValue("\"X\", \"Y\", \"Z\", nom d'un axe de référence ou {\"part\", \"edge\"}")},
                        {"points", obj({{"type", "array"}, {"description", "3 points [x,y,z]"}})}, {"part", part}, {"edge", integer("Numéro d'arête E.")},
                        {"position", num("0 début, 0.5 milieu, 1 fin de l'arête")}, {"name", str("Nom (défaut Plan N).")}}),
+                  {"method"}));
+    t.append(tool("create_reference_axis",
+                  "Axe de référence : edge (part, edge : droite, ou axe d'un cercle), face (part, face : axe d'un cylindre / cône), "
+                  "two_points (points [[x,y,z],[x,y,z]]), two_planes (base, base2 : intersection). Réutilisable par son nom comme axe "
+                  "d'un plan incliné (method angle) ou perpendiculaire (normal_to_axis).",
+                  obj({{"method", enumStr({"edge", "face", "two_points", "two_planes"}, "Méthode.")}, {"part", part}, {"edge", integer("")},
+                       {"face", integer("")}, {"points", obj({{"type", "array"}})}, {"base", plane}, {"base2", plane}, {"name", str("Nom (défaut Axe N).")}}),
+                  {"method"}));
+    t.append(tool("create_reference_point",
+                  "Point de référence : coordinates (position [x,y,z]), edge_center (part, edge : centre d'un cercle / arc, sinon milieu), "
+                  "face_center (part, face).",
+                  obj({{"method", enumStr({"coordinates", "edge_center", "face_center"}, "Méthode.")}, {"position", obj({{"type", "array"}})},
+                       {"part", part}, {"edge", integer("")}, {"face", integer("")}, {"name", str("Nom (défaut Point N).")}}),
                   {"method"}));
     t.append(tool("edit_feature",
                   "Modifie une fonction de l'historique (numéro de describe_document) puis recalcule la pièce : extrusion (distance, end, reverse), "
@@ -942,6 +1086,7 @@ QString aiNotice() {
         "possible (moins d'appels). Puis poches, perçages (cercles, end through_all, operation cut), congés et chanfreins en dernier.\n"
         "- Pièce tournée (arbre, bague, poulie) : create_revolution avec le demi-profil d'un côté de l'axe.\n"
         "- Pièce inclinée : create_reference_plane method angle (ex. base Dessus, axis X, angle 30) puis esquisse sur ce plan (par son nom).\n"
+        "- Bossage ou perçage qui s'arrête sur une surface courbe (tube, sphère) : end up_to_face avec la face lue par describe_part.\n"
         "- Plusieurs pièces d'un ensemble : une pièce par composant, nommée (name), placée par ses cotes ou move_part.\n"
         "- Modifier une cote existante : edit_feature (numéro de fonction dans l'historique) plutôt que reconstruire.\n"
         "- Après une construction, vérifie le résultat rendu (boîte englobante, volume) ; en cas d'ERREUR, corrige les arguments et réessaie "

@@ -39,6 +39,8 @@
 #include "geom/SketchClipboard.h"
 
 #include <BRepAdaptor_Surface.hxx>
+#include <BRepGProp.hxx>
+#include <GProp_GProps.hxx>
 #include <BRepBndLib.hxx>
 #include <BRep_Tool.hxx>
 #include <GeomAbs_SurfaceType.hxx>
@@ -277,6 +279,33 @@ void MainWindow::buildLayout() {
             m_treeSync = false;
             return;
         }
+        if (const int role = item->data(0, Qt::UserRole + 2).toInt(); role == 12 || role == 13) {   // axe, point
+            const int k = item->data(0, Qt::UserRole + 1).toInt();
+            const int n = role == 12 ? int(m_doc.refAxes().size()) : int(m_doc.refPoints().size());
+            if (k < 0 || k >= n) return;
+            const bool visible = item->checkState(0) == Qt::Checked;
+            const std::string name = item->text(0).trimmed().toStdString();
+            const std::string oldName = role == 12 ? m_doc.refAxes()[size_t(k)].name : m_doc.refPoints()[size_t(k)].name;
+            const bool oldVisible = role == 12 ? m_doc.refAxes()[size_t(k)].visible : m_doc.refPoints()[size_t(k)].visible;
+            const bool rename = !name.empty() && name != oldName;
+            if (visible == oldVisible && !rename) return;
+            m_doc.checkpoint();
+            if (role == 12) {
+                auto& a = m_doc.refAxesMut()[size_t(k)];
+                a.visible = visible;
+                if (rename) a.name = name;
+            } else {
+                auto& p = m_doc.refPointsMut()[size_t(k)];
+                p.visible = visible;
+                if (rename) p.name = name;
+            }
+            m_viewport->setRefAxesPoints(m_doc.refAxes(), m_doc.refPoints());
+            m_treeSync = true;
+            item->setForeground(0, m_tree->palette().color(visible ? QPalette::Active : QPalette::Disabled, QPalette::Text));
+            if (name.empty()) item->setText(0, QString::fromStdString(oldName));
+            m_treeSync = false;
+            return;
+        }
         if (item->parent()) return;   // fonctions : ni case à cocher ni renommage
         const int idx = item->data(0, Qt::UserRole).toInt();
         if (idx < 0 || idx >= m_doc.count()) return;
@@ -362,13 +391,13 @@ void MainWindow::buildLayout() {
     });
     // Plans de référence : désignation dans la vue.
     connect(m_viewport, &OcctViewport::refPickProgress, this, [this](int done, int total) {
-        if (done < total) statusBar()->showMessage(QStringLiteral("Plan de référence : %1 / %2 élément(s) désigné(s). Échap : abandon.").arg(done).arg(total));
+        if (done < total) statusBar()->showMessage(QStringLiteral("Géométrie de référence : %1 / %2 élément(s) désigné(s). Échap : abandon.").arg(done).arg(total));
     });
     connect(m_viewport, &OcctViewport::refPickRejected, this, [this](const QString& why) {
-        statusBar()->showMessage(QStringLiteral("Plan de référence : %1 Échap : abandon.").arg(why));
+        statusBar()->showMessage(QStringLiteral("Géométrie de référence : %1 Échap : abandon.").arg(why));
     });
     connect(m_viewport, &OcctViewport::refPickCancelled, this, [this] {
-        statusBar()->showMessage(QStringLiteral("Plan de référence abandonné."), 4000);
+        statusBar()->showMessage(QStringLiteral("Construction de référence abandonnée."), 4000);
     });
     connect(m_viewport, &OcctViewport::refPickFinished, this, [this](const std::vector<OcctViewport::RefPick>& picks) {
         statusBar()->clearMessage();
@@ -417,6 +446,29 @@ void MainWindow::buildMenus() {
         m_modelOnly << ic("plan-perpendiculaire", add(planes, QStringLiteral("Plan &perpendiculaire à une arête…"), {}, [this] { startRefPlane(RefPlaneMethod::NormalToEdge); }));
         m_modelOnly << ic("plan-incline", add(planes, QStringLiteral("Plan &incliné (autour d'un axe X, Y, Z)…"), {}, [this] { angledPlaneDialog(); }));
         m_modelOnly << ic("plan-incline-arete", add(planes, QStringLiteral("Plan incliné autour d'une &arête de pièce…"), {}, [this] { startRefPlane(RefPlaneMethod::Angled); }));
+        add(planes, QStringLiteral("Plan perpendiculaire à un a&xe, par un point"), {}, [this] { startRefPlane(RefPlaneMethod::NormalToAxis); });
+        // Axes et points de référence.
+        QMenu* axes = create->addMenu(QStringLiteral("A&xe de référence"));
+        axes->setIcon(ribbonIcon(QStringLiteral("axe-ref")));
+        add(axes, QStringLiteral("Axe d'une arête, d'un &cylindre ou d'un cône"), {}, [this] { startRefPlane(RefPlaneMethod::AxisOfElement); });
+        add(axes, QStringLiteral("Axe par &2 points"), {}, [this] { startRefPlane(RefPlaneMethod::AxisTwoPoints); });
+        add(axes, QStringLiteral("Axe à l'&intersection de 2 plans"), {}, [this] { startRefPlane(RefPlaneMethod::AxisTwoPlanes); });
+        QAction* axisAction = setActionIcon(new QAction(QStringLiteral("Axe de référence"), this), QStringLiteral("axe-ref"));
+        axisAction->setMenu(axes);
+        axisAction->setToolTip(QStringLiteral("Nouvel axe de référence : d'une arête ou d'un cylindre, par 2 points, intersection de 2 plans"));
+        connect(axisAction, &QAction::triggered, this, [this] { startRefPlane(RefPlaneMethod::AxisOfElement); });
+        m_modelOnly << axisAction;
+        QMenu* pts = create->addMenu(QStringLiteral("P&oint de référence"));
+        pts->setIcon(ribbonIcon(QStringLiteral("point-ref")));
+        add(pts, QStringLiteral("Point sur un &sommet ou au point cliqué"), {}, [this] { startRefPlane(RefPlaneMethod::PointAt); });
+        add(pts, QStringLiteral("&Centre d'un cercle, d'un arc ou milieu d'une arête"), {}, [this] { startRefPlane(RefPlaneMethod::PointCenterEdge); });
+        add(pts, QStringLiteral("Centre d'une &face"), {}, [this] { startRefPlane(RefPlaneMethod::PointCenterFace); });
+        add(pts, QStringLiteral("Point par &coordonnées…"), {}, [this] { pointCoordinatesDialog(); });
+        QAction* pointAction = setActionIcon(new QAction(QStringLiteral("Point de référence"), this), QStringLiteral("point-ref"));
+        pointAction->setMenu(pts);
+        pointAction->setToolTip(QStringLiteral("Nouveau point de référence : sommet, centre d'un cercle, centre d'une face, coordonnées"));
+        connect(pointAction, &QAction::triggered, this, [this] { startRefPlane(RefPlaneMethod::PointAt); });
+        m_modelOnly << pointAction;
         QAction* refAction = setActionIcon(new QAction(QStringLiteral("Plan de référence"), this), QStringLiteral("plan-ref"));
         refAction->setMenu(planes);
         refAction->setToolTip(QStringLiteral("Nouveau plan de référence : décalé, par 3 points, milieu, perpendiculaire à une arête, incliné"));
@@ -888,6 +940,7 @@ bool askExtrudeFeature(QWidget* parent, const QString& title, const ExtrudeOps& 
         QDoubleSpinBox* offset = nullptr;
         std::vector<geom::Frame3> frames;   // une par entrée de « plane »
         std::vector<QString> labels;        // nom enregistré pour chaque entrée
+        std::vector<TopoDS_Shape> faces;    // face courbe de l'entrée (vide : plan)
     };
     auto makeSide = [&](const QString& name, const geom::ExtrudeSide& cur, bool first) {
         auto ui = std::make_shared<SideUi>();
@@ -897,27 +950,37 @@ bool askExtrudeFeature(QWidget* parent, const QString& title, const ExtrudeOps& 
         ui->end->addItem(QStringLiteral("Borgne (distance)"), int(geom::ExtrudeEnd::Blind));
         ui->end->addItem(QStringLiteral("À travers tout (enlèvement)"), int(geom::ExtrudeEnd::ThroughAll));
         if (first) ui->end->addItem(QStringLiteral("Plan milieu (moitié de chaque côté)"), int(geom::ExtrudeEnd::MidPlane));
-        ui->end->addItem(QStringLiteral("Jusqu'à un plan ou une face plane"), int(geom::ExtrudeEnd::UpToPlane));
-        ui->end->setCurrentIndex(std::max(0, ui->end->findData(int(cur.end))));
+        ui->end->addItem(QStringLiteral("Jusqu'à un plan ou une face"), int(geom::ExtrudeEnd::UpToPlane));
+        // « Jusqu'à une face » se choisit dans la même liste que les plans.
+        ui->end->setCurrentIndex(std::max(0, ui->end->findData(int(cur.end == geom::ExtrudeEnd::UpToFace ? geom::ExtrudeEnd::UpToPlane : cur.end))));
         ui->lay->addRow(QStringLiteral("Condition de fin"), ui->end);
         ui->dist = mmSpin(ui->box, cur.distance, 0.001, 100000);
         ui->lay->addRow(QStringLiteral("Distance"), ui->dist);
         ui->plane = new QComboBox(ui->box);
+        if (cur.end == geom::ExtrudeEnd::UpToFace) {   // face actuelle en tête (copie enregistrée dans la fonction)
+            const QString curLabel = QString::fromStdString(cur.upToLabel.empty() ? std::string("face") : cur.upToLabel);
+            ui->plane->addItem(QStringLiteral("%1 (actuelle)").arg(curLabel));
+            ui->frames.push_back(geom::Frame3{});
+            ui->labels.push_back(curLabel);
+            ui->faces.push_back(cur.upToFace);
+        }
         if (cur.end == geom::ExtrudeEnd::UpToPlane) {   // plan actuel en tête (il peut ne plus exister)
             const QString curLabel = QString::fromStdString(cur.upToLabel.empty() ? std::string("plan") : cur.upToLabel);
             ui->plane->addItem(QStringLiteral("%1 (actuel)").arg(curLabel));
             ui->frames.push_back(cur.upTo);
             ui->labels.push_back(curLabel);
+            ui->faces.push_back(TopoDS_Shape());
         }
         for (const UpToChoice& c : choices) {
             ui->plane->addItem(c.display);
             ui->frames.push_back(c.frame);
             ui->labels.push_back(c.label);
+            ui->faces.push_back(c.face);
         }
         ui->plane->setMaximumWidth(380);
         ui->lay->addRow(QStringLiteral("Jusqu'à"), ui->plane);
         ui->offset = mmSpin(ui->box, cur.upToOffset, 0, 100000);
-        ui->offset->setToolTip(QStringLiteral("L'extrusion s'arrête à cette distance avant le plan visé."));
+        ui->offset->setToolTip(QStringLiteral("L'extrusion s'arrête à cette distance avant le plan visé (sans effet pour une face courbe)."));
         ui->lay->addRow(QStringLiteral("Décalage avant le plan"), ui->offset);
         form->addRow(ui->box);
         return ui;
@@ -942,7 +1005,9 @@ bool askExtrudeFeature(QWidget* parent, const QString& title, const ExtrudeOps& 
             const auto e = static_cast<geom::ExtrudeEnd>(ui->end->currentData().toInt());
             ui->lay->setRowVisible(ui->dist, e == geom::ExtrudeEnd::Blind || e == geom::ExtrudeEnd::MidPlane);
             ui->lay->setRowVisible(ui->plane, e == geom::ExtrudeEnd::UpToPlane);
-            ui->lay->setRowVisible(ui->offset, e == geom::ExtrudeEnd::UpToPlane);
+            const int pk = ui->plane->currentIndex();
+            const bool curved = pk >= 0 && pk < int(ui->faces.size()) && !ui->faces[size_t(pk)].IsNull();
+            ui->lay->setRowVisible(ui->offset, e == geom::ExtrudeEnd::UpToPlane && !curved);   // face courbe : sans décalage
         }
         const bool mid = static_cast<geom::ExtrudeEnd>(s1->end->currentData().toInt()) == geom::ExtrudeEnd::MidPlane;
         two->setEnabled(!mid);
@@ -954,6 +1019,8 @@ bool askExtrudeFeature(QWidget* parent, const QString& title, const ExtrudeOps& 
     QObject::connect(s1->end, &QComboBox::currentIndexChanged, &dlg, refresh);
     QObject::connect(s2->end, &QComboBox::currentIndexChanged, &dlg, refresh);
     QObject::connect(two, &QCheckBox::toggled, &dlg, refresh);
+    QObject::connect(s1->plane, &QComboBox::currentIndexChanged, &dlg, refresh);
+    QObject::connect(s2->plane, &QComboBox::currentIndexChanged, &dlg, refresh);
     refresh();
     if (!runDialog(dlg, form)) return false;
 
@@ -967,6 +1034,11 @@ bool askExtrudeFeature(QWidget* parent, const QString& title, const ExtrudeOps& 
         if (sd.end == geom::ExtrudeEnd::UpToPlane && k >= 0 && k < int(ui.frames.size())) {
             sd.upTo = ui.frames[size_t(k)];
             sd.upToLabel = ui.labels[size_t(k)].toStdString();
+            if (!ui.faces[size_t(k)].IsNull()) {   // face courbe : jusqu'à la face (prolongée), sans décalage
+                sd.end = geom::ExtrudeEnd::UpToFace;
+                sd.upToFace = ui.faces[size_t(k)];
+                sd.upToOffset = 0;
+            }
         }
         return sd;
     };
@@ -1674,6 +1746,11 @@ void MainWindow::showTreeMenu(const QPoint& pos) {
         refPlaneMenu(item->data(0, Qt::UserRole + 1).toInt(), m_tree->viewport()->mapToGlobal(pos));
         return;
     }
+    if (const int role = item->data(0, Qt::UserRole + 2).toInt(); role == 12 || role == 13) {
+        m_tree->setCurrentItem(item);
+        refAxisPointMenu(role, item->data(0, Qt::UserRole + 1).toInt(), m_tree->viewport()->mapToGlobal(pos));
+        return;
+    }
     if (item->data(0, Qt::UserRole + 2).toInt() == 10) {
         QMenu menu(this);
         menu.addAction(ribbonIcon(QStringLiteral("plan-ref")), QStringLiteral("Nouveau plan de référence…"), this, [this] { startRefPlane(RefPlaneMethod::Offset); });
@@ -2146,6 +2223,8 @@ void MainWindow::openProjectFile(const QString& path) {
             m_viewport->clearAnnotations();
             m_doc.setParts(data->parts);
             m_doc.setRefPlanes(data->refPlanes);
+            m_doc.setRefAxes(data->refAxes);
+            m_doc.setRefPoints(data->refPoints);
             syncFromDocument();
             m_viewport->fitAll();
             const project::SketchState& sk = data->sketch;
@@ -2179,6 +2258,8 @@ bool MainWindow::writeProject(const QString& path) {
     project::ProjectData data;
     data.parts = m_doc.parts();
     data.refPlanes = m_doc.refPlanes();
+    data.refAxes = m_doc.refAxes();
+    data.refPoints = m_doc.refPoints();
     project::SketchState& sk = data.sketch;
     sk.exists = m_hasSketch;
     if (m_hasSketch) {
@@ -2408,7 +2489,39 @@ void MainWindow::rebuildTree(int current) {
         }
         group->setExpanded(true);
     }
+    // Axes et points (rôles 12 et 13) dans le même groupe.
+    const auto& axes = m_doc.refAxes();
+    const auto& points = m_doc.refPoints();
+    if (!axes.empty() || !points.empty()) {
+        QTreeWidgetItem* group = nullptr;
+        for (int i = 0; i < m_tree->topLevelItemCount() && !group; ++i)
+            if (m_tree->topLevelItem(i)->data(0, Qt::UserRole + 2).toInt() == 10) group = m_tree->topLevelItem(i);
+        if (!group) {
+            group = new QTreeWidgetItem(m_tree, {QStringLiteral("Géométrie de référence")});
+            group->setData(0, Qt::UserRole, -1);
+            group->setData(0, Qt::UserRole + 1, -1);
+            group->setData(0, Qt::UserRole + 2, 10);
+            group->setIcon(0, ribbonIcon(QStringLiteral("plans")));
+            group->setFlags(group->flags() & ~Qt::ItemIsEditable);
+        }
+        group->setText(0, QStringLiteral("Géométrie de référence"));
+        auto addItem = [&](const std::string& name, const std::string& def, bool visible, int role, int k, const char* icon) {
+            auto* it = new QTreeWidgetItem(group, {QString::fromStdString(name)});
+            it->setData(0, Qt::UserRole, -1);
+            it->setData(0, Qt::UserRole + 1, k);
+            it->setData(0, Qt::UserRole + 2, role);
+            it->setIcon(0, ribbonIcon(QString::fromLatin1(icon)));
+            it->setFlags(it->flags() | Qt::ItemIsUserCheckable | Qt::ItemIsEditable);
+            it->setCheckState(0, visible ? Qt::Checked : Qt::Unchecked);
+            if (!visible) it->setForeground(0, m_tree->palette().color(QPalette::Disabled, QPalette::Text));
+            it->setToolTip(0, QString::fromStdString(def.empty() ? name : def));
+        };
+        for (size_t k = 0; k < axes.size(); ++k) addItem(axes[k].name, axes[k].definition, axes[k].visible, 12, int(k), "axe-ref");
+        for (size_t k = 0; k < points.size(); ++k) addItem(points[k].name, points[k].definition, points[k].visible, 13, int(k), "point-ref");
+        group->setExpanded(true);
+    }
     m_viewport->setRefPlanes(planes);
+    m_viewport->setRefAxesPoints(axes, points);
     for (int i = 0; i < m_doc.count(); ++i) {
         const geom::Part& p = m_doc.part(i);
         auto* item = new QTreeWidgetItem(m_tree, {QString::fromStdString(p.name)});
@@ -2732,7 +2845,7 @@ void MainWindow::buildRibbon() {
         {"materiau", "Matériau"}, {"masse", "Masse"}, {"copier", "Copier"}, {"coller", "Coller"},
         {"tout-selectionner", "Tout sélectionner"}, {"plan-ref", "Plan"}, {"plan-decale", "Décalé"},
         {"plan-3points", "3 points"}, {"plan-milieu", "Milieu"}, {"plan-perpendiculaire", "Perpendiculaire"},
-        {"plan-incline", "Incliné"}, {"plan-incline-arete", "Incliné sur arête"}, {"assistant-ia", "Assistant IA"}};
+        {"plan-incline", "Incliné"}, {"plan-incline-arete", "Incliné sur arête"}, {"assistant-ia", "Assistant IA"}, {"axe-ref", "Axe"}, {"point-ref", "Point"}};
     for (const auto& [icon, label] : shortLabels) {
         QAction* a = A(icon);
         QString full = a->text();
@@ -2817,6 +2930,8 @@ void MainWindow::buildRibbon() {
     g->addSmall(A("plan-milieu"));
     g->addSmall(A("plan-perpendiculaire"));
     g->addSmall(A("plan-incline"));
+    if (QToolButton* b = g->addLarge(A("axe-ref"))) b->setPopupMode(QToolButton::MenuButtonPopup);
+    if (QToolButton* b = g->addLarge(A("point-ref"))) b->setPopupMode(QToolButton::MenuButtonPopup);
     g = m_ribbon->addGroup(feat, QStringLiteral("Arêtes"));
     g->addLarge(A("f-conge"));
     g->addLarge(A("f-chanfrein"));
@@ -3121,12 +3236,42 @@ void MainWindow::startRefPlane(RefPlaneMethod m) {
         break;
     case RefPlaneMethod::Angled:
         steps = {K::Edge, K::Plane};
-        msg = QStringLiteral("Plan incliné : cliquez l'arête droite qui sert d'axe, puis le plan de départ (parallèle à l'arête).");
+        msg = QStringLiteral("Plan incliné : cliquez l'arête droite (ou l'axe) qui sert d'axe, puis le plan de départ (parallèle à l'arête).");
+        break;
+    case RefPlaneMethod::NormalToAxis:
+        steps = {K::AxisSource, K::Point};
+        msg = QStringLiteral("Plan perpendiculaire : cliquez l'axe (axe de référence, arête droite, cylindre…), puis le point par où il passe.");
+        break;
+    case RefPlaneMethod::AxisTwoPoints:
+        steps = {K::Point, K::Point};
+        msg = QStringLiteral("Axe par 2 points : cliquez deux sommets, points de référence ou points d'une pièce.");
+        break;
+    case RefPlaneMethod::AxisOfElement:
+        steps = {K::AxisSource};
+        msg = QStringLiteral("Axe : cliquez une arête droite ou circulaire, ou une face cylindrique / conique (son axe).");
+        break;
+    case RefPlaneMethod::AxisTwoPlanes:
+        steps = {K::Plane, K::Plane};
+        needsPart = false;
+        msg = QStringLiteral("Axe d'intersection : cliquez deux plans ou faces planes non parallèles.");
+        break;
+    case RefPlaneMethod::PointAt:
+        steps = {K::Point};
+        msg = QStringLiteral("Point : cliquez un sommet (ou un point sur une arête ou une face).");
+        break;
+    case RefPlaneMethod::PointCenterEdge:
+        steps = {K::Edge};
+        msg = QStringLiteral("Point : cliquez un cercle ou un arc (son centre), ou une autre arête (son milieu).");
+        break;
+    case RefPlaneMethod::PointCenterFace:
+        steps = {K::Face};
+        msg = QStringLiteral("Point : cliquez une face (son centre).");
         break;
     }
-    if (needsPart && m_doc.empty()) {
-        QMessageBox::information(this, QStringLiteral("Plan de référence"),
-                                 QStringLiteral("Cette construction s'appuie sur des sommets ou des arêtes de pièces : créez ou ouvrez d'abord une pièce."));
+    // Sans pièce, les axes et points de référence peuvent encore servir de sommets / d'axes.
+    if (needsPart && m_doc.empty() && m_doc.refAxes().empty() && m_doc.refPoints().empty()) {
+        QMessageBox::information(this, QStringLiteral("Géométrie de référence"),
+                                 QStringLiteral("Cette construction s'appuie sur des sommets, des arêtes ou des faces de pièces : créez ou ouvrez d'abord une pièce."));
         return;
     }
     m_refMethod = m;
@@ -3154,7 +3299,9 @@ void MainWindow::finishRefPlane(RefPlaneMethod m, const std::vector<OcctViewport
     auto nameOf = [this](const OcctViewport::RefPick& p) {
         if (!p.label.isEmpty()) return p.label;
         const QString part = p.part >= 0 && p.part < m_doc.count() ? QString::fromStdString(m_doc.part(p.part).name) : QStringLiteral("?");
-        return (p.kind == OcctViewport::RefKind::Edge ? QStringLiteral("arête de « %1 »") : QStringLiteral("face de « %1 »")).arg(part);
+        if (p.kind == OcctViewport::RefKind::Point) return QStringLiteral("point de « %1 »").arg(part);
+        const bool edge = p.kind == OcctViewport::RefKind::Edge || (p.kind == OcctViewport::RefKind::AxisSource && !p.edge.IsNull());
+        return (edge ? QStringLiteral("arête de « %1 »") : QStringLiteral("face de « %1 »")).arg(part);
     };
     // Aperçu du plan pendant le réglage (en plus des plans du document).
     auto preview = [this](const geom::Frame3* f) {
@@ -3239,7 +3386,7 @@ void MainWindow::finishRefPlane(RefPlaneMethod m, const std::vector<OcctViewport
         if (!okDlg) return;
         const geom::IoResult r = geom::planeNormalToEdge(edge, pos->value() / 100.0, out);
         if (!r.ok) { showError(title, QString::fromStdString(r.message)); return; }
-        def = QStringLiteral("perpendiculaire à une %1, à %2 % de sa longueur").arg(nameOf(picks[0]), shortNum(pos->value()));
+        def = QStringLiteral("perpendiculaire à : %1, à %2 % de sa longueur").arg(nameOf(picks[0]), shortNum(pos->value()));
         break;
     }
     case RefPlaneMethod::Angled: {
@@ -3268,11 +3415,169 @@ void MainWindow::finishRefPlane(RefPlaneMethod m, const std::vector<OcctViewport
         preview(nullptr);
         if (!okDlg) return;
         if (!geom::planeAngled(base, edge, angle->value(), out).ok) return;
-        def = QStringLiteral("incliné de %1° sur %2, autour d'une %3").arg(shortNum(angle->value()), nameOf(picks[1]), nameOf(picks[0]));
+        def = QStringLiteral("incliné de %1° sur %2 (axe : %3)").arg(shortNum(angle->value()), nameOf(picks[1]), nameOf(picks[0]));
         break;
+    }
+    case RefPlaneMethod::NormalToAxis: {
+        if (picks.size() != 2) return;
+        geom::RefAxis axis;
+        const geom::IoResult ra = !picks[0].edge.IsNull() ? geom::axisOfEdge(picks[0].edge, axis) : geom::axisOfFace(picks[0].face, axis);
+        if (!ra.ok) { showError(title, QString::fromStdString(ra.message)); return; }
+        if (const geom::IoResult r = geom::planeNormalToAxis(axis, picks[1].point, out); !r.ok) { showError(title, QString::fromStdString(r.message)); return; }
+        def = QStringLiteral("perpendiculaire à %1, par %2").arg(nameOf(picks[0]), picks[1].label.isEmpty() ? QStringLiteral("un point cliqué") : picks[1].label);
+        break;
+    }
+    case RefPlaneMethod::AxisTwoPoints:
+    case RefPlaneMethod::AxisOfElement:
+    case RefPlaneMethod::AxisTwoPlanes: {
+        geom::RefAxis axis;
+        geom::IoResult r;
+        QString adef;
+        if (m == RefPlaneMethod::AxisTwoPoints) {
+            if (picks.size() != 2) return;
+            r = geom::axisTwoPoints(picks[0].point, picks[1].point, axis);
+            adef = QStringLiteral("Par 2 points");
+        } else if (m == RefPlaneMethod::AxisOfElement) {
+            if (picks.size() != 1) return;
+            r = !picks[0].edge.IsNull() ? geom::axisOfEdge(picks[0].edge, axis) : geom::axisOfFace(picks[0].face, axis);
+            adef = picks[0].label.isEmpty() ? QStringLiteral("Axe de la %1").arg(nameOf(picks[0])) : QStringLiteral("Axe de %1").arg(picks[0].label);
+        } else {
+            if (picks.size() != 2) return;
+            r = geom::axisTwoPlanes(picks[0].plane, picks[1].plane, axis);
+            adef = QStringLiteral("Intersection de %1 et %2").arg(nameOf(picks[0]), nameOf(picks[1]));
+        }
+        if (!r.ok) { showError(QStringLiteral("Axe de référence"), QString::fromStdString(r.message)); return; }
+        addRefAxis(axis, adef);
+        return;
+    }
+    case RefPlaneMethod::PointAt:
+    case RefPlaneMethod::PointCenterEdge:
+    case RefPlaneMethod::PointCenterFace: {
+        if (picks.size() != 1) return;
+        gp_Pnt p = picks[0].point;
+        QString pdef = QStringLiteral("Point cliqué sur %1").arg(nameOf(picks[0]));
+        geom::IoResult r{true, {}};
+        if (m == RefPlaneMethod::PointCenterEdge) {
+            r = geom::pointCenterOfEdge(picks[0].edge, p);
+            pdef = QStringLiteral("Centre / milieu d'une %1").arg(nameOf(picks[0]));
+        } else if (m == RefPlaneMethod::PointCenterFace) {
+            r = geom::pointCenterOfFace(picks[0].face, p);
+            pdef = QStringLiteral("Centre d'une %1").arg(nameOf(picks[0]));
+        }
+        if (!r.ok) { showError(QStringLiteral("Point de référence"), QString::fromStdString(r.message)); return; }
+        addRefPoint(p, pdef);
+        return;
     }
     }
     addRefPlane(out, def.left(1).toUpper() + def.mid(1));
+}
+
+void MainWindow::addRefAxis(const geom::RefAxis& axis, const QString& definition) {
+    geom::RefAxis a = axis;
+    a.name = geom::nextAxisName(m_doc.refAxes());
+    a.definition = definition.toStdString();
+    m_doc.checkpoint();
+    m_doc.refAxesMut().push_back(a);
+    rebuildTree(currentPart());
+    const QString msg = QStringLiteral("%1 créé : %2, direction (%3 ; %4 ; %5).")
+                            .arg(QString::fromStdString(a.name), definition, shortNum(a.dx), shortNum(a.dy), shortNum(a.dz));
+    statusBar()->showMessage(msg + QStringLiteral(" (Ctrl+Z pour annuler)"), 8000);
+    log(msg);
+}
+
+void MainWindow::addRefPoint(const gp_Pnt& at, const QString& definition) {
+    geom::RefPoint p;
+    p.name = geom::nextPointName(m_doc.refPoints());
+    p.x = at.X(); p.y = at.Y(); p.z = at.Z();
+    p.definition = definition.toStdString();
+    m_doc.checkpoint();
+    m_doc.refPointsMut().push_back(p);
+    rebuildTree(currentPart());
+    const QString msg = QStringLiteral("%1 créé en (%2 ; %3 ; %4) : %5.")
+                            .arg(QString::fromStdString(p.name), shortNum(p.x), shortNum(p.y), shortNum(p.z), definition);
+    statusBar()->showMessage(msg + QStringLiteral(" (Ctrl+Z pour annuler)"), 8000);
+    log(msg);
+}
+
+void MainWindow::pointCoordinatesDialog() {
+    if (m_sketching) setSketching(false);
+    QDialog dlg(this);
+    dlg.setWindowTitle(QStringLiteral("Point par coordonnées"));
+    auto* form = new QFormLayout(&dlg);
+    auto* x = mmSpin(&dlg, 0, -1e6, 1e6);
+    auto* y = mmSpin(&dlg, 0, -1e6, 1e6);
+    auto* z = mmSpin(&dlg, 0, -1e6, 1e6);
+    form->addRow(QStringLiteral("X"), x);
+    form->addRow(QStringLiteral("Y"), y);
+    form->addRow(QStringLiteral("Z"), z);
+    if (!runDialog(dlg, form)) return;
+    addRefPoint(gp_Pnt(x->value(), y->value(), z->value()), QStringLiteral("Par coordonnées"));
+    if (m_doc.empty()) m_viewport->fitAll();
+}
+
+void MainWindow::deleteRefItem(int role, int index) {
+    const int n = role == 12 ? int(m_doc.refAxes().size()) : int(m_doc.refPoints().size());
+    if (index < 0 || index >= n) return;
+    m_doc.checkpoint();
+    QString name;
+    if (role == 12) {
+        auto& v = m_doc.refAxesMut();
+        name = QString::fromStdString(v[size_t(index)].name);
+        v.erase(v.begin() + index);
+    } else {
+        auto& v = m_doc.refPointsMut();
+        name = QString::fromStdString(v[size_t(index)].name);
+        v.erase(v.begin() + index);
+    }
+    rebuildTree(currentPart());
+    statusBar()->showMessage(QStringLiteral("« %1 » supprimé (Ctrl+Z pour annuler).").arg(name), 6000);
+}
+
+void MainWindow::refAxisPointMenu(int role, int index, const QPoint& globalPos) {
+    const bool axis = role == 12;
+    const int n = axis ? int(m_doc.refAxes().size()) : int(m_doc.refPoints().size());
+    if (index < 0 || index >= n) return;
+    const std::string name = axis ? m_doc.refAxes()[size_t(index)].name : m_doc.refPoints()[size_t(index)].name;
+    const std::string def = axis ? m_doc.refAxes()[size_t(index)].definition : m_doc.refPoints()[size_t(index)].definition;
+    const bool visible = axis ? m_doc.refAxes()[size_t(index)].visible : m_doc.refPoints()[size_t(index)].visible;
+    QMenu menu(this);
+    QAction* head = menu.addAction(QStringLiteral("%1 — %2").arg(QString::fromStdString(name), QString::fromStdString(def)));
+    head->setEnabled(false);
+    menu.addSeparator();
+    if (axis) {
+        const geom::RefAxis a = m_doc.refAxes()[size_t(index)];
+        menu.addAction(QStringLiteral("Plan perpendiculaire à cet axe, par son origine"), this, [this, a] {
+            geom::Frame3 f;
+            if (geom::planeNormalToAxis(a, gp_Pnt(a.ox, a.oy, a.oz), f).ok)
+                addRefPlane(f, QStringLiteral("Perpendiculaire à %1").arg(QString::fromStdString(a.name)));
+        });
+        menu.addAction(QStringLiteral("Regarder le long de cet axe"), this, [this, a] {
+            if (m_sketching) setSketching(false);
+            m_viewport->lookAlong(gp_Dir(a.dx, a.dy, a.dz));
+        });
+    } else {
+        const geom::RefPoint p = m_doc.refPoints()[size_t(index)];
+        menu.addAction(QStringLiteral("Copier les coordonnées"), this, [p] {
+            QApplication::clipboard()->setText(QStringLiteral("%1 ; %2 ; %3").arg(shortNum(p.x), shortNum(p.y), shortNum(p.z)));
+        });
+    }
+    menu.addSeparator();
+    menu.addAction(visible ? QStringLiteral("Masquer") : QStringLiteral("Afficher"), this, [this, axis, index, visible] {
+        m_doc.checkpoint();
+        if (axis) m_doc.refAxesMut()[size_t(index)].visible = !visible;
+        else m_doc.refPointsMut()[size_t(index)].visible = !visible;
+        rebuildTree(currentPart());
+    });
+    menu.addAction(QStringLiteral("Renommer"), this, [this, role, index] {
+        for (QTreeWidgetItemIterator it(m_tree); *it; ++it)
+            if ((*it)->data(0, Qt::UserRole + 2).toInt() == role && (*it)->data(0, Qt::UserRole + 1).toInt() == index) {
+                m_tree->setCurrentItem(*it);
+                m_tree->editItem(*it, 0);
+                return;
+            }
+    });
+    menu.addAction(ribbonIcon(QStringLiteral("supprimer")), QStringLiteral("Supprimer"), this, [this, role, index] { deleteRefItem(role, index); });
+    menu.exec(globalPos);
 }
 
 void MainWindow::angledPlaneDialog(int baseRefPlane) {
@@ -3435,30 +3740,64 @@ std::vector<UpToChoice> MainWindow::extrudePlaneChoices(int targetPart, const ge
     add(QStringLiteral("plan Dessus"), geom::frameOf(geom::SketchPlane::XY));
     add(QStringLiteral("plan Face"), geom::frameOf(geom::SketchPlane::XZ));
     add(QStringLiteral("plan Droite"), geom::frameOf(geom::SketchPlane::YZ));
-    if (targetPart < 0 || targetPart >= m_doc.count()) return v;
-    // Faces planes de la pièce visée, une entrée par plan distinct ; parallèles d'abord, les plus proches en tête.
-    struct FacePlane { geom::Frame3 f; double key; };
-    std::vector<FacePlane> faces;
-    for (TopExp_Explorer ex(m_doc.part(targetPart).shape, TopAbs_FACE); ex.More() && faces.size() < 200; ex.Next()) {
-        geom::Frame3 f;
-        if (!geom::planeOfFace(TopoDS::Face(ex.Current()), f)) continue;
-        const gp_Vec n(f.nx, f.ny, f.nz);
-        bool dup = false;
-        for (const FacePlane& o : faces) {
-            const gp_Vec on(o.f.nx, o.f.ny, o.f.nz);
-            dup = dup || (std::abs(on.Dot(n)) > std::cos(1e-6) && std::abs(gp_Vec(gp_Pnt(o.f.ox, o.f.oy, o.f.oz), gp_Pnt(f.ox, f.oy, f.oz)).Dot(on)) < 1e-6);
+    // Pièces dont les faces sont proposées : la pièce visée, ou (nouvelle pièce) les pièces visibles, 8 au plus.
+    std::vector<int> parts;
+    if (targetPart >= 0 && targetPart < m_doc.count()) parts.push_back(targetPart);
+    else
+        for (int i = 0; i < m_doc.count() && parts.size() < 8; ++i)
+            if (m_doc.part(i).visible) parts.push_back(i);
+    for (int pi : parts) {
+        // Faces planes : une entrée par plan distinct ; parallèles d'abord, les plus proches en tête.
+        struct FacePlane { geom::Frame3 f; double key; };
+        std::vector<FacePlane> faces;
+        // Faces courbes (cylindre, cône, sphère, surface libre…) : « jusqu'à une face », les plus grandes d'abord.
+        struct Curved { TopoDS_Face face; double area; QString what; };
+        std::vector<Curved> curved;
+        for (TopExp_Explorer ex(m_doc.part(pi).shape, TopAbs_FACE); ex.More() && faces.size() < 200; ex.Next()) {
+            const TopoDS_Face face = TopoDS::Face(ex.Current());
+            geom::Frame3 f;
+            if (!geom::planeOfFace(face, f)) {
+                BRepAdaptor_Surface su(face, Standard_True);
+                GProp_GProps g;
+                BRepGProp::SurfaceProperties(face, g);
+                QString what;
+                switch (su.GetType()) {
+                case GeomAbs_Cylinder: what = QStringLiteral("cylindrique Ø %1").arg(shortNum(2 * su.Cylinder().Radius())); break;
+                case GeomAbs_Cone: what = QStringLiteral("conique"); break;
+                case GeomAbs_Sphere: what = QStringLiteral("sphérique R %1").arg(shortNum(su.Sphere().Radius())); break;
+                case GeomAbs_Torus: what = QStringLiteral("torique"); break;
+                default: what = QStringLiteral("gauche"); break;
+                }
+                curved.push_back({face, g.Mass(), what});
+                continue;
+            }
+            const gp_Vec n(f.nx, f.ny, f.nz);
+            bool dup = false;
+            for (const FacePlane& o : faces) {
+                const gp_Vec on(o.f.nx, o.f.ny, o.f.nz);
+                dup = dup || (std::abs(on.Dot(n)) > std::cos(1e-6) && std::abs(gp_Vec(gp_Pnt(o.f.ox, o.f.oy, o.f.oz), gp_Pnt(f.ox, f.oy, f.oz)).Dot(on)) < 1e-6);
+            }
+            if (dup) continue;
+            const double c = std::abs(n.Dot(sn));
+            const double dist = std::abs(gp_Vec(so, gp_Pnt(f.ox, f.oy, f.oz)).Dot(sn));
+            faces.push_back({f, (c > std::cos(1e-6) ? 0.0 : 1e9) + dist});
         }
-        if (dup) continue;
-        const double c = std::abs(n.Dot(sn));
-        const double dist = std::abs(gp_Vec(so, gp_Pnt(f.ox, f.oy, f.oz)).Dot(sn));
-        faces.push_back({f, (c > std::cos(1e-6) ? 0.0 : 1e9) + dist});
-    }
-    std::stable_sort(faces.begin(), faces.end(), [](const FacePlane& a, const FacePlane& b) { return a.key < b.key; });
-    const QString part = QStringLiteral("face de « %1 »").arg(QString::fromStdString(m_doc.part(targetPart).name));
-    for (const FacePlane& fp : faces) {
-        const size_t before = v.size();
-        add(part, fp.f);
-        if (v.size() > before) v.back().label = v.back().display;   // une face : le texte complet sert de nom
+        std::stable_sort(faces.begin(), faces.end(), [](const FacePlane& a, const FacePlane& b) { return a.key < b.key; });
+        const QString pname = QString::fromStdString(m_doc.part(pi).name);
+        for (const FacePlane& fp : faces) {
+            const size_t before = v.size();
+            add(QStringLiteral("face de « %1 »").arg(pname), fp.f);
+            if (v.size() > before) v.back().label = v.back().display;   // une face : le texte complet sert de nom
+        }
+        std::stable_sort(curved.begin(), curved.end(), [](const Curved& a, const Curved& b) { return a.area > b.area; });
+        if (curved.size() > 25) curved.resize(25);
+        for (const Curved& c : curved) {
+            UpToChoice u;
+            u.label = QStringLiteral("face %1 de « %2 »").arg(c.what, pname);
+            u.display = QStringLiteral("%1 (aire %2 mm²)").arg(u.label, shortNum(std::round(c.area)));
+            u.face = c.face;
+            v.push_back(u);
+        }
     }
     return v;
 }
@@ -3973,9 +4312,16 @@ void MainWindow::explodePart() {
 }
 
 void MainWindow::deletePart() {
-    if (QTreeWidgetItem* it = m_tree->currentItem(); it && it->data(0, Qt::UserRole + 2).toInt() == 11 && selectedParts().empty()) {
-        deleteRefPlane(it->data(0, Qt::UserRole + 1).toInt());
-        return;
+    if (QTreeWidgetItem* it = m_tree->currentItem(); it && selectedParts().empty()) {
+        const int role = it->data(0, Qt::UserRole + 2).toInt();
+        if (role == 11) {
+            deleteRefPlane(it->data(0, Qt::UserRole + 1).toInt());
+            return;
+        }
+        if (role == 12 || role == 13) {
+            deleteRefItem(role, it->data(0, Qt::UserRole + 1).toInt());
+            return;
+        }
     }
     if (m_featEdit.part >= 0) cancelFeatureEdit();   // les indices de pièces / fonctions vont changer
     std::vector<int> parts = selectedParts();
@@ -4947,7 +5293,8 @@ void MainWindow::updateActionStates() {
     for (const char* n : {"materiau", "deplacer", "eclater-piece"}) set(n, model && hasSel);
     // Supprimer : pièces, ou plan de référence choisi dans l'arbre.
     const QTreeWidgetItem* cur = m_tree ? m_tree->currentItem() : nullptr;
-    set("supprimer", model && (hasSel || (cur && cur->data(0, Qt::UserRole + 2).toInt() == 11)));
+    const int curRole = cur ? cur->data(0, Qt::UserRole + 2).toInt() : 0;
+    set("supprimer", model && (hasSel || curRole == 11 || curRole == 12 || curRole == 13));
     // Document non vide requis.
     for (const char* n : {"export-step", "export-stl", "export-image", "coupe", "section-props", "masse"})
         set(n, model && hasDoc);

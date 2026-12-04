@@ -1,6 +1,6 @@
 # PROJECT_STATUS — VLCAD
 
-Version actuelle : **alpha 0.29** (CMake : 0.0.29). Historique détaillé : `CHANGELOG.md`.
+Version actuelle : **alpha 0.30** (CMake : 0.0.30). Historique détaillé : `CHANGELOG.md`.
 
 ## Architecture
 - `cao_core` : tâches en arrière-plan (`TaskScheduler`), registre des commandes texte, version générée (`core/Version.h`). Sans GUI, sans OpenCASCADE.
@@ -58,12 +58,30 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Copier / coller / tout sélectionner (pièces décalées avec historique, esquisse avec contraintes), sélection multiple | **alpha 0.24** | 3 tests (contraintes internes, renumérotation, décalage) + essai GUI (68 pièces collées 2 fois, esquisse) |
 | Export image de la vue (PNG / JPEG, jusqu'à 4K) | **alpha 0.24** | essai GUI (JPEG taille de vue, PNG 3840 × 2160) |
 | Barre d'outils au clic sur face / arête, menu clic droit d'arête, mesure au survol, commandes grisées selon la sélection | **alpha 0.26** | essai GUI (M200) |
-| Assistant IA (Claude, ChatGPT, Ollama) : 15 outils sur le document, notice, coffre des clés, plan d'abord, un Ctrl+Z par demande | **alpha 0.29** | 9 tests (`test_ai`) + essai GUI avec un faux serveur Ollama |
+| Assistant IA (Claude, ChatGPT, Ollama) : 17 outils sur le document (axes, points et fin jusqu'à une face en 0.30), notice, coffre des clés, plan d'abord, un Ctrl+Z par demande | **alpha 0.29** | 8 tests (`test_ai`) + essai GUI avec un faux serveur Ollama |
+| Axes de référence (arête, cercle, cylindre / cône, 2 points, 2 plans) et points (sommet, point cliqué, centre de cercle / face, milieu d'arête, coordonnées) ; plan perpendiculaire à un axe ; extrusion jusqu'à une face courbe prolongée | **alpha 0.30** | 4 tests (`test_refplanes`, `test_ai`) + essai GUI (tube Ø 40) |
 | Plans de référence (décalé, 3 points, milieu, perpendiculaire à une arête, incliné sur arête ou, en 0.28, autour d'un axe de l'origine), esquisse et coupe sur un plan ; extrusion plan milieu, jusqu'à un plan / une face plane (décalage), 2 directions | **alpha 0.27** | 14 tests (`test_refplanes`) + essai GUI (bloc 60 × 40 × 30) |
 | Contraintes d'esquisse (11 relations) et cotes pilotantes, solveur, degrés de liberté, refus des conflits | **alpha 0.16** | 11 tests + essai GUI Linux (rectangle, tangente, cotes, extrusion) |
 | Import OBJ et 3MF (objets, composants, fichiers séparés, unités) | **alpha 0.16** | 10 tests + 80 fichiers 3MF du consortium + 24 OBJ + essai GUI |
 | Clic droit sur face / pièce (mesures, vue normale, esquisse, édition directe, masquer / isoler) | **alpha 0.16** | essai GUI Linux (M200 et 3MF) |
 | Import SVG dans l'esquisse (logos), courbes en segments + arcs | **alpha 0.11** | 12 tests + 1 500 SVG réels + essai GUI Linux (import puis extrusion) |
+
+## Vérifié pour l'alpha 0.30
+- `test_refplanes` (15 cas, dont 3 nouveaux) : axes par 2 points (points confondus refusés), d'une arête droite, d'un
+  cercle, d'une face cylindrique ; intersection de 2 plans (Face × Droite = axe Z, plans décalés, plans parallèles
+  refusés) ; plan incliné autour d'un axe de référence, plan perpendiculaire à un axe par un point ; centres de cercle
+  et de face. Extrusion d'un carré 10 × 10 jusqu'à un cylindre horizontal R 20 : **volume exact** (intégrale), sommet
+  à 50 − √375 ; face prolongée pour un profil de 60 mm plus large que la face ; sens inverse refusé avec conseil ;
+  arrêt sur une calotte de sphère. Projet : format 3, axes / points / face relus, pièce reconstruite au même volume ;
+  annuler / rétablir des axes et points.
+- `test_ai` : tube Ø 40, pied jusqu'à la face cylindrique (volume exact), axe du tube, plan perpendiculaire, point
+  au centre d'une face, état du document avec axes et points, un seul Ctrl+Z défait tout.
+- Essai GUI (tube Ø 40 d'axe X à z = 50) : Axe sur la face cylindrique (direction X), Point cliqué sur le bout,
+  clic droit sur l'axe > plan perpendiculaire (au milieu du tube) ; esquisse sur Dessus, rectangle 40 × 10 de
+  y = −10 à 0, extrusion « jusqu'à » la face cylindrique proposée d'office → **12 347,108 mm³**, hauteur 32,679 mm,
+  identiques au calcul à la main (40 × (500 − ∫ √(400 − y²) dy) ; 50 − √300). Champ de décalage masqué pour la face
+  courbe.
+- 22 suites sur 22 (C et fr_FR).
 
 ## Vérifié pour l'alpha 0.29
 - `test_ai` (9 cas) : schémas des 15 outils (noms uniques, tous reconnus) ; platine avec 4 trous dans une esquisse

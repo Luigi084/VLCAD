@@ -37,7 +37,8 @@ enum class ExtrudeEnd {
     Blind = 0,       // borgne : « distance » mm
     ThroughAll = 1,  // à travers tout (enlèvement seulement)
     MidPlane = 2,    // plan milieu : « distance » au total, moitié de chaque côté du plan d'esquisse (1re direction)
-    UpToPlane = 3    // jusqu'à un plan ou une face plane (upTo), avec un décalage facultatif avant ce plan
+    UpToPlane = 3,   // jusqu'à un plan ou une face plane (upTo), avec un décalage facultatif avant ce plan
+    UpToFace = 4     // jusqu'à une face quelconque, courbe comprise (upToFace), prolongée au besoin (alpha 0.30)
 };
 
 // Une direction d'extrusion : condition de fin et ses paramètres.
@@ -47,6 +48,7 @@ struct ExtrudeSide {
     Frame3 upTo;                 // plan visé (repère absolu) si end == UpToPlane
     double upToOffset = 0.0;     // l'extrusion s'arrête à cette distance avant le plan visé
     std::string upToLabel;       // « plan Dessus », « Plan 1 », « face de "Châssis" à 25 mm »…
+    TopoDS_Shape upToFace;       // face visée (copie absolue) si end == UpToFace
 };
 
 struct Feature {
@@ -64,6 +66,7 @@ struct Feature {
     Frame3 upTo;
     double upToOffset = 0.0;
     std::string upToLabel;
+    TopoDS_Shape upToFace;
     bool twoSided = false;       // 2e direction (impossible avec « plan milieu »)
     ExtrudeSide side2;
     // Révolution
@@ -102,5 +105,7 @@ ExtrudeSide side1Of(const Feature& f);
 void setSide1(Feature& f, const ExtrudeSide& s);
 // Vrai si l'extrusion utilise des options apparues en alpha 0.27 (plan milieu, jusqu'au plan, 2 directions).
 bool usesExtendedExtrude(const Feature& f);
+// Vrai si l'extrusion va jusqu'à une face (alpha 0.30).
+bool usesUpToFace(const Feature& f);
 
 } // namespace cao::geom

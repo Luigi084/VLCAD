@@ -1,5 +1,31 @@
 # Historique des versions de VLCAD
 
+## alpha 0.30 — 4 décembre 2026
+
+### Axes et points de référence
+- Nouveaux boutons **Axe** et **Point** (onglet Fonctions, groupe Référence ; aussi Créer > Axe de référence / Point de
+  référence). Ils se rangent avec les plans dans le groupe **Géométrie de référence** de l'arbre (masquer, renommer,
+  supprimer, Ctrl+Z).
+- **Axe** : d'une arête droite, d'un cercle ou d'un arc (son axe), d'une face cylindrique ou conique (son axe) ; par
+  2 points (sommets, points de référence) ; à l'intersection de 2 plans ou faces planes.
+- **Point** : sur un sommet ou au point cliqué ; centre d'un cercle ou d'un arc, milieu d'une arête ; centre d'une
+  face ; par coordonnées. Clic droit : copier les coordonnées.
+- Un axe de référence sert d'arête droite : **plan incliné autour d'un axe**, **plan perpendiculaire à un axe par un
+  point** (nouveau), axe d'un plan normal à une arête. Clic droit sur un axe : plan perpendiculaire par son origine,
+  regarder le long de l'axe.
+
+### Extrusion jusqu'à une surface courbe
+- La fin « Jusqu'à un plan ou une face » propose aussi les **faces courbes** des pièces (cylindre, cône, sphère,
+  tore, surface libre), les plus grandes d'abord. La face est **prolongée** si le profil la dépasse ; si elle n'est
+  jamais atteinte, l'erreur conseille « Sens inverse ». Pas de décalage pour une face courbe (le champ se masque).
+- Projets : format 3 seulement si une extrusion va jusqu'à une face courbe (la face est enregistrée) ; sinon le
+  format reste 1 ou 2, lisible par les versions précédentes.
+
+### Assistant IA
+- 2 outils de plus (17) : `create_reference_axis`, `create_reference_point` ; plan de référence perpendiculaire à un
+  axe ; fin d'extrusion `up_to_face` (pièce et numéro de face, courbe comprise). Axes et points figurent dans l'état
+  du document envoyé à chaque demande.
+
 ## alpha 0.29 — 4 décembre 2026
 
 ### Assistant IA

@@ -15,6 +15,9 @@
 #include "geom/EdgeFeatures.h"
 #include "geom/Materials.h"
 #include "geom/RefGeometry.h"
+#include <BRepBuilderAPI_MakeVertex.hxx>
+#include <Prs3d_PointAspect.hxx>
+#include <Geom_Curve.hxx>
 #include <TopoDS_Compound.hxx>
 #include <BRep_Builder.hxx>
 #include <Aspect_TypeOfDisplayText.hxx>
@@ -349,6 +352,9 @@ void OcctViewport::clear() {
     }
     m_refPlaneAis.clear();
     m_refPlaneLabels.clear();
+    m_refAxisAis.clear();
+    m_refPointAis.clear();
+    m_refExtraLabels.clear();
     if (m_showPlanes || planesPickable()) updatePlanes();
     updateRefPlanes();
     m_ctx->UpdateCurrentViewer();
@@ -454,6 +460,8 @@ void OcctViewport::fitAll() {
         if (!m_planeLabels[k].IsNull()) m_ctx->Erase(m_planeLabels[k], false);
     for (const auto& l : m_refPlaneLabels)
         if (!l.IsNull()) m_ctx->Erase(l, false);
+    for (const auto& l : m_refExtraLabels)
+        if (!l.IsNull()) m_ctx->Erase(l, false);
     if (anyPart)
         for (const auto& r : refs) m_ctx->Erase(r, false);
     // Perspective : le cadrage d'OpenCASCADE se fait sur la sphère englobante, les coins proches de l'œil
@@ -464,11 +472,12 @@ void OcctViewport::fitAll() {
             m_ctx->Display(r, false);
             if (!planesPickable() || r == m_origin) m_ctx->Deactivate(r);
         }
-    for (const auto& l : m_refPlaneLabels)
-        if (!l.IsNull()) {
-            m_ctx->Display(l, false);
-            m_ctx->Deactivate(l);
-        }
+    for (const auto& v : {&m_refPlaneLabels, &m_refExtraLabels})
+        for (const auto& l : *v)
+            if (!l.IsNull()) {
+                m_ctx->Display(l, false);
+                m_ctx->Deactivate(l);
+            }
     if (!m_cornerAxes.IsNull()) {
         m_ctx->Display(m_cornerAxes, false);
         m_ctx->Deactivate(m_cornerAxes);
@@ -1465,7 +1474,80 @@ void OcctViewport::updateRefPlanes() {
         m_ctx->Deactivate(label);
         m_refPlaneLabels[k] = label;
     }
+    updateRefAxesPoints();
     m_ctx->UpdateCurrentViewer();
+}
+
+void OcctViewport::setRefAxesPoints(const std::vector<geom::RefAxis>& axes, const std::vector<geom::RefPoint>& points) {
+    m_refAxes = axes;
+    m_refPoints = points;
+    if (!m_ready) return;
+    updateRefAxesPoints();
+    m_ctx->UpdateCurrentViewer();
+}
+
+void OcctViewport::updateRefAxesPoints() {
+    for (const auto* v : {&m_refAxisAis, &m_refPointAis, &m_refExtraLabels})
+        for (const auto& a : *v)
+            if (!a.IsNull()) m_ctx->Remove(a, false);
+    m_refAxisAis.assign(m_refAxes.size(), Handle(AIS_InteractiveObject)());
+    m_refPointAis.assign(m_refPoints.size(), Handle(AIS_InteractiveObject)());
+    m_refExtraLabels.clear();
+    const bool picking = isRefPicking();
+    gp_Pnt center;
+    const double half = planeHalfSize(&center);
+    const Quantity_Color amber(0.95, 0.72, 0.20, Quantity_TOC_RGB);
+    auto addLabel = [&](const std::string& name, const gp_Pnt& at) {
+        Handle(AIS_TextLabel) label = new AIS_TextLabel();
+        label->SetText(TCollection_ExtendedString(name.c_str(), Standard_True));
+        label->SetPosition(at);
+        label->SetZoomable(Standard_False);
+        label->SetHeight(14);
+        label->SetFontAspect(Font_FA_Bold);
+        label->SetColor(Quantity_Color(1.0, 0.86, 0.45, Quantity_TOC_sRGB));
+        m_ctx->Display(label, false);
+        m_ctx->Deactivate(label);
+        m_refExtraLabels.push_back(label);
+    };
+    for (size_t k = 0; k < m_refAxes.size(); ++k) {
+        const geom::RefAxis& a = m_refAxes[k];
+        if (!a.visible && !picking) continue;
+        // Segment centré au droit du modèle, un peu plus long que les plans.
+        const TopoDS_Edge e = geom::axisEdge(a, half * 1.1, center);
+        Handle(AIS_Shape) s = new AIS_Shape(e);
+        s->SetColor(amber);
+        s->SetWidth(2.0);
+        s->Attributes()->SetWireAspect(new Prs3d_LineAspect(amber, Aspect_TOL_DOTDASH, 2.0));
+        s->Attributes()->SetLineAspect(new Prs3d_LineAspect(amber, Aspect_TOL_DOTDASH, 2.0));
+        m_ctx->Display(s, AIS_WireFrame, 0, false);
+        m_refAxisAis[k] = s;
+        double f, l;
+        const Handle(Geom_Curve) c = BRep_Tool::Curve(e, f, l);
+        addLabel(a.name, c->Value(l));
+    }
+    for (size_t k = 0; k < m_refPoints.size(); ++k) {
+        const geom::RefPoint& p = m_refPoints[k];
+        if (!p.visible && !picking) continue;
+        const gp_Pnt at(p.x, p.y, p.z);
+        Handle(AIS_Shape) s = new AIS_Shape(BRepBuilderAPI_MakeVertex(at).Vertex());
+        s->Attributes()->SetPointAspect(new Prs3d_PointAspect(Aspect_TOM_STAR, amber, 2.5));
+        s->SetColor(amber);
+        m_ctx->Display(s, AIS_WireFrame, 0, false);
+        m_refPointAis[k] = s;
+        addLabel(p.name, at.Translated(gp_Vec(half * 0.03, half * 0.03, half * 0.03)));
+    }
+    refreshRefActivation();
+}
+
+void OcctViewport::refreshRefActivation() {
+    const bool active = m_refPicks.size() < m_refSteps.size();
+    const RefKind step = active ? m_refSteps[m_refPicks.size()] : RefKind::Plane;
+    const bool axes = active && (step == RefKind::Edge || step == RefKind::AxisSource);
+    const bool points = active && step == RefKind::Point;
+    for (const auto& a : m_refAxisAis)
+        if (!a.IsNull()) { if (axes) m_ctx->Activate(a, 0); else m_ctx->Deactivate(a); }
+    for (const auto& p : m_refPointAis)
+        if (!p.IsNull()) { if (points) m_ctx->Activate(p, 0); else m_ctx->Deactivate(p); }
 }
 
 void OcctViewport::beginRefPick(const std::vector<RefKind>& steps) {
@@ -1528,6 +1610,45 @@ void OcctViewport::handleRefPickClick() {
             geom::normalizeFrame(pk.plane);
             pk.label = QString::fromStdString(m_refPlanes[k].name);
         }
+    // Axe ou point de référence ?
+    bool isAxis = false, isPoint = false;
+    for (size_t k = 0; k < m_refAxisAis.size() && !isPlane && !isAxis; ++k)
+        if (!m_refAxisAis[k].IsNull() && obj.get() == m_refAxisAis[k].get()) {
+            isAxis = true;
+            gp_Pnt c;
+            const double half = planeHalfSize(&c);
+            pk.edge = geom::axisEdge(m_refAxes[k], half * 1.1, c);
+            pk.label = QString::fromStdString(m_refAxes[k].name);
+        }
+    for (size_t k = 0; k < m_refPointAis.size() && !isPlane && !isAxis && !isPoint; ++k)
+        if (!m_refPointAis[k].IsNull() && obj.get() == m_refPointAis[k].get()) {
+            isPoint = true;
+            pk.point = gp_Pnt(m_refPoints[k].x, m_refPoints[k].y, m_refPoints[k].z);
+            pk.label = QString::fromStdString(m_refPoints[k].name);
+        }
+    if (isAxis || isPoint) {
+        const bool fits = isAxis ? (step == RefKind::Edge || step == RefKind::AxisSource) : step == RefKind::Point;
+        if (!fits) {
+            emit refPickRejected(isAxis ? QStringLiteral("Un axe ne convient pas à cette étape.") : QStringLiteral("Un point ne convient pas à cette étape."));
+            return;
+        }
+        m_ctx->AddOrRemoveSelected(obj, false);
+        m_ctx->UpdateCurrentViewer();
+        const bool planesBefore = planesPickable();
+        m_refPicks.push_back(pk);
+        if (m_refPicks.size() < m_refSteps.size() && planesPickable() != planesBefore) {
+            updatePlanes();
+            updateRefPlanes();
+        }
+        refreshRefActivation();
+        emit refPickProgress(int(m_refPicks.size()), int(m_refSteps.size()));
+        if (m_refPicks.size() == m_refSteps.size()) {
+            const std::vector<RefPick> picks = m_refPicks;
+            endRefPick();
+            emit refPickFinished(picks);
+        }
+        return;
+    }
     TopoDS_Shape sub;
     if (!isPlane) {
         pk.part = indexOf(obj);
@@ -1545,6 +1666,25 @@ void OcctViewport::handleRefPickClick() {
             return;
         }
         pk.edge = TopoDS::Edge(sub);
+        break;
+    case RefKind::AxisSource: {
+        geom::RefAxis probe;
+        if (!sub.IsNull() && sub.ShapeType() == TopAbs_EDGE && geom::axisOfEdge(TopoDS::Edge(sub), probe).ok) {
+            pk.edge = TopoDS::Edge(sub);
+        } else if (!sub.IsNull() && sub.ShapeType() == TopAbs_FACE && geom::axisOfFace(TopoDS::Face(sub), probe).ok) {
+            pk.face = TopoDS::Face(sub);
+        } else {
+            emit refPickRejected(QStringLiteral("Cliquez une arête droite ou circulaire, une face cylindrique / conique, ou un axe."));
+            return;
+        }
+        break;
+    }
+    case RefKind::Face:
+        if (sub.IsNull() || sub.ShapeType() != TopAbs_FACE) {
+            emit refPickRejected(QStringLiteral("Cliquez une face d'une pièce."));
+            return;
+        }
+        pk.face = TopoDS::Face(sub);
         break;
     case RefKind::Plane:
         if (!isPlane) {
@@ -1565,6 +1705,7 @@ void OcctViewport::handleRefPickClick() {
         updatePlanes();      // étape suivante d'un autre genre : plans affichés ou retirés
         updateRefPlanes();
     }
+    refreshRefActivation();
     emit refPickProgress(int(m_refPicks.size()), int(m_refSteps.size()));
     if (m_refPicks.size() == m_refSteps.size()) {
         const std::vector<RefPick> picks = m_refPicks;

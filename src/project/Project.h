@@ -14,7 +14,8 @@ namespace cao::project {
 // Version du format : 2 (alpha 0.27 : conditions de fin d'extrusion « plan milieu », « jusqu'au plan », 2 directions).
 // Un projet qui n'utilise pas ces options est encore écrit en version 1 (lisible par les versions précédentes).
 // Un fichier d'une version plus récente est refusé avec un message clair.
-constexpr int kFormatVersion = 2;
+// Version 3 (alpha 0.30) : extrusion « jusqu'à une face » (la face visée est enregistrée avec la géométrie).
+constexpr int kFormatVersion = 3;
 inline const char* kExtension = "vlcad";
 
 struct SketchState {
@@ -31,6 +32,8 @@ struct SketchState {
 struct ProjectData {
     std::vector<geom::Part> parts;   // avec leur historique de construction (Part::history)
     std::vector<geom::RefPlane> refPlanes;   // plans de référence (alpha 0.27)
+    std::vector<geom::RefAxis> refAxes;      // axes et points de référence (alpha 0.30)
+    std::vector<geom::RefPoint> refPoints;
     SketchState sketch;
     int historyDropped = 0;          // lecture : pièces dont l'historique était illisible (formes conservées)
 };

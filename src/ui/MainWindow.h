@@ -22,6 +22,15 @@
 
 #include <TopoDS_Face.hxx>
 
+#include "ui/OcctViewport.h"
+
+// Plan proposé pour une extrusion « jusqu'au plan » : texte de la liste, nom enregistré dans la fonction, repère.
+struct UpToChoice {
+    QString display;
+    QString label;
+    cao::geom::Frame3 frame;
+};
+
 class QAction;
 class QCheckBox;
 class QDoubleSpinBox;
@@ -98,10 +107,11 @@ private:
     // sont pré-choisies (clic droit sur une face).
     // Vue en coupe (un plan : Face, Arrière, Dessus, Dessous, Gauche, Droite ou une face plane), translatable au curseur ; propriétés de la
     // section (aire, centre de gravité, moments quadratiques) par pièce et au total.
-    void sectionDialog(const TopoDS_Face* face = nullptr);
+    // refPlane >= 0 : la coupe part du plan de référence de ce rang.
+    void sectionDialog(const TopoDS_Face* face = nullptr, int refPlane = -1);
     void sectionPropsDialog();
     struct SectionState {
-        int mode = 0;                  // 0 Face, 1 Arrière, 2 Dessus, 3 Dessous, 4 Gauche, 5 Droite, 6 face choisie
+        int mode = 0;                  // 0 Face, 1 Arrière, 2 Dessus, 3 Dessous, 4 Gauche, 5 Droite, 6… face choisie / plans de référence
         gp_Pnt origin;                 // point de référence du plan
         gp_Dir hide = gp_Dir(0, -1, 0);   // côté masqué (vers l'observateur)
         gp_Dir measure = gp_Dir(0, 1, 0); // sens de la valeur affichée
@@ -109,6 +119,7 @@ private:
         QString uName, vName;          // noms des axes u, v (X, Y, Z ou u, v)
         double d = 0;                  // position (mm) le long de « measure » depuis « origin »
         bool flip = false;             // côté masqué inversé
+        QString planeLabel;            // nom du plan pour les modes 6 et suivants (face choisie, plans de référence)
     };
     SectionState m_section;
     gp_Pln sectionPlane() const;       // plan courant ; sa normale pointe vers la matière masquée
@@ -134,6 +145,19 @@ private:
     void setExploded(bool on, bool animate = true);
     void updateSketchOverlay();
     void startSketch(geom::SketchPlane plane);
+    void startSketchOnRefPlane(int index);
+
+    // Plans de référence (comme SolidWorks) : désignés dans la vue (plan ou face, points, arête), puis réglés.
+    enum class RefPlaneMethod { Offset, ThreePoints, Mid, NormalToEdge, Angled };
+    void startRefPlane(RefPlaneMethod m);
+    void finishRefPlane(RefPlaneMethod m, const std::vector<OcctViewport::RefPick>& picks);
+    void addRefPlane(const geom::Frame3& frame, const QString& definition);
+    void refPlaneMenu(int index, const QPoint& globalPos);
+    void deleteRefPlane(int index);
+    RefPlaneMethod m_refMethod = RefPlaneMethod::Offset;
+    // Choix « jusqu'au plan » du dialogue d'extrusion : plans Face / Dessus / Droite, plans de référence et faces
+    // planes de la pièce visée (une entrée par plan distinct).
+    std::vector<UpToChoice> extrudePlaneChoices(int targetPart, const geom::Frame3& sketchFrame) const;
     void startSketchOnFace(bool importOutline);
     bool confirmReplaceSketch();
     void resumeSketch();

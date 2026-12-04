@@ -1,10 +1,10 @@
 # PROJECT_STATUS — VLCAD
 
-Version actuelle : **alpha 0.26** (CMake : 0.0.26). Historique détaillé : `CHANGELOG.md`.
+Version actuelle : **alpha 0.27** (CMake : 0.0.27). Historique détaillé : `CHANGELOG.md`.
 
 ## Architecture
 - `cao_core` : tâches en arrière-plan (`TaskScheduler`), registre des commandes texte, version générée (`core/Version.h`). Sans GUI, sans OpenCASCADE.
-- `cao_geom` : géométrie sans GUI (OpenCASCADE) — document et historique, import/export STEP/STL/DXF, import OBJ / 3MF (`MeshIO` : lecteurs, archive zip via zlib), esquisse 2D et modification des cotes (`SketchEdit`), contraintes et solveur d'esquisse (`SketchSolver`), historique de construction (`Feature` : fonctions + `rebuildPart`), déplacement jusqu'au contact (`Contact` : rayons sur maillage fin, grille 2D), profils et extrusion, booléens, trous, mesures, projection 3D → 2D (`Projection`, HLR exact), grandeurs de chiffrage (`QuoteMetrics`).
+- `cao_geom` : géométrie sans GUI (OpenCASCADE) — document et historique, plans de référence (`RefGeometry`), import/export STEP/STL/DXF, import OBJ / 3MF (`MeshIO` : lecteurs, archive zip via zlib), esquisse 2D et modification des cotes (`SketchEdit`), contraintes et solveur d'esquisse (`SketchSolver`), historique de construction (`Feature` : fonctions + `rebuildPart`), déplacement jusqu'au contact (`Contact` : rayons sur maillage fin, grille 2D), profils et extrusion, booléens, trous, mesures, projection 3D → 2D (`Projection`, HLR exact), grandeurs de chiffrage (`QuoteMetrics`).
 - Projection rapide : `HLRBRep_PolyAlgo` sur des copies maillées + `CurveFit` (chaînage des segments, reconstruction droites / arcs / cercles avec garde-fou sur le pas angulaire).
 - Maillage d'affichage : `DisplayMesh` (une fois par géométrie partagée, jamais deux threads sur la même).
 - Calcul parallèle : `geom/Parallel.h` (`parallelFor`, threads standard). Projection : groupes de recouvrement + découpage par pièce (`Projection.cpp`), modèle de coût calibré (0,35).
@@ -57,10 +57,27 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Copier / coller / tout sélectionner (pièces décalées avec historique, esquisse avec contraintes), sélection multiple | **alpha 0.24** | 3 tests (contraintes internes, renumérotation, décalage) + essai GUI (68 pièces collées 2 fois, esquisse) |
 | Export image de la vue (PNG / JPEG, jusqu'à 4K) | **alpha 0.24** | essai GUI (JPEG taille de vue, PNG 3840 × 2160) |
 | Barre d'outils au clic sur face / arête, menu clic droit d'arête, mesure au survol, commandes grisées selon la sélection | **alpha 0.26** | essai GUI (M200) |
+| Plans de référence (décalé, 3 points, milieu, perpendiculaire à une arête, incliné), esquisse et coupe sur un plan ; extrusion plan milieu, jusqu'à un plan / une face plane (décalage), 2 directions | **alpha 0.27** | 14 tests (`test_refplanes`) + essai GUI (bloc 60 × 40 × 30) |
 | Contraintes d'esquisse (11 relations) et cotes pilotantes, solveur, degrés de liberté, refus des conflits | **alpha 0.16** | 11 tests + essai GUI Linux (rectangle, tangente, cotes, extrusion) |
 | Import OBJ et 3MF (objets, composants, fichiers séparés, unités) | **alpha 0.16** | 10 tests + 80 fichiers 3MF du consortium + 24 OBJ + essai GUI |
 | Clic droit sur face / pièce (mesures, vue normale, esquisse, édition directe, masquer / isoler) | **alpha 0.16** | essai GUI Linux (M200 et 3MF) |
 | Import SVG dans l'esquisse (logos), courbes en segments + arcs | **alpha 0.11** | 12 tests + 1 500 SVG réels + essai GUI Linux (import puis extrusion) |
+
+## Vérifié pour l'alpha 0.27
+- `test_refplanes` (14 cas) : plans décalé, 3 points (alignés / confondus refusés), milieu (parallèles en vis-à-vis,
+  parallèles de même sens, sécants, toit), perpendiculaire à une arête (arête inversée comprise), incliné (arête non
+  parallèle refusée), plan d'une face (normale extérieure) ; annuler / rétablir ; extrusions plan milieu
+  (z −15 … +15), 2 directions (et inversée), jusqu'au plan (avec décalage, plan derrière / parallèle / décalage trop
+  grand refusés), jusqu'à un plan incliné à 45° (volume exact 2 500 mm³), poche jusqu'au plan et enlèvement à travers
+  tout des deux côtés, « à travers tout » refusé pour un ajout ; projet : relecture complète (format 2) et format 1
+  conservé sans les nouvelles options.
+- Essai GUI (bloc 60 × 40 × 30) : plan décalé de 25 mm de la face du dessus (clic droit), esquisse par double-clic sur
+  le plan, cylindre R 20 ajouté jusqu'à la face du dessus (erreur « Sens inverse » d'abord, puis volume 103 415,927 mm³
+  = 72 000 + π·20²·25) ; « Extrusion 1 » modifiée jusqu'au Plan 1 (hauteur 55) puis en 2 directions 30 + 10 (hauteur
+  40, 96 000 mm³) ; plan milieu de Dessus et Plan 1 (z = 27,5) puis vue en coupe sur ce plan ; plan perpendiculaire au
+  milieu d'une arête verticale (z = 15) ; plan par 3 sommets ; plan incliné de 30° ; esquisse par clic sur un plan de
+  référence ; enregistrement et réouverture (plans relus).
+- Pas encore essayé sous Windows ni macOS. 21 suites sur 21 (C et fr_FR).
 
 ## Vérifié pour l'alpha 0.26
 - Essai GUI sur le M200 : clic sur la tôle du dessus près d'un bord → barre avec groupe arête (congé, chanfrein,

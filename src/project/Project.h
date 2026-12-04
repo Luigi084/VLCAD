@@ -11,8 +11,10 @@ namespace cao::project {
 
 // Fichier projet natif VLCAD (.vlcad) : un document JSON lisible, la géométrie exacte de toutes les pièces
 // (B-Rep binaire OpenCASCADE, compressé, en base64) et l'esquisse en cours.
-// Version du format : 1. Un fichier d'une version plus récente est refusé avec un message clair.
-constexpr int kFormatVersion = 1;
+// Version du format : 2 (alpha 0.27 : conditions de fin d'extrusion « plan milieu », « jusqu'au plan », 2 directions).
+// Un projet qui n'utilise pas ces options est encore écrit en version 1 (lisible par les versions précédentes).
+// Un fichier d'une version plus récente est refusé avec un message clair.
+constexpr int kFormatVersion = 2;
 inline const char* kExtension = "vlcad";
 
 struct SketchState {
@@ -28,6 +30,7 @@ struct SketchState {
 
 struct ProjectData {
     std::vector<geom::Part> parts;   // avec leur historique de construction (Part::history)
+    std::vector<geom::RefPlane> refPlanes;   // plans de référence (alpha 0.27)
     SketchState sketch;
     int historyDropped = 0;          // lecture : pièces dont l'historique était illisible (formes conservées)
 };

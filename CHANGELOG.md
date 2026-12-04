@@ -1,5 +1,40 @@
 # Historique des versions de VLCAD
 
+## alpha 0.27 — 4 décembre 2026
+
+Quatrième lot de la réunion du 3/12 : géométrie de référence et conditions de fin d'extrusion, comme SolidWorks.
+
+### Plans de référence
+- Nouveau bouton **Plan** (onglet Fonctions, groupe Référence ; aussi Créer > Plan de référence) : on désigne les
+  éléments dans la vue, un aperçu ambré montre le plan pendant le réglage.
+  - **Décalé** d'un plan (Face, Dessus, Droite, plan de référence) ou d'une face plane, d'une distance, des deux côtés ;
+  - **par 3 points** (sommets, ou points cliqués sur des arêtes ou des faces) ;
+  - **plan milieu** de deux plans ou faces : à mi-distance s'ils sont parallèles, bissecteur s'ils sont sécants
+    (faîte d'un toit) ;
+  - **perpendiculaire à une arête**, au point cliqué ou au début, au milieu, à la fin (position en % de la longueur) ;
+  - **incliné** d'un angle autour d'une arête droite parallèle au plan de départ.
+- Raccourcis : clic droit (ou barre d'outils au clic) sur une face plane > **Plan de référence décalé de cette face** ;
+  sur une arête > **Plan perpendiculaire à cette arête**.
+- Les plans apparaissent en tête de l'arbre (**Plans de référence**) avec leur nom dans la vue. Double-clic : **esquisse
+  sur ce plan**. Clic droit : esquisse, plan décalé, **vue en coupe sur ce plan**, regarder le plan de face,
+  masquer / afficher, renommer, supprimer (touche Suppr). Case à cocher : visibilité.
+- « Nouvelle esquisse » accepte aussi un clic sur un plan de référence. Les plans sont enregistrés dans le projet
+  et suivent Annuler / Rétablir.
+- Comme les esquisses, un plan est enregistré en position absolue : il ne suit pas la face qui a servi à le construire.
+
+### Conditions de fin d'extrusion
+- Le dialogue d'extrusion (création et modification) propose, pour la **direction 1** : **borgne** (distance),
+  **à travers tout** (enlèvement), **plan milieu** (moitié de chaque côté du plan d'esquisse), **jusqu'à un plan ou
+  une face plane** avec un **décalage** facultatif avant ce plan ; et une **direction 2** facultative (borgne, à travers
+  tout, jusqu'à un plan), de l'autre côté du plan d'esquisse.
+- Plans proposés pour « jusqu'à » : plans de référence, plans Dessus / Face / Droite et faces planes de la pièce visée
+  (une entrée par plan), avec leur distance le long de la normale de l'esquisse ; un plan incliné est accepté (la pièce
+  est coupée selon ce plan). Les plans jamais atteints (perpendiculaires) ne sont pas proposés.
+- Erreur claire si le plan visé est derrière l'esquisse (« cochez Sens inverse »), parallèle à l'extrusion, ou si le
+  décalage dépasse la distance ; le dialogue revient avec les valeurs saisies.
+- Format du projet : version 2 seulement si ces options sont utilisées ; sinon le projet reste lisible par les
+  versions précédentes.
+
 ## alpha 0.26 — 4 décembre 2026
 
 Troisième lot de la réunion du 3/12 avec Vincent : sélection et mesure « à la SolidWorks ».

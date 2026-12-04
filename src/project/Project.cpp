@@ -186,6 +186,34 @@ const std::pair<geom::FeatureKind, const char*> kFeatureKinds[] = {
 };
 const char* kOpNames[] = {"new", "add", "cut"};
 
+const char* kEndNames[] = {"blind", "throughAll", "midPlane", "upToPlane"};
+
+QJsonObject sideToJson(const geom::ExtrudeSide& sd) {
+    QJsonObject o;
+    o["type"] = QString::fromLatin1(kEndNames[static_cast<int>(sd.end)]);
+    o["distance"] = sd.distance;
+    if (sd.end == geom::ExtrudeEnd::UpToPlane) {
+        o["plane"] = frameToJson(sd.upTo);
+        o["offset"] = sd.upToOffset;
+        o["label"] = QString::fromStdString(sd.upToLabel);
+    }
+    return o;
+}
+
+bool sideFromJson(const QJsonObject& o, geom::ExtrudeSide& sd) {
+    bool known = false;
+    for (int k = 0; k < 4; ++k)
+        if (o.value("type").toString() == QLatin1String(kEndNames[k])) { sd.end = static_cast<geom::ExtrudeEnd>(k); known = true; }
+    if (!known) return false;
+    sd.distance = o.value("distance").toDouble(sd.distance);
+    if (sd.end == geom::ExtrudeEnd::UpToPlane) {
+        if (!frameFromJson(o.value("plane").toObject(), sd.upTo)) return false;
+        sd.upToOffset = o.value("offset").toDouble(0);
+        sd.upToLabel = o.value("label").toString().toStdString();
+    }
+    return true;
+}
+
 QJsonObject featureToJson(const geom::Feature& f, std::vector<TopoDS_Shape>& shapes) {
     QJsonObject o;
     for (const auto& [k, n] : kFeatureKinds)
@@ -209,7 +237,9 @@ QJsonObject featureToJson(const geom::Feature& f, std::vector<TopoDS_Shape>& sha
         if (f.kind == geom::FeatureKind::Extrude) {
             o["distance"] = f.distance;
             o["reverse"] = f.reverse;
-            o["throughAll"] = f.throughAll;
+            o["throughAll"] = f.end == geom::ExtrudeEnd::ThroughAll;   // lu par les versions antérieures à 0.27
+            if (f.end != geom::ExtrudeEnd::Blind && f.end != geom::ExtrudeEnd::ThroughAll) o["end"] = sideToJson(geom::side1Of(f));
+            if (f.twoSided && f.end != geom::ExtrudeEnd::MidPlane) o["side2"] = sideToJson(f.side2);
         } else {
             o["axis"] = static_cast<qint64>(f.axisId);
             o["angle"] = f.angle;
@@ -275,7 +305,16 @@ bool featureFromJson(const QJsonObject& o, const std::vector<TopoDS_Shape>& shap
         if (f.kind == geom::FeatureKind::Extrude) {
             f.distance = o.value("distance").toDouble(10);
             f.reverse = o.value("reverse").toBool(false);
-            f.throughAll = o.value("throughAll").toBool(false);
+            f.end = o.value("throughAll").toBool(false) ? geom::ExtrudeEnd::ThroughAll : geom::ExtrudeEnd::Blind;
+            if (o.contains("end")) {
+                geom::ExtrudeSide sd = geom::side1Of(f);
+                if (!sideFromJson(o.value("end").toObject(), sd)) return false;
+                geom::setSide1(f, sd);
+            }
+            if (o.contains("side2")) {
+                if (!sideFromJson(o.value("side2").toObject(), f.side2)) return false;
+                f.twoSided = true;
+            }
         } else {
             const qint64 a = o.value("axis").toInteger(0);
             f.axisId = (a > 0 && a < 0xFFFFFFFFLL) ? static_cast<unsigned>(a) : 0u;
@@ -358,7 +397,12 @@ ProjectResult fail(const QString& msg) {
 QByteArray projectToJson(const ProjectData& data, const QString& createdBy) {
     QJsonObject root;
     root["format"] = "VLCAD";
-    root["formatVersion"] = kFormatVersion;
+    {   // version 2 seulement si nécessaire : le projet reste lisible par les versions précédentes sinon
+        bool extended = false;
+        for (const geom::Part& p : data.parts)
+            for (const geom::Feature& f : p.history) extended = extended || geom::usesExtendedExtrude(f);
+        root["formatVersion"] = extended ? kFormatVersion : 1;
+    }
     if (!createdBy.isEmpty()) root["createdBy"] = createdBy;
     root["savedAt"] = QDateTime::currentDateTime().toString(Qt::ISODate);
     root["units"] = "mm";
@@ -390,6 +434,18 @@ QByteArray projectToJson(const ProjectData& data, const QString& createdBy) {
         }
     }
     root["parts"] = parts;
+    if (!data.refPlanes.empty()) {
+        QJsonArray planes;
+        for (const geom::RefPlane& rp : data.refPlanes) {
+            QJsonObject o;
+            o["name"] = QString::fromStdString(rp.name);
+            o["frame"] = frameToJson(rp.frame);
+            if (!rp.definition.empty()) o["definition"] = QString::fromStdString(rp.definition);
+            o["visible"] = rp.visible;
+            planes.append(o);
+        }
+        root["refPlanes"] = planes;
+    }
     const std::string bytes = geom::shapeToBytes(all);
     QJsonObject geo;
     geo["encoding"] = kGeometryEncoding;
@@ -500,6 +556,17 @@ ProjectResult projectFromJson(const QByteArray& json, ProjectData& out) {
             }
             data.parts.push_back(std::move(p));
         }
+    }
+
+    // Plans de référence (alpha 0.27) : un plan illisible est ignoré.
+    for (const QJsonValue& v : root.value("refPlanes").toArray()) {
+        const QJsonObject o = v.toObject();
+        geom::RefPlane rp;
+        rp.name = o.value("name").toString().toStdString();
+        if (rp.name.empty() || !frameFromJson(o.value("frame").toObject(), rp.frame) || !geom::normalizeFrame(rp.frame)) continue;
+        rp.definition = o.value("definition").toString().toStdString();
+        rp.visible = o.value("visible").toBool(true);
+        data.refPlanes.push_back(std::move(rp));
     }
 
     if (root.contains("sketch") && root.value("sketch").isObject()) {

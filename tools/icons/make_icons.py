@@ -390,6 +390,37 @@ def _():
     return (rect(4, 6, 20, 16, "S", "none", rx=1.5, sw=1.8) + P("M6 20 L11 14 L15 18 L18 15 L22 20", "A", 1.6) +
             circ(18, 10.5, 1.8, "A", "A", 1) + arrow(20, 26, 29, 26))
 
+# ---- plans de référence (alpha 0.27)
+def plane(dx=0, dy=0, c="A", fill="F", w=1.6):
+    return poly([(3 + dx, 21 + dy), (13 + dx, 27 + dy), (29 + dx, 19 + dy), (19 + dx, 13 + dy)], c, fill, w)
+
+@icon("plan-ref")
+def _():
+    return plane() + L((24, 3), (24, 11), c="W", w=2) + L((20, 7), (28, 7), c="W", w=2)
+
+@icon("plan-decale")
+def _():
+    return (plane(0, 2, "G", "none", 1.4) + plane(0, -9, "A", "F") + arrow(16, 22, 16, 13, "W", 1.6, 3))
+
+@icon("plan-3points")
+def _():
+    return plane() + dot(9, 22, 2.4, "W") + dot(19, 17, 2.4, "W") + dot(18, 24, 2.4, "W")
+
+@icon("plan-milieu")
+def _():
+    return (poly([(3, 8), (9, 5), (9, 25), (3, 28)], "G", "none", 1.4) + poly([(23, 8), (29, 5), (29, 25), (23, 28)], "G", "none", 1.4) +
+            poly([(13, 8), (19, 5), (19, 25), (13, 28)], "A", "F", 1.6) + L((6, 16), (11, 16), c="W", w=1.4) + L((21, 16), (26, 16), c="W", w=1.4))
+
+@icon("plan-perpendiculaire")
+def _():
+    return (P("M3 26 C10 24 14 18 16 15 S24 6 29 5", "S", 2.2) + poly([(10, 7), (20, 4), (22, 25), (12, 28)], "A", "F", 1.6) +
+            dot(16, 15.5, 2.4, "W"))
+
+@icon("plan-incline")
+def _():
+    return (plane(0, 0, "G", "none", 1.4) + poly([(3, 21), (13, 27), (17, 7), (7, 3)], "A", "F", 1.6) +
+            P("M20 22 A9 9 0 0 0 16 13", "W", 1.4))
+
 def main():
     import shutil
     if shutil.which("rsvg-convert") is None:

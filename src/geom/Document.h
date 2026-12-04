@@ -4,6 +4,7 @@
 #include <TopoDS_Compound.hxx>
 #include <TopoDS_Shape.hxx>
 #include "Feature.h"
+#include "RefGeometry.h"
 
 namespace cao::geom {
 
@@ -36,6 +37,13 @@ public:
     void clear();
     // Remplace tout le contenu (ouverture d'un projet) ; vide l'historique.
     void setParts(std::vector<Part> parts);
+    // Plans de référence (annulables comme les pièces : appeler checkpoint() avant).
+    const std::vector<RefPlane>& refPlanes() const { return m_planes; }
+    int addRefPlane(RefPlane p) { m_planes.push_back(std::move(p)); ++m_rev; return int(m_planes.size()) - 1; }
+    void removeRefPlane(int index) { m_planes.erase(m_planes.begin() + index); ++m_rev; }
+    void renameRefPlane(int index, std::string name) { m_planes.at(size_t(index)).name = std::move(name); ++m_rev; }
+    void setRefPlaneVisible(int index, bool on) { m_planes.at(size_t(index)).visible = on; ++m_rev; }
+    void setRefPlanes(std::vector<RefPlane> planes) { m_planes = std::move(planes); ++m_rev; }
     // Compteur de modifications (sert à savoir si le projet doit être enregistré).
     unsigned long long revision() const { return m_rev; }
     // Compound des pièces (visibles seulement si visibleOnly).
@@ -49,8 +57,13 @@ public:
     bool redo();
 
 private:
+    struct Snapshot {
+        std::vector<Part> parts;
+        std::vector<RefPlane> planes;
+    };
     std::vector<Part> m_parts;
-    std::vector<std::vector<Part>> m_undo, m_redo;
+    std::vector<RefPlane> m_planes;
+    std::vector<Snapshot> m_undo, m_redo;
     unsigned long long m_rev = 0;
     static constexpr size_t kMaxHistory = 100;
 };

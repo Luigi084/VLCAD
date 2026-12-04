@@ -112,6 +112,25 @@ public:
     void endSketchSupportPick();
     bool pickingSketchSupport() const { return m_supportPick; }
     int pickedIndex() const { return m_pickedIndex; }            // pièce à laquelle appartient la face choisie
+
+    // Plans de référence du document : carrés ambrés avec leur nom, cliquables pour une esquisse (support d'esquisse)
+    // ou pour construire un autre plan. Les plans masqués ne sont pas affichés.
+    void setRefPlanes(const std::vector<geom::RefPlane>& planes);
+    // Désignation des références d'une construction (plan de référence) : une étape par clic. Point : sommet, ou
+    // point cliqué sur une arête / une face ; Edge : arête ; Plane : face plane, plan Face / Dessus / Droite ou plan de
+    // référence. Échap ou clic droit : abandon. Les plans sont affichés et cliquables le temps de la désignation.
+    enum class RefKind { Point, Edge, Plane };
+    struct RefPick {
+        RefKind kind = RefKind::Point;
+        gp_Pnt point;              // point cliqué (sommet exact pour un sommet)
+        TopoDS_Edge edge;          // arête (kind == Edge)
+        geom::Frame3 plane;        // plan (kind == Plane), normale vers l'extérieur pour une face de pièce
+        QString label;             // « plan Dessus », « Plan 1 » ; vide pour un élément de pièce
+        int part = -1;             // pièce de l'élément, -1 pour un plan
+    };
+    void beginRefPick(const std::vector<RefKind>& steps);
+    void endRefPick();
+    bool isRefPicking() const { return !m_refSteps.empty(); }
     const std::vector<Picked>& measureSelection() const { return m_measureSel; }
     void clearMeasureSelection();
 
@@ -159,7 +178,12 @@ signals:
     // Clic gauche simple (sans glisser) sur une pièce en sélection de pièces / faces : contextPick() est à jour
     // (pièce, face, arête proche) ; sert à la barre d'outils contextuelle.
     void faceClicked(const QPoint& globalPos);
-    void sketchSupportPicked(int plane, int part, const TopoDS_Face& face);   // plane : 0 XY, 1 XZ, 2 YZ, -1 face
+    // plane : 0 XY, 1 XZ, 2 YZ, 100 + k pour le plan de référence k, -1 face de pièce
+    void sketchSupportPicked(int plane, int part, const TopoDS_Face& face);
+    void refPickProgress(int done, int total);                 // un élément de plus est désigné
+    void refPickRejected(const QString& why);                  // élément cliqué qui ne convient pas à l'étape
+    void refPickFinished(const std::vector<cao::ui::OcctViewport::RefPick>& picks);
+    void refPickCancelled();
     void sketchSupportPickCancelled();
     void measureSelectionChanged();
     void errorOccurred(const QString& message);
@@ -195,6 +219,14 @@ private:
     bool m_hoverLocal = false;        // valeur qui dépend du point (courbure) : recalculée en suivant la souris
     qint64 m_hoverLastMs = 0;
     void updatePlanes();
+    void updateRefPlanes();
+    double planeHalfSize(gp_Pnt* center = nullptr) const;   // demi-côté des plans affichés, centre des pièces visibles
+    // Plans affichés et cliquables : choix du support d'esquisse, ou étape « plan » d'une désignation (aux étapes
+    // point / arête, ils gêneraient le clic sur la pièce).
+    bool planesPickable() const {
+        return m_supportPick || (m_refPicks.size() < m_refSteps.size() && m_refSteps[m_refPicks.size()] == RefKind::Plane);
+    }
+    void handleRefPickClick();
     double modelSize() const;
     Handle(PrsDim_Dimension) makeDimension(const geom::MeasureAnnotation& a) const;
 
@@ -223,6 +255,12 @@ private:
     double m_planeHalf = 50;           // demi-côté des plans affichés (mm)
     void updatePlaneLabelSides();      // affiche le nom du côté vu par l'observateur
     Handle(AIS_InteractiveObject) m_origin;        // axes de l'origine en pointillés (comme SolidWorks)
+    std::vector<geom::RefPlane> m_refPlanes;
+    std::vector<Handle(AIS_InteractiveObject)> m_refPlaneAis;      // un par plan de référence (nul si masqué)
+    std::vector<Handle(AIS_InteractiveObject)> m_refPlaneLabels;
+    std::vector<RefKind> m_refSteps;               // désignation en cours (vide : aucune)
+    std::vector<RefPick> m_refPicks;
+    PickMode m_modeBeforeRef = PickMode::Part;
     Handle(AIS_InteractiveObject) m_cornerAxes;    // repère X / Y / Z en bas à gauche de la vue
     std::vector<Picked> m_measureSel;
     Handle(PrsDim_Dimension) m_tempDim;

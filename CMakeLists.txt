@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
-project(VLCAD VERSION 0.0.26 LANGUAGES CXX)
+project(VLCAD VERSION 0.0.27 LANGUAGES CXX)
 # Libellé affiché à l'utilisateur (titre, À propos, installateur).
-set(VLCAD_VERSION_LABEL "alpha 0.26")
+set(VLCAD_VERSION_LABEL "alpha 0.27")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -61,6 +61,7 @@ add_library(cao_geom STATIC
     src/geom/PartColors.cpp src/geom/PartColors.h
     src/geom/EdgeFeatures.cpp src/geom/EdgeFeatures.h
     src/geom/Section.cpp src/geom/Section.h
+    src/geom/RefGeometry.cpp src/geom/RefGeometry.h
     src/geom/Materials.cpp src/geom/Materials.h
     src/geom/SketchClipboard.cpp src/geom/SketchClipboard.h
     src/geom/Parallel.h
@@ -209,6 +210,9 @@ add_test(NAME test_update COMMAND test_update)
 add_executable(test_project tests/test_project.cpp)
 target_link_libraries(test_project PRIVATE cao_project Qt6::Test)
 add_test(NAME test_project COMMAND test_project)
+add_executable(test_refplanes tests/test_refplanes.cpp)
+target_link_libraries(test_refplanes PRIVATE cao_project Qt6::Test)
+add_test(NAME test_refplanes COMMAND test_refplanes)
 
 add_executable(test_quote tests/test_quote.cpp)
 target_link_libraries(test_quote PRIVATE cao_quote Qt6::Test)

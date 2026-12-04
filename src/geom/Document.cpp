@@ -22,6 +22,7 @@ void Document::insert(int index, Part part) {
 
 void Document::clear() {
     m_parts.clear();
+    m_planes.clear();
     m_undo.clear();
     m_redo.clear();
     ++m_rev;
@@ -29,6 +30,7 @@ void Document::clear() {
 
 void Document::setParts(std::vector<Part> parts) {
     m_parts = std::move(parts);
+    m_planes.clear();
     m_undo.clear();
     m_redo.clear();
     ++m_rev;
@@ -44,15 +46,16 @@ TopoDS_Compound Document::asCompound(bool visibleOnly) const {
 }
 
 void Document::checkpoint() {
-    m_undo.push_back(m_parts);
+    m_undo.push_back({m_parts, m_planes});
     if (m_undo.size() > kMaxHistory) m_undo.erase(m_undo.begin());
     m_redo.clear();
 }
 
 bool Document::undo() {
     if (m_undo.empty()) return false;
-    m_redo.push_back(std::move(m_parts));
-    m_parts = std::move(m_undo.back());
+    m_redo.push_back({std::move(m_parts), std::move(m_planes)});
+    m_parts = std::move(m_undo.back().parts);
+    m_planes = std::move(m_undo.back().planes);
     m_undo.pop_back();
     ++m_rev;
     return true;
@@ -60,8 +63,9 @@ bool Document::undo() {
 
 bool Document::redo() {
     if (m_redo.empty()) return false;
-    m_undo.push_back(std::move(m_parts));
-    m_parts = std::move(m_redo.back());
+    m_undo.push_back({std::move(m_parts), std::move(m_planes)});
+    m_parts = std::move(m_redo.back().parts);
+    m_planes = std::move(m_redo.back().planes);
     m_redo.pop_back();
     ++m_rev;
     return true;

@@ -137,6 +137,18 @@
         <file>icons/ribbon/dark/perspective@2x.png</file>
         <file>icons/ribbon/dark/plan-2d.png</file>
         <file>icons/ribbon/dark/plan-2d@2x.png</file>
+        <file>icons/ribbon/dark/plan-3points.png</file>
+        <file>icons/ribbon/dark/plan-3points@2x.png</file>
+        <file>icons/ribbon/dark/plan-decale.png</file>
+        <file>icons/ribbon/dark/plan-decale@2x.png</file>
+        <file>icons/ribbon/dark/plan-incline.png</file>
+        <file>icons/ribbon/dark/plan-incline@2x.png</file>
+        <file>icons/ribbon/dark/plan-milieu.png</file>
+        <file>icons/ribbon/dark/plan-milieu@2x.png</file>
+        <file>icons/ribbon/dark/plan-perpendiculaire.png</file>
+        <file>icons/ribbon/dark/plan-perpendiculaire@2x.png</file>
+        <file>icons/ribbon/dark/plan-ref.png</file>
+        <file>icons/ribbon/dark/plan-ref@2x.png</file>
         <file>icons/ribbon/dark/plans.png</file>
         <file>icons/ribbon/dark/plans@2x.png</file>
         <file>icons/ribbon/dark/projection.png</file>
@@ -315,6 +327,18 @@
         <file>icons/ribbon/light/perspective@2x.png</file>
         <file>icons/ribbon/light/plan-2d.png</file>
         <file>icons/ribbon/light/plan-2d@2x.png</file>
+        <file>icons/ribbon/light/plan-3points.png</file>
+        <file>icons/ribbon/light/plan-3points@2x.png</file>
+        <file>icons/ribbon/light/plan-decale.png</file>
+        <file>icons/ribbon/light/plan-decale@2x.png</file>
+        <file>icons/ribbon/light/plan-incline.png</file>
+        <file>icons/ribbon/light/plan-incline@2x.png</file>
+        <file>icons/ribbon/light/plan-milieu.png</file>
+        <file>icons/ribbon/light/plan-milieu@2x.png</file>
+        <file>icons/ribbon/light/plan-perpendiculaire.png</file>
+        <file>icons/ribbon/light/plan-perpendiculaire@2x.png</file>
+        <file>icons/ribbon/light/plan-ref.png</file>
+        <file>icons/ribbon/light/plan-ref@2x.png</file>
         <file>icons/ribbon/light/plans.png</file>
         <file>icons/ribbon/light/plans@2x.png</file>
         <file>icons/ribbon/light/projection.png</file>

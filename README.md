@@ -69,6 +69,8 @@ concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, d
 | **Matériaux de l'industrie** (72, désignations EN / AISI) : recherche, masse de la pièce, aspect métal ou plastique ; masse totale et centre de gravité de l'ensemble. | **Ctrl+C / Ctrl+V** : la copie arrive décalée à côté (ici le M200 complet collé deux fois), historique et matériau conservés ; aussi dans l'esquisse, avec les contraintes. |
 | ![Barre d'outils au clic](docs/images/barre-contextuelle.png) | ![Mesure au survol](docs/images/mesure-survol.png) |
 | **Barre d'outils au clic** sur une face ou une arête (comme SolidWorks) : esquisse, longueur, congé, chanfrein, coupe, mesure… ; elle s'efface quand la souris s'éloigne. | **Mesure au survol** en mode Mesure : diamètre, rayon, aire, longueur, courbure de l'élément sous le curseur. |
+| ![Plans de référence](docs/images/plans-reference.png) | ![Extrusion jusqu'à un plan](docs/images/extrusion-jusqua.png) |
+| **Plans de référence** : décalé, par 3 points, milieu, perpendiculaire à une arête, incliné ; esquisse et coupe sur un plan. Ici un cylindre ajouté depuis « Plan 1 » jusqu'à la face du dessus. | **Conditions de fin d'extrusion** : borgne, à travers tout, plan milieu, jusqu'à un plan ou une face plane (avec décalage), 2e direction. |
 
 ## Fonctions disponibles
 
@@ -136,7 +138,10 @@ concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, d
 - **Contraintes** : horizontale, verticale, coïncidente, parallèle, perpendiculaire, égale, tangente, concentrique,
   fixe, milieu, point sur ; **cotes pilotantes** (longueur, Ø, R, angle, distance) modifiables par double-clic ;
   degrés de liberté restants affichés, contraintes incompatibles refusées avec la contrainte en cause.
-- Esquisse sur un plan ou sur une face, extrusion (nouvelle pièce, ajout, enlèvement), révolution.
+- Esquisse sur un plan, un plan de référence ou une face ; extrusion (nouvelle pièce, ajout, enlèvement) borgne,
+  à travers tout, plan milieu, jusqu'à un plan ou une face plane (avec décalage), en 1 ou 2 directions ; révolution.
+- Plans de référence : décalé d'un plan ou d'une face, par 3 points, milieu de deux plans, perpendiculaire à une
+  arête, incliné autour d'une arête ; dans l'arbre, avec esquisse et vue en coupe sur le plan.
 - Passage esquisse ↔ 3D (F3), l'esquisse restant affichée en 3D à sa place.
 
 **Plans et fabrication**

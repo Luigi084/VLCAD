@@ -1,0 +1,55 @@
+#pragma once
+#include <string>
+#include <vector>
+
+#include <TopoDS_Edge.hxx>
+#include <TopoDS_Face.hxx>
+#include <gp_Pnt.hxx>
+
+#include "Entity2D.h"
+#include "IoResult.h"
+
+namespace cao::geom {
+
+// Plan de référence du document (comme les « Plans » de SolidWorks) : sert de support d'esquisse, de limite
+// d'extrusion (« jusqu'au plan ») et de plan de coupe. Enregistré en absolu (repère Frame3), comme les esquisses :
+// il ne suit pas la face ou les points qui ont servi à le construire.
+struct RefPlane {
+    std::string name;          // « Plan 1 »…
+    Frame3 frame;              // origine, normale, axe X
+    std::string definition;    // comment il a été construit : « Décalé de 20 mm du plan Dessus »… (affichage)
+    bool visible = true;
+};
+
+// Repère normalisé (normale et axe X unitaires et perpendiculaires) ; faux si la normale est nulle.
+bool normalizeFrame(Frame3& f);
+
+// Plan d'une face plane, normale vers l'extérieur de la matière (orientation de la face). Faux si la face
+// n'est pas plane.
+bool planeOfFace(const TopoDS_Face& face, Frame3& out);
+
+// Décalé de « distance » mm le long de la normale du plan de base (négatif : de l'autre côté).
+IoResult planeOffset(const Frame3& base, double distance, Frame3& out);
+
+// Par trois points non alignés (origine au premier point, axe X vers le deuxième).
+IoResult planeThreePoints(const gp_Pnt& a, const gp_Pnt& b, const gp_Pnt& c, Frame3& out);
+
+// Plan milieu de deux plans (plan de symétrie qui les échange) : à mi-distance s'ils sont parallèles, sinon plan
+// bissecteur qui passe par leur droite d'intersection (pour deux faces de pièce : celui situé entre leurs normales
+// extérieures, comme le faîte d'un toit). Échoue si les plans sont confondus.
+IoResult planeMid(const Frame3& a, const Frame3& b, Frame3& out);
+
+// Perpendiculaire à une arête, au point situé à « fraction » de sa longueur (0 : début, 1 : fin). La normale suit
+// le sens de l'arête.
+IoResult planeNormalToEdge(const TopoDS_Edge& edge, double fraction, Frame3& out);
+// Fraction de la longueur de l'arête au point de l'arête le plus proche de p (0 … 1).
+double edgeFractionAt(const TopoDS_Edge& edge, const gp_Pnt& p);
+
+// Incliné : tourne le plan de base de « angleDeg » autour d'une arête droite parallèle à ce plan ; le nouveau plan
+// contient l'arête.
+IoResult planeAngled(const Frame3& base, const TopoDS_Edge& lineEdge, double angleDeg, Frame3& out);
+
+// Premier nom libre « Plan N ».
+std::string nextPlaneName(const std::vector<RefPlane>& planes);
+
+} // namespace cao::geom

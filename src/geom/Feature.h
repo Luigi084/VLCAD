@@ -16,7 +16,7 @@ namespace cao::geom {
 // de suivi de la face non plus).
 enum class FeatureKind {
     Base,       // forme de départ non paramétrique (pièce importée STEP / STL…) : shape
-    Extrude,    // esquisse extrudée : sketch, frame, distance, reverse, throughAll
+    Extrude,    // esquisse extrudée : sketch, frame, fin (end, distance, upTo…), reverse, 2e direction facultative
     Revolve,    // esquisse tournée autour de la ligne axisId : sketch, frame, angle
     Box,        // boîte sx x sy x sz à l'origine
     Cylinder,   // cylindre rayon r, hauteur h, axe Z à l'origine
@@ -32,6 +32,23 @@ enum class FeatureOp {
     Cut = 2        // enlèvement de matière
 };
 
+// Condition de fin d'une extrusion (comme SolidWorks).
+enum class ExtrudeEnd {
+    Blind = 0,       // borgne : « distance » mm
+    ThroughAll = 1,  // à travers tout (enlèvement seulement)
+    MidPlane = 2,    // plan milieu : « distance » au total, moitié de chaque côté du plan d'esquisse (1re direction)
+    UpToPlane = 3    // jusqu'à un plan ou une face plane (upTo), avec un décalage facultatif avant ce plan
+};
+
+// Une direction d'extrusion : condition de fin et ses paramètres.
+struct ExtrudeSide {
+    ExtrudeEnd end = ExtrudeEnd::Blind;
+    double distance = 10.0;
+    Frame3 upTo;                 // plan visé (repère absolu) si end == UpToPlane
+    double upToOffset = 0.0;     // l'extrusion s'arrête à cette distance avant le plan visé
+    std::string upToLabel;       // « plan Dessus », « Plan 1 », « face de "Châssis" à 25 mm »…
+};
+
 struct Feature {
     FeatureKind kind = FeatureKind::Base;
     FeatureOp op = FeatureOp::NewBody;
@@ -40,10 +57,15 @@ struct Feature {
     Drawing sketch;
     Frame3 frame;
     std::string sketchLabel;     // « plan XY », « face de "Châssis" »… (affichage)
-    // Extrusion
-    double distance = 10.0;
+    // Extrusion : 1re direction (sens normal, ou inverse avec « reverse ») ; 2e direction facultative, à l'opposé.
+    double distance = 10.0;      // aussi : distance du chanfrein
     bool reverse = false;
-    bool throughAll = false;     // enlèvement à travers toute la pièce
+    ExtrudeEnd end = ExtrudeEnd::Blind;
+    Frame3 upTo;
+    double upToOffset = 0.0;
+    std::string upToLabel;
+    bool twoSided = false;       // 2e direction (impossible avec « plan milieu »)
+    ExtrudeSide side2;
     // Révolution
     unsigned axisId = 0;         // identifiant de la ligne d'axe dans l'esquisse
     double angle = 360.0;
@@ -71,8 +93,14 @@ IoResult featureSolid(const Feature& f, const TopoDS_Shape& current, TopoDS_Shap
 // Rejoue tout l'historique. failedAt : indice de la fonction en échec (sinon inchangé).
 IoResult rebuildPart(const std::vector<Feature>& history, TopoDS_Shape& out, size_t* failedAt = nullptr);
 
-// Fonction « Esquisse extrudée » à partir d'une esquisse et des options du dialogue.
+// Fonction « Esquisse extrudée » à partir d'une esquisse et des options du dialogue (fin borgne, ou à travers tout
+// pour un enlèvement si throughAll) ; les autres conditions de fin se règlent ensuite dans la fonction.
 Feature makeExtrude(const Drawing& sketch, const Frame3& frame, const std::string& label, FeatureOp op,
                     double distance, bool reverse, bool throughAll);
+// Les paramètres de la 1re direction, sous forme d'ExtrudeSide.
+ExtrudeSide side1Of(const Feature& f);
+void setSide1(Feature& f, const ExtrudeSide& s);
+// Vrai si l'extrusion utilise des options apparues en alpha 0.27 (plan milieu, jusqu'au plan, 2 directions).
+bool usesExtendedExtrude(const Feature& f);
 
 } // namespace cao::geom

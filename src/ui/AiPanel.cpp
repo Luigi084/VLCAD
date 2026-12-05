@@ -1132,8 +1132,12 @@ void AiPanel::onCustomEvent(const QJsonObject& m, bool replay) {
     } else if (type == QStringLiteral("user.message")) {
         // Révision 4 : question de l'utilisateur, rejouée par conversation.resume (historique). En direct, ignorée pour
         // notre propre tour (déjà affichée à l'envoi) ; affichée si elle vient d'ailleurs (autre appareil, interface web).
+        // Révision 5 : request_id présent si le tour vient d'un message.send ; le nôtre est reconnu par l'un ou l'autre.
         const QString text = m.value(QStringLiteral("text")).toString();
-        if (!text.trimmed().isEmpty() && (replay || m.value(QStringLiteral("turn_id")).toString() != m_ownTurnId)) appendUser(text);
+        const QString rid = m.value(QStringLiteral("request_id")).toString();
+        const bool ours = !replay && ((!m_ownTurnId.isEmpty() && m.value(QStringLiteral("turn_id")).toString() == m_ownTurnId) ||
+                                      (!rid.isEmpty() && rid == m_lastSendRequest));
+        if (!text.trimmed().isEmpty() && !ours) appendUser(text);
     } else if (type == QStringLiteral("assistant.thinking")) {
         const int tokens = m.value(QStringLiteral("tokens")).toInt();
         if (m.value(QStringLiteral("state")).toString() == QStringLiteral("cut")) activity(QStringLiteral("Réflexion trop longue : le serveur relance le modèle…"));

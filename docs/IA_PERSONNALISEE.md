@@ -1,8 +1,8 @@
 # IA personnalisée : connexion de VLCAD à votre serveur d'IA
 
-VLCAD alpha 0.31 implémente le **protocole « VLCAD ↔ IA locale personnalisée » version 1**, dans sa révision 4
+VLCAD alpha 0.31 implémente le **protocole « VLCAD ↔ IA locale personnalisée » version 1**, dans sa révision 5
 (connexion par identifiant et mot de passe, `assistant.thinking`, `reasoning_limit`, numéros `seq` avec des trous,
-`user.message`, vision des captures, `context.summary`).
+`user.message` avec `request_id`, vision des captures, `context.summary`).
 Ce document dit comment s'en servir et ce que VLCAD envoie exactement, pour le développement du serveur.
 
 ## Utilisation
@@ -110,7 +110,7 @@ une chaîne (« Dessus ») ou un objet (`{"part": 1, "face": 3}`).
   avec le dernier `seq` traité.
 - **Rejeu** : un `tool.call` rejoué n'est jamais exécuté. Les `seq` peuvent avoir des trous (fragments fusionnés).
 - **`user.message`** : affiché au rejeu (questions de l'utilisateur dans une conversation reprise). En direct, il est
-  ignoré pour le tour lancé par le panneau (`request_id` de son `message.send`). Il est affiché s'il vient d'un autre
+  ignoré pour le tour lancé par le panneau (même `turn_id` que ce tour, ou `request_id` de son `message.send`). Il est affiché s'il vient d'un autre
   appareil ou de l'interface web.
 - **Annulation** : un point d'annulation par tour, posé à la première modification. Si l'utilisateur modifie le
   document pendant le tour, un nouveau point est posé à la modification suivante de l'assistant.

@@ -1,32 +1,56 @@
 #pragma once
+#include <functional>
+#include <map>
+#include <set>
 #include <vector>
 
+#include <QImage>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QPointer>
 #include <QWidget>
 
 #include "ai/AiProtocol.h"
 #include "ai/AiTools.h"
+#include "ai/CustomAi.h"
 
+class QCheckBox;
+class QFrame;
 class QLabel;
 class QNetworkAccessManager;
 class QNetworkReply;
 class QPlainTextEdit;
 class QPushButton;
 class QTextBrowser;
+class QTimer;
+class QToolButton;
+class QUrl;
 
 namespace cao::ui {
 
-// Panneau « Assistant IA » : conversation avec Claude, ChatGPT ou un serveur Ollama, qui construit dans le document
-// au moyen des outils d'AiTools (une demande = un seul Ctrl+Z).
+// Ce que le panneau demande à la fenêtre principale (IA personnalisée : contexte, sélection, capture de la vue).
+struct AiHost {
+    std::function<QString()> documentName;      // nom du projet, sans chemin
+    std::function<bool()> documentModified;
+    std::function<QJsonArray()> selection;      // [{part, name, face?, face_kind?, label}]
+    std::function<QImage(int width)> capture;   // vue 3D telle qu'affichée, largeur demandée
+    std::function<QString()> activeMode;        // « part_design » ou « sketch »
+};
+
+// Panneau « Assistant IA » : conversation avec Claude, ChatGPT, un serveur Ollama ou une IA personnalisée, qui
+// construit dans le document au moyen des outils d'AiTools (une demande = un seul Ctrl+Z).
 class AiPanel : public QWidget {
     Q_OBJECT
 public:
     AiPanel(geom::Document& doc, QWidget* parent = nullptr);
-    void openSettings();
+    void setHost(AiHost host) { m_host = std::move(host); }
+    void openSettings(const QString& notice = {});
     void focusInput();
+    void shutdown();   // fermeture de VLCAD : tour annulé, connexion fermée proprement (1000)
 
 protected:
     bool eventFilter(QObject* o, QEvent* e) override;
+    void showEvent(QShowEvent* e) override;
 
 signals:
     void documentChanged();                 // un outil a modifié le document : rafraîchir arbre et vue
@@ -44,11 +68,41 @@ private:
     void appendUser(const QString& t);
     void appendAssistant(const QString& t);
     void appendInfo(const QString& t, const QString& color = QStringLiteral("gray"));
+    void appendHtml(const QString& html);
     void updateStatus();
+    void updateLayoutForProvider();
     ai::ProviderConfig currentConfig(QString* missing) const;
+    bool isCustom() const;
+
+    // --- IA personnalisée ---
+    void setupCustomClient();
+    void ensureCustomConnected();
+    void sendCustom(const QString& text);
+    void onCustomEvent(const QJsonObject& m, bool replay);
+    void onToolCall(const QJsonObject& call);
+    void runTool(const QJsonObject& call);
+    void finishTool(const QString& callId, const QString& name, const QJsonObject& result);
+    QJsonObject textResult(const ai::AiTools::Result& r) const;
+    QJsonObject toolError(const QString& code, const QString& message) const;
+    void askConfirmation(const QJsonObject& call);
+    void closeConfirmation();
+    void cancelTool(const QString& callId);
+    QJsonObject documentContext() const;
+    QJsonArray selectionJson() const;
+    void showFileAvailable(const QJsonObject& m);
+    void onAnchor(const QUrl& url);
+    void downloadFile(const QString& fileId, std::function<void(const QString& name, const QByteArray& data, const QString& error)> done);
+    ai::AiTools::Result importBytes(const QString& name, const QByteArray& data);
+    void attachFile();
+    void updateAttachments();
+    void showHistory();
+    void flushTurnNotes();
+    void startBubble();
+    void writeLog(const QString& line);
 
     geom::Document& m_doc;
     ai::AiTools m_tools;
+    AiHost m_host;
     QTextBrowser* m_view = nullptr;
     QPlainTextEdit* m_input = nullptr;
     QPushButton* m_send = nullptr;
@@ -63,9 +117,39 @@ private:
     bool m_busy = false;
     int m_steps = 0;
     long long m_inTokens = 0, m_outTokens = 0, m_cachedTokens = 0;
+
+    ai::CustomAiClient* m_custom = nullptr;
+    QLabel* m_banner = nullptr;           // « Connexion non chiffrée (réseau local) »
+    QLabel* m_activity = nullptr;         // ligne d'activité (outil en cours, transfert…)
+    QLabel* m_attachLabel = nullptr;
+    QToolButton* m_attach = nullptr;
+    QToolButton* m_historyBtn = nullptr;
+    QToolButton* m_clearAttach = nullptr;
+    QFrame* m_confirm = nullptr;          // demande d'accord non modale
+    QLabel* m_confirmText = nullptr;
+    QCheckBox* m_confirmAlways = nullptr;
+    QTimer* m_confirmTimer = nullptr;
+    QJsonObject m_confirmCall;
+    std::vector<QJsonObject> m_confirmQueue;
+    std::set<QString> m_alwaysAllowed;    // « Toujours autoriser cet outil pendant cette session »
+    std::map<QString, QJsonObject> m_decl;   // déclarations par nom (schéma, effet, confirmation)
+    std::map<QString, QPointer<QNetworkReply>> m_asyncCalls;   // outils en cours de transfert (annulables)
+    std::map<QString, QString> m_fileSha;    // file_id -> SHA-256 annoncé (file.available)
+    std::map<QString, QString> m_fileName;   // file_id -> nom
+    QString m_convId, m_turnId, m_pendingText, m_pendingRequest;
+    QJsonArray m_attachments;             // [{file_id}] pour le prochain message
+    QStringList m_attachNames;
+    int m_bubbleStart = -1;               // position du texte en cours de réception (assistant.delta)
+    QString m_bubbleText;
+    QStringList m_turnNotes;              // lignes d'outils et fichiers, affichées sous la réponse du tour
+    unsigned long long m_lastAiRev = 0;   // révision du document après la dernière modification de l'IA
+    bool m_listWanted = false;
+    bool m_sessionExpired = false;        // jeton refusé : « Session expirée » jusqu'à la prochaine connexion
+    long long m_promptTokens = 0, m_completionTokens = 0;
 };
 
-// Réglages : fournisseur, modèle, clé API (coffre du système), adresse et identifiants facultatifs d'Ollama.
-bool aiSettingsDialog(QWidget* parent);
+// Réglages : fournisseur, modèle, clé API (coffre du système), adresse et identifiants facultatifs d'Ollama,
+// connexion à une IA personnalisée (identifiant et mot de passe : seul le jeton d'appareil est conservé).
+bool aiSettingsDialog(QWidget* parent, const QString& notice = {});
 
 } // namespace cao::ui

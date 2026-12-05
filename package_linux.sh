@@ -86,6 +86,16 @@ APPDIR="$DIST/AppDir"
 rm -rf "$APPDIR"
 mkdir -p "$APPDIR" "$DIST"
 mkdir -p "$APPDIR/usr/share/doc/vlcad"
+# Module TLS de Qt (https / wss des assistants IA) : copié d'office, linuxdeploy y ajoute ses dépendances.
+# Le module OpenSSL charge libssl du système à l'exécution (présente sur toutes les distributions courantes).
+QT_PLUGIN_DIR="$("$QMAKE" -query QT_INSTALL_PLUGINS 2>/dev/null || true)"
+if [[ -d "$QT_PLUGIN_DIR/tls" ]]; then
+    mkdir -p "$APPDIR/usr/plugins/tls"
+    cp "$QT_PLUGIN_DIR"/tls/*.so "$APPDIR/usr/plugins/tls/"
+    info "Module TLS de Qt : $(ls "$APPDIR/usr/plugins/tls" | tr '\n' ' ')"
+else
+    info "ATTENTION : module TLS de Qt introuvable ($QT_PLUGIN_DIR/tls) : https indisponible dans l'AppImage"
+fi
 cp LICENSE THIRD_PARTY.md "$APPDIR/usr/share/doc/vlcad/" 2>/dev/null || true
 DESKTOP="$DIST/vlcad.desktop"
 cat > "$DESKTOP" <<EOF

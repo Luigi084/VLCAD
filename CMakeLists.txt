@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
-project(VLCAD VERSION 0.0.30 LANGUAGES CXX)
+project(VLCAD VERSION 0.0.31 LANGUAGES CXX)
 # Libellé affiché à l'utilisateur (titre, À propos, installateur).
-set(VLCAD_VERSION_LABEL "alpha 0.30")
+set(VLCAD_VERSION_LABEL "alpha 0.31")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -93,13 +93,16 @@ add_library(cao_project STATIC
 target_include_directories(cao_project PUBLIC src)
 target_link_libraries(cao_project PUBLIC cao_geom Qt6::Core)
 
-# Assistant IA : outils sur le document, formats des API (Anthropic, OpenAI, Ollama), coffre des clés. Sans GUI.
+# Assistant IA : outils sur le document, formats des API (Anthropic, OpenAI, Ollama), coffre des clés,
+# IA personnalisée (protocole « VLCAD ↔ IA locale » v1 sur WebSocket, client intégré). Sans GUI.
 add_library(cao_ai STATIC
     src/ai/AiTools.cpp src/ai/AiTools.h
     src/ai/AiProtocol.cpp src/ai/AiProtocol.h
-    src/ai/SecretStore.cpp src/ai/SecretStore.h)
+    src/ai/SecretStore.cpp src/ai/SecretStore.h
+    src/ai/WsClient.cpp src/ai/WsClient.h
+    src/ai/CustomAi.cpp src/ai/CustomAi.h)
 target_include_directories(cao_ai PUBLIC src)
-target_link_libraries(cao_ai PUBLIC cao_geom Qt6::Core)
+target_link_libraries(cao_ai PUBLIC cao_geom Qt6::Core Qt6::Network)
 if(WIN32)
     target_link_libraries(cao_ai PRIVATE advapi32)
 elseif(APPLE)
@@ -230,6 +233,10 @@ add_test(NAME test_refplanes COMMAND test_refplanes)
 add_executable(test_ai tests/test_ai.cpp)
 target_link_libraries(test_ai PRIVATE cao_ai Qt6::Test)
 add_test(NAME test_ai COMMAND test_ai)
+
+add_executable(test_customai tests/test_customai.cpp)
+target_link_libraries(test_customai PRIVATE cao_ai Qt6::Test Qt6::Network)
+add_test(NAME test_customai COMMAND test_customai)
 
 add_executable(test_quote tests/test_quote.cpp)
 target_link_libraries(test_quote PRIVATE cao_quote Qt6::Test)

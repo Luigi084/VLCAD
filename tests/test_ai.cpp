@@ -113,6 +113,27 @@ private slots:
         QVERIFY(t.run("describe_part", J(R"({"part":7})")).text.contains("inexistante"));
     }
 
+    // Enlèvement dans le mauvais sens (depuis Dessus z = 0, la matière est au-dessus) : refusé, pièce intacte ;
+    // avec reverse, le trou est bien percé.
+    void noOpCutRefused() {
+        geom::Document doc;
+        AiTools t(doc);
+        t.beginRequest();
+        QVERIFY(t.run("create_extrusion", J(R"({"plane":"Dessus","profiles":[{"type":"rectangle","x":0,"y":0,"width":60,"height":40}],"end":{"type":"blind","distance":20}})")).ok);
+        AiTools::Result r = t.run("create_extrusion", J(R"({"plane":"Dessus","operation":"cut","part":1,
+            "profiles":[{"type":"circle","center":[30,20],"diameter":10}],"end":{"type":"through_all"}})"));
+        QVERIFY2(!r.ok && r.text.contains("reverse") && r.text.contains("48000"), qPrintable(r.text));
+        QCOMPARE(int(doc.part(0).history.size()), 1);   // rien ajouté à l'historique
+        r = t.run("create_extrusion", J(R"({"plane":"Dessus","operation":"cut","part":1,"reverse":true,
+            "profiles":[{"type":"circle","center":[30,20],"diameter":10}],"end":{"type":"through_all"}})"));
+        QVERIFY2(r.ok, qPrintable(r.text));
+        QVERIFY(approx(volumeOf(doc, 0), 48000 - 3.14159265358979 * 25 * 20, 1e-5));
+        // Ajout entièrement dans la matière : refusé aussi.
+        r = t.run("create_extrusion", J(R"({"plane":"Dessus","operation":"add","part":1,
+            "profiles":[{"type":"rectangle","x":5,"y":5,"width":10,"height":10}],"end":{"type":"blind","distance":5}})"));
+        QVERIFY2(!r.ok && r.text.contains("ajout"), qPrintable(r.text));
+    }
+
     void inclinedPartAndRevolution() {
         geom::Document doc;
         AiTools t(doc);

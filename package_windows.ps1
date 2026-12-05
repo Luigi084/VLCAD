@@ -63,9 +63,10 @@ if ($windeployqt) {
 } else {
     Warn "windeployqt introuvable : copie manuelle des plugins Qt."
 }
-# Plugins indispensables, au cas où windeployqt aurait échoué : affichage (platforms) et images (logo des devis).
+# Plugins indispensables, au cas où windeployqt aurait échoué : affichage (platforms), images (logo des devis)
+# et TLS (https des assistants IA : Schannel de Windows, ou OpenSSL).
 foreach ($base in $vcpkgInstalled) {
-    foreach ($sub in 'platforms', 'imageformats') {
+    foreach ($sub in 'platforms', 'imageformats', 'tls') {
         $src = Join-Path $base "Qt6\plugins\$sub"
         if (Test-Path $src) {
             $dst = Join-Path $stage $sub

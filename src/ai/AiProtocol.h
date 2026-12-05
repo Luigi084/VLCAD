@@ -12,8 +12,10 @@
 
 namespace cao::ai {
 
-// Fournisseurs : Claude (API Anthropic Messages), ChatGPT (API OpenAI Chat Completions), Ollama (API native /api/chat).
-enum class Provider { Anthropic = 0, OpenAI = 1, Ollama = 2 };
+// Fournisseurs : Claude (API Anthropic Messages), ChatGPT (API OpenAI Chat Completions), Ollama (API native /api/chat),
+// IA personnalisée (serveur personnel, protocole « VLCAD ↔ IA locale » v1 : voir CustomAi.h ; pas de requête de chat ici).
+enum class Provider { Anthropic = 0, OpenAI = 1, Ollama = 2, Custom = 3 };
+constexpr int kProviderCount = 4;
 
 struct ProviderConfig {
     Provider provider = Provider::Anthropic;

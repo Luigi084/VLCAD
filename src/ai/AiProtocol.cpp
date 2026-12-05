@@ -30,6 +30,8 @@ void addAuth(const ProviderConfig& cfg, HttpRequest& r) {
         if (!cfg.apiKey.isEmpty()) r.headers.append(qMakePair(QByteArray("Authorization"), QByteArray("Bearer " + cfg.apiKey.toUtf8())));
         else if (!cfg.user.isEmpty()) r.headers.append(qMakePair(QByteArray("Authorization"), QByteArray("Basic " + (cfg.user + ':' + cfg.password).toUtf8().toBase64())));
         break;
+    case Provider::Custom:
+        break;   // protocole propre (CustomAiClient)
     }
 }
 
@@ -55,6 +57,7 @@ QString providerName(Provider p) {
     case Provider::Anthropic: return QStringLiteral("Claude (Anthropic)");
     case Provider::OpenAI: return QStringLiteral("ChatGPT (OpenAI)");
     case Provider::Ollama: return QStringLiteral("Ollama (serveur local)");
+    case Provider::Custom: return QStringLiteral("IA personnalisée");
     }
     return {};
 }
@@ -64,6 +67,7 @@ QString defaultBaseUrl(Provider p) {
     case Provider::Anthropic: return QStringLiteral("https://api.anthropic.com");
     case Provider::OpenAI: return QStringLiteral("https://api.openai.com");
     case Provider::Ollama: return QStringLiteral("http://localhost:11434");
+    case Provider::Custom: return {};
     }
     return {};
 }

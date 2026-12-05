@@ -1,5 +1,7 @@
 #include "AiTools.h"
 
+#include <QFileInfo>
+
 #include <algorithm>
 #include <cmath>
 
@@ -494,6 +496,18 @@ AiTools::Result AiTools::applySolid(geom::Feature f, int part, const QString& ne
     h.push_back(f);
     TopoDS_Shape s;
     if (geom::IoResult r = geom::rebuildPart(h, s); !r.ok) return error(QString::fromStdString(r.message));
+    // Ajout ou enlèvement sans effet (souvent : mauvais sens, la matière est de l'autre côté du plan) : refusé, pour que
+    // l'IA corrige au lieu de croire la pièce modifiée.
+    const geom::ShapeProps before = geom::computeProps(m_doc.part(part).shape), after = geom::computeProps(s);
+    const bool sketchSolid = f.kind == geom::FeatureKind::Extrude || f.kind == geom::FeatureKind::Revolve;
+    if (sketchSolid && (f.op == geom::FeatureOp::Add || f.op == geom::FeatureOp::Cut) && before.hasVolume && after.hasVolume &&
+        std::abs(after.volume - before.volume) <= 1e-7 * std::max(1.0, before.volume)) {
+        return error(f.op == geom::FeatureOp::Cut
+                         ? QStringLiteral("l'enlèvement ne retire aucune matière : dans le sens choisi, le profil ne rencontre pas la pièce "
+                                          "(volume inchangé %1 mm³). Inverse le sens (reverse: true) ou esquisse sur une face de la pièce.").arg(before.volume, 0, 'f', 3)
+                         : QStringLiteral("l'ajout ne change pas la pièce (volume inchangé %1 mm³) : le profil est déjà dans la matière. "
+                                          "Vérifie le plan, le sens (reverse) ou la distance.").arg(before.volume, 0, 'f', 3));
+    }
     checkpoint();
     m_doc.replace(part, s);
     m_doc.setHistory(part, std::move(h));
@@ -860,6 +874,21 @@ AiTools::Result AiTools::modifyPart(const QJsonObject& a) {
     if (a.contains("visible")) { checkpoint(); m_doc.setVisible(part, a.value("visible").toBool()); any = true; }
     if (!any) return error(QStringLiteral("rien à modifier (name, visible ou delete)."));
     return okText(partReport(part), true);
+}
+
+AiTools::Result AiTools::importParts(const std::vector<geom::NamedShape>& parts, const QString& fileName) {
+    int added = 0;
+    QString t;
+    for (const geom::NamedShape& p : parts) {
+        if (p.shape.IsNull()) continue;
+        if (added == 0) checkpoint();
+        const std::string name = p.name.empty() ? QFileInfo(fileName).completeBaseName().toStdString() : p.name;
+        const int idx = m_doc.add(name, p.shape);
+        ++added;
+        t += QStringLiteral("\n") + partReport(idx);
+    }
+    if (added == 0) return error(QStringLiteral("aucune pièce lisible dans « %1 ».").arg(fileName));
+    return okText(QStringLiteral("%1 pièce(s) importée(s) de « %2 » :%3").arg(added).arg(fileName, t), true);
 }
 
 AiTools::Result AiTools::movePart(const QJsonObject& a) {

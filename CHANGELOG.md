@@ -1,5 +1,50 @@
 # Historique des versions de VLCAD
 
+## alpha 0.31 — 5 décembre 2026
+
+### IA personnalisée (votre serveur d'IA)
+- Nouveau fournisseur **IA personnalisée** dans Réglages de l'assistant IA. Il implémente le protocole « VLCAD ↔ IA
+  locale personnalisée » v1, révision 3 (détail : `docs/IA_PERSONNALISEE.md`).
+- **Connexion :**
+  - adresse du serveur, identifiant et mot de passe, **Se connecter** ;
+  - le serveur délivre un jeton propre au poste, rangé dans le coffre du système ; le mot de passe n'est jamais
+    conservé ;
+  - **Tester la connexion** et **Se déconnecter** ;
+  - http:// refusé vers une adresse publique ; bandeau « Connexion non chiffrée (réseau local) » en http local ;
+  - certificat TLS toujours vérifié.
+- **Panneau :**
+  - état permanent : Connecté / Reconnexion… (tentative n) / Hors ligne / Session expirée ;
+  - réponse affichée au fil de l'eau puis remplacée par le texte final en Markdown ;
+  - réflexion du modèle (« Réflexion… (n tokens) ») et activité (outil en cours) ;
+  - **Arrêter**, **Joindre…** (fichier envoyé au serveur), **Historique…** (conversations du serveur) ;
+  - fichiers produits par l'assistant : **Enregistrer sous…** et **Importer dans le document** (STEP, STL, OBJ,
+    3MF), SHA-256 vérifié.
+- **22 outils déclarés à chaque connexion :** les 17 de l'assistant, plus :
+  - `vlcad_notice` (mode d'emploi) ;
+  - `get_selection` ;
+  - `capture_view` (image PNG de la vue, envoyée au serveur) ;
+  - `import_file` ;
+  - `export_file` (STEP / STL vers le serveur, avec votre accord dans le panneau : Autoriser, Refuser,
+    Toujours autoriser).
+- **Contexte :** chaque demande emporte l'état du document (nom sans chemin, pièces, boîte, sélection, résumé
+  lisible), 8 Kio au plus.
+- **Un seul Ctrl+Z** annule tout ce que l'assistant a fait pendant un tour.
+- **Robustesse :**
+  - ping régulier ; reconnexion automatique (1 → 30 s) avec reprise sans perte ni doublon ;
+  - un outil rejoué n'est jamais réexécuté ;
+  - jeton révoqué : écran de connexion « Session expirée », sans boucle de reconnexion ;
+  - fermeture propre à la sortie de VLCAD.
+- **Journal de l'assistant** facultatif (diagnostic), sans jeton ni contenu des fichiers.
+- Client WebSocket intégré : aucune bibliothèque de plus à installer.
+
+### Assistant IA (tous fournisseurs)
+- Un ajout ou un enlèvement **sans effet** (volume inchangé, le plus souvent extrudé du mauvais côté) est refusé,
+  avec le conseil d'inverser le sens. L'IA corrige au lieu d'annoncer un trou qui n'existe pas.
+
+### Installation
+- L'auto-test des paquets vérifie le module TLS (https), indispensable aux assistants. Le module est copié
+  d'office dans l'AppImage et dans l'installateur Windows.
+
 ## alpha 0.30 — 4 décembre 2026
 
 ### Axes et points de référence

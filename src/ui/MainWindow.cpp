@@ -22,6 +22,9 @@
 #include "geom/Svg.h"
 #include "project/Project.h"
 #include "ui/AiPanel.h"
+
+#include <QJsonArray>
+#include <QJsonObject>
 #include "ui/Updater.h"
 #include "ui/Ribbon.h"
 #include "ui/RecentDirs.h"
@@ -50,7 +53,9 @@
 #include <BRepBuilderAPI_Copy.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
 #include <Bnd_Box.hxx>
+#include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
+#include <TopTools_IndexedMapOfShape.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <Standard_Version.hxx>
@@ -232,6 +237,55 @@ void MainWindow::buildLayout() {
     m_aiDock = new QDockWidget(QStringLiteral("Assistant IA"), this);
     m_aiDock->setObjectName(QStringLiteral("assistantDock"));
     m_aiPanel = new AiPanel(m_doc, m_aiDock);
+    {
+        // IA personnalisée : nom du projet (jamais le chemin), sélection, capture de la vue, mode actif.
+        AiHost host;
+        host.documentName = [this] { return m_projectPath.isEmpty() ? QStringLiteral("sans titre") : QFileInfo(m_projectPath).fileName(); };
+        host.documentModified = [this] { return isModified(); };
+        host.activeMode = [this] { return m_sketching ? QStringLiteral("sketch") : QStringLiteral("part_design"); };
+        host.capture = [this](int width) {
+            if (m_sketching) return QImage();
+            const QSize v = m_viewport->viewPixelSize();
+            if (v.width() <= 0 || v.height() <= 0) return QImage();
+            const int w = std::min(width, 1024);
+            const int h = std::max(1, int(std::lround(double(w) * v.height() / v.width())));
+            return m_viewport->renderImage(w, std::min(h, 1024));
+        };
+        host.selection = [this] {
+            QJsonArray sel;
+            const TopoDS_Face face = m_viewport->selectedFace();
+            for (int i : selectedParts()) {
+                const geom::Part& p = m_doc.part(i);
+                sel.append(QJsonObject{{"ref", QStringLiteral("P%1").arg(i + 1)}, {"kind", "part"}, {"part", i + 1},
+                                       {"label", QString::fromStdString(p.name)}});
+                if (face.IsNull()) continue;
+                TopTools_IndexedMapOfShape faces;
+                TopExp::MapShapes(p.shape, TopAbs_FACE, faces);
+                const int f = faces.FindIndex(face);
+                if (f <= 0) continue;
+                QString kind = QStringLiteral("face"), label = QStringLiteral("Face F%1").arg(f);
+                try {
+                    BRepAdaptor_Surface sa(face);
+                    switch (sa.GetType()) {
+                    case GeomAbs_Plane: kind = QStringLiteral("face/plane"); label += QStringLiteral(" plane"); break;
+                    case GeomAbs_Cylinder:
+                        kind = QStringLiteral("face/cylinder");
+                        label += QStringLiteral(" cylindrique Ø%1").arg(QLocale().toString(2 * sa.Cylinder().Radius(), 'g', 6));
+                        break;
+                    case GeomAbs_Cone: kind = QStringLiteral("face/cone"); label += QStringLiteral(" conique"); break;
+                    case GeomAbs_Sphere: kind = QStringLiteral("face/sphere"); label += QStringLiteral(" sphérique"); break;
+                    case GeomAbs_Torus: kind = QStringLiteral("face/torus"); label += QStringLiteral(" torique"); break;
+                    default: kind = QStringLiteral("face/freeform"); break;
+                    }
+                } catch (...) {
+                }
+                sel.append(QJsonObject{{"ref", QStringLiteral("P%1.F%2").arg(i + 1).arg(f)}, {"kind", kind}, {"part", i + 1}, {"face", f},
+                                       {"label", label + QStringLiteral(" de « %1 »").arg(QString::fromStdString(p.name))}});
+            }
+            return sel;
+        };
+        m_aiPanel->setHost(std::move(host));
+    }
     m_aiDock->setWidget(m_aiPanel);
     addDockWidget(Qt::RightDockWidgetArea, m_aiDock);
     tabifyDockWidget(propDock, m_aiDock);
@@ -2175,8 +2229,12 @@ bool MainWindow::maybeSave() {
 }
 
 void MainWindow::closeEvent(QCloseEvent* event) {
-    if (m_quitting || maybeSave()) event->accept();
-    else event->ignore();
+    if (m_quitting || maybeSave()) {
+        m_aiPanel->shutdown();   // IA personnalisée : tour en cours annulé, connexion fermée proprement
+        event->accept();
+    } else {
+        event->ignore();
+    }
 }
 
 void MainWindow::newProject() {

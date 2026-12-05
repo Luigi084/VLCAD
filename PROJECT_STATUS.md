@@ -1,10 +1,10 @@
 # PROJECT_STATUS — VLCAD
 
-Version actuelle : **alpha 0.30** (CMake : 0.0.30). Historique détaillé : `CHANGELOG.md`.
+Version actuelle : **alpha 0.31** (CMake : 0.0.31). Historique détaillé : `CHANGELOG.md`.
 
 ## Architecture
 - `cao_core` : tâches en arrière-plan (`TaskScheduler`), registre des commandes texte, version générée (`core/Version.h`). Sans GUI, sans OpenCASCADE.
-- `cao_ai` : assistant IA sans GUI — outils sur le document (`AiTools`, notice), formats des API Anthropic / OpenAI / Ollama (`AiProtocol`), coffre des clés (`SecretStore`). Panneau et réseau : `ui/AiPanel`.
+- `cao_ai` : assistant IA sans GUI — outils sur le document (`AiTools`, notice), formats des API Anthropic / OpenAI / Ollama (`AiProtocol`), coffre des clés (`SecretStore`), IA personnalisée : client WebSocket RFC 6455 sur QSslSocket (`WsClient`) et protocole « VLCAD ↔ IA locale » v1 (`CustomAi` : adresses, déclarations et validation des outils, connexion, seq, reconnexion, fichiers). Panneau : `ui/AiPanel`.
 - `cao_geom` : géométrie sans GUI (OpenCASCADE) — document et historique, plans de référence (`RefGeometry`), import/export STEP/STL/DXF, import OBJ / 3MF (`MeshIO` : lecteurs, archive zip via zlib), esquisse 2D et modification des cotes (`SketchEdit`), contraintes et solveur d'esquisse (`SketchSolver`), historique de construction (`Feature` : fonctions + `rebuildPart`), déplacement jusqu'au contact (`Contact` : rayons sur maillage fin, grille 2D), profils et extrusion, booléens, trous, mesures, projection 3D → 2D (`Projection`, HLR exact), grandeurs de chiffrage (`QuoteMetrics`).
 - Projection rapide : `HLRBRep_PolyAlgo` sur des copies maillées + `CurveFit` (chaînage des segments, reconstruction droites / arcs / cercles avec garde-fou sur le pas angulaire).
 - Maillage d'affichage : `DisplayMesh` (une fois par géométrie partagée, jamais deux threads sur la même).
@@ -60,11 +60,47 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Barre d'outils au clic sur face / arête, menu clic droit d'arête, mesure au survol, commandes grisées selon la sélection | **alpha 0.26** | essai GUI (M200) |
 | Assistant IA (Claude, ChatGPT, Ollama) : 17 outils sur le document (axes, points et fin jusqu'à une face en 0.30), notice, coffre des clés, plan d'abord, un Ctrl+Z par demande | **alpha 0.29** | 8 tests (`test_ai`) + essai GUI avec un faux serveur Ollama |
 | Axes de référence (arête, cercle, cylindre / cône, 2 points, 2 plans) et points (sommet, point cliqué, centre de cercle / face, milieu d'arête, coordonnées) ; plan perpendiculaire à un axe ; extrusion jusqu'à une face courbe prolongée | **alpha 0.30** | 4 tests (`test_refplanes`, `test_ai`) + essai GUI (tube Ø 40) |
+| IA personnalisée : protocole « VLCAD ↔ IA locale » v1 (connexion par identifiant, jeton d'appareil, WebSocket, 22 outils, fichiers, accord, reprise, Ctrl+Z par tour) | **alpha 0.31** | 12 tests (`test_customai`, faux serveur) + essai GUI (http, https, wss) |
 | Plans de référence (décalé, 3 points, milieu, perpendiculaire à une arête, incliné sur arête ou, en 0.28, autour d'un axe de l'origine), esquisse et coupe sur un plan ; extrusion plan milieu, jusqu'à un plan / une face plane (décalage), 2 directions | **alpha 0.27** | 14 tests (`test_refplanes`) + essai GUI (bloc 60 × 40 × 30) |
 | Contraintes d'esquisse (11 relations) et cotes pilotantes, solveur, degrés de liberté, refus des conflits | **alpha 0.16** | 11 tests + essai GUI Linux (rectangle, tangente, cotes, extrusion) |
 | Import OBJ et 3MF (objets, composants, fichiers séparés, unités) | **alpha 0.16** | 10 tests + 80 fichiers 3MF du consortium + 24 OBJ + essai GUI |
 | Clic droit sur face / pièce (mesures, vue normale, esquisse, édition directe, masquer / isoler) | **alpha 0.16** | essai GUI Linux (M200 et 3MF) |
 | Import SVG dans l'esquisse (logos), courbes en segments + arcs | **alpha 0.11** | 12 tests + 1 500 SVG réels + essai GUI Linux (import puis extrusion) |
+
+## Vérifié pour l'alpha 0.31
+- `test_customai` (12 cas, faux serveur HTTP + WebSocket en processus) :
+  - **règles d'adresse du § 4** : exemples du protocole, port conservé, chemin préfixe, http public refusé,
+    plages privées IPv4 / IPv6 ;
+  - **outils** : 22 outils valides (nom, description ≤ 600, effet, délai, noms réservés) ;
+  - **validation des arguments** : types, entier, énumération, minimum / maximum, tableaux, objet fermé ;
+  - **délais de reconnexion** 1 → 30 s ± 20 % ; trames RFC 6455 (clé d'acceptation de la RFC, longueurs 7 / 16 /
+    64 bits, masque) ;
+  - **session complète** : mauvais mot de passe, jeton, health, hello avec l'en-tête Authorization, conversation,
+    trame fragmentée, outil, résultat tronqué à la limite du serveur ;
+  - **coupure brutale** : reconnexion, reprise après le bon seq, doublons ignorés, tool.call rejoué non exécuté ;
+  - **fermetures** : 4001 (session expirée, aucune reconnexion), poignée de main 401, 4002, 1001 (reconnexion),
+    JSON invalide et type inconnu ignorés, fermeture volontaire 1000 ;
+  - **maintien en vie** : pongs absents, connexion perdue après 3 intervalles ;
+  - **fichiers** : envoi de 300 Ko avec progression, téléchargement avec nom UTF-8, SHA-256 faux refusé ;
+  - **seq avec des trous** et rejeu fusionné (révision 3).
+- `test_ai` (9 cas) : enlèvement dans le mauvais sens refusé (pièce intacte), percé avec reverse (volume exact) ;
+  ajout noyé dans la matière refusé.
+- Essai GUI face à un serveur Python conforme (http local, puis https et wss avec un certificat d'une autorité de
+  test) :
+  - **connexion** : http public refusé, mauvais mot de passe, connexion, mot de passe absent des réglages et du
+    coffre, test de connexion, bandeau ;
+  - **réponses** : réponse en Markdown ; réflexion ; cube 60 × 40 × 20 percé Ø 10, l'IA se corrigeant après le
+    refus (46 429,204 mm³) ; un seul Ctrl+Z défait le tour ;
+  - **accord** : Refuser (remonté `user_denied`), Autoriser + Toujours autoriser (export sans redemande) ;
+  - **fichiers** : Importer depuis le lien, import par l'IA, capture PNG 800 × 439, sélection ;
+  - **erreurs** : référence invalide, argument invalide, outil inconnu ;
+  - **arrêt** : Arrêter (`cancelled` en moins d'une seconde) ; Historique (rejeu) ;
+  - **TLS** : certificat non reconnu refusé avec le message de Qt ;
+  - **pièce jointe** de 50 Mo ;
+  - **révocation** : serveur coupé brutalement, reconnexion, jeton refusé → « Session expirée » ;
+  - **journal** sans jeton ni chemin.
+- Auto-test : `TLS (https) : OK (openssl, OpenSSL 3.0.13)`.
+- 23 suites sur 23 (C et fr_FR).
 
 ## Vérifié pour l'alpha 0.30
 - `test_refplanes` (15 cas, dont 3 nouveaux) : axes par 2 points (points confondus refusés), d'une arête droite, d'un

@@ -1,0 +1,121 @@
+# IA personnalisée : connexion de VLCAD à votre serveur d'IA
+
+VLCAD alpha 0.31 implémente le **protocole « VLCAD ↔ IA locale personnalisée » version 1**, dans sa révision 3
+(connexion par identifiant et mot de passe, `assistant.thinking`, `reasoning_limit`, numéros `seq` avec des trous).
+Ce document dit comment s'en servir et ce que VLCAD envoie exactement, pour le développement du serveur.
+
+## Utilisation
+
+1. **Outils > Réglages de l'assistant IA…**, fournisseur **IA personnalisée**.
+2. **Adresse du serveur** :
+   - `https://ia.mondomaine.fr` ;
+   - `https://mondomaine.fr:8443` ;
+   - `https://mondomaine.fr/ia` ;
+   - en réseau local seulement : `http://192.168.1.106:8000`.
+3. **Identifiant**, **Mot de passe**, puis **Se connecter**. Le serveur délivre un jeton propre à ce poste
+   (« VLCAD – nom du PC » dans « Mes appareils »). Le mot de passe est oublié aussitôt.
+4. **Tester la connexion** affiche « Connecté en tant que … — modèle … ».
+5. **OK**, puis **Outils > Assistant IA** (Ctrl+Maj+I). Le panneau se connecte seul et affiche son état en
+   permanence : Connecté / Reconnexion… (tentative n) / Hors ligne / Session expirée.
+
+Dans le panneau :
+
+- **Envoyer** (Ctrl+Entrée), **Arrêter** (annule le tour sur le serveur).
+- **Joindre…** : envoie un fichier au serveur avec la prochaine demande.
+- **Historique…** : reprend une conversation enregistrée sur le serveur.
+- **Nouvelle conversation**.
+- Les fichiers produits par l'assistant proposent **Enregistrer sous…** et, pour STEP / STL / OBJ / 3MF,
+  **Importer dans le document**.
+- Les actions qui envoient des données hors du poste (export) demandent votre accord dans le panneau :
+  **Autoriser**, **Refuser**, **Toujours autoriser cet outil pendant cette session**.
+- Tout ce que l'assistant construit pendant un tour s'annule d'**un seul Ctrl+Z**.
+
+## Sécurité
+
+- **http:// vers une adresse publique est refusé.** http:// n'est accepté que vers 10/8, 172.16/12, 192.168/16,
+  localhost, ::1, fc00::/7 et fe80::/10, avec le bandeau « Connexion non chiffrée (réseau local) ».
+- Le certificat TLS est toujours vérifié. Une erreur de certificat affiche le message de Qt et ne connecte pas.
+  Un certificat Let's Encrypt derrière Apache convient.
+- **Jeton :**
+  - rangé dans le Gestionnaire d'identification Windows, le Trousseau macOS ou, sous Linux, un fichier réservé
+    au compte (droits 600) ;
+  - envoyé seulement dans l'en-tête `Authorization: Bearer`, jamais dans l'URL ;
+  - lié à l'adresse du serveur : changer d'adresse demande de se reconnecter.
+- **Jeton refusé** (HTTP 401 ou fermeture 4001) : il est supprimé, sans reconnexion automatique. L'écran de
+  connexion s'ouvre avec « Session expirée, reconnectez-vous ».
+- **Journal de l'assistant** (case dans les réglages) :
+  - fichier `assistant.log` dans le dossier de données de VLCAD ;
+  - contient les messages échangés, sans le jeton, ni le mot de passe, ni le contenu des fichiers ;
+  - 2 Mo au plus, puis une copie `.1`.
+
+## Ce que VLCAD envoie
+
+### `hello`
+
+- `client` : `{ "name": "VLCAD", "version": "0.0.31", "os": "<système>", "locale": "fr-FR" }`.
+- `tools` : 22 outils, déclarés à chaque connexion (§ 8.1).
+
+| Outil | `effect` | Confirmation | Rôle |
+|---|---|---|---|
+| `vlcad_notice` | read | non | Mode d'emploi de VLCAD : repère, plans, sens des extrusions, méthode. À lire au début d'une conversation. |
+| `describe_document` | read | non | Pièces numérotées, boîtes englobantes, volumes, matériaux, historique ; plans, axes et points de référence. |
+| `describe_part` | read | non | Faces F1… et arêtes E1… d'une pièce, avec type, dimensions et coordonnées. |
+| `plane_info` | read | non | Repère d'un plan (origine, normale, axes u et v). |
+| `create_extrusion` | modify | non | Esquisse (rectangle, cercle, polygone, polygone régulier, oblong) puis extrusion : nouvelle pièce, ajout ou enlèvement ; fins borgne, à travers tout, plan milieu, jusqu'à un plan, jusqu'à une face (courbe comprise) ; 2e direction. |
+| `create_revolution` | modify | non | Révolution d'un profil autour d'un axe du plan. |
+| `fillet_edges` / `chamfer_edges` | modify | non | Congé / chanfrein sur des arêtes. |
+| `create_reference_plane` / `_axis` / `_point` | modify | non | Géométrie de référence. |
+| `edit_feature` | modify | non | Modifie une fonction de l'historique (distance, angle, rayon…) et recalcule. Tient lieu de `set_parameter`. |
+| `set_material`, `list_materials` | modify / read | non | Matériaux industriels (masse). |
+| `modify_part`, `move_part` | modify | non | Renommer, masquer, supprimer, déplacer une pièce. |
+| `measure`, `mass_properties` | read | non | Mesures ; volume, masse, centre de gravité. |
+| `get_selection` | read | non | Pièces sélectionnées (`P2`) et face cliquée (`P2.F5`, type, Ø). |
+| `capture_view` | read | non | PNG de la vue 3D (1024 px au plus) envoyé par `POST /files` : `{ "file_id", "width", "height", "format": "png" }`. |
+| `import_file` | modify | non | Télécharge `file_id`, vérifie le SHA-256, importe STEP / STP / STL / OBJ / 3MF. `as` : `new_body` seulement (VLCAD n'a qu'un document par fenêtre). |
+| `export_file` | file | **oui** | STEP ou STL des pièces visibles (ou de `parts`), envoyé par `POST /files` : `{ "file_id", "name", "size", "parts" }`. |
+
+Les schémas restent dans le sous-ensemble du § 8.1. Le paramètre `plane` est déclaré sans `type`, car il accepte
+une chaîne (« Dessus ») ou un objet (`{"part": 1, "face": 3}`).
+
+### `context`, à chaque `message.send` (8 Kio au plus)
+
+- `document` : `name` (nom seul, jamais le chemin), `modified`, `units: "mm"`, `kind` (`part` ou `assembly`),
+  `solids`, `features`, `bbox_mm`, `material` (si toutes les pièces ont le même).
+- `selection` : `[{ "ref": "P1", "kind": "part", "part": 1, "label": "Bloc" }, { "ref": "P1.F5", "kind": "face/cylinder", "part": 1, "face": 5, "label": "Face F5 cylindrique Ø10 de « Bloc »" }]`.
+- `active_mode` : `part_design` ou `sketch`.
+- `app` : `{ "name": "VLCAD", "version": "0.0.31" }`.
+- **`summary`** (champ ajouté, compatible § 15) : le texte lisible de `describe_document`, raccourci au besoin.
+  L'assistant « voit » ainsi les pièces sans appeler d'outil. **À transmettre au modèle côté serveur.**
+
+### Résultats d'outils
+
+- Succès : `content: { "text": "<résultat lisible>" }`, avec `summary` sur une ligne.
+- Contenu au-delà de `max_tool_result_bytes` : tronqué proprement, avec `"truncated": true`.
+- Échecs :
+  - `invalid_arguments` : schéma non respecté, détail du champ en cause ;
+  - `invalid_reference` : pièce ou fichier inexistant ;
+  - `geometry_error` : échec OpenCASCADE ;
+  - `unknown_tool` : avec la liste des outils disponibles ;
+  - `user_denied`, `cancelled`, `timeout`, `io_error`, `not_supported`, `no_document`, `internal_error`.
+- Un ajout ou un enlèvement qui ne change pas le volume (souvent le mauvais sens) est **refusé**, avec le conseil
+  `reverse: true`, pour que le modèle se corrige au lieu de croire la pièce modifiée.
+
+## Choix d'implémentation
+
+- **Client WebSocket intégré** (RFC 6455, sur la même pile TLS que le HTTPS), sans dépendre de Qt WebSockets.
+  Rien de plus à installer ni à déployer.
+- **Ping** toutes les `ping_interval_s`. Connexion perdue après 3 intervalles sans rien recevoir.
+- **Reconnexion** : 1, 2, 4, 8, 16 puis 30 s (± 20 %). Après la reconnexion, `hello` puis `conversation.resume`
+  avec le dernier `seq` traité.
+- **Rejeu** : un `tool.call` rejoué n'est jamais exécuté. Les `seq` peuvent avoir des trous (fragments fusionnés).
+- **Annulation** : un point d'annulation par tour, posé à la première modification. Si l'utilisateur modifie le
+  document pendant le tour, un nouveau point est posé à la modification suivante de l'assistant.
+- **Fermeture de VLCAD** : `turn.cancel` pour le tour en cours, puis fermeture 1000.
+
+## Non pris en charge dans cette version
+
+- **`run_command`** : la ligne de commande de VLCAD ouvre des dialogues et des fichiers par leur chemin. Les
+  outils de construction ci-dessus la remplacent sans donner accès au disque.
+- **`compute_quote`** (devis) et **`GET /devices`** (liste des appareils), facultatifs.
+- **Messages de l'utilisateur dans l'historique** : le protocole ne les rejoue pas. Une conversation reprise
+  affiche les réponses de l'assistant et l'activité.

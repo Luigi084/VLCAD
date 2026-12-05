@@ -4,6 +4,7 @@
 #include <QString>
 
 #include "geom/Document.h"
+#include "geom/ShapeIO.h"
 
 namespace cao::ai {
 
@@ -30,6 +31,10 @@ public:
     // À appeler au début de chaque demande : la première modification posera un point d'annulation, de sorte
     // qu'un seul Ctrl+Z défasse toute la demande.
     void beginRequest() { m_checkpointed = false; }
+
+    // Ajoute des pièces lues dans un fichier (import_file de l'IA personnalisée), avec le même point d'annulation que
+    // les autres modifications de la demande.
+    Result importParts(const std::vector<geom::NamedShape>& parts, const QString& fileName);
 
     // État résumé du document (pièces, fonctions, plans), joint à chaque message de l'utilisateur.
     QString documentSummary() const;

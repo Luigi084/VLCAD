@@ -73,8 +73,8 @@ concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, d
 | **Plans de référence** : décalé, par 3 points, milieu, perpendiculaire à une arête, incliné ; esquisse et coupe sur un plan. Ici un cylindre ajouté depuis « Plan 1 » jusqu'à la face du dessus. | **Conditions de fin d'extrusion** : borgne, à travers tout, plan milieu, jusqu'à un plan ou une face plane (avec décalage), 2e direction. |
 | ![Assistant IA](docs/images/assistant-ia.png) | ![Axes et points de référence](docs/images/axes-points.png) |
 | **Assistant IA** (Claude, ChatGPT ou un serveur Ollama) : la demande en français, l'IA lit les pièces (faces, arêtes, historique) et construit dans VLCAD ; un Ctrl+Z annule toute la demande. | **Axes et points de référence** : axe d'un cylindre, d'une arête, de 2 points ou de 2 plans ; points sur sommet, centre, coordonnées ; ici un plan perpendiculaire à l'axe du tube. |
-| ![Extrusion jusqu'à une face courbe](docs/images/extrusion-face-courbe.png) | |
-| **Extrusion jusqu'à une face courbe** (cylindre, cône, sphère…) : ici un pied qui monte du plan Dessus jusqu'au tube, la face est prolongée au besoin. | |
+| ![Extrusion jusqu'à une face courbe](docs/images/extrusion-face-courbe.png) | ![IA personnalisée](docs/images/ia-personnalisee.png) |
+| **Extrusion jusqu'à une face courbe** (cylindre, cône, sphère…) : ici un pied qui monte du plan Dessus jusqu'au tube, la face est prolongée au besoin. | **IA personnalisée** : votre propre serveur d'IA, joignable depuis Internet (https), avec identifiant et mot de passe ; il construit dans VLCAD par ses outils (voir `docs/IA_PERSONNALISEE.md`). |
 
 ## Fonctions disponibles
 
@@ -127,9 +127,10 @@ concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, d
 - Export d'image de la vue (PNG, JPEG, jusqu'à 4K).
 - Barre d'outils au clic sur une face ou une arête (fonctions possibles à côté du curseur), menu clic droit d'arête
   (congé, chanfrein, mesure), mesure au survol en mode Mesure, commandes grisées quand elles ne s'appliquent pas.
-- Assistant IA : Claude (API Anthropic), ChatGPT (API OpenAI) ou serveur Ollama ; clés dans le coffre du système ;
-  l'IA lit le modèle et construit (esquisses, extrusions, révolutions, congés, plans, axes, points, matériaux,
-  mesures).
+- Assistant IA : Claude (API Anthropic), ChatGPT (API OpenAI), serveur Ollama ou **IA personnalisée** (votre
+  serveur, protocole « VLCAD ↔ IA locale » v1 : connexion par identifiant, fichiers, capture de la vue, historique) ;
+  clés et jetons dans le coffre du système ; l'IA lit le modèle et construit (esquisses, extrusions, révolutions,
+  congés, plans, axes, points, matériaux, mesures) ; un Ctrl+Z annule toute une demande.
 - Primitives (boîte, cylindre), éclatement d'une pièce en solides séparés.
 
 **Édition directe des pièces importées** (sans historique de construction)

@@ -10,6 +10,7 @@
 #include <QFileInfo>
 #include <QIcon>
 #include <QImageReader>
+#include <QSslSocket>
 #include <QStandardPaths>
 #include <QTextStream>
 
@@ -106,6 +107,14 @@ int selfTest(int argc, char* argv[]) {
             code = 3;
         }
         line(QStringLiteral("Architecture : %1 bits").arg(sizeof(void*) * 8));
+        // TLS : https / wss des assistants IA (Claude, ChatGPT, IA personnalisée). Sans lui, aucune connexion chiffrée.
+        if (QSslSocket::supportsSsl()) {
+            line(QStringLiteral("TLS (https) : OK (%1, %2)").arg(QSslSocket::activeBackend(), QSslSocket::sslLibraryVersionString()));
+        } else {
+            line(QStringLiteral("ERREUR : TLS (https) indisponible : module tls de Qt absent (modules disponibles : %1)")
+                     .arg(QSslSocket::availableBackends().join(QStringLiteral(", "))));
+            code = 5;
+        }
         line(splashPixmap().isNull() ? QStringLiteral("Écran d'accueil : image introuvable")
                                      : QStringLiteral("Écran d'accueil : OK"));
         const auto formats = QImageReader::supportedImageFormats();

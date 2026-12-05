@@ -1,7 +1,8 @@
 # IA personnalisée : connexion de VLCAD à votre serveur d'IA
 
-VLCAD alpha 0.31 implémente le **protocole « VLCAD ↔ IA locale personnalisée » version 1**, dans sa révision 3
-(connexion par identifiant et mot de passe, `assistant.thinking`, `reasoning_limit`, numéros `seq` avec des trous).
+VLCAD alpha 0.31 implémente le **protocole « VLCAD ↔ IA locale personnalisée » version 1**, dans sa révision 4
+(connexion par identifiant et mot de passe, `assistant.thinking`, `reasoning_limit`, numéros `seq` avec des trous,
+`user.message`, vision des captures, `context.summary`).
 Ce document dit comment s'en servir et ce que VLCAD envoie exactement, pour le développement du serveur.
 
 ## Utilisation
@@ -70,7 +71,7 @@ Dans le panneau :
 | `modify_part`, `move_part` | modify | non | Renommer, masquer, supprimer, déplacer une pièce. |
 | `measure`, `mass_properties` | read | non | Mesures ; volume, masse, centre de gravité. |
 | `get_selection` | read | non | Pièces sélectionnées (`P2`) et face cliquée (`P2.F5`, type, Ø). |
-| `capture_view` | read | non | PNG de la vue 3D (1024 px au plus) envoyé par `POST /files` : `{ "file_id", "width", "height", "format": "png" }`. |
+| `capture_view` | read | non | PNG de la vue 3D (1024 px au plus) envoyé par `POST /files` avec `conversation_id` : `{ "file_id", "width", "height", "format": "png" }`. Le serveur repère ce `file_id` et le montre au modèle (`voir_image`). |
 | `import_file` | modify | non | Télécharge `file_id`, vérifie le SHA-256, importe STEP / STP / STL / OBJ / 3MF. `as` : `new_body` seulement (VLCAD n'a qu'un document par fenêtre). |
 | `export_file` | file | **oui** | STEP ou STL des pièces visibles (ou de `parts`), envoyé par `POST /files` : `{ "file_id", "name", "size", "parts" }`. |
 
@@ -84,8 +85,8 @@ une chaîne (« Dessus ») ou un objet (`{"part": 1, "face": 3}`).
 - `selection` : `[{ "ref": "P1", "kind": "part", "part": 1, "label": "Bloc" }, { "ref": "P1.F5", "kind": "face/cylinder", "part": 1, "face": 5, "label": "Face F5 cylindrique Ø10 de « Bloc »" }]`.
 - `active_mode` : `part_design` ou `sketch`.
 - `app` : `{ "name": "VLCAD", "version": "0.0.31" }`.
-- **`summary`** (champ ajouté, compatible § 15) : le texte lisible de `describe_document`, raccourci au besoin.
-  L'assistant « voit » ainsi les pièces sans appeler d'outil. **À transmettre au modèle côté serveur.**
+- **`summary`** (§ 7.5, révision 4) : le texte lisible de `describe_document`, raccourci au besoin, que le serveur
+  transmet au modèle. L'assistant « voit » ainsi les pièces sans appeler d'outil.
 
 ### Résultats d'outils
 
@@ -108,6 +109,9 @@ une chaîne (« Dessus ») ou un objet (`{"part": 1, "face": 3}`).
 - **Reconnexion** : 1, 2, 4, 8, 16 puis 30 s (± 20 %). Après la reconnexion, `hello` puis `conversation.resume`
   avec le dernier `seq` traité.
 - **Rejeu** : un `tool.call` rejoué n'est jamais exécuté. Les `seq` peuvent avoir des trous (fragments fusionnés).
+- **`user.message`** : affiché au rejeu (questions de l'utilisateur dans une conversation reprise). En direct, il est
+  ignoré pour le tour lancé par le panneau (`request_id` de son `message.send`). Il est affiché s'il vient d'un autre
+  appareil ou de l'interface web.
 - **Annulation** : un point d'annulation par tour, posé à la première modification. Si l'utilisateur modifie le
   document pendant le tour, un nouveau point est posé à la modification suivante de l'assistant.
 - **Fermeture de VLCAD** : `turn.cancel` pour le tour en cours, puis fermeture 1000.
@@ -117,5 +121,5 @@ une chaîne (« Dessus ») ou un objet (`{"part": 1, "face": 3}`).
 - **`run_command`** : la ligne de commande de VLCAD ouvre des dialogues et des fichiers par leur chemin. Les
   outils de construction ci-dessus la remplacent sans donner accès au disque.
 - **`compute_quote`** (devis) et **`GET /devices`** (liste des appareils), facultatifs.
-- **Messages de l'utilisateur dans l'historique** : le protocole ne les rejoue pas. Une conversation reprise
-  affiche les réponses de l'assistant et l'activité.
+- Tours enregistrés par un serveur antérieur à la version 0.7.5 : sans `user.message`, leurs questions
+  n'apparaissent pas au rejeu.

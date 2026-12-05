@@ -137,6 +137,7 @@ private:
     std::map<QString, QString> m_fileSha;    // file_id -> SHA-256 annoncé (file.available)
     std::map<QString, QString> m_fileName;   // file_id -> nom
     QString m_convId, m_turnId, m_pendingText, m_pendingRequest;
+    QString m_lastSendRequest, m_ownTurnId;   // tour lancé par ce panneau (user.message déjà affiché)
     QJsonArray m_attachments;             // [{file_id}] pour le prochain message
     QStringList m_attachNames;
     int m_bubbleStart = -1;               // position du texte en cours de réception (assistant.delta)

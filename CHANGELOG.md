@@ -4,7 +4,7 @@
 
 ### IA personnalisée (votre serveur d'IA)
 - Nouveau fournisseur **IA personnalisée** dans Réglages de l'assistant IA. Il implémente le protocole « VLCAD ↔ IA
-  locale personnalisée » v1, révision 3 (détail : `docs/IA_PERSONNALISEE.md`).
+  locale personnalisée » v1, révision 4 (détail : `docs/IA_PERSONNALISEE.md`).
 - **Connexion :**
   - adresse du serveur, identifiant et mot de passe, **Se connecter** ;
   - le serveur délivre un jeton propre au poste, rangé dans le coffre du système ; le mot de passe n'est jamais
@@ -16,7 +16,8 @@
   - état permanent : Connecté / Reconnexion… (tentative n) / Hors ligne / Session expirée ;
   - réponse affichée au fil de l'eau puis remplacée par le texte final en Markdown ;
   - réflexion du modèle (« Réflexion… (n tokens) ») et activité (outil en cours) ;
-  - **Arrêter**, **Joindre…** (fichier envoyé au serveur), **Historique…** (conversations du serveur) ;
+  - **Arrêter**, **Joindre…** (fichier envoyé au serveur), **Historique…** (conversations du serveur, questions
+    et réponses rejouées) ;
   - fichiers produits par l'assistant : **Enregistrer sous…** et **Importer dans le document** (STEP, STL, OBJ,
     3MF), SHA-256 vérifié.
 - **22 outils déclarés à chaque connexion :** les 17 de l'assistant, plus :

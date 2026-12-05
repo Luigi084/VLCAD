@@ -991,7 +991,7 @@ void AiPanel::setupCustomClient() {
                     m_bubbleStart = -1;
                     m_turnNotes.clear();
                     m_view->clear();
-                    appendInfo(QStringLiteral("Conversation « %1 » reprise : réponses enregistrées sur le serveur.").arg(title));
+                    appendInfo(QStringLiteral("Conversation « %1 » reprise depuis le serveur.").arg(title));
                     m_custom->resumeConversation(id, 0);   // tout l'historique est rejoué
                 });
             }
@@ -1079,7 +1079,9 @@ void AiPanel::shutdown() {
 
 void AiPanel::sendCustom(const QString& text) {
     QString rid;
-    if (!m_custom->sendMessage(m_convId, text, documentContext(), m_attachments, &rid)) {
+    const bool sent = m_custom->sendMessage(m_convId, text, documentContext(), m_attachments, &rid);
+    if (sent) m_lastSendRequest = rid;
+    if (!sent) {
         appendInfo(QStringLiteral("Envoi impossible (connexion fermée) : renvoyez la demande une fois reconnecté."), QStringLiteral("#e06060"));
         setBusy(false);
         return;
@@ -1121,10 +1123,17 @@ void AiPanel::onCustomEvent(const QJsonObject& m, bool replay) {
         m_turnNotes.clear();
         setBusy(true);
         activity(QStringLiteral("L'assistant réfléchit…"));
+        // Tour lancé par ce panneau (request_id de notre message.send) : son user.message est déjà affiché.
+        m_ownTurnId = (!replay && m.value(QStringLiteral("request_id")).toString() == m_lastSendRequest) ? m_turnId : QString();
         if (!replay) {
             m_tools.beginRequest();   // un seul Ctrl+Z pour tout le tour
             m_lastAiRev = m_doc.revision();
         }
+    } else if (type == QStringLiteral("user.message")) {
+        // Révision 4 : question de l'utilisateur, rejouée par conversation.resume (historique). En direct, ignorée pour
+        // notre propre tour (déjà affichée à l'envoi) ; affichée si elle vient d'ailleurs (autre appareil, interface web).
+        const QString text = m.value(QStringLiteral("text")).toString();
+        if (!text.trimmed().isEmpty() && (replay || m.value(QStringLiteral("turn_id")).toString() != m_ownTurnId)) appendUser(text);
     } else if (type == QStringLiteral("assistant.thinking")) {
         const int tokens = m.value(QStringLiteral("tokens")).toInt();
         if (m.value(QStringLiteral("state")).toString() == QStringLiteral("cut")) activity(QStringLiteral("Réflexion trop longue : le serveur relance le modèle…"));

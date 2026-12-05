@@ -82,7 +82,7 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
     JSON invalide et type inconnu ignorés, fermeture volontaire 1000 ;
   - **maintien en vie** : pongs absents, connexion perdue après 3 intervalles ;
   - **fichiers** : envoi de 300 Ko avec progression, téléchargement avec nom UTF-8, SHA-256 faux refusé ;
-  - **seq avec des trous** et rejeu fusionné (révision 3).
+  - **seq avec des trous** et rejeu fusionné (révision 3) ; `user.message` transmis (révision 4).
 - `test_ai` (9 cas) : enlèvement dans le mauvais sens refusé (pièce intacte), percé avec reverse (volume exact) ;
   ajout noyé dans la matière refusé.
 - Essai GUI face à un serveur Python conforme (http local, puis https et wss avec un certificat d'une autorité de
@@ -94,7 +94,8 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
   - **accord** : Refuser (remonté `user_denied`), Autoriser + Toujours autoriser (export sans redemande) ;
   - **fichiers** : Importer depuis le lien, import par l'IA, capture PNG 800 × 439, sélection ;
   - **erreurs** : référence invalide, argument invalide, outil inconnu ;
-  - **arrêt** : Arrêter (`cancelled` en moins d'une seconde) ; Historique (rejeu) ;
+  - **arrêt** : Arrêter (`cancelled` en moins d'une seconde) ; Historique (rejeu, questions comprises, sans doublon
+    en direct) ;
   - **TLS** : certificat non reconnu refusé avec le message de Qt ;
   - **pièce jointe** de 50 Mo ;
   - **révocation** : serveur coupé brutalement, reconnexion, jeton refusé → « Session expirée » ;

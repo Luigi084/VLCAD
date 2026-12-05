@@ -472,7 +472,8 @@ private slots:
                 fs.send(s, QJsonObject{{"type", "conversation.ready"}, {"request_id", m.value("request_id")}, {"conversation_id", "c_1"}, {"last_seq", 0}, {"turn_in_progress", false}});
             } else if (t == "message.send") {
                 fs.send(s, ev("turn.started", 3));
-                fs.send(s, ev("assistant.thinking", 4, {{"tokens", 100}, {"state", "running"}}));
+                fs.send(s, ev("user.message", 4, {{"text", "salut"}}));   // révision 4
+                fs.send(s, ev("assistant.thinking", 6, {{"tokens", 100}, {"state", "running"}}));
                 fs.send(s, ev("assistant.delta", 10, {{"text", "Bon"}}));
                 s->flush();
                 s->disconnectFromHost();   // coupure au milieu du tour (sans trame de fermeture : connexion perdue)
@@ -493,11 +494,11 @@ private slots:
         QTRY_COMPARE(c.lastSeq("c_1"), qint64(0));
         QTest::qWait(100);
         QVERIFY(c.sendMessage("c_1", "salut", {}, {}));
-        QTRY_COMPARE_WITH_TIMEOUT(events.count(), 6, 6000);   // 3, 4, 10 en direct ; 12, 19, 20 rejoués (3 ignoré)
+        QTRY_COMPARE_WITH_TIMEOUT(events.count(), 7, 6000);   // 3, 4, 6, 10 en direct ; 12, 19, 20 rejoués (3 ignoré)
         QStringList types;
         for (const auto& e : events) types << e.at(0).toJsonObject().value("type").toString();
-        QCOMPARE(types, QStringList({"turn.started", "assistant.thinking", "assistant.delta", "assistant.delta", "assistant.message", "turn.finished"}));
-        QVERIFY(events.at(3).at(1).toBool() && events.at(5).at(1).toBool());   // marqués « rejoués »
+        QCOMPARE(types, QStringList({"turn.started", "user.message", "assistant.thinking", "assistant.delta", "assistant.delta", "assistant.message", "turn.finished"}));
+        QVERIFY(!events.at(1).at(1).toBool() && events.at(4).at(1).toBool() && events.at(6).at(1).toBool());   // direct / rejoués
         QCOMPARE(c.lastSeq("c_1"), qint64(20));
         QCOMPARE(hellos, 2);
     }

@@ -1,6 +1,6 @@
 # PROJECT_STATUS — VLCAD
 
-Version actuelle : **alpha 0.31** (CMake : 0.0.31). Historique détaillé : `CHANGELOG.md`.
+Version actuelle : **alpha 0.32** (CMake : 0.0.32). Historique détaillé : `CHANGELOG.md`.
 
 ## Architecture
 - `cao_core` : tâches en arrière-plan (`TaskScheduler`), registre des commandes texte, version générée (`core/Version.h`). Sans GUI, sans OpenCASCADE.
@@ -67,6 +67,13 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Clic droit sur face / pièce (mesures, vue normale, esquisse, édition directe, masquer / isoler) | **alpha 0.16** | essai GUI Linux (M200 et 3MF) |
 | Import SVG dans l'esquisse (logos), courbes en segments + arcs | **alpha 0.11** | 12 tests + 1 500 SVG réels + essai GUI Linux (import puis extrusion) |
 
+## Vérifié pour l'alpha 0.32
+- `test_customai` (12 cas) : `user.message` transmis en direct (révision 4), avec les cas de la 0.31.
+- Essai GUI face au serveur Python (révisions 4 et 5, `user.message` avec `request_id`) :
+  - question affichée une seule fois en direct ;
+  - questions et réponses rejouées par Historique….
+- 23 suites sur 23 (C et fr_FR).
+
 ## Vérifié pour l'alpha 0.31
 - `test_customai` (12 cas, faux serveur HTTP + WebSocket en processus) :
   - **règles d'adresse du § 4** : exemples du protocole, port conservé, chemin préfixe, http public refusé,
@@ -82,7 +89,7 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
     JSON invalide et type inconnu ignorés, fermeture volontaire 1000 ;
   - **maintien en vie** : pongs absents, connexion perdue après 3 intervalles ;
   - **fichiers** : envoi de 300 Ko avec progression, téléchargement avec nom UTF-8, SHA-256 faux refusé ;
-  - **seq avec des trous** et rejeu fusionné (révision 3) ; `user.message` transmis (révision 4).
+  - **seq avec des trous** et rejeu fusionné (révision 3).
 - `test_ai` (9 cas) : enlèvement dans le mauvais sens refusé (pièce intacte), percé avec reverse (volume exact) ;
   ajout noyé dans la matière refusé.
 - Essai GUI face à un serveur Python conforme (http local, puis https et wss avec un certificat d'une autorité de
@@ -94,8 +101,7 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
   - **accord** : Refuser (remonté `user_denied`), Autoriser + Toujours autoriser (export sans redemande) ;
   - **fichiers** : Importer depuis le lien, import par l'IA, capture PNG 800 × 439, sélection ;
   - **erreurs** : référence invalide, argument invalide, outil inconnu ;
-  - **arrêt** : Arrêter (`cancelled` en moins d'une seconde) ; Historique (rejeu, questions comprises, sans doublon
-    en direct) ;
+  - **arrêt** : Arrêter (`cancelled` en moins d'une seconde) ; Historique (rejeu) ;
   - **TLS** : certificat non reconnu refusé avec le message de Qt ;
   - **pièce jointe** de 50 Mo ;
   - **révocation** : serveur coupé brutalement, reconnexion, jeton refusé → « Session expirée » ;

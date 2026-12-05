@@ -1,6 +1,6 @@
 # IA personnalisée : connexion de VLCAD à votre serveur d'IA
 
-VLCAD alpha 0.31 implémente le **protocole « VLCAD ↔ IA locale personnalisée » version 1**, dans sa révision 5
+VLCAD alpha 0.32 implémente le **protocole « VLCAD ↔ IA locale personnalisée » version 1**, dans sa révision 5
 (connexion par identifiant et mot de passe, `assistant.thinking`, `reasoning_limit`, numéros `seq` avec des trous,
 `user.message` avec `request_id`, vision des captures, `context.summary`).
 Ce document dit comment s'en servir et ce que VLCAD envoie exactement, pour le développement du serveur.
@@ -53,7 +53,7 @@ Dans le panneau :
 
 ### `hello`
 
-- `client` : `{ "name": "VLCAD", "version": "0.0.31", "os": "<système>", "locale": "fr-FR" }`.
+- `client` : `{ "name": "VLCAD", "version": "0.0.32", "os": "<système>", "locale": "fr-FR" }`.
 - `tools` : 22 outils, déclarés à chaque connexion (§ 8.1).
 
 | Outil | `effect` | Confirmation | Rôle |
@@ -84,7 +84,7 @@ une chaîne (« Dessus ») ou un objet (`{"part": 1, "face": 3}`).
   `solids`, `features`, `bbox_mm`, `material` (si toutes les pièces ont le même).
 - `selection` : `[{ "ref": "P1", "kind": "part", "part": 1, "label": "Bloc" }, { "ref": "P1.F5", "kind": "face/cylinder", "part": 1, "face": 5, "label": "Face F5 cylindrique Ø10 de « Bloc »" }]`.
 - `active_mode` : `part_design` ou `sketch`.
-- `app` : `{ "name": "VLCAD", "version": "0.0.31" }`.
+- `app` : `{ "name": "VLCAD", "version": "0.0.32" }`.
 - **`summary`** (§ 7.5, révision 4) : le texte lisible de `describe_document`, raccourci au besoin, que le serveur
   transmet au modèle. L'assistant « voit » ainsi les pièces sans appeler d'outil.
 

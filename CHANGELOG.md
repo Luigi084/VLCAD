@@ -1,10 +1,21 @@
 # Historique des versions de VLCAD
 
+## alpha 0.32 — 5 décembre 2026
+
+### IA personnalisée : révisions 4 et 5 du protocole
+- **Historique complet** : une conversation reprise (Historique…) affiche aussi les questions de l'utilisateur
+  (événement `user.message`), pas seulement les réponses de l'assistant.
+- En direct, la question n'apparaît qu'une fois : VLCAD reconnaît son propre tour par son `turn_id` ou par le
+  `request_id` de sa demande. Une question envoyée depuis un autre appareil ou l'interface web s'affiche.
+- Capture de la vue envoyée avec le numéro de conversation : le serveur la montre au modèle (vision). Le résumé du
+  document (`context.summary`) est transmis au modèle par le serveur.
+- Message de reprise d'une conversation simplifié.
+
 ## alpha 0.31 — 5 décembre 2026
 
 ### IA personnalisée (votre serveur d'IA)
 - Nouveau fournisseur **IA personnalisée** dans Réglages de l'assistant IA. Il implémente le protocole « VLCAD ↔ IA
-  locale personnalisée » v1, révision 5 (détail : `docs/IA_PERSONNALISEE.md`).
+  locale personnalisée » v1, révision 3 (détail : `docs/IA_PERSONNALISEE.md`).
 - **Connexion :**
   - adresse du serveur, identifiant et mot de passe, **Se connecter** ;
   - le serveur délivre un jeton propre au poste, rangé dans le coffre du système ; le mot de passe n'est jamais
@@ -16,8 +27,7 @@
   - état permanent : Connecté / Reconnexion… (tentative n) / Hors ligne / Session expirée ;
   - réponse affichée au fil de l'eau puis remplacée par le texte final en Markdown ;
   - réflexion du modèle (« Réflexion… (n tokens) ») et activité (outil en cours) ;
-  - **Arrêter**, **Joindre…** (fichier envoyé au serveur), **Historique…** (conversations du serveur, questions
-    et réponses rejouées) ;
+  - **Arrêter**, **Joindre…** (fichier envoyé au serveur), **Historique…** (conversations du serveur) ;
   - fichiers produits par l'assistant : **Enregistrer sous…** et **Importer dans le document** (STEP, STL, OBJ,
     3MF), SHA-256 vérifié.
 - **22 outils déclarés à chaque connexion :** les 17 de l'assistant, plus :

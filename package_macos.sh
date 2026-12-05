@@ -36,6 +36,15 @@ cp -R "build/macos-$ARCH/VLCAD.app" "$APP"
 info "Bibliothèques et plugins Qt dans l'application (macdeployqt)"
 "$MACDEPLOYQT" "$APP" -always-overwrite -libpath="$VCPKG_LIB" -verbose=1 || err "macdeployqt a échoué."
 
+# Module TLS de Qt (https / wss des assistants IA) : macdeployqt ne le copie pas avec le Qt de vcpkg, et sans lui
+# l'autotest échoue (« module tls de Qt absent »). Copié d'office, comme sous Linux et Windows ;
+# fix_bundle.py règle ensuite ses références (QtNetwork, libssl, libcrypto) comme pour les autres plugins.
+QT_PLUGIN_DIR="$PWD/vcpkg_installed/$TRIPLET/Qt6/plugins"
+compgen -G "$QT_PLUGIN_DIR/tls/*.dylib" >/dev/null || err "Module TLS de Qt introuvable : $QT_PLUGIN_DIR/tls"
+mkdir -p "$APP/Contents/PlugIns/tls"
+cp -f "$QT_PLUGIN_DIR"/tls/*.dylib "$APP/Contents/PlugIns/tls/"
+info "Module TLS de Qt : $(ls "$APP/Contents/PlugIns/tls" | tr '\n' ' ')"
+
 # Relevé avant correction (utile au diagnostic dans le journal de GitHub Actions).
 info "Après macdeployqt : contenu de Contents/Frameworks"
 ls -la "$APP/Contents/Frameworks" | sed 's/^/    /'

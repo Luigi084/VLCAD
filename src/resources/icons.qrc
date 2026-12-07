@@ -67,6 +67,8 @@
         <file>icons/ribbon/dark/coupe@2x.png</file>
         <file>icons/ribbon/dark/cylindre.png</file>
         <file>icons/ribbon/dark/cylindre@2x.png</file>
+        <file>icons/ribbon/dark/deplacer-distance.png</file>
+        <file>icons/ribbon/dark/deplacer-distance@2x.png</file>
         <file>icons/ribbon/dark/deplacer.png</file>
         <file>icons/ribbon/dark/deplacer@2x.png</file>
         <file>icons/ribbon/dark/devis.png</file>
@@ -121,6 +123,8 @@
         <file>icons/ribbon/dark/masse@2x.png</file>
         <file>icons/ribbon/dark/materiau.png</file>
         <file>icons/ribbon/dark/materiau@2x.png</file>
+        <file>icons/ribbon/dark/mesurer-points.png</file>
+        <file>icons/ribbon/dark/mesurer-points@2x.png</file>
         <file>icons/ribbon/dark/mesurer.png</file>
         <file>icons/ribbon/dark/mesurer@2x.png</file>
         <file>icons/ribbon/dark/mise-a-jour.png</file>
@@ -265,6 +269,8 @@
         <file>icons/ribbon/light/coupe@2x.png</file>
         <file>icons/ribbon/light/cylindre.png</file>
         <file>icons/ribbon/light/cylindre@2x.png</file>
+        <file>icons/ribbon/light/deplacer-distance.png</file>
+        <file>icons/ribbon/light/deplacer-distance@2x.png</file>
         <file>icons/ribbon/light/deplacer.png</file>
         <file>icons/ribbon/light/deplacer@2x.png</file>
         <file>icons/ribbon/light/devis.png</file>
@@ -319,6 +325,8 @@
         <file>icons/ribbon/light/masse@2x.png</file>
         <file>icons/ribbon/light/materiau.png</file>
         <file>icons/ribbon/light/materiau@2x.png</file>
+        <file>icons/ribbon/light/mesurer-points.png</file>
+        <file>icons/ribbon/light/mesurer-points@2x.png</file>
         <file>icons/ribbon/light/mesurer.png</file>
         <file>icons/ribbon/light/mesurer@2x.png</file>
         <file>icons/ribbon/light/mise-a-jour.png</file>

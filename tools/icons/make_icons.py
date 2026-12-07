@@ -228,6 +228,13 @@ def _():
         ln = 4 if i % 2 == 0 else 2.5
         out += L((k + 3 - 0.2, 20 - k + 3), (k + 3 + ln * 0.7, 20 - k + 3 + ln * 0.7), c="A", w=1.6)
     return out
+@icon("mesurer-points")
+def _():
+    # deux points A et B reliés par une cote fléchée
+    return (dot(6, 24, 3, c="A") + dot(26, 8, 3, c="A") +
+            L((6, 24), (26, 8), c="G", w=1.2) +
+            arrow(16, 16, 9.5, 21.2, c="S", w=1.8, head=3.5) + arrow(16, 16, 22.5, 10.8, c="S", w=1.8, head=3.5) +
+            text(4, 13, "A", c="S", size=8) + text(23, 28, "B", c="S", size=8))
 @icon("cote-garder")
 def _():
     return (L((4, 12), (24, 12), c="S") + L((4, 8), (4, 16), c="G", w=1.2) + L((24, 8), (24, 16), c="G", w=1.2) +
@@ -298,6 +305,12 @@ def _(): return rect(3, 4, 14, 12, "A", "F", rx=2) + text(10, 13.5, "H", "A", 8)
 def _():
     return (rect(10, 10, 12, 12, "S", "F", rx=1.5) + arrow(16, 16, 29, 16, "A", 2, 4) + arrow(16, 16, 3, 16, "A", 2, 4) +
             arrow(16, 16, 16, 3, "A", 2, 4) + arrow(16, 16, 16, 29, "A", 2, 4))
+@icon("deplacer-distance")
+def _():
+    # pièce, flèche de déplacement et cote saisie
+    return (rect(3, 12, 10, 10, "S", "F", rx=1.5) + arrow(14, 17, 29, 17, "A", 2, 4) +
+            L((14, 8), (28, 8), c="S", w=1.4) + L((14, 5), (14, 11), c="S", w=1.2) + L((28, 5), (28, 11), c="S", w=1.2) +
+            text(16, 30, "mm", "A", 7))
 @icon("f-enlevement")
 def _(): return P("M4 12 L16 6 L28 12 V22 L16 28 L4 22 Z", "S", 2, "F") + P("M12 13 L16 11 L20 13 V19 L16 21 L12 19 Z", "W", 2) + L((16, 11), (16, 2), c="W", w=2)
 @icon("plans")

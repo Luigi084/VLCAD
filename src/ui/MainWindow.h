@@ -137,7 +137,10 @@ private:
     QAction* m_miniBarAction = nullptr;
     // Commandes grisées quand elles ne s'appliquent pas (rien de sélectionné, document vide, presse-papiers vide).
     void updateActionStates();
-    void edgeFeatureDialog(int part, bool chamfer, const TopoDS_Face* initialFace = nullptr, const TopoDS_Edge* initialEdge = nullptr);                     // couleur d'une pièce (et de ses pièces identiques)
+    void showMovePanel(int part);
+    void edgeFeatureOnSelection(bool chamfer);
+    void edgeFeatureDialog(int part, bool chamfer, const TopoDS_Face* initialFace = nullptr, const TopoDS_Edge* initialEdge = nullptr,
+                           const std::vector<TopoDS_Edge>& initialEdges = {});                     // couleur d'une pièce (et de ses pièces identiques)
     std::vector<int> identicalParts(int part) const; // autres pièces identiques à « part »
     void setPartColors(const std::vector<int>& parts, int rgb, const QString& message);       // déplacement à la souris (flèches + accroches)
     void dragMoveGrabbed(int part, const gp_Dir& dir);
@@ -216,6 +219,7 @@ private:
     void undoAction();
     void redoAction();
     void onMeasureChanged();
+    void onPointsChanged();
     // Affiche une mesure (panneau Propriétés, cote 3D, barre d'état, journal). single : élément mesuré seul
     // (complété s'il s'agit d'un trou), part : sa pièce (-1 si mesure entre deux éléments).
     void showMeasure(geom::MeasureResult r, const TopoDS_Shape& single, int part);
@@ -280,6 +284,7 @@ private:
     bool m_sketchPlaced = true;            // l'esquisse a une position 3D réelle (pas une mise en plan multivue)
     QAction* m_mode3D = nullptr;
     QAction* m_explodeAction = nullptr;
+    QPointer<QDialog> m_movePanel;   // déplacement par valeurs pendant le déplacement à la souris
     QPointer<QDialog> m_edgeDlg;   // dialogue congé / chanfrein ouvert (non modal)
     // Déplacement à la souris
     geom::MoveSnapper m_moveSnapper;
@@ -295,6 +300,7 @@ private:
     QAction* m_pickPart = nullptr;
     QAction* m_pickFace = nullptr;
     QAction* m_pickMeasure = nullptr;
+    QAction* m_pickPoints = nullptr;
     QTreeWidget* m_props = nullptr;
     QLineEdit* m_input = nullptr;
     QPlainTextEdit* m_log = nullptr;

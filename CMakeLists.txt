@@ -30,6 +30,7 @@ list(FILTER OpenCASCADE_LIBRARIES EXCLUDE REGEX "DRAW|Draw|Test$|^TKDCAF$|^TKIVt
 add_library(cao_core STATIC
     src/core/TaskScheduler.cpp src/core/TaskScheduler.h
     src/core/CommandRegistry.cpp src/core/CommandRegistry.h
+    src/core/Expression.cpp src/core/Expression.h
     src/core/UpdateInfo.cpp src/core/UpdateInfo.h)
 configure_file(src/core/Version.h.in ${CMAKE_BINARY_DIR}/generated/core/Version.h @ONLY)
 target_include_directories(cao_core PUBLIC src ${CMAKE_BINARY_DIR}/generated)
@@ -116,6 +117,7 @@ add_executable(vlcad WIN32 MACOSX_BUNDLE
     src/ui/AiPanel.cpp src/ui/AiPanel.h
     src/ui/OcctViewport.cpp src/ui/OcctViewport.h
     src/ui/SketchCanvas.cpp src/ui/SketchCanvas.h
+    src/ui/ExprSpinBox.cpp src/ui/ExprSpinBox.h
     src/ui/QuoteDialogs.cpp src/ui/QuoteDialogs.h
     src/ui/FrenchTranslator.h
     src/ui/Updater.cpp src/ui/Updater.h
@@ -241,3 +243,7 @@ add_test(NAME test_customai COMMAND test_customai)
 add_executable(test_quote tests/test_quote.cpp)
 target_link_libraries(test_quote PRIVATE cao_quote Qt6::Test)
 add_test(NAME test_quote COMMAND test_quote)
+
+add_executable(test_expression tests/test_expression.cpp)
+target_link_libraries(test_expression PRIVATE cao_core Qt6::Test)
+add_test(NAME test_expression COMMAND test_expression)

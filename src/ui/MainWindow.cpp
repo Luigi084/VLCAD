@@ -1,3 +1,4 @@
+#include "ExprSpinBox.h"
 #include "MainWindow.h"
 #include <algorithm>
 #include <memory>
@@ -306,7 +307,9 @@ void MainWindow::buildLayout() {
         const int idx = cur ? cur->data(0, Qt::UserRole).toInt() : -1;
         if (m_tree->selectedItems().size() > 1) syncViewportSelection();
         else m_viewport->select(idx);
-        if (m_viewport->pickMode() != OcctViewport::PickMode::Measure || m_viewport->measureSelection().empty())
+        const auto pm = m_viewport->pickMode();
+        if ((pm != OcctViewport::PickMode::Measure || m_viewport->measureSelection().empty())
+            && (pm != OcctViewport::PickMode::Points || m_viewport->pointPicks().empty()))
             showProps(idx);
     });
     connect(m_tree, &QTreeWidget::itemSelectionChanged, this, [this] {
@@ -392,8 +395,15 @@ void MainWindow::buildLayout() {
     m_tree->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(m_tree, &QTreeWidget::customContextMenuRequested, this, [this](const QPoint& pos) { showTreeMenu(pos); });
     connect(m_viewport, &OcctViewport::measureSelectionChanged, this, [this] { onMeasureChanged(); });
+    connect(m_viewport, &OcctViewport::pointPicksChanged, this, [this] { onPointsChanged(); });
     // Vue 3D -> arbre
     connect(m_viewport, &OcctViewport::faceClicked, this, [this](const QPoint& g) { showMiniBar(g); });
+    connect(m_viewport, &OcctViewport::ctrlEdgesChanged, this, [this](int n) {
+        updateActionStates();
+        if (n == 0) hideMiniBar();
+        else statusBar()->showMessage(QStringLiteral("%1 arête(s) sélectionnée(s) au Ctrl+clic : congé ou chanfrein dans la barre d'outils. "
+                                                     "Clic simple ou Échap pour abandonner.").arg(n), 8000);
+    });
     connect(m_viewport, &OcctViewport::shapePicked, this, [this](int idx) {
         hideMiniBar();
         const bool add = QApplication::keyboardModifiers() & (Qt::ControlModifier | Qt::ShiftModifier);
@@ -420,8 +430,15 @@ void MainWindow::buildLayout() {
                                                      axisName(t < 0 ? d.Reversed() : d, true)));
     });
     connect(m_viewport, &OcctViewport::dragMovePartClicked, this, [this](int part) { startDragMove(part); });
+    connect(m_viewport, &OcctViewport::dragMoveStopped, this, [this] {
+        // Recalcul de la pièce : le mode reprend aussitôt ; sinon (esquisse, congé, vue éclatée…) le panneau se ferme.
+        QTimer::singleShot(0, this, [this] {
+            if (m_movePanel && !m_viewport->isDragMoving()) m_movePanel->close();
+        });
+    });
     connect(m_viewport, &OcctViewport::dragMoveEnded, this, [this] {
         ++m_moveSession;
+        if (m_movePanel) m_movePanel->close();
         statusBar()->showMessage(QStringLiteral("Déplacement à la souris terminé."), 4000);
     });
     connect(m_viewport, &OcctViewport::sketchSupportPicked, this, [this](int plane, int part, const TopoDS_Face& face) {
@@ -589,6 +606,9 @@ void MainWindow::buildMenus() {
             if (mode == OcctViewport::PickMode::Measure)
                 statusBar()->showMessage(QStringLiteral("Mesure : cliquez un sommet, une arête ou une face, puis éventuellement un second élément. "
                                                         "Clic dans le vide = recommencer."));
+            else if (mode == OcctViewport::PickMode::Points)
+                statusBar()->showMessage(QStringLiteral("Distance entre 2 points : cliquez le point A puis le point B "
+                                                        "(accroche aux sommets proches). Clic dans le vide = recommencer."));
             else if (mode == OcctViewport::PickMode::Face)
                 statusBar()->showMessage(QStringLiteral("Sélection de faces : cliquez une face de pièce."), 6000);
             else
@@ -600,10 +620,12 @@ void MainWindow::buildMenus() {
     m_pickPart = pick(QStringLiteral("&Pièces entières"), OcctViewport::PickMode::Part, {});
     m_pickFace = pick(QStringLiteral("Sélectionner des &faces"), OcctViewport::PickMode::Face, {});
     m_pickMeasure = pick(QStringLiteral("&Mesure (sommets, arêtes, faces)"), OcctViewport::PickMode::Measure, QKeySequence(Qt::Key_M));
+    m_pickPoints = pick(QStringLiteral("Distance entre 2 &points"), OcctViewport::PickMode::Points, QKeySequence(Qt::SHIFT | Qt::Key_M));
     m_pickPart->setChecked(true);
     setActionIcon(m_pickPart, QStringLiteral("sel-pieces"));
     setActionIcon(m_pickFace, QStringLiteral("sel-faces"));
     setActionIcon(m_pickMeasure, QStringLiteral("mesurer"));
+    setActionIcon(m_pickPoints, QStringLiteral("mesurer-points"));
     QMenu* tools = menuBar()->addMenu(QStringLiteral("&Outils"));
     ic("assistant-ia", add(tools, QStringLiteral("&Assistant IA…"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_I), [this] { showAssistant(); }));
     add(tools, QStringLiteral("&Réglages de l'assistant IA…"), {}, [this] { m_aiPanel->openSettings(); });
@@ -637,8 +659,8 @@ void MainWindow::buildMenus() {
                            "Chaque modification s'annule avec Ctrl+Z."));
     }));
     m_modelOnly << ic("eclater-piece", add(tools, QStringLiteral("É&clater la pièce en corps séparés"), {}, [this] { explodePart(); }));
-    m_modelOnly << ic("f-conge", add(tools, QStringLiteral("Congé sur arêtes…"), {}, [this] { edgeFeatureDialog(currentPart(), false); }));
-    m_modelOnly << ic("f-chanfrein", add(tools, QStringLiteral("Chanfrein sur arêtes…"), {}, [this] { edgeFeatureDialog(currentPart(), true); }));
+    m_modelOnly << ic("f-conge", add(tools, QStringLiteral("Congé sur arêtes…"), {}, [this] { edgeFeatureOnSelection(false); }));
+    m_modelOnly << ic("f-chanfrein", add(tools, QStringLiteral("Chanfrein sur arêtes…"), {}, [this] { edgeFeatureOnSelection(true); }));
     tools->addSeparator();
     m_modelOnly << ic("materiau", add(tools, QStringLiteral("&Matériau de la pièce…"), {}, [this] { materialDialog(currentPart()); }));
     m_modelOnly << ic("masse", add(tools, QStringLiteral("Masse des pièces…"), {}, [this] { massDialog(); }));
@@ -942,7 +964,7 @@ void MainWindow::applyPartEdit(int part, const TopoDS_Shape& result, const QStri
 
 namespace {
 QDoubleSpinBox* mmSpin(QWidget* parent, double value, double lo = -100000, double hi = 100000) {
-    auto* s = new QDoubleSpinBox(parent);
+    auto* s = new ExprSpinBox(parent);
     s->setRange(lo, hi);
     s->setDecimals(3);
     s->setSuffix(QStringLiteral(" mm"));
@@ -1525,7 +1547,7 @@ void MainWindow::showViewportMenu(const QPoint& globalPos) {
         menu.addAction(ribbonIcon(QStringLiteral("materiau")), QStringLiteral("Matériau…"), this, [this, part] { materialDialog(part); });
         menu.addAction(ribbonIcon(QStringLiteral("deplacer")), QStringLiteral("Déplacer à la souris (flèches, accroches)"), this,
                        [this, part] { startDragMove(part); });
-        menu.addAction(QStringLiteral("Déplacer d'une distance… (axe, jusqu'au contact)"), this,
+        menu.addAction(ribbonIcon(QStringLiteral("deplacer-distance")), QStringLiteral("Déplacer d'une distance… (axe, jusqu'au contact)"), this,
                        [this, part, planar, n] { movePartDialog(part, planar ? &n : nullptr); });
     }
     menu.addAction(QStringLiteral("Masquer"), this, [this, part] { setPartVisible(part, false); });
@@ -1670,7 +1692,7 @@ void MainWindow::editFeature(int part, int feature) {
         QDialog dlg(this);
         dlg.setWindowTitle(title);
         auto* form = new QFormLayout(&dlg);
-        auto* angle = new QDoubleSpinBox(&dlg);
+        auto* angle = new ExprSpinBox(&dlg);
         angle->setRange(0.1, 360.0);
         angle->setDecimals(2);
         angle->setValue(f.angle);
@@ -1819,7 +1841,7 @@ void MainWindow::showTreeMenu(const QPoint& pos) {
         menu.addAction(QStringLiteral("Couleur…"), this, [this, part] { colorDialog(part); });
         menu.addAction(ribbonIcon(QStringLiteral("materiau")), QStringLiteral("Matériau…"), this, [this, part] { materialDialog(part); });
         menu.addAction(ribbonIcon(QStringLiteral("deplacer")), QStringLiteral("Déplacer à la souris"), this, [this, part] { startDragMove(part); });
-        menu.addAction(QStringLiteral("Déplacer d'une distance…"), this, [this, part] { movePartDialog(part); });
+        menu.addAction(ribbonIcon(QStringLiteral("deplacer-distance")), QStringLiteral("Déplacer d'une distance…"), this, [this, part] { movePartDialog(part); });
         menu.addAction(QStringLiteral("Renommer"), this, [this, item] { m_tree->editItem(item, 0); });
         menu.addAction(QStringLiteral("Isoler (masquer les autres)"), this, [this, part] {
             for (int i = 0; i < m_doc.count(); ++i) setPartVisible(i, i == part);
@@ -1976,11 +1998,81 @@ void MainWindow::startDragMove(int part) {
                             .arg(QString::fromStdString(m_doc.part(part).name));
     statusBar()->showMessage(msg);
     log(msg);
+    showMovePanel(part);
+}
+
+// Petit panneau à côté de la vue pendant le déplacement à la souris : déplacement saisi au clavier (ΔX, ΔY, ΔZ,
+// calculs acceptés), appliqué à la pièce en cours sans quitter le mode ; flèches et accroches restent utilisables.
+void MainWindow::showMovePanel(int part) {
+    if (part < 0 || part >= m_doc.count()) return;
+    const QString name = QString::fromStdString(m_doc.part(part).name);
+    if (m_movePanel) {
+        m_movePanel->setWindowTitle(QStringLiteral("Déplacer « %1 »").arg(name));
+        return;
+    }
+    auto* dlg = new QDialog(this, Qt::Tool);
+    dlg->setAttribute(Qt::WA_DeleteOnClose);
+    dlg->setWindowTitle(QStringLiteral("Déplacer « %1 »").arg(name));
+    auto* form = new QFormLayout(dlg);
+    form->addRow(new QLabel(QStringLiteral("Déplacement par valeur (calcul accepté, ex. « 200 - 50 »).\n"
+                                           "Les flèches de la vue restent disponibles."), dlg));
+    QDoubleSpinBox* d[3];
+    const char* axes[3] = {"ΔX", "ΔY", "ΔZ"};
+    for (int k = 0; k < 3; ++k) {
+        d[k] = mmSpin(dlg, 0.0);
+        form->addRow(QString::fromUtf8(axes[k]), d[k]);
+    }
+    auto* box = new QDialogButtonBox(dlg);
+    QPushButton* apply = box->addButton(QStringLiteral("Appliquer"), QDialogButtonBox::AcceptRole);
+    QPushButton* close = box->addButton(QStringLiteral("Terminer"), QDialogButtonBox::RejectRole);
+    QPushButton* contact = box->addButton(QStringLiteral("Distance / contact…"), QDialogButtonBox::ActionRole);
+    contact->setToolTip(QStringLiteral("Déplacer d'une distance selon un axe, ou jusqu'au contact d'une autre pièce."));
+    apply->setDefault(true);
+    form->addRow(box);
+    connect(apply, &QPushButton::clicked, dlg, [this, d] {
+        const int p = m_viewport->dragMovePart();
+        if (p < 0 || p >= m_doc.count()) return;
+        const gp_Vec v(d[0]->value(), d[1]->value(), d[2]->value());
+        if (v.Magnitude() < 1e-9) {
+            statusBar()->showMessage(QStringLiteral("Déplacement nul : saisissez ΔX, ΔY ou ΔZ."), 5000);
+            return;
+        }
+        QStringList parts;
+        const char* n[3] = {"X", "Y", "Z"};
+        for (int k = 0; k < 3; ++k)
+            if (std::abs(d[k]->value()) > 1e-12) parts << QStringLiteral("%1 %2%3 mm").arg(QLatin1String(n[k]), d[k]->value() > 0 ? QStringLiteral("+") : QString(), num(d[k]->value()));
+        applyPartMove(p, v, QStringLiteral("« %1 » déplacée de %2.").arg(QString::fromStdString(m_doc.part(p).name), parts.join(QStringLiteral(", "))));
+        for (auto* s : d) s->setValue(0);
+        d[0]->setFocus();
+        d[0]->selectAll();
+    });
+    connect(close, &QPushButton::clicked, dlg, [this, dlg] {
+        dlg->close();
+        if (m_viewport->isDragMoving()) {
+            m_viewport->endDragMove();
+            emit m_viewport->dragMoveEnded();
+        }
+    });
+    connect(contact, &QPushButton::clicked, dlg, [this] {
+        const int p = m_viewport->dragMovePart();
+        if (p >= 0) movePartDialog(p);
+    });
+    m_movePanel = dlg;
+    dlg->show();
+    dlg->move(mapToGlobal(QPoint(width() - dlg->sizeHint().width() - 260, 170)));
 }
 
 // ---------- Congés et chanfreins sur arêtes ----------
 
-void MainWindow::edgeFeatureDialog(int part, bool chamfer, const TopoDS_Face* initialFace, const TopoDS_Edge* initialEdge) {
+// Menu ou ruban : les arêtes choisies au Ctrl+clic si il y en a, sinon la pièce courante.
+void MainWindow::edgeFeatureOnSelection(bool chamfer) {
+    const int p = m_viewport->ctrlEdgePart();
+    if (p >= 0 && !m_viewport->ctrlEdges().empty()) edgeFeatureDialog(p, chamfer, nullptr, nullptr, m_viewport->ctrlEdges());
+    else edgeFeatureDialog(currentPart(), chamfer);
+}
+
+void MainWindow::edgeFeatureDialog(int part, bool chamfer, const TopoDS_Face* initialFace, const TopoDS_Edge* initialEdge,
+                                   const std::vector<TopoDS_Edge>& initialEdges) {
     const QString what = chamfer ? QStringLiteral("Chanfrein") : QStringLiteral("Congé");
     if (part < 0 || part >= m_doc.count()) {
         QMessageBox::information(this, what, QStringLiteral("Sélectionnez d'abord la pièce dans l'arbre (ou clic droit sur une de ses faces > %1).")
@@ -1999,7 +2091,10 @@ void MainWindow::edgeFeatureDialog(int part, bool chamfer, const TopoDS_Face* in
     auto* help = new QLabel(QStringLiteral("Dans la vue : clic sur une arête pour l'ajouter ou la retirer, clic sur une face pour\n"
                                            "toutes ses arêtes. Échap ou Annuler pour abandonner."), dlg);
     form->addRow(help);
-    auto* value = mmSpin(dlg, chamfer ? 1.0 : 2.0, 0.001, 1e5);
+    // Dernière valeur appliquée (congé et chanfrein séparément), pour n'avoir qu'à valider la fois suivante.
+    const QString lastKey = chamfer ? QStringLiteral("features/lastChamfer") : QStringLiteral("features/lastFillet");
+    const double last = QSettings().value(lastKey, chamfer ? 1.0 : 2.0).toDouble();
+    auto* value = mmSpin(dlg, last > 0 ? last : (chamfer ? 1.0 : 2.0), 0.001, 1e5);
     form->addRow(chamfer ? QStringLiteral("Distance") : QStringLiteral("Rayon"), value);
     auto* count = new QLabel(dlg);
     form->addRow(QStringLiteral("Arêtes choisies"), count);
@@ -2012,6 +2107,10 @@ void MainWindow::edgeFeatureDialog(int part, bool chamfer, const TopoDS_Face* in
     std::vector<TopoDS_Edge> initial;
     if (initialFace && !initialFace->IsNull()) initial = geom::faceEdges(*initialFace);
     if (initialEdge && !initialEdge->IsNull()) initial.push_back(*initialEdge);
+    for (const TopoDS_Edge& e : initialEdges) {
+        const bool dup = std::any_of(initial.begin(), initial.end(), [&e](const TopoDS_Edge& x) { return x.IsSame(e); });
+        if (!e.IsNull() && !dup) initial.push_back(e);
+    }
     setCount(int(initial.size()));
 
     connect(m_viewport, &OcctViewport::edgePickChanged, dlg, setCount);
@@ -2019,7 +2118,7 @@ void MainWindow::edgeFeatureDialog(int part, bool chamfer, const TopoDS_Face* in
     connect(box, &QDialogButtonBox::rejected, dlg, &QDialog::close);
     connect(dlg, &QDialog::finished, this, [this] { m_viewport->endEdgePick(); });
     connect(dlg, &QObject::destroyed, this, [this] { m_viewport->endEdgePick(); });
-    connect(box, &QDialogButtonBox::accepted, dlg, [this, dlg, part, chamfer, value, what, partName] {
+    connect(box, &QDialogButtonBox::accepted, dlg, [this, dlg, part, chamfer, value, what, partName, lastKey] {
         if (part >= m_doc.count()) { dlg->close(); return; }
         const std::vector<TopoDS_Edge> edges = m_viewport->pickedEdges();
         const double v = value->value();
@@ -2029,6 +2128,7 @@ void MainWindow::edgeFeatureDialog(int part, bool chamfer, const TopoDS_Face* in
         const geom::IoResult r = chamfer ? geom::chamferEdges(shape, edges, v, result) : geom::filletEdges(shape, edges, v, result);
         QApplication::restoreOverrideCursor();
         if (!r.ok) { showError(what, QString::fromStdString(r.message)); return; }   // le dialogue reste ouvert : corriger
+        QSettings().setValue(lastKey, v);
         const QString msg = QStringLiteral("« %1 » : %2 %3 %4 mm sur %5 arête(s).")
                                 .arg(partName, what.toLower(), chamfer ? QString() : QStringLiteral("R"), num(v)).arg(edges.size());
         std::vector<geom::Feature> h = m_doc.part(part).history;
@@ -2054,6 +2154,8 @@ void MainWindow::edgeFeatureDialog(int part, bool chamfer, const TopoDS_Face* in
     dlg->show();
     // À côté de la vue, sans la cacher.
     dlg->move(mapToGlobal(QPoint(width() - dlg->sizeHint().width() - 260, 170)));
+    value->setFocus();
+    value->selectAll();
     const QString msg = QStringLiteral("%1 sur « %2 » : cliquez les arêtes (ou une face) dans la vue, puis OK.").arg(what, partName);
     statusBar()->showMessage(msg);
     log(msg);
@@ -2717,7 +2819,7 @@ bool MainWindow::askValues(const QString& title, const QStringList& labels,
     auto* form = new QFormLayout(&dlg);
     QList<QDoubleSpinBox*> spins;
     for (int i = 0; i < labels.size(); ++i) {
-        auto* s = new QDoubleSpinBox(&dlg);
+        auto* s = new ExprSpinBox(&dlg);
         s->setRange(allowNegative ? -100000.0 : 0.001, 100000.0);
         s->setDecimals(3);
         s->setSuffix(QStringLiteral(" mm"));
@@ -3017,6 +3119,7 @@ void MainWindow::buildRibbon() {
     g->addLarge(m_pickPart);
     g->addLarge(m_pickFace);
     g->addLarge(m_pickMeasure);
+    g->addLarge(m_pickPoints);
     g = m_ribbon->addGroup(eval, QStringLiteral("Cotes"));
     g->addLarge(A("cote-garder"));
     g->addLarge(A("cotes-effacer"));
@@ -3074,7 +3177,7 @@ void MainWindow::buildSketchToolbar() {
     m_gridCheck = new QCheckBox(QStringLiteral("Grille"));
     m_gridCheck->setChecked(true);
     connect(m_gridCheck, &QCheckBox::toggled, this, [this](bool on) { m_canvas->setGridSnap(on); });
-    m_gridStep = new QDoubleSpinBox;
+    m_gridStep = new ExprSpinBox;
     m_gridStep->setRange(0.01, 1000.0);
     m_gridStep->setDecimals(2);
     m_gridStep->setValue(1.0);
@@ -3418,7 +3521,7 @@ void MainWindow::finishRefPlane(RefPlaneMethod m, const std::vector<OcctViewport
         dlg.setWindowTitle(QStringLiteral("Plan perpendiculaire à une arête"));
         auto* form = new QFormLayout(&dlg);
         form->addRow(new QLabel(QStringLiteral("Arête : %1").arg(nameOf(picks[0])), &dlg));
-        auto* pos = new QDoubleSpinBox(&dlg);
+        auto* pos = new ExprSpinBox(&dlg);
         pos->setRange(0, 100);
         pos->setDecimals(1);
         pos->setSuffix(QStringLiteral(" %"));
@@ -3457,7 +3560,7 @@ void MainWindow::finishRefPlane(RefPlaneMethod m, const std::vector<OcctViewport
         dlg.setWindowTitle(QStringLiteral("Plan incliné"));
         auto* form = new QFormLayout(&dlg);
         form->addRow(new QLabel(QStringLiteral("Axe : %1\nDepuis : %2").arg(nameOf(picks[0]), nameOf(picks[1])), &dlg));
-        auto* angle = new QDoubleSpinBox(&dlg);
+        auto* angle = new ExprSpinBox(&dlg);
         angle->setRange(-180, 180);
         angle->setDecimals(2);
         angle->setSuffix(QStringLiteral(" °"));
@@ -3678,7 +3781,7 @@ void MainWindow::angledPlaneDialog(int baseRefPlane) {
     form->addRow(QStringLiteral("Plan de départ"), baseBox);
     auto* axisBox = new QComboBox(&dlg);
     form->addRow(QStringLiteral("Axe de rotation"), axisBox);
-    auto* angle = new QDoubleSpinBox(&dlg);
+    auto* angle = new ExprSpinBox(&dlg);
     angle->setRange(-180, 180);
     angle->setDecimals(2);
     angle->setSuffix(QStringLiteral(" °"));
@@ -4015,7 +4118,7 @@ void MainWindow::revolveSketch() {
     QDialog dlg(this);
     dlg.setWindowTitle(QStringLiteral("Révolution"));
     auto* form = new QFormLayout(&dlg);
-    auto* angle = new QDoubleSpinBox(&dlg);
+    auto* angle = new ExprSpinBox(&dlg);
     angle->setRange(0.1, 360.0);
     angle->setDecimals(2);
     angle->setValue(360.0);
@@ -4126,7 +4229,7 @@ void MainWindow::importSvgIntoSketch() {
     form->addRow(new QLabel(QStringLiteral("« %1 » : %2 contour(s), %3 × %4 mm à la taille du fichier.")
                                 .arg(QFileInfo(path).fileName()).arg(natural.contours)
                                 .arg(num(natural.naturalWidth)).arg(num(natural.naturalHeight)), &dlg));
-    auto* width = new QDoubleSpinBox(&dlg);
+    auto* width = new ExprSpinBox(&dlg);
     width->setRange(0.01, 100000);
     width->setDecimals(3);
     width->setSuffix(QStringLiteral(" mm"));
@@ -4143,7 +4246,7 @@ void MainWindow::importSvgIntoSketch() {
     auto* center = new QCheckBox(QStringLiteral("Centrer sur l'origine (sinon coin bas-gauche en 0,0)"), &dlg);
     center->setChecked(true);
     form->addRow(center);
-    auto* tol = new QDoubleSpinBox(&dlg);
+    auto* tol = new ExprSpinBox(&dlg);
     tol->setRange(0.001, 1);
     tol->setDecimals(3);
     tol->setSingleStep(0.005);
@@ -4220,6 +4323,26 @@ void MainWindow::onMeasureChanged() {
     }
     if (sel.size() == 1) showMeasure(geom::measureOne(sel[0].shape, sel[0].point), sel[0].shape, sel[0].part);
     else showMeasure(geom::measureTwo(sel[0].shape, sel[1].shape, sel[0].point, sel[1].point), TopoDS_Shape(), -1);
+}
+
+void MainWindow::onPointsChanged() {
+    const auto& pts = m_viewport->pointPicks();
+    if (pts.empty()) {
+        showProps(currentPart());
+        if (m_viewport->pickMode() == OcctViewport::PickMode::Points)
+            statusBar()->showMessage(QStringLiteral("Distance entre 2 points : cliquez le point A."));
+        return;
+    }
+    if (pts.size() == 1) {
+        m_props->clear();
+        const gp_Pnt& a = pts[0].point;
+        const QString xyz = QStringLiteral("%1 ; %2 ; %3 mm").arg(a.X(), 0, 'f', 3).arg(a.Y(), 0, 'f', 3).arg(a.Z(), 0, 'f', 3);
+        new QTreeWidgetItem(m_props, {QStringLiteral("Mesure"), QStringLiteral("Distance entre 2 points")});
+        new QTreeWidgetItem(m_props, {QStringLiteral("Point A (%1)").arg(QString::fromStdString(pts[0].kind)), xyz});
+        statusBar()->showMessage(QStringLiteral("Point A (%1) : %2. Cliquez le point B.").arg(QString::fromStdString(pts[0].kind), xyz));
+        return;
+    }
+    showMeasure(geom::measurePoints(pts[0].point, pts[1].point, pts[0].kind, pts[1].kind), TopoDS_Shape(), -1);
 }
 
 void MainWindow::showMeasure(geom::MeasureResult r, const TopoDS_Shape& single, int part) {
@@ -4314,7 +4437,7 @@ void MainWindow::resizeHoleDialog(double presetDiameter) {
                                                                     : QStringLiteral("borgne (la profondeur est conservée)"), &dlg));
         form->addRow(QStringLiteral("Diamètre actuel"), new QLabel(QStringLiteral("Ø %1 mm").arg(num(h.diameter)), &dlg));
         form->addRow(QStringLiteral("Profondeur"), new QLabel(QStringLiteral("%1 mm").arg(num(h.depth)), &dlg));
-        auto* spin = new QDoubleSpinBox(&dlg);
+        auto* spin = new ExprSpinBox(&dlg);
         spin->setRange(0.01, 100000.0);
         spin->setDecimals(3);
         spin->setPrefix(QStringLiteral("Ø "));
@@ -4834,7 +4957,7 @@ void MainWindow::applyTheme(bool dark) {
     m_dark = dark;
     setRibbonIconTheme(dark);
     for (QAction* a : m_iconActions) a->setIcon(ribbonIcon(a->property("ribbonIcon").toString()));
-    for (QAction* a : {m_pickPart, m_pickFace, m_pickMeasure})
+    for (QAction* a : {m_pickPart, m_pickFace, m_pickMeasure, m_pickPoints})
         if (a) a->setIcon(ribbonIcon(a->property("ribbonIcon").toString()));
     if (m_ribbon) m_ribbon->refreshIcons();
     const QColor blue(2, 131, 235);   // bleu VLCAD
@@ -5249,10 +5372,23 @@ void MainWindow::showMiniBar(const QPoint& globalPos) {
         lay->addWidget(l);
     };
 
+    // Arêtes choisies au Ctrl+clic sur cette pièce : congé / chanfrein sur toutes d'un coup.
+    const std::vector<TopoDS_Edge> ctrlEdges = m_viewport->ctrlEdgePart() == part ? m_viewport->ctrlEdges() : std::vector<TopoDS_Edge>{};
+    if (!ctrlEdges.empty()) {
+        const int n = int(ctrlEdges.size());
+        add("f-conge", QStringLiteral("Congé sur les %1 arêtes sélectionnées (Ctrl+clic pour en ajouter ou retirer)").arg(n),
+            [this, part, ctrlEdges] { edgeFeatureDialog(part, false, nullptr, nullptr, ctrlEdges); });
+        add("f-chanfrein", QStringLiteral("Chanfrein sur les %1 arêtes sélectionnées").arg(n),
+            [this, part, ctrlEdges] { edgeFeatureDialog(part, true, nullptr, nullptr, ctrlEdges); });
+        auto* cnt = new QLabel(QStringLiteral("%1 arête%2").arg(n).arg(n > 1 ? QStringLiteral("s") : QString()), bar);
+        cnt->setToolTip(QStringLiteral("Arêtes choisies au Ctrl+clic. Clic simple ou Échap : abandonner."));
+        lay->addWidget(cnt);
+        sep();
+    }
     // Arête proche du clic : ses fonctions d'abord.
     TopLoc_Location eloc;
     double f0 = 0, f1 = 0;
-    if (!cp.edge.IsNull() && !BRep_Tool::Curve(cp.edge, eloc, f0, f1).IsNull()) {
+    if (ctrlEdges.empty() && !cp.edge.IsNull() && !BRep_Tool::Curve(cp.edge, eloc, f0, f1).IsNull()) {
         const TopoDS_Edge edge = cp.edge;
         add("f-conge", QStringLiteral("Congé sur cette arête"), [this, part, edge] { edgeFeatureDialog(part, false, nullptr, &edge); });
         add("f-chanfrein", QStringLiteral("Chanfrein sur cette arête"), [this, part, edge] { edgeFeatureDialog(part, true, nullptr, &edge); });
@@ -5307,7 +5443,9 @@ void MainWindow::showMiniBar(const QPoint& globalPos) {
     });
     sep();
     add("materiau", QStringLiteral("Matériau de la pièce"), [this, part] { materialDialog(part); });
-    add("deplacer", QStringLiteral("Déplacer la pièce à la souris"), [this, part] { startDragMove(part); });
+    add("deplacer", QStringLiteral("Déplacer la pièce (souris ou valeurs ΔX ΔY ΔZ)"), [this, part] { startDragMove(part); });
+    add("deplacer-distance", QStringLiteral("Déplacer d'une distance… (axe, jusqu'au contact)"),
+        [this, part, isPlane, normal] { movePartDialog(part, isPlane ? &normal : nullptr); });
 
     bar->adjustSize();
     // Au-dessus à droite du curseur, sans cacher le point cliqué ; reste dans l'écran.
@@ -5360,8 +5498,9 @@ void MainWindow::updateActionStates() {
     set("copier", m_sketching || hasSel);
     set("coller", m_sketching ? !m_sketchClip.entities.empty() : !m_partClip.empty());
     set("tout-selectionner", m_sketching || hasDoc);
-    set("f-conge", model && hasSel);
-    set("f-chanfrein", model && hasSel);
+    const bool edgesSel = m_viewport && !m_viewport->ctrlEdges().empty();
+    set("f-conge", model && (hasSel || edgesSel));
+    set("f-chanfrein", model && (hasSel || edgesSel));
 }
 
 // ---------- Image de la vue ----------

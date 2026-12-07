@@ -1,6 +1,41 @@
 # Historique des versions de VLCAD
 
-## alpha 0.32 — 5 décembre 2026
+## alpha 0.32 — 7 décembre 2026
+
+### Mesure
+- **Distance entre 2 points** (menu Sélection, ruban Évaluer, Maj+M) : cliquez le point A puis le point B.
+  - Accroche aux sommets proches (sinon le point cliqué sur la face ou l'arête).
+  - Résultat en mm et en cm, avec ΔX, ΔY, ΔZ et les coordonnées des deux points ; cote dans la vue.
+  - Clic dans le vide : recommencer ; un 3e clic commence une nouvelle mesure.
+
+### Calculs dans les cases de valeur
+- Toutes les cases de valeur acceptent un calcul : « 200 mm - 50 mm » puis Entrée donne 150 mm.
+  - Opérations + − × ÷ (ou * /), parenthèses, virgule ou point décimal.
+  - Unités mm, cm et m dans les cases de longueur, ° dans les cases d'angle.
+  - Entrée sur un calcul affiche le résultat sans fermer le dialogue ; Entrée de nouveau pour valider.
+  - Calcul faux ou hors limites : explication en infobulle, la valeur n'est pas modifiée.
+
+### Congés et chanfreins sur plusieurs arêtes
+- **Ctrl+clic** près d'une arête l'ajoute (ou la retire) d'une sélection d'arêtes, surlignée en orange. La barre
+  d'outils au clic propose alors « Congé / Chanfrein sur les N arêtes » ; Congé et Chanfrein du ruban les reprennent
+  aussi. Clic simple ou Échap : abandonner.
+- La **dernière valeur** appliquée (rayon de congé, distance de chanfrein) est proposée la fois suivante : il ne
+  reste qu'à cliquer OK.
+
+### Déplacement de pièce par valeur
+- Pendant le déplacement à la souris, un petit panneau permet de taper ΔX, ΔY, ΔZ (calculs acceptés) puis
+  Appliquer : la pièce se déplace et le mode continue (flèches et accroches toujours disponibles). Bouton
+  « Distance / contact… » pour le déplacement selon un axe ou jusqu'au contact.
+- « Déplacer d'une distance… » ajouté à la barre d'outils au clic.
+
+### Barre d'outils au clic
+- Elle n'apparaissait pas quand la souris bougeait de quelques pixels pendant le clic (écran à 150 ou 200 %).
+  La tolérance suit maintenant le réglage du système (8 px au moins, à l'échelle de l'écran).
+
+### Corrections de la publication
+- macOS : le module TLS de Qt n'était pas copié dans l'application ; les assistants IA ne pouvaient pas se
+  connecter en https. Il est maintenant copié d'office et vérifié.
+- Client WebSocket : fermeture plus sûre quand le serveur coupe la connexion au même moment (Windows).
 
 ### IA personnalisée : révisions 4 et 5 du protocole
 - **Historique complet** : une conversation reprise (Historique…) affiche aussi les questions de l'utilisateur

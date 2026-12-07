@@ -53,6 +53,10 @@ MeasureResult measureOne(const TopoDS_Shape& s, const std::optional<gp_Pnt>& pic
 MeasureResult measureTwo(const TopoDS_Shape& a, const TopoDS_Shape& b, const std::optional<gp_Pnt>& pickA = std::nullopt,
                          const std::optional<gp_Pnt>& pickB = std::nullopt);
 
+// Distance entre deux points choisis (sommets ou points cliqués sur les faces et arêtes) : distance en mm et en cm,
+// écarts ΔX ΔY ΔZ, coordonnées des deux points ; cote dans la vue entre les deux points.
+MeasureResult measurePoints(const gp_Pnt& a, const gp_Pnt& b, const std::string& kindA = "point", const std::string& kindB = "point");
+
 // Mise en forme d'une valeur avec son unité (« 12.500 mm », « Ø 10.000 mm », « 90.000 ° »…).
 std::string formatValue(const MeasureItem& item);
 

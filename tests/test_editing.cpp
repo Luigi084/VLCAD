@@ -99,6 +99,7 @@ private slots:
     void shaftIsNotAHole();
     void measuresOnSingleElements();
     void measuresBetweenTwoElements();
+    void measureBetweenTwoPoints();
     void curvatureOfFreeformSurface();
     void documentUndoRedo();
     void sameGeometryIgnoresDirection();
@@ -330,6 +331,24 @@ void TestEditing::measuresOnSingleElements() {
     const MeasureResult whole = measureOne(part);
     QVERIFY(std::abs(whole.find(MeasureKind::Volume)->value - (50000.0 - kPi * 25.0 * 10.0)) < 1e-3);
     QCOMPARE(QString::fromStdString(formatValue(*hole.find(MeasureKind::Diameter))), QStringLiteral("Ø 10.000 mm"));
+}
+
+void TestEditing::measureBetweenTwoPoints() {
+    // Point A → point B : 3-4-12 donne 13 mm, soit 1,3 cm ; écarts en valeur absolue ; cote entre les deux points.
+    const MeasureResult r = measurePoints(gp_Pnt(10, 20, 30), gp_Pnt(7, 16, 42), "sommet", "point sur une face");
+    QCOMPARE(QString::fromStdString(r.title), QStringLiteral("Distance entre 2 points"));
+    QVERIFY(std::abs(r.find(MeasureKind::Distance)->value - 13.0) < 1e-12);
+    QStringList labels, values;
+    for (const auto& it : r.items) {
+        labels << QString::fromStdString(it.label);
+        values << QString::fromStdString(formatValue(it));
+    }
+    QCOMPARE(labels, QStringList({"Distance", "Distance en cm", "ΔX", "ΔY", "ΔZ", "Point A (sommet)", "Point B (point sur une face)"}));
+    QCOMPARE(values.mid(0, 5), QStringList({"13.000 mm", "1.3000 cm", "3.000 mm", "4.000 mm", "12.000 mm"}));
+    QCOMPARE(int(r.annotation.type), int(MeasureAnnotation::Type::Length));
+    QVERIFY(r.annotation.p1.Distance(gp_Pnt(10, 20, 30)) < 1e-12 && std::abs(r.annotation.value - 13.0) < 1e-12);
+    // Même point : distance nulle, pas de cote.
+    QCOMPARE(int(measurePoints(gp_Pnt(1, 1, 1), gp_Pnt(1, 1, 1)).annotation.type), int(MeasureAnnotation::Type::None));
 }
 
 void TestEditing::measuresBetweenTwoElements() {

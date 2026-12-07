@@ -1,3 +1,4 @@
+#include "ExprSpinBox.h"
 #include "SketchCanvas.h"
 #include "geom/SketchClipboard.h"
 
@@ -862,7 +863,7 @@ void SketchCanvas::drawDimensions(QPainter& p) {
 namespace {
 
 QDoubleSpinBox* spin(QWidget* parent, double v, double lo, double hi, const QString& suffix, int dec = 3) {
-    auto* s = new QDoubleSpinBox(parent);
+    auto* s = new ExprSpinBox(parent);
     s->setRange(lo, hi);
     s->setDecimals(dec);
     s->setSuffix(suffix);

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
-project(VLCAD VERSION 0.0.32 LANGUAGES CXX)
+project(VLCAD VERSION 0.0.33 LANGUAGES CXX)
 # Libellé affiché à l'utilisateur (titre, À propos, installateur).
-set(VLCAD_VERSION_LABEL "alpha 0.32")
+set(VLCAD_VERSION_LABEL "alpha 0.33")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -31,6 +31,7 @@ add_library(cao_core STATIC
     src/core/TaskScheduler.cpp src/core/TaskScheduler.h
     src/core/CommandRegistry.cpp src/core/CommandRegistry.h
     src/core/Expression.cpp src/core/Expression.h
+    src/core/I18n.cpp src/core/I18n.h
     src/core/UpdateInfo.cpp src/core/UpdateInfo.h)
 configure_file(src/core/Version.h.in ${CMAKE_BINARY_DIR}/generated/core/Version.h @ONLY)
 target_include_directories(cao_core PUBLIC src ${CMAKE_BINARY_DIR}/generated)
@@ -38,6 +39,7 @@ target_link_libraries(cao_core PUBLIC Qt6::Core)
 
 # --- Geometrie : documents, import/export, proprietes (OpenCASCADE, sans GUI) ---
 add_library(cao_geom STATIC
+    src/geom/Text.cpp src/geom/Text.h
     src/geom/ShapeIO.cpp src/geom/ShapeIO.h
     src/geom/MeshIO.cpp src/geom/MeshIO.h
     src/geom/ShapeProps.cpp src/geom/ShapeProps.h
@@ -86,13 +88,13 @@ add_library(cao_quote STATIC
     src/quote/Tariffs.cpp src/quote/Tariffs.h
     src/quote/Quote.cpp src/quote/Quote.h)
 target_include_directories(cao_quote PUBLIC src)
-target_link_libraries(cao_quote PUBLIC cao_geom Qt6::Core)
+target_link_libraries(cao_quote PUBLIC cao_geom cao_core Qt6::Core)
 
 # --- Projet natif .vlcad (Qt Core + géométrie, sans GUI) ---
 add_library(cao_project STATIC
     src/project/Project.cpp src/project/Project.h)
 target_include_directories(cao_project PUBLIC src)
-target_link_libraries(cao_project PUBLIC cao_geom Qt6::Core)
+target_link_libraries(cao_project PUBLIC cao_geom cao_core Qt6::Core)
 
 # Assistant IA : outils sur le document, formats des API (Anthropic, OpenAI, Ollama), coffre des clés,
 # IA personnalisée (protocole « VLCAD ↔ IA locale » v1 sur WebSocket, client intégré). Sans GUI.
@@ -103,7 +105,7 @@ add_library(cao_ai STATIC
     src/ai/WsClient.cpp src/ai/WsClient.h
     src/ai/CustomAi.cpp src/ai/CustomAi.h)
 target_include_directories(cao_ai PUBLIC src)
-target_link_libraries(cao_ai PUBLIC cao_geom Qt6::Core Qt6::Network)
+target_link_libraries(cao_ai PUBLIC cao_geom cao_core Qt6::Core Qt6::Network)
 if(WIN32)
     target_link_libraries(cao_ai PRIVATE advapi32)
 elseif(APPLE)
@@ -119,11 +121,12 @@ add_executable(vlcad WIN32 MACOSX_BUNDLE
     src/ui/SketchCanvas.cpp src/ui/SketchCanvas.h
     src/ui/ExprSpinBox.cpp src/ui/ExprSpinBox.h
     src/ui/QuoteDialogs.cpp src/ui/QuoteDialogs.h
-    src/ui/FrenchTranslator.h
+    src/ui/QtBaseTranslator.h
     src/ui/Updater.cpp src/ui/Updater.h
     src/ui/Ribbon.cpp src/ui/Ribbon.h
     src/resources/resources.qrc
-    src/resources/icons.qrc)
+    src/resources/icons.qrc
+    src/resources/i18n.qrc)
 if(WIN32)
     target_sources(vlcad PRIVATE src/resources/vlcad.rc)
 endif()
@@ -244,6 +247,15 @@ add_executable(test_quote tests/test_quote.cpp)
 target_link_libraries(test_quote PRIVATE cao_quote Qt6::Test)
 add_test(NAME test_quote COMMAND test_quote)
 
+add_executable(test_i18n tests/test_i18n.cpp)
+target_link_libraries(test_i18n PRIVATE cao_core cao_geom Qt6::Test)
+target_compile_definitions(test_i18n PRIVATE VLCAD_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+add_test(NAME test_i18n COMMAND test_i18n)
+# Catalogues complets et cohérents avec les sources (textes manquants, %1…, balises) : nécessite Python 3.
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME test_i18n_catalogs COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/i18n/i18n.py check)
+endif()
 add_executable(test_expression tests/test_expression.cpp)
 target_link_libraries(test_expression PRIVATE cao_core Qt6::Test)
 add_test(NAME test_expression COMMAND test_expression)

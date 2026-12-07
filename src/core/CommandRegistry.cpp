@@ -1,4 +1,5 @@
 #include "CommandRegistry.h"
+#include "core/I18n.h"
 
 namespace cao::core {
 
@@ -9,10 +10,10 @@ void CommandRegistry::add(const QString& name, const QString& help, Handler hand
 CommandResult CommandRegistry::execute(const QString& line) const {
     const QStringList parts = line.trimmed().split(' ', Qt::SkipEmptyParts);
     if (parts.isEmpty())
-        return {false, QStringLiteral("Commande vide.")};
+        return {false, vt("Commande vide.")};
     const auto it = m_commands.constFind(parts.first().toLower());
     if (it == m_commands.cend())
-        return {false, QStringLiteral("Commande inconnue : %1").arg(parts.first())};
+        return {false, vt("Commande inconnue : %1").arg(parts.first())};
     return it->handler(parts.mid(1));
 }
 

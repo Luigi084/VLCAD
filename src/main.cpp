@@ -28,7 +28,9 @@
 #include "core/Version.h"
 #include "geom/ShapeIO.h"
 #include "ui/MainWindow.h"
-#include "ui/FrenchTranslator.h"
+#include "core/I18n.h"
+#include "geom/Text.h"
+#include "ui/QtBaseTranslator.h"
 
 // VLCAD est une application 64 bits uniquement (une version 32 bits serait limitée à 4 Go de mémoire).
 static_assert(sizeof(void*) == 8, "VLCAD doit être compilé en 64 bits (x64).");
@@ -144,10 +146,16 @@ int main(int argc, char* argv[]) {
     // Qt applique la langue du système aux fonctions C (setlocale) sous Linux : en français, printf/strtod
     // utiliseraient la virgule décimale. VLCAD et OpenCASCADE travaillent avec le point.
     std::setlocale(LC_NUMERIC, "C");
-    static cao::ui::FrenchTranslator french;
-    QApplication::installTranslator(&french);
     QApplication::setApplicationName(QStringLiteral("VLCAD"));
     QApplication::setOrganizationName(QStringLiteral("VLCAD"));
+    // Langue de l'interface : réglage (VLCAD ou installateur Windows), sinon langue du système ; --lang=xx pour essayer.
+    QString lang = cao::i18n::chosenLanguage();
+    for (const QString& a : QCoreApplication::arguments())
+        if (a.startsWith(QLatin1String("--lang="))) lang = a.mid(7).toLower();
+    if (!cao::i18n::install(lang)) cao::i18n::install(QStringLiteral("fr"));
+    static cao::ui::QtBaseTranslator qtBase(cao::i18n::currentLanguage());
+    QApplication::installTranslator(&qtBase);
+    cao::geom::setTranslator([](const char* fr) { return vt(fr).toStdString(); });
     QApplication::setApplicationVersion(QStringLiteral(VLCAD_VERSION_STRING));
     QApplication::setStyle(QStringLiteral("Fusion"));
     QApplication::setWindowIcon(QIcon(QStringLiteral(":/icons/vlcad.png")));

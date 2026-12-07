@@ -1,4 +1,5 @@
 #include "Measure.h"
+#include "geom/Text.h"
 #include "NumFormat.h"
 
 #include <algorithm>
@@ -100,12 +101,12 @@ void curvatureItems(MeasureResult& r, const BRepAdaptor_Surface& s, double u, do
     const double kmin = std::abs(props.MinCurvature()), kmax = std::abs(props.MaxCurvature());
     const double big = std::max(kmin, kmax), small = std::min(kmin, kmax);
     if (big < 1e-9) {
-        info(r, "Courbure au point", "nulle (zone plane)");
+        info(r, tr("Courbure au point"), tr("nulle (zone plane)"));
         return;
     }
-    add(r, "Rayon de courbure mini au point", 1.0 / big, MeasureKind::Curvature);
-    if (small > 1e-9) add(r, "Rayon de courbure maxi au point", 1.0 / small, MeasureKind::Curvature);
-    else info(r, "Rayon de courbure maxi au point", "infini (droite)");
+    add(r, tr("Rayon de courbure mini au point"), 1.0 / big, MeasureKind::Curvature);
+    if (small > 1e-9) add(r, tr("Rayon de courbure maxi au point"), 1.0 / small, MeasureKind::Curvature);
+    else info(r, tr("Rayon de courbure maxi au point"), tr("infini (droite)"));
 }
 
 void measureEdge(const TopoDS_Edge& e, const std::optional<gp_Pnt>& pick, MeasureResult& r) {
@@ -114,10 +115,10 @@ void measureEdge(const TopoDS_Edge& e, const std::optional<gp_Pnt>& pick, Measur
     const double len = GCPnts_AbscissaPoint::Length(c);
     switch (c.GetType()) {
     case GeomAbs_Line: {
-        r.title = "Arête droite";
-        add(r, "Longueur", len, MeasureKind::Length);
+        r.title = tr("Arête droite");
+        add(r, tr("Longueur"), len, MeasureKind::Length);
         const gp_Pnt a = c.Value(f), b = c.Value(l);
-        info(r, "Composantes ΔX ; ΔY ; ΔZ", vecText(b.XYZ() - a.XYZ()));
+        info(r, tr("Composantes ΔX ; ΔY ; ΔZ"), vecText(b.XYZ() - a.XYZ()));
         r.annotation.type = MeasureAnnotation::Type::Length;
         r.annotation.p1 = a;
         r.annotation.p2 = b;
@@ -128,12 +129,12 @@ void measureEdge(const TopoDS_Edge& e, const std::optional<gp_Pnt>& pick, Measur
         const gp_Circ ci = c.Circle();
         const double span = l - f;
         const bool full = std::abs(span - 2 * kPi) < 1e-6;
-        r.title = full ? "Cercle" : "Arc de cercle";
-        add(r, "Diamètre", 2 * ci.Radius(), MeasureKind::Diameter);
-        add(r, "Rayon", ci.Radius(), MeasureKind::Radius);
-        if (!full) add(r, "Angle de l'arc", deg(span), MeasureKind::Angle);
-        add(r, "Longueur", len, MeasureKind::Length);
-        info(r, "Centre", vecText(ci.Location().XYZ()));
+        r.title = full ? tr("Cercle") : tr("Arc de cercle");
+        add(r, tr("Diamètre"), 2 * ci.Radius(), MeasureKind::Diameter);
+        add(r, tr("Rayon"), ci.Radius(), MeasureKind::Radius);
+        if (!full) add(r, tr("Angle de l'arc"), deg(span), MeasureKind::Angle);
+        add(r, tr("Longueur"), len, MeasureKind::Length);
+        info(r, tr("Centre"), vecText(ci.Location().XYZ()));
         r.annotation.type = MeasureAnnotation::Type::Diameter;
         r.annotation.center = ci.Location();
         r.annotation.p1 = c.Value(0.5 * (f + l));
@@ -143,15 +144,15 @@ void measureEdge(const TopoDS_Edge& e, const std::optional<gp_Pnt>& pick, Measur
     }
     case GeomAbs_Ellipse: {
         const gp_Elips el = c.Ellipse();
-        r.title = "Arête elliptique";
-        add(r, "Grand rayon", el.MajorRadius(), MeasureKind::Radius);
-        add(r, "Petit rayon", el.MinorRadius(), MeasureKind::Radius);
-        add(r, "Longueur", len, MeasureKind::Length);
+        r.title = tr("Arête elliptique");
+        add(r, tr("Grand rayon"), el.MajorRadius(), MeasureKind::Radius);
+        add(r, tr("Petit rayon"), el.MinorRadius(), MeasureKind::Radius);
+        add(r, tr("Longueur"), len, MeasureKind::Length);
         break;
     }
     default: {
-        r.title = "Arête courbe";
-        add(r, "Longueur", len, MeasureKind::Length);
+        r.title = tr("Arête courbe");
+        add(r, tr("Longueur"), len, MeasureKind::Length);
         double u = 0.5 * (f + l);
         if (pick) {   // paramètre le plus proche du point cliqué (échantillonnage)
             double best = 1e300;
@@ -164,8 +165,8 @@ void measureEdge(const TopoDS_Edge& e, const std::optional<gp_Pnt>& pick, Measur
         BRepLProp_CLProps props(c, u, 2, 1e-7);
         if (props.IsTangentDefined()) {
             const double k = props.Curvature();
-            if (k > 1e-9) add(r, "Rayon de courbure au point", 1.0 / k, MeasureKind::Curvature);
-            else info(r, "Courbure au point", "nulle");
+            if (k > 1e-9) add(r, tr("Rayon de courbure au point"), 1.0 / k, MeasureKind::Curvature);
+            else info(r, tr("Courbure au point"), tr("nulle"));
         }
         break;
     }
@@ -177,7 +178,7 @@ bool measureMeshFace(const TopoDS_Face& face, MeasureResult& r) {
     TopLoc_Location loc;
     if (!BRep_Tool::Surface(face, loc).IsNull()) return false;
     const Handle(Poly_Triangulation) tri = BRep_Tool::Triangulation(face, loc);
-    r.title = "Maillage (triangles)";
+    r.title = tr("Maillage (triangles)");
     if (tri.IsNull()) return true;
     const gp_Trsf t = loc.Transformation();
     double area = 0;
@@ -188,9 +189,9 @@ bool measureMeshFace(const TopoDS_Face& face, MeasureResult& r) {
                      pc = tri->Node(c).Transformed(t).XYZ();
         area += 0.5 * (pb - pa).Crossed(pc - pa).Modulus();
     }
-    add(r, "Aire", area, MeasureKind::Area);
-    info(r, "Triangles", std::to_string(tri->NbTriangles()));
-    info(r, "Remarque", "maillage sans géométrie exacte : diamètres et rayons non mesurables");
+    add(r, tr("Aire"), area, MeasureKind::Area);
+    info(r, tr("Triangles"), std::to_string(tri->NbTriangles()));
+    info(r, tr("Remarque"), tr("maillage sans géométrie exacte : diamètres et rayons non mesurables"));
     return true;
 }
 
@@ -217,20 +218,20 @@ void measureFace(const TopoDS_Face& face, const std::optional<gp_Pnt>& pick, Mea
     }
     switch (s.GetType()) {
     case GeomAbs_Plane: {
-        r.title = "Face plane";
-        add(r, "Aire", gp.Mass(), MeasureKind::Area);
+        r.title = tr("Face plane");
+        add(r, tr("Aire"), gp.Mass(), MeasureKind::Area);
         gp_Dir n = s.Plane().Axis().Direction();
         if (face.Orientation() == TopAbs_REVERSED) n.Reverse();
-        info(r, "Normale", vecText(n.XYZ(), 4));
+        info(r, tr("Normale"), vecText(n.XYZ(), 4));
         break;
     }
     case GeomAbs_Cylinder: {
         const gp_Cylinder cy = s.Cylinder();
-        r.title = "Face cylindrique";
-        add(r, "Diamètre", 2 * cy.Radius(), MeasureKind::Diameter);
-        add(r, "Rayon", cy.Radius(), MeasureKind::Radius);
-        add(r, "Aire", gp.Mass(), MeasureKind::Area);
-        info(r, "Axe (direction)", vecText(cy.Axis().Direction().XYZ(), 4));
+        r.title = tr("Face cylindrique");
+        add(r, tr("Diamètre"), 2 * cy.Radius(), MeasureKind::Diameter);
+        add(r, tr("Rayon"), cy.Radius(), MeasureKind::Radius);
+        add(r, tr("Aire"), gp.Mass(), MeasureKind::Area);
+        info(r, tr("Axe (direction)"), vecText(cy.Axis().Direction().XYZ(), 4));
         const gp_Pnt p = s.Value(u, v);
         const gp_Vec ax(cy.Axis().Direction());
         const gp_Pnt c = cy.Location().Translated(ax * gp_Vec(cy.Location(), p).Dot(ax));
@@ -243,31 +244,31 @@ void measureFace(const TopoDS_Face& face, const std::optional<gp_Pnt>& pick, Mea
     }
     case GeomAbs_Cone: {
         const gp_Cone co = s.Cone();
-        r.title = "Face conique";
-        add(r, "Angle au sommet", deg(2 * co.SemiAngle()), MeasureKind::Angle);
-        add(r, "Aire", gp.Mass(), MeasureKind::Area);
+        r.title = tr("Face conique");
+        add(r, tr("Angle au sommet"), deg(2 * co.SemiAngle()), MeasureKind::Angle);
+        add(r, tr("Aire"), gp.Mass(), MeasureKind::Area);
         break;
     }
     case GeomAbs_Sphere: {
         const gp_Sphere sp = s.Sphere();
-        r.title = "Face sphérique";
-        add(r, "Diamètre", 2 * sp.Radius(), MeasureKind::Diameter);
-        add(r, "Rayon", sp.Radius(), MeasureKind::Radius);
-        add(r, "Aire", gp.Mass(), MeasureKind::Area);
-        info(r, "Centre", vecText(sp.Location().XYZ()));
+        r.title = tr("Face sphérique");
+        add(r, tr("Diamètre"), 2 * sp.Radius(), MeasureKind::Diameter);
+        add(r, tr("Rayon"), sp.Radius(), MeasureKind::Radius);
+        add(r, tr("Aire"), gp.Mass(), MeasureKind::Area);
+        info(r, tr("Centre"), vecText(sp.Location().XYZ()));
         break;
     }
     case GeomAbs_Torus: {
         const gp_Torus to = s.Torus();
-        r.title = "Face torique (congé)";
-        add(r, "Rayon du congé (petit rayon)", to.MinorRadius(), MeasureKind::Radius);
-        add(r, "Grand rayon", to.MajorRadius(), MeasureKind::Radius);
-        add(r, "Aire", gp.Mass(), MeasureKind::Area);
+        r.title = tr("Face torique (congé)");
+        add(r, tr("Rayon du congé (petit rayon)"), to.MinorRadius(), MeasureKind::Radius);
+        add(r, tr("Grand rayon"), to.MajorRadius(), MeasureKind::Radius);
+        add(r, tr("Aire"), gp.Mass(), MeasureKind::Area);
         break;
     }
     default:
-        r.title = "Surface gauche";
-        add(r, "Aire", gp.Mass(), MeasureKind::Area);
+        r.title = tr("Surface gauche");
+        add(r, tr("Aire"), gp.Mass(), MeasureKind::Area);
         curvatureItems(r, s, u, v);
         break;
     }
@@ -283,15 +284,15 @@ const MeasureItem* MeasureResult::find(MeasureKind kind) const {
 
 MeasureResult measurePoints(const gp_Pnt& a, const gp_Pnt& b, const std::string& kindA, const std::string& kindB) {
     MeasureResult r;
-    r.title = "Distance entre 2 points";
+    r.title = tr("Distance entre 2 points");
     const double d = a.Distance(b);
-    add(r, "Distance", d, MeasureKind::Distance);
-    info(r, "Distance en cm", fmt(d / 10.0, 4) + " cm");
+    add(r, tr("Distance"), d, MeasureKind::Distance);
+    info(r, tr("Distance en cm"), fmt(d / 10.0, 4) + " cm");
     add(r, "ΔX", std::abs(b.X() - a.X()), MeasureKind::Distance);
     add(r, "ΔY", std::abs(b.Y() - a.Y()), MeasureKind::Distance);
     add(r, "ΔZ", std::abs(b.Z() - a.Z()), MeasureKind::Distance);
-    info(r, "Point A (" + kindA + ")", vecText(a.XYZ()));
-    info(r, "Point B (" + kindB + ")", vecText(b.XYZ()));
+    info(r, trf("Point A (%1)", {kindA}), vecText(a.XYZ()));
+    info(r, trf("Point B (%1)", {kindB}), vecText(b.XYZ()));
     if (d > 1e-9) {
         r.annotation.type = MeasureAnnotation::Type::Length;
         r.annotation.p1 = a;
@@ -321,7 +322,7 @@ MeasureResult measureOne(const TopoDS_Shape& s, const std::optional<gp_Pnt>& pic
         switch (s.ShapeType()) {
         case TopAbs_VERTEX: {
             const gp_Pnt p = BRep_Tool::Pnt(TopoDS::Vertex(s));
-            r.title = "Sommet";
+            r.title = tr("Sommet");
             add(r, "X", p.X(), MeasureKind::Coordinate);
             add(r, "Y", p.Y(), MeasureKind::Coordinate);
             add(r, "Z", p.Z(), MeasureKind::Coordinate);
@@ -330,21 +331,21 @@ MeasureResult measureOne(const TopoDS_Shape& s, const std::optional<gp_Pnt>& pic
         case TopAbs_EDGE: measureEdge(TopoDS::Edge(s), pick, r); break;
         case TopAbs_FACE: measureFace(TopoDS::Face(s), pick, r); break;
         default: {
-            r.title = "Pièce";
+            r.title = tr("Pièce");
             GProp_GProps vp, sp;
             bool hasSolid = false;
             for (TopExp_Explorer ex(s, TopAbs_SOLID); ex.More(); ex.Next()) hasSolid = true;
             if (hasSolid) {
                 BRepGProp::VolumeProperties(s, vp);
-                add(r, "Volume", vp.Mass(), MeasureKind::Volume);
+                add(r, tr("Volume"), vp.Mass(), MeasureKind::Volume);
             }
             BRepGProp::SurfaceProperties(s, sp);
-            add(r, "Aire", sp.Mass(), MeasureKind::Area);
+            add(r, tr("Aire"), sp.Mass(), MeasureKind::Area);
             break;
         }
         }
     } catch (const Standard_Failure& e) {
-        info(r, "Erreur", e.GetMessageString() ? e.GetMessageString() : "inconnue");
+        info(r, tr("Erreur"), e.GetMessageString() ? std::string(e.GetMessageString()) : tr("inconnue"));
     }
     return r;
 }
@@ -352,17 +353,17 @@ MeasureResult measureOne(const TopoDS_Shape& s, const std::optional<gp_Pnt>& pic
 MeasureResult measureTwo(const TopoDS_Shape& a, const TopoDS_Shape& b, const std::optional<gp_Pnt>& pickA,
                          const std::optional<gp_Pnt>& pickB) {
     MeasureResult r;
-    r.title = "Mesure entre 2 éléments";
+    r.title = tr("Mesure entre 2 éléments");
     if (a.IsNull() || b.IsNull()) return r;
     if (isMeshFace(a) || isMeshFace(b)) {
         // Maillage : pas de calcul exact entre surfaces ; distance entre les deux points cliqués.
         if (!pickA || !pickB) {
-            info(r, "Remarque", "mesure entre éléments d'un maillage : points cliqués indisponibles");
+            info(r, tr("Remarque"), tr("mesure entre éléments d'un maillage : points cliqués indisponibles"));
             return r;
         }
-        r.title = "Distance entre 2 points cliqués (maillage)";
+        r.title = tr("Distance entre 2 points cliqués (maillage)");
         const gp_XYZ d = pickB->XYZ() - pickA->XYZ();
-        add(r, "Distance", d.Modulus(), MeasureKind::Distance);
+        add(r, tr("Distance"), d.Modulus(), MeasureKind::Distance);
         add(r, "ΔX", std::abs(d.X()), MeasureKind::Distance);
         add(r, "ΔY", std::abs(d.Y()), MeasureKind::Distance);
         add(r, "ΔZ", std::abs(d.Z()), MeasureKind::Distance);
@@ -380,7 +381,7 @@ MeasureResult measureTwo(const TopoDS_Shape& a, const TopoDS_Shape& b, const std
         if (dss.IsDone() && dss.NbSolution() > 0) {
             const gp_Pnt p1 = dss.PointOnShape1(1), p2 = dss.PointOnShape2(1);
             if (dss.Value() > 1e-6) {
-                distItems.push_back({"Distance minimale", dss.Value(), MeasureKind::Distance, {}});
+                distItems.push_back({tr("Distance minimale"), dss.Value(), MeasureKind::Distance, {}});
                 const gp_XYZ d = p2.XYZ() - p1.XYZ();
                 distItems.push_back({"ΔX", std::abs(d.X()), MeasureKind::Distance, {}});
                 distItems.push_back({"ΔY", std::abs(d.Y()), MeasureKind::Distance, {}});
@@ -390,8 +391,8 @@ MeasureResult measureTwo(const TopoDS_Shape& a, const TopoDS_Shape& b, const std
                 r.annotation.p2 = p2;
                 r.annotation.value = dss.Value();
             } else {
-                distItems.push_back({"Distance minimale", 0.0, MeasureKind::Distance, {}});
-                distItems.push_back({"Contact", 0, MeasureKind::Info, "les éléments se touchent"});
+                distItems.push_back({tr("Distance minimale"), 0.0, MeasureKind::Distance, {}});
+                distItems.push_back({tr("Contact"), 0, MeasureKind::Info, tr("les éléments se touchent")});
             }
         }
 
@@ -401,9 +402,9 @@ MeasureResult measureTwo(const TopoDS_Shape& a, const TopoDS_Shape& b, const std
 
         if (ga.t == T::Line && gb.t == T::Line) {
             const double ang = deg(std::acos(std::min(1.0, std::abs(ga.d.Dot(gb.d)))));
-            add(r, "Angle entre les arêtes", ang, MeasureKind::Angle);
+            add(r, tr("Angle entre les arêtes"), ang, MeasureKind::Angle);
             if (ang < 1e-3) {
-                add(r, "Écart entre droites parallèles", gp_Lin(ga.p, ga.d).Distance(gb.p), MeasureKind::Distance);
+                add(r, tr("Écart entre droites parallèles"), gp_Lin(ga.p, ga.d).Distance(gb.p), MeasureKind::Distance);
             } else if (dss.IsDone() && dss.NbSolution() > 0 && dss.Value() < 1e-6) {
                 // Arêtes concourantes : cote angulaire au sommet commun.
                 const gp_Pnt c = dss.PointOnShape1(1);
@@ -421,22 +422,22 @@ MeasureResult measureTwo(const TopoDS_Shape& a, const TopoDS_Shape& b, const std
         } else if (ga.t == T::Plane && gb.t == T::Plane) {
             const double ang = deg(std::acos(std::max(-1.0, std::min(1.0, ga.d.Dot(gb.d)))));
             if (ang < 1e-3 || ang > 180.0 - 1e-3) {
-                info(r, "Faces", "parallèles");
-                add(r, "Distance entre les plans", std::abs(gp_Vec(ga.p, gb.p).Dot(gp_Vec(ga.d))), MeasureKind::Distance);
+                info(r, tr("Faces"), tr("parallèles"));
+                add(r, tr("Distance entre les plans"), std::abs(gp_Vec(ga.p, gb.p).Dot(gp_Vec(ga.d))), MeasureKind::Distance);
             } else {
-                add(r, "Angle entre les faces", 180.0 - ang, MeasureKind::Angle);
-                add(r, "Angle entre les normales", ang, MeasureKind::Angle);
+                add(r, tr("Angle entre les faces"), 180.0 - ang, MeasureKind::Angle);
+                add(r, tr("Angle entre les normales"), ang, MeasureKind::Angle);
             }
         } else if ((ga.t == T::Line && gb.t == T::Plane) || (ga.t == T::Plane && gb.t == T::Line)) {
             const gp_Dir ld = ga.t == T::Line ? ga.d : gb.d;
             const gp_Dir pn = ga.t == T::Plane ? ga.d : gb.d;
-            add(r, "Angle arête / face", 90.0 - deg(std::acos(std::min(1.0, std::abs(ld.Dot(pn))))), MeasureKind::Angle);
+            add(r, tr("Angle arête / face"), 90.0 - deg(std::acos(std::min(1.0, std::abs(ld.Dot(pn))))), MeasureKind::Angle);
         }
 
         // Entraxe : deux cercles, deux cylindres, ou un mélange (axes parallèles ou centres).
         if (isAxis(ga) && isAxis(gb) && !(ga.t == T::Line && gb.t == T::Line)) {
             if (ga.t == T::Circle && gb.t == T::Circle) {
-                add(r, "Entraxe (distance entre centres)", ga.p.Distance(gb.p), MeasureKind::Distance);
+                add(r, tr("Entraxe (distance entre centres)"), ga.p.Distance(gb.p), MeasureKind::Distance);
                 r.annotation.type = MeasureAnnotation::Type::Length;
                 r.annotation.p1 = ga.p;
                 r.annotation.p2 = gb.p;
@@ -444,7 +445,7 @@ MeasureResult measureTwo(const TopoDS_Shape& a, const TopoDS_Shape& b, const std
             } else if (ga.d.IsParallel(gb.d, 1e-4)) {
                 const gp_Lin la(ga.p, ga.d);
                 const double e = la.Distance(gb.p);
-                add(r, "Entraxe (distance entre axes)", e, MeasureKind::Distance);
+                add(r, tr("Entraxe (distance entre axes)"), e, MeasureKind::Distance);
                 if (e > 1e-6) {
                     // points des deux axes à la même hauteur
                     const gp_Vec ax(ga.d);
@@ -460,7 +461,7 @@ MeasureResult measureTwo(const TopoDS_Shape& a, const TopoDS_Shape& b, const std
         // Angle et entraxe d'abord ; une distance déjà donnée par l'entraxe ou les plans n'est pas répétée en tête.
         r.items.insert(r.items.end(), distItems.begin(), distItems.end());
     } catch (const Standard_Failure& e) {
-        info(r, "Erreur", e.GetMessageString() ? e.GetMessageString() : "inconnue");
+        info(r, tr("Erreur"), e.GetMessageString() ? std::string(e.GetMessageString()) : tr("inconnue"));
     }
     return r;
 }

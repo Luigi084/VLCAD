@@ -1,4 +1,5 @@
 #include "Profile.h"
+#include "geom/Text.h"
 #include "Chaining.h"
 
 #include <algorithm>
@@ -136,8 +137,8 @@ IoResult buildProfile(const Drawing& drawing, ProfileResult& out, double tol) {
         out.closedLoops = static_cast<int>(loops.size());
         out.openChains = open;
         if (loops.empty())
-            return fail("Aucun contour ferme dans le dessin (" + std::to_string(open) +
-                        " chaine(s) ouverte(s)). Verifiez que les extremites se rejoignent.");
+            return fail(trf("Aucun contour fermé dans le dessin (%1 chaîne(s) ouverte(s)). Vérifiez que les extrémités se rejoignent.",
+                            {std::to_string(open)}));
 
         // Imbrication : profondeur = nombre de contours plus grands qui contiennent celui-ci.
         const size_t n = loops.size();
@@ -163,23 +164,23 @@ IoResult buildProfile(const Drawing& drawing, ProfileResult& out, double tol) {
                     mf.Add(TopoDS::Wire(loops[h].wire.Reversed()));
             if (mf.IsDone()) out.faces.push_back(normalizeFace(mf.Face()));
         }
-        if (out.faces.empty()) return fail("Impossible de construire une face a partir des contours.");
+        if (out.faces.empty()) return fail(tr("Impossible de construire une face a partir des contours."));
         return success();
     } catch (const Standard_Failure& e) {
         const char* m = e.GetMessageString();
-        return fail(std::string("Erreur OpenCASCADE : ") + (m ? m : "inconnue"));
+        return fail(trf("Erreur OpenCASCADE : %1", {m ? std::string(m) : tr("inconnue")}));
     }
 }
 
 IoResult extrude(const ProfileResult& profile, double distance, TopoDS_Shape& out) {
     try {
-        if (profile.faces.empty()) return fail("Aucun profil a extruder.");
-        if (std::fabs(distance) < 1e-9) return fail("La distance d'extrusion est nulle.");
+        if (profile.faces.empty()) return fail(tr("Aucun profil a extruder."));
+        if (std::fabs(distance) < 1e-9) return fail(tr("La distance d'extrusion est nulle."));
 
         std::vector<TopoDS_Shape> solids;
         for (const TopoDS_Face& f : profile.faces) {
             BRepPrimAPI_MakePrism prism(f, gp_Vec(0.0, 0.0, distance));
-            if (!prism.IsDone()) return fail("Echec de l'extrusion.");
+            if (!prism.IsDone()) return fail(tr("Echec de l'extrusion."));
             const TopoDS_Shape s = prism.Shape();
             bool any = false;
             for (TopExp_Explorer ex(s, TopAbs_SOLID); ex.More(); ex.Next()) {
@@ -190,7 +191,7 @@ IoResult extrude(const ProfileResult& profile, double distance, TopoDS_Shape& ou
                 solids.push_back(solid);
                 any = true;
             }
-            if (!any) return fail("L'extrusion n'a produit aucun solide.");
+            if (!any) return fail(tr("L'extrusion n'a produit aucun solide."));
         }
         if (solids.size() == 1) {
             out = solids.front();
@@ -204,7 +205,7 @@ IoResult extrude(const ProfileResult& profile, double distance, TopoDS_Shape& ou
         return success();
     } catch (const Standard_Failure& e) {
         const char* m = e.GetMessageString();
-        return fail(std::string("Erreur OpenCASCADE : ") + (m ? m : "inconnue"));
+        return fail(trf("Erreur OpenCASCADE : %1", {m ? std::string(m) : tr("inconnue")}));
     }
 }
 
@@ -229,10 +230,10 @@ namespace cao::geom {
 
 IoResult revolve(const ProfileResult& profile, const Vec2& a, const Vec2& b, double angleDeg, TopoDS_Shape& out) {
     try {
-        if (profile.faces.empty()) return fail("Aucun profil à faire tourner.");
+        if (profile.faces.empty()) return fail(tr("Aucun profil à faire tourner."));
         const double L = std::hypot(b.x - a.x, b.y - a.y);
-        if (L < 1e-9) return fail("L'axe de révolution est de longueur nulle.");
-        if (angleDeg <= 1e-6 || angleDeg > 360.0) return fail("L'angle doit être compris entre 0 et 360°.");
+        if (L < 1e-9) return fail(tr("L'axe de révolution est de longueur nulle."));
+        if (angleDeg <= 1e-6 || angleDeg > 360.0) return fail(tr("L'angle doit être compris entre 0 et 360°."));
         // Le profil doit rester d'un seul côté de l'axe (il peut le toucher).
         const double ux = (b.x - a.x) / L, uy = (b.y - a.y) / L;
         double minSide = 0, maxSide = 0;
@@ -248,13 +249,13 @@ IoResult revolve(const ProfileResult& profile, const Vec2& a, const Vec2& b, dou
             }
         }
         if (minSide < -1e-6 && maxSide > 1e-6)
-            return fail("Le profil traverse l'axe de révolution : il doit rester d'un seul côté de l'axe.");
+            return fail(tr("Le profil traverse l'axe de révolution : il doit rester d'un seul côté de l'axe."));
         const gp_Ax1 axis(gp_Pnt(a.x, a.y, 0), gp_Dir(ux, uy, 0));
         const double angle = angleDeg >= 360.0 - 1e-9 ? 2 * M_PI_VALUE : angleDeg * M_PI_VALUE / 180.0;
         std::vector<TopoDS_Shape> solids;
         for (const TopoDS_Face& f : profile.faces) {
             BRepPrimAPI_MakeRevol rev(f, axis, angle);
-            if (!rev.IsDone()) return fail("Échec de la révolution.");
+            if (!rev.IsDone()) return fail(tr("Échec de la révolution."));
             for (TopExp_Explorer ex(rev.Shape(), TopAbs_SOLID); ex.More(); ex.Next()) {
                 TopoDS_Shape solid = ex.Current();
                 GProp_GProps g;
@@ -263,7 +264,7 @@ IoResult revolve(const ProfileResult& profile, const Vec2& a, const Vec2& b, dou
                 solids.push_back(solid);
             }
         }
-        if (solids.empty()) return fail("La révolution n'a produit aucun solide.");
+        if (solids.empty()) return fail(tr("La révolution n'a produit aucun solide."));
         if (solids.size() == 1) {
             out = solids.front();
         } else {
@@ -275,7 +276,7 @@ IoResult revolve(const ProfileResult& profile, const Vec2& a, const Vec2& b, dou
         }
         return success();
     } catch (const Standard_Failure& e) {
-        return fail(std::string("Erreur OpenCASCADE : ") + (e.GetMessageString() ? e.GetMessageString() : "inconnue"));
+        return fail(trf("Erreur OpenCASCADE : %1", {e.GetMessageString() ? std::string(e.GetMessageString()) : tr("inconnue")}));
     }
 }
 

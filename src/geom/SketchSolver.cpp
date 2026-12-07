@@ -1,4 +1,5 @@
 #include "SketchSolver.h"
+#include "geom/Text.h"
 #include "NumFormat.h"
 
 #include <algorithm>
@@ -576,8 +577,8 @@ bool buildSystem(const Drawing& d, const std::vector<SketchConstraint>& all, Sys
     }
     // Équations sans aucun paramètre libre (entités figées) : remplacées par une vérification.
     if (s.eqs.size() > kMaxEquations) {
-        error = "Esquisse trop grande pour le solveur de contraintes (" + std::to_string(s.eqs.size()) +
-                " équations, maximum " + std::to_string(kMaxEquations) + ").";
+        error = trf("Esquisse trop grande pour le solveur de contraintes (%1 équations, maximum %2).",
+                    {std::to_string(s.eqs.size()), std::to_string(kMaxEquations)});
         return false;
     }
     return true;
@@ -611,7 +612,7 @@ RawSolve solveRaw(Drawing& d, const std::vector<SketchConstraint>& all) {
     Drawing out = d;
     for (const Block& b : s.blocks) writeParams(out.entities[size_t(b.entity)], s.params(int(&b - s.blocks.data())));
     if (degenerate(out)) {
-        r.error = "La solution écrase une entité (longueur ou rayon nul).";
+        r.error = tr("La solution écrase une entité (longueur ou rayon nul).");
         return r;
     }
     r.rank = rankOf(s);
@@ -691,8 +692,8 @@ SolveResult solveSketch(Drawing& d, const std::vector<SketchConstraint>& extra) 
         res.redundant = r.eqs - r.rank;
         res.ok = true;
         d = std::move(work);
-        res.message = res.dof == 0 ? "Esquisse entièrement contrainte."
-                                   : "Degrés de liberté restants : " + std::to_string(res.dof) + ".";
+        res.message = res.dof == 0 ? tr("Esquisse entièrement contrainte.")
+                                   : trf("Degrés de liberté restants : %1.", {std::to_string(res.dof)});
         return res;
     }
     if (!r.error.empty()) {
@@ -709,8 +710,8 @@ SolveResult solveSketch(Drawing& d, const std::vector<SketchConstraint>& extra) 
             if (solveRaw(w2, without).ok) res.conflicting.push_back(k);
         }
     }
-    res.message = "Contraintes incompatibles : l'esquisse ne peut pas les satisfaire toutes (écart " +
-                  num(r.residual, 4) + " mm).";
+    res.message = trf("Contraintes incompatibles : l'esquisse ne peut pas les satisfaire toutes (écart %1 mm).",
+                      {num(r.residual, 4)});
     return res;
 }
 
@@ -812,23 +813,23 @@ bool sameConstraint(const SketchConstraint& a, const SketchConstraint& b) {
 
 std::string constraintName(ConstraintType t) {
     switch (t) {
-    case ConstraintType::Coincident: return "Coïncidente";
-    case ConstraintType::Horizontal: return "Horizontale";
-    case ConstraintType::Vertical: return "Verticale";
-    case ConstraintType::Parallel: return "Parallèle";
-    case ConstraintType::Perpendicular: return "Perpendiculaire";
-    case ConstraintType::Equal: return "Égale";
-    case ConstraintType::Tangent: return "Tangente";
-    case ConstraintType::Concentric: return "Concentrique";
-    case ConstraintType::Fixed: return "Fixe";
-    case ConstraintType::Midpoint: return "Milieu";
-    case ConstraintType::PointOnEntity: return "Point sur";
-    case ConstraintType::Length: return "Cote de longueur";
-    case ConstraintType::Radius: return "Cote de rayon";
-    case ConstraintType::Diameter: return "Cote de diamètre";
-    case ConstraintType::Angle: return "Cote d'angle";
-    case ConstraintType::Distance: return "Cote de distance";
-    case ConstraintType::PointLineDistance: return "Cote de distance";
+    case ConstraintType::Coincident: return tr("Coïncidente");
+    case ConstraintType::Horizontal: return tr("Horizontale");
+    case ConstraintType::Vertical: return tr("Verticale");
+    case ConstraintType::Parallel: return tr("Parallèle");
+    case ConstraintType::Perpendicular: return tr("Perpendiculaire");
+    case ConstraintType::Equal: return tr("Égale");
+    case ConstraintType::Tangent: return tr("Tangente");
+    case ConstraintType::Concentric: return tr("Concentrique");
+    case ConstraintType::Fixed: return tr("Fixe");
+    case ConstraintType::Midpoint: return tr("Milieu");
+    case ConstraintType::PointOnEntity: return tr("Point sur");
+    case ConstraintType::Length: return tr("Cote de longueur");
+    case ConstraintType::Radius: return tr("Cote de rayon");
+    case ConstraintType::Diameter: return tr("Cote de diamètre");
+    case ConstraintType::Angle: return tr("Cote d'angle");
+    case ConstraintType::Distance: return tr("Cote de distance");
+    case ConstraintType::PointLineDistance: return tr("Cote de distance");
     }
     return "?";
 }
@@ -843,9 +844,9 @@ std::string constraintSymbol(const SketchConstraint& c) {
     case ConstraintType::Equal: return "=";
     case ConstraintType::Tangent: return "T";
     case ConstraintType::Concentric: return "◎";
-    case ConstraintType::Fixed: return "Fixe";
+    case ConstraintType::Fixed: return tr("Fixe");
     case ConstraintType::Midpoint: return "M";
-    case ConstraintType::PointOnEntity: return "Sur";
+    case ConstraintType::PointOnEntity: return tr("Sur");
     case ConstraintType::Length: return num(c.value);
     case ConstraintType::Radius: return "R " + num(c.value);
     case ConstraintType::Diameter: return "Ø " + num(c.value);
@@ -859,15 +860,16 @@ std::string constraintSymbol(const SketchConstraint& c) {
 IoResult addConstraint(Drawing& d, ConstraintType type, const std::vector<size_t>& sel, double value, SolveResult* solve) {
     ensureIds(d);
     for (size_t i : sel)
-        if (i >= d.entities.size()) return fail("Sélection invalide.");
+        if (i >= d.entities.size()) return fail(tr("Sélection invalide."));
     std::vector<const Entity2D*> es;
     for (size_t i : sel) es.push_back(&d.entities[i]);
     for (const Entity2D* e : es)
         if (e->kind == EntityKind::Polyline)
-            return fail("Les polylignes ne peuvent pas être contraintes : éclatez-les d'abord (Esquisse > Éclater).");
+            return fail(tr("Les polylignes ne peuvent pas être contraintes : éclatez-les d'abord (Esquisse > Éclater)."));
     const std::string name = constraintName(type);
     auto need = [&](size_t n) {
-        return es.size() == n ? ok() : fail(name + " : sélectionnez " + std::to_string(n) + (n > 1 ? " entités." : " entité."));
+        return es.size() == n ? ok() : fail(n > 1 ? trf("%1 : sélectionnez %2 entités.", {name, std::to_string(n)})
+                                                   : trf("%1 : sélectionnez %2 entité.", {name, std::to_string(n)}));
     };
 
     std::vector<SketchConstraint> toAdd;
@@ -875,41 +877,41 @@ IoResult addConstraint(Drawing& d, ConstraintType type, const std::vector<size_t
     case ConstraintType::Horizontal:
     case ConstraintType::Vertical:
     case ConstraintType::Fixed:
-        if (es.empty()) return fail(name + " : sélectionnez au moins une entité.");
+        if (es.empty()) return fail(trf("%1 : sélectionnez au moins une entité.", {name}));
         for (const Entity2D* e : es) {
-            if (type != ConstraintType::Fixed && !isLine(*e)) return fail(name + " : ne s'applique qu'aux lignes.");
+            if (type != ConstraintType::Fixed && !isLine(*e)) return fail(trf("%1 : ne s'applique qu'aux lignes.", {name}));
             toAdd.push_back({type, e->id, 0, -1, -1, 0});
         }
         break;
     case ConstraintType::Equal:
-        if (es.size() < 2) return fail("Égale : sélectionnez au moins deux lignes, ou deux cercles / arcs.");
+        if (es.size() < 2) return fail(tr("Égale : sélectionnez au moins deux lignes, ou deux cercles / arcs."));
         for (size_t k = 1; k < es.size(); ++k) {
             if (!((isLine(*es[0]) && isLine(*es[k])) || (isRound(*es[0]) && isRound(*es[k]))))
-                return fail("Égale : des lignes entre elles (longueurs) ou des cercles / arcs entre eux (rayons).");
+                return fail(tr("Égale : des lignes entre elles (longueurs) ou des cercles / arcs entre eux (rayons)."));
             toAdd.push_back({type, es[0]->id, es[k]->id, -1, -1, 0});
         }
         break;
     case ConstraintType::Parallel:
     case ConstraintType::Perpendicular:
         if (IoResult r = need(2); !r.ok) return r;
-        if (!isLine(*es[0]) || !isLine(*es[1])) return fail(name + " : sélectionnez deux lignes.");
+        if (!isLine(*es[0]) || !isLine(*es[1])) return fail(trf("%1 : sélectionnez deux lignes.", {name}));
         toAdd.push_back({type, es[0]->id, es[1]->id, -1, -1, 0});
         break;
     case ConstraintType::Tangent:
         if (IoResult r = need(2); !r.ok) return r;
-        if (!isRound(*es[0]) && !isRound(*es[1])) return fail("Tangente : une ligne et un cercle / arc, ou deux cercles / arcs.");
+        if (!isRound(*es[0]) && !isRound(*es[1])) return fail(tr("Tangente : une ligne et un cercle / arc, ou deux cercles / arcs."));
         toAdd.push_back({type, es[0]->id, es[1]->id, -1, -1, 0});
         break;
     case ConstraintType::Concentric:
         if (IoResult r = need(2); !r.ok) return r;
-        if (!isRound(*es[0]) || !isRound(*es[1])) return fail("Concentrique : sélectionnez deux cercles / arcs.");
+        if (!isRound(*es[0]) || !isRound(*es[1])) return fail(tr("Concentrique : sélectionnez deux cercles / arcs."));
         toAdd.push_back({type, es[0]->id, es[1]->id, 2, 2, 0});
         break;
     case ConstraintType::Coincident: {
         if (IoResult r = need(2); !r.ok) return r;
         int pa = -1, pb = -1;
         closestPoints(*es[0], *es[1], true, pa, pb);
-        if (pa < 0) return fail("Coïncidente : ces entités n'ont pas de point à relier.");
+        if (pa < 0) return fail(tr("Coïncidente : ces entités n'ont pas de point à relier."));
         toAdd.push_back({type, es[0]->id, es[1]->id, pa, pb, 0});
         break;
     }
@@ -928,7 +930,7 @@ IoResult addConstraint(Drawing& d, ConstraintType type, const std::vector<size_t
                 if (dd < best) { best = dd; c.e1 = l->id; c.e2 = o->id; c.p2 = w; }
             }
         }
-        if (!c.e1) return fail("Milieu : sélectionnez une ligne et l'entité dont un point ira en son milieu.");
+        if (!c.e1) return fail(tr("Milieu : sélectionnez une ligne et l'entité dont un point ira en son milieu."));
         toAdd.push_back(c);
         break;
     }
@@ -949,18 +951,18 @@ IoResult addConstraint(Drawing& d, ConstraintType type, const std::vector<size_t
     }
     case ConstraintType::Length:
         if (IoResult r = need(1); !r.ok) return r;
-        if (!isLine(*es[0])) return fail("Cote de longueur : sélectionnez une ligne.");
+        if (!isLine(*es[0])) return fail(tr("Cote de longueur : sélectionnez une ligne."));
         toAdd.push_back({type, es[0]->id, 0, -1, -1, value});
         break;
     case ConstraintType::Radius:
     case ConstraintType::Diameter:
         if (IoResult r = need(1); !r.ok) return r;
-        if (!isRound(*es[0])) return fail(name + " : sélectionnez un cercle ou un arc.");
+        if (!isRound(*es[0])) return fail(trf("%1 : sélectionnez un cercle ou un arc.", {name}));
         toAdd.push_back({type, es[0]->id, 0, -1, -1, value});
         break;
     case ConstraintType::Angle:
         if (IoResult r = need(2); !r.ok) return r;
-        if (!isLine(*es[0]) || !isLine(*es[1])) return fail("Cote d'angle : sélectionnez deux lignes.");
+        if (!isLine(*es[0]) || !isLine(*es[1])) return fail(tr("Cote d'angle : sélectionnez deux lignes."));
         toAdd.push_back({type, es[0]->id, es[1]->id, -1, -1, value});
         break;
     case ConstraintType::Distance: {
@@ -975,7 +977,7 @@ IoResult addConstraint(Drawing& d, ConstraintType type, const std::vector<size_t
     case ConstraintType::PointLineDistance: {
         if (IoResult r = need(2); !r.ok) return r;
         int li = isLine(*es[0]) ? 0 : (isLine(*es[1]) ? 1 : -1);
-        if (li < 0) return fail("Distance à une ligne : sélectionnez une ligne et une autre entité.");
+        if (li < 0) return fail(tr("Distance à une ligne : sélectionnez une ligne et une autre entité."));
         const Entity2D* l = es[size_t(li)];
         const Entity2D* o = es[size_t(1 - li)];
         int w = isRound(*o) ? 2 : 0;   // cercle / arc : son centre ; ligne : son départ (parallèle)
@@ -989,11 +991,11 @@ IoResult addConstraint(Drawing& d, ConstraintType type, const std::vector<size_t
     for (SketchConstraint c : toAdd) {
         if (isDimension(c.type) && !std::isfinite(c.value)) {
             const auto m = measuredValue(work, c);
-            if (!m) return fail(name + " : valeur impossible à mesurer.");
+            if (!m) return fail(trf("%1 : valeur impossible à mesurer.", {name}));
             c.value = *m;
         }
         if (isDimension(c.type) && !(c.value > 0) && c.type != ConstraintType::Angle && c.type != ConstraintType::PointLineDistance)
-            return fail(name + " : la valeur doit être positive.");
+            return fail(trf("%1 : la valeur doit être positive.", {name}));
         bool replaced = false;
         for (SketchConstraint& old : work.constraints)
             if (sameConstraint(old, c)) {
@@ -1002,13 +1004,13 @@ IoResult addConstraint(Drawing& d, ConstraintType type, const std::vector<size_t
             }
         if (!replaced) { work.constraints.push_back(c); ++added; }
     }
-    if (added == 0) return fail(name + " : déjà présente.");
+    if (added == 0) return fail(trf("%1 : déjà présente.", {name}));
     SolveResult r = solveSketch(work, {});
     if (solve) *solve = r;
     if (!r.ok) {
-        std::string msg = name + " impossible : " + r.message;
+        std::string msg = trf("%1 impossible : %2", {name, r.message});
         if (!r.conflicting.empty()) {
-            msg += " En conflit avec :";
+            msg += tr(" En conflit avec :");
             for (size_t k : r.conflicting)
                 if (k < work.constraints.size()) msg += " " + constraintName(work.constraints[k].type) + ",";
             msg.back() = '.';

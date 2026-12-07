@@ -1,4 +1,6 @@
 #include "OcctViewport.h"
+#include "core/I18n.h"
+#include "geom/Text.h"
 
 #include <QApplication>
 
@@ -159,7 +161,7 @@ bool OcctViewport::initViewer() {
         if (m_perspective) setPerspective(true);
         return true;
     } catch (const Standard_Failure& e) {
-        emit errorOccurred(QStringLiteral("Impossible d'initialiser l'affichage 3D : %1")
+        emit errorOccurred(vt("Impossible d'initialiser l'affichage 3D : %1")
                                .arg(QString::fromUtf8(e.GetMessageString())));
         return false;
     }
@@ -462,11 +464,11 @@ void OcctViewport::handlePointsClick(const QPoint& pixel) {
     try {
         if (sub.ShapeType() == TopAbs_VERTEX) {
             pk.point = BRep_Tool::Pnt(TopoDS::Vertex(sub)).Transformed(toWorld);
-            pk.kind = "sommet";
+            pk.kind = geom::tr("sommet");
         } else {
             if (m_ctx->MainSelector()->NbPicked() <= 0) return;
             pk.point = m_ctx->MainSelector()->PickedPoint(1);
-            pk.kind = sub.ShapeType() == TopAbs_EDGE ? "point sur une arête" : "point sur une face";
+            pk.kind = sub.ShapeType() == TopAbs_EDGE ? geom::tr("point sur une arête") : geom::tr("point sur une face");
             const double snap = 1.5 * clickSlop();
             double best = snap;
             for (TopExp_Explorer ex(sub, TopAbs_VERTEX); ex.More(); ex.Next()) {
@@ -477,7 +479,7 @@ void OcctViewport::handlePointsClick(const QPoint& pixel) {
                 if (d < best) {
                     best = d;
                     pk.point = v;
-                    pk.kind = "sommet";
+                    pk.kind = geom::tr("sommet");
                 }
             }
         }
@@ -1446,15 +1448,15 @@ void OcctViewport::updatePlanes() {
     // à l'envers à travers le plan transparent). Texte blanc de taille fixe à l'écran, dans le coin haut gauche vu de ce côté.
     struct Side { const char* name; gp_Dir eye, right; };
     const Side sides[6] = {
-        {"Dessus", gp::DZ(), gp::DX()},              {"Dessous", gp_Dir(0, 0, -1), gp::DX()},
-        {"Face", gp_Dir(0, -1, 0), gp::DX()},        {"Arrière", gp::DY(), gp_Dir(-1, 0, 0)},
-        {"Gauche", gp_Dir(-1, 0, 0), gp_Dir(0, -1, 0)}, {"Droite", gp::DX(), gp::DY()},
+        {VT_NOOP("Dessus"), gp::DZ(), gp::DX()},              {VT_NOOP("Dessous"), gp_Dir(0, 0, -1), gp::DX()},
+        {VT_NOOP("Face"), gp_Dir(0, -1, 0), gp::DX()},        {VT_NOOP("Arrière"), gp::DY(), gp_Dir(-1, 0, 0)},
+        {VT_NOOP("Gauche"), gp_Dir(-1, 0, 0), gp_Dir(0, -1, 0)}, {VT_NOOP("Droite"), gp::DX(), gp::DY()},
     };
     m_planeHalf = half;
     for (int k = 0; k < 6; ++k) {
         const gp_Vec right(sides[k].right), up = gp_Vec(sides[k].eye) ^ gp_Vec(sides[k].right);
         Handle(AIS_TextLabel) label = new AIS_TextLabel();
-        label->SetText(TCollection_ExtendedString(sides[k].name, Standard_True));
+        label->SetText(TCollection_ExtendedString(vt(sides[k].name).toUtf8().constData(), Standard_True));
         const gp_Pnt at = gp::Origin().Translated(right * (-half * 0.94) + up * (half * 0.94));
         label->SetPosition(at);
         label->SetOrientation3D(gp_Ax2(at, sides[k].eye, sides[k].right));
@@ -1759,13 +1761,13 @@ void OcctViewport::handleRefPickClick() {
     pk.point = m_ctx->MainSelector()->NbPicked() > 0 ? m_ctx->MainSelector()->PickedPoint(1) : gp_Pnt();
     // Plan Face / Dessus / Droite ou plan de référence ?
     bool isPlane = false;
-    static const char* stdNames[3] = {"plan Dessus", "plan Face", "plan Droite"};
+    static const char* stdNames[3] = {VT_NOOP("plan Dessus"), VT_NOOP("plan Face"), VT_NOOP("plan Droite")};
     static const geom::SketchPlane stdPlanes[3] = {geom::SketchPlane::XY, geom::SketchPlane::XZ, geom::SketchPlane::YZ};
     for (int k = 0; k < 3 && !isPlane; ++k)
         if (!m_planes[k].IsNull() && obj.get() == m_planes[k].get()) {
             isPlane = true;
             pk.plane = geom::frameOf(stdPlanes[k]);
-            pk.label = QString::fromUtf8(stdNames[k]);
+            pk.label = vt(stdNames[k]);
         }
     for (size_t k = 0; k < m_refPlaneAis.size() && !isPlane; ++k)
         if (!m_refPlaneAis[k].IsNull() && obj.get() == m_refPlaneAis[k].get()) {
@@ -1793,7 +1795,7 @@ void OcctViewport::handleRefPickClick() {
     if (isAxis || isPoint) {
         const bool fits = isAxis ? (step == RefKind::Edge || step == RefKind::AxisSource) : step == RefKind::Point;
         if (!fits) {
-            emit refPickRejected(isAxis ? QStringLiteral("Un axe ne convient pas à cette étape.") : QStringLiteral("Un point ne convient pas à cette étape."));
+            emit refPickRejected(isAxis ? vt("Un axe ne convient pas à cette étape.") : vt("Un point ne convient pas à cette étape."));
             return;
         }
         m_ctx->AddOrRemoveSelected(obj, false);
@@ -1826,7 +1828,7 @@ void OcctViewport::handleRefPickClick() {
         break;
     case RefKind::Edge:
         if (sub.IsNull() || sub.ShapeType() != TopAbs_EDGE || BRep_Tool::Degenerated(TopoDS::Edge(sub))) {
-            emit refPickRejected(QStringLiteral("Cliquez une arête d'une pièce."));
+            emit refPickRejected(vt("Cliquez une arête d'une pièce."));
             return;
         }
         pk.edge = TopoDS::Edge(sub);
@@ -1838,14 +1840,14 @@ void OcctViewport::handleRefPickClick() {
         } else if (!sub.IsNull() && sub.ShapeType() == TopAbs_FACE && geom::axisOfFace(TopoDS::Face(sub), probe).ok) {
             pk.face = TopoDS::Face(sub);
         } else {
-            emit refPickRejected(QStringLiteral("Cliquez une arête droite ou circulaire, une face cylindrique / conique, ou un axe."));
+            emit refPickRejected(vt("Cliquez une arête droite ou circulaire, une face cylindrique / conique, ou un axe."));
             return;
         }
         break;
     }
     case RefKind::Face:
         if (sub.IsNull() || sub.ShapeType() != TopAbs_FACE) {
-            emit refPickRejected(QStringLiteral("Cliquez une face d'une pièce."));
+            emit refPickRejected(vt("Cliquez une face d'une pièce."));
             return;
         }
         pk.face = TopoDS::Face(sub);
@@ -1853,7 +1855,7 @@ void OcctViewport::handleRefPickClick() {
     case RefKind::Plane:
         if (!isPlane) {
             if (sub.ShapeType() != TopAbs_FACE || !geom::planeOfFace(TopoDS::Face(sub), pk.plane)) {
-                emit refPickRejected(QStringLiteral("Cliquez une face plane, ou un plan (Face, Dessus, Droite, plan de référence)."));
+                emit refPickRejected(vt("Cliquez une face plane, ou un plan (Face, Dessus, Droite, plan de référence)."));
                 return;
             }
         }

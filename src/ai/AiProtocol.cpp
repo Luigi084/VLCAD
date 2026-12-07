@@ -1,4 +1,5 @@
 #include "AiProtocol.h"
+#include "core/I18n.h"
 
 #include <QJsonDocument>
 
@@ -43,11 +44,11 @@ QString httpError(int status, const QByteArray& body) {
     else if (e.isString()) msg = e.toString();
     if (msg.isEmpty()) msg = QString::fromUtf8(body.left(300)).trimmed();
     QString hint;
-    if (status == 401 || status == 403) hint = QStringLiteral(" (clé API refusée : vérifiez-la dans Réglages IA)");
-    else if (status == 404) hint = QStringLiteral(" (modèle ou adresse introuvable)");
-    else if (status == 429) hint = QStringLiteral(" (limite de débit ou crédit épuisé chez le fournisseur)");
-    else if (status >= 500) hint = QStringLiteral(" (serveur du fournisseur indisponible, réessayez)");
-    return QStringLiteral("HTTP %1%2 : %3").arg(status).arg(hint, msg);
+    if (status == 401 || status == 403) hint = vt(" (clé API refusée : vérifiez-la dans Réglages IA)");
+    else if (status == 404) hint = vt(" (modèle ou adresse introuvable)");
+    else if (status == 429) hint = vt(" (limite de débit ou crédit épuisé chez le fournisseur)");
+    else if (status >= 500) hint = vt(" (serveur du fournisseur indisponible, réessayez)");
+    return vt("HTTP %1%2 : %3").arg(status).arg(hint, msg);
 }
 
 } // namespace
@@ -56,8 +57,8 @@ QString providerName(Provider p) {
     switch (p) {
     case Provider::Anthropic: return QStringLiteral("Claude (Anthropic)");
     case Provider::OpenAI: return QStringLiteral("ChatGPT (OpenAI)");
-    case Provider::Ollama: return QStringLiteral("Ollama (serveur local)");
-    case Provider::Custom: return QStringLiteral("IA personnalisée");
+    case Provider::Ollama: return vt("Ollama (serveur local)");
+    case Provider::Custom: return vt("IA personnalisée");
     }
     return {};
 }
@@ -186,7 +187,7 @@ ChatReply parseChatReply(Provider p, int httpStatus, const QByteArray& body) {
     QJsonParseError pe;
     const QJsonObject o = QJsonDocument::fromJson(body, &pe).object();
     if (pe.error != QJsonParseError::NoError) {
-        out.error = QStringLiteral("réponse illisible (%1).").arg(pe.errorString());
+        out.error = vt("réponse illisible (%1).").arg(pe.errorString());
         return out;
     }
     int autoId = 0;
@@ -210,7 +211,7 @@ ChatReply parseChatReply(Provider p, int httpStatus, const QByteArray& body) {
         if (p == Provider::OpenAI) {
             const QJsonArray choices = o.value("choices").toArray();
             if (choices.isEmpty()) {
-                out.error = QStringLiteral("réponse sans contenu.");
+                out.error = vt("réponse sans contenu.");
                 return out;
             }
             msg = choices.first().toObject().value("message").toObject();
@@ -270,7 +271,7 @@ QStringList parseModels(Provider p, int httpStatus, const QByteArray& body, QStr
     }
     out.removeAll(QString());
     out.sort();
-    if (out.isEmpty() && error) *error = QStringLiteral("aucun modèle trouvé.");
+    if (out.isEmpty() && error) *error = vt("aucun modèle trouvé.");
     return out;
 }
 

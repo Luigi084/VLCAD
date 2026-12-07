@@ -1,4 +1,5 @@
 #include "WsClient.h"
+#include "core/I18n.h"
 
 #include <QCryptographicHash>
 #include <QRandomGenerator>
@@ -24,7 +25,7 @@ WsClient::WsClient(QObject* parent) : QObject(parent) {
     m_timer.setSingleShot(true);
     connect(&m_timer, &QTimer::timeout, this, [this] {
         if (m_state == State::Closing) finish(m_closeCode, m_closeReason);
-        else finish(1006, QStringLiteral("délai dépassé"));
+        else finish(1006, vt("délai dépassé"));
     });
 }
 
@@ -83,18 +84,18 @@ void WsClient::open(const QUrl& url, const QList<QPair<QByteArray, QByteArray>>&
     m_state = State::Connecting;
     const bool tls = url.scheme() == QStringLiteral("wss");
     if (!tls && url.scheme() != QStringLiteral("ws")) {
-        QTimer::singleShot(0, this, [this] { finish(1006, QStringLiteral("schéma d'adresse non pris en charge")); });
+        QTimer::singleShot(0, this, [this] { finish(1006, vt("schéma d'adresse non pris en charge")); });
         return;
     }
     if (tls && !QSslSocket::supportsSsl()) {
-        QTimer::singleShot(0, this, [this] { finish(1006, QStringLiteral("TLS indisponible dans cette installation (module réseau de Qt sans TLS)"), 0, true); });
+        QTimer::singleShot(0, this, [this] { finish(1006, vt("TLS indisponible dans cette installation (module réseau de Qt sans TLS)"), 0, true); });
         return;
     }
     m_sock = new QSslSocket(this);
     connect(m_sock, &QSslSocket::readyRead, this, &WsClient::onReadyRead);
     connect(m_sock, &QAbstractSocket::errorOccurred, this, [this](QAbstractSocket::SocketError) { onSocketError(); });
     connect(m_sock, &QAbstractSocket::disconnected, this, [this] {
-        if (m_state != State::Done) finish(m_state == State::Closing ? m_closeCode : 1006, m_state == State::Closing ? m_closeReason : QStringLiteral("connexion coupée"));
+        if (m_state != State::Done) finish(m_state == State::Closing ? m_closeCode : 1006, m_state == State::Closing ? m_closeReason : vt("connexion coupée"));
     });
     // Erreurs de certificat : jamais ignorées. On garde le texte de Qt pour l'afficher tel quel.
     connect(m_sock, &QSslSocket::sslErrors, this, [this](const QList<QSslError>& errors) {
@@ -139,7 +140,7 @@ void WsClient::onReadyRead() {
     if (m_state == State::Handshake) {
         const qsizetype end = m_buf.indexOf("\r\n\r\n");
         if (end < 0) {
-            if (m_buf.size() > 65536) finish(1006, QStringLiteral("réponse du serveur illisible"));
+            if (m_buf.size() > 65536) finish(1006, vt("réponse du serveur illisible"));
             return;
         }
         const QByteArray head = m_buf.left(end);
@@ -157,11 +158,11 @@ void WsClient::onReadyRead() {
             else if (name == "upgrade") upgrade = value.toLower();
         }
         if (code != 101) {
-            finish(1006, QStringLiteral("le serveur a refusé la connexion (HTTP %1)").arg(code), code);
+            finish(1006, vt("le serveur a refusé la connexion (HTTP %1)").arg(code), code);
             return;
         }
         if (accept != acceptKey(m_key) || upgrade != "websocket") {
-            finish(1006, QStringLiteral("réponse WebSocket du serveur invalide"));
+            finish(1006, vt("réponse WebSocket du serveur invalide"));
             return;
         }
         m_timer.stop();
@@ -192,7 +193,7 @@ void WsClient::processFrames() {
             pos = 10;
         }
         if (len > quint64(m_maxMessage) + 16) {
-            close(1009, QStringLiteral("message trop grand"));
+            close(1009, vt("message trop grand"));
             m_buf.clear();
             return;
         }
@@ -239,7 +240,7 @@ void WsClient::handleFrame(int opcode, bool fin, const QByteArray& payload) {
     case kText:
     case kBinary:
         if (m_fragOpcode != 0) {
-            close(1002, QStringLiteral("trame inattendue"));
+            close(1002, vt("trame inattendue"));
             return;
         }
         if (fin) {
@@ -251,12 +252,12 @@ void WsClient::handleFrame(int opcode, bool fin, const QByteArray& payload) {
         return;
     case kContinuation:
         if (m_fragOpcode == 0) {
-            close(1002, QStringLiteral("suite de message inattendue"));
+            close(1002, vt("suite de message inattendue"));
             return;
         }
         m_fragments += payload;
         if (m_fragments.size() > m_maxMessage) {
-            close(1009, QStringLiteral("message trop grand"));
+            close(1009, vt("message trop grand"));
             return;
         }
         if (fin) {
@@ -268,7 +269,7 @@ void WsClient::handleFrame(int opcode, bool fin, const QByteArray& payload) {
         }
         return;
     default:
-        close(1002, QStringLiteral("type de trame inconnu"));
+        close(1002, vt("type de trame inconnu"));
     }
 }
 
@@ -305,7 +306,7 @@ void WsClient::close(int code, const QString& reason) {
 }
 
 void WsClient::abort() {
-    if (m_state != State::Done && m_state != State::Idle) finish(1006, QStringLiteral("connexion interrompue"));
+    if (m_state != State::Done && m_state != State::Idle) finish(1006, vt("connexion interrompue"));
 }
 
 void WsClient::onSocketError() {

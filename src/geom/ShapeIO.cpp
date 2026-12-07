@@ -1,4 +1,5 @@
 #include "ShapeIO.h"
+#include "geom/Text.h"
 #include "MeshIO.h"
 #include "OcctAliases.h"
 
@@ -39,7 +40,7 @@ IoResult fail(const std::string& m) { return {false, m}; }
 IoResult success() { return {true, {}}; }
 IoResult occtError(const Standard_Failure& e) {
     const char* msg = e.GetMessageString();
-    return fail(std::string("Erreur OpenCASCADE : ") + (msg ? msg : "inconnue"));
+    return fail(trf("Erreur OpenCASCADE : %1", {msg ? std::string(msg) : tr("inconnue")}));
 }
 std::string extensionOf(const std::string& path) {
     const auto dot = path.find_last_of('.');
@@ -102,7 +103,7 @@ void collectLeaves(const Handle(XCAFDoc_ShapeTool)& tool, const TDF_Label& label
     TopoDS_Shape shape = tool->GetShape(label);
     if (shape.IsNull()) return;
     if (!loc.IsIdentity()) shape = shape.Moved(loc);
-    const std::string base = name.empty() ? std::string("Pièce") : name;
+    const std::string base = name.empty() ? tr("Pièce") : name;
     for (NamedShape& ns : splitSolids(shape, base)) out.push_back(std::move(ns));
 }
 
@@ -129,7 +130,7 @@ std::vector<NamedShape> splitSolids(const TopoDS_Shape& shape, const std::string
         return out;
     }
     for (size_t i = 0; i < solids.size(); ++i)
-        out.push_back({baseName + " - corps " + std::to_string(i + 1), solids[i]});
+        out.push_back({trf("%1 - corps %2", {baseName, std::to_string(i + 1)}), solids[i]});
     // Éléments non solides restants (surfaces libres, arêtes) : regroupés à part pour ne rien perdre.
     BRep_Builder b;
     TopoDS_Compound rest;
@@ -137,7 +138,7 @@ std::vector<NamedShape> splitSolids(const TopoDS_Shape& shape, const std::string
     bool hasRest = false;
     for (TopExp_Explorer ex(shape, TopAbs_SHELL, TopAbs_SOLID); ex.More(); ex.Next()) { b.Add(rest, ex.Current()); hasRest = true; }
     for (TopExp_Explorer ex(shape, TopAbs_FACE, TopAbs_SHELL); ex.More(); ex.Next()) { b.Add(rest, ex.Current()); hasRest = true; }
-    if (hasRest) out.push_back({baseName + " - surfaces", rest});
+    if (hasRest) out.push_back({trf("%1 - surfaces", {baseName}), rest});
     return out;
 }
 
@@ -145,12 +146,12 @@ IoResult readStep(const std::string& path, TopoDS_Shape& out) {
     try {
         STEPControl_Reader reader;
         if (reader.ReadFile(path.c_str()) != IFSelect_RetDone)
-            return fail("Fichier STEP illisible ou invalide : " + path);
+            return fail(trf("Fichier STEP illisible ou invalide : %1", {path}));
         if (reader.TransferRoots() <= 0)
-            return fail("Le fichier STEP ne contient aucune geometrie exploitable.");
+            return fail(tr("Le fichier STEP ne contient aucune geometrie exploitable."));
         TopoDS_Shape s = reader.OneShape();
         if (s.IsNull())
-            return fail("Le fichier STEP ne contient aucune geometrie exploitable.");
+            return fail(tr("Le fichier STEP ne contient aucune geometrie exploitable."));
         out = s;
         return success();
     } catch (const Standard_Failure& e) { return occtError(e); }
@@ -158,12 +159,12 @@ IoResult readStep(const std::string& path, TopoDS_Shape& out) {
 
 IoResult writeStep(const std::string& path, const TopoDS_Shape& shape) {
     try {
-        if (shape.IsNull()) return fail("Aucune geometrie a exporter.");
+        if (shape.IsNull()) return fail(tr("Aucune geometrie a exporter."));
         STEPControl_Writer writer;
         if (writer.Transfer(shape, STEPControl_AsIs) != IFSelect_RetDone)
-            return fail("Echec de la conversion de la geometrie en STEP.");
+            return fail(tr("Echec de la conversion de la geometrie en STEP."));
         if (writer.Write(path.c_str()) != IFSelect_RetDone)
-            return fail("Impossible d'ecrire le fichier : " + path);
+            return fail(trf("Impossible d'écrire le fichier : %1", {path}));
         return success();
     } catch (const Standard_Failure& e) { return occtError(e); }
 }
@@ -173,9 +174,9 @@ IoResult readStl(const std::string& path, TopoDS_Shape& out) {
         // RWStl lit directement le maillage (bien plus rapide que StlAPI_Reader sur les gros fichiers).
         Handle(Poly_Triangulation) tri = RWStl::ReadFile(path.c_str());
         if (tri.IsNull())
-            return fail("Fichier STL illisible ou invalide : " + path);
+            return fail(trf("Fichier STL illisible ou invalide : %1", {path}));
         if (tri->NbTriangles() <= 0)
-            return fail("Le fichier STL ne contient aucun triangle.");
+            return fail(tr("Le fichier STL ne contient aucun triangle."));
         // Même représentation que les OBJ / 3MF (arêtes vives nettes à l'affichage).
         TriMesh mesh;
         mesh.nodes.reserve(size_t(tri->NbNodes()));
@@ -187,20 +188,20 @@ IoResult readStl(const std::string& path, TopoDS_Shape& out) {
             mesh.triangles.push_back({a - 1, b - 1, c - 1});
         }
         out = meshToShape(mesh);
-        if (out.IsNull()) return fail("Le fichier STL ne contient aucun triangle exploitable.");
+        if (out.IsNull()) return fail(tr("Le fichier STL ne contient aucun triangle exploitable."));
         return success();
     } catch (const Standard_Failure& e) { return occtError(e); }
 }
 
 IoResult writeStl(const std::string& path, const TopoDS_Shape& shape, double lin, double ang) {
     try {
-        if (shape.IsNull()) return fail("Aucune geometrie a exporter.");
+        if (shape.IsNull()) return fail(tr("Aucune geometrie a exporter."));
         BRepMesh_IncrementalMesh mesh(shape, lin, false, ang, true /* parallele */);
-        if (!mesh.IsDone()) return fail("Echec du maillage de la geometrie.");
+        if (!mesh.IsDone()) return fail(tr("Echec du maillage de la geometrie."));
         StlAPI_Writer writer;
         writer.ASCIIMode() = false;   // STL binaire
         if (!writer.Write(shape, path.c_str()))
-            return fail("Impossible d'ecrire le fichier : " + path);
+            return fail(trf("Impossible d'écrire le fichier : %1", {path}));
         return success();
     } catch (const Standard_Failure& e) { return occtError(e); }
 }
@@ -214,9 +215,9 @@ IoResult readStepParts(const std::string& path, std::vector<NamedShape>& out) {
         reader.SetColorMode(false);
         reader.SetLayerMode(false);
         if (reader.ReadFile(path.c_str()) != IFSelect_RetDone)
-            return fail("Fichier STEP illisible ou invalide : " + path);
+            return fail(trf("Fichier STEP illisible ou invalide : %1", {path}));
         if (!reader.Transfer(x.doc))
-            return fail("Le fichier STEP ne contient aucune geometrie exploitable.");
+            return fail(tr("Le fichier STEP ne contient aucune geometrie exploitable."));
         Handle(XCAFDoc_ShapeTool) tool = XCAFDoc_DocumentTool::ShapeTool(x.doc->Main());
         vlc::occ::LabelSequence roots;
         tool->GetFreeShapes(roots);
@@ -231,7 +232,7 @@ IoResult readStepParts(const std::string& path, std::vector<NamedShape>& out) {
         TopoDS_Shape shape;
         const IoResult r = readStep(path, shape);
         if (!r.ok) return r;
-        out = splitSolids(shape, "Pièce");
+        out = splitSolids(shape, tr("Pièce"));
     }
     numberDuplicates(out);
     return success();
@@ -251,7 +252,7 @@ IoResult readFileParts(const std::string& path, std::vector<NamedShape>& out) {
 
 IoResult writeStepParts(const std::string& path, const std::vector<NamedShape>& parts) {
     try {
-        if (parts.empty()) return fail("Aucune geometrie a exporter.");
+        if (parts.empty()) return fail(tr("Aucune geometrie a exporter."));
         XcafDoc x;
         Handle(XCAFDoc_ShapeTool) tool = XCAFDoc_DocumentTool::ShapeTool(x.doc->Main());
         for (const NamedShape& p : parts) {
@@ -262,9 +263,9 @@ IoResult writeStepParts(const std::string& path, const std::vector<NamedShape>& 
         STEPCAFControl_Writer writer;
         writer.SetNameMode(true);
         if (!writer.Transfer(x.doc, STEPControl_AsIs))
-            return fail("Echec de la conversion de la geometrie en STEP.");
+            return fail(tr("Echec de la conversion de la geometrie en STEP."));
         if (writer.Write(path.c_str()) != IFSelect_RetDone)
-            return fail("Impossible d'ecrire le fichier : " + path);
+            return fail(trf("Impossible d'écrire le fichier : %1", {path}));
         return success();
     } catch (const Standard_Failure& e) { return occtError(e); }
 }
@@ -285,7 +286,7 @@ IoResult readFile(const std::string& path, TopoDS_Shape& out) {
         out = c;
         return success();
     }
-    return fail("Format non pris en charge : ." + ext + " (formats disponibles : STEP, STL, OBJ, 3MF).");
+    return fail(trf("Format non pris en charge : .%1 (formats disponibles : STEP, STL, OBJ, 3MF).", {ext}));
 }
 
 } // namespace cao::geom

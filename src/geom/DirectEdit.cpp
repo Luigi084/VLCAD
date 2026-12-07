@@ -1,4 +1,5 @@
 #include "DirectEdit.h"
+#include "geom/Text.h"
 #include "MeshIO.h"
 #include "OcctAliases.h"
 
@@ -44,7 +45,7 @@ constexpr double kAng = 1e-6;    // rad
 IoResult fail(const std::string& m) { return {false, m}; }
 
 IoResult occFailure(const Standard_Failure& e) {
-    return fail(std::string("Erreur OpenCASCADE : ") + (e.GetMessageString() ? e.GetMessageString() : "inconnue"));
+    return fail(trf("Erreur OpenCASCADE : %1", {e.GetMessageString() ? std::string(e.GetMessageString()) : tr("inconnue")}));
 }
 
 bool findSolid(const TopoDS_Shape& part, const TopoDS_Face& face, TopoDS_Shape& solid) {
@@ -172,7 +173,7 @@ IoResult stretchAt(const TopoDS_Shape& solid, const gp_Dir& n, double c, double 
     const double size = 10.0 * (hi - lo) + 10.0 * std::sqrt([&] { Bnd_Box b; BRepBndLib::Add(solid, b); return b.SquareExtent(); }()) + 100.0;
     const double s = delta < 0 ? -delta : 0.0;   // épaisseur de la tranche retirée (raccourcir)
     if (c <= lo + 1e-3 || c + s >= hi - 1e-3)
-        return fail("Le plan de coupe doit traverser la pièce (et la tranche retirée doit rester dans la pièce).");
+        return fail(tr("Le plan de coupe doit traverser la pièce (et la tranche retirée doit rester dans la pièce)."));
 
     BRepAlgoAPI_Splitter sp;
     vlc::occ::ShapeList args, tools;
@@ -182,7 +183,7 @@ IoResult stretchAt(const TopoDS_Shape& solid, const gp_Dir& n, double c, double 
     sp.SetArguments(args);
     sp.SetTools(tools);
     sp.Build();
-    if (!sp.IsDone() || sp.HasErrors()) return fail("Découpe de la pièce impossible à cette position.");
+    if (!sp.IsDone() || sp.HasErrors()) return fail(tr("Découpe de la pièce impossible à cette position."));
 
     std::vector<TopoDS_Shape> back, middle, front;
     for (TopExp_Explorer ex(sp.Shape(), TopAbs_SOLID); ex.More(); ex.Next()) {
@@ -191,7 +192,7 @@ IoResult stretchAt(const TopoDS_Shape& solid, const gp_Dir& n, double c, double 
         else if (s > 0 && t < c + s) middle.push_back(ex.Current());
         else front.push_back(ex.Current());
     }
-    if (back.empty() || front.empty()) return fail("Le plan de coupe ne sépare pas la pièce en deux.");
+    if (back.empty() || front.empty()) return fail(tr("Le plan de coupe ne sépare pas la pièce en deux."));
 
     // Section de la coupe : faces des morceaux arrière posées sur le plan.
     std::vector<TopoDS_Face> section;
@@ -203,7 +204,7 @@ IoResult stretchAt(const TopoDS_Shape& solid, const gp_Dir& n, double c, double 
             if (planeNormal(f, fn, &pl) && fn.IsParallel(n, kAng) && std::abs(along(pl.Location(), n) - c) < 1e-6)
                 section.push_back(f);
         }
-    if (section.empty()) return fail("Section de coupe introuvable.");
+    if (section.empty()) return fail(tr("Section de coupe introuvable."));
 
     gp_Trsf tr;
     tr.SetTranslation(gp_Vec(n) * delta);
@@ -219,12 +220,12 @@ IoResult stretchAt(const TopoDS_Shape& solid, const gp_Dir& n, double c, double 
         double vMid = 0;
         for (const auto& m : middle) vMid += volumeOf(m);
         if (middle.empty() || std::abs(vMid - area * s) > 1e-6 * std::max(1.0, area * s) + 1e-6)
-            return fail("La tranche à retirer n'est pas uniforme (un trou, une découpe ou un changement de forme s'y trouve).");
+            return fail(geom::tr("La tranche à retirer n'est pas uniforme (un trou, une découpe ou un changement de forme s'y trouve)."));
     }
     TopoDS_Shape r = fuseAll(pieces);
-    if (r.IsNull()) return fail("Recollage des morceaux impossible.");
-    if (countSolids(r) != 1) return fail("Le résultat n'est plus d'un seul tenant ; la pièce n'a pas été modifiée.");
-    if (!BRepCheck_Analyzer(r).IsValid()) return fail("Géométrie invalide après l'étirement ; la pièce n'a pas été modifiée.");
+    if (r.IsNull()) return fail(geom::tr("Recollage des morceaux impossible."));
+    if (countSolids(r) != 1) return fail(geom::tr("Le résultat n'est plus d'un seul tenant ; la pièce n'a pas été modifiée."));
+    if (!BRepCheck_Analyzer(r).IsValid()) return fail(geom::tr("Géométrie invalide après l'étirement ; la pièce n'a pas été modifiée."));
     out = r;
     return {true, {}};
 }
@@ -234,10 +235,10 @@ IoResult stretchAt(const TopoDS_Shape& solid, const gp_Dir& n, double c, double 
 IoResult analyseStretch(const TopoDS_Shape& part, const TopoDS_Face& face, StretchInfo& out,
                         const gp_Pnt* pick, const gp_Dir* dir) {
     try {
-        if (face.IsNull()) return fail("Choisissez une face plane (ou la face cylindrique d'un axe).");
-        if (isMeshFace(face)) return fail("Face de maillage (STL, OBJ, 3MF) : pas de géométrie exacte, opération impossible.");
+        if (face.IsNull()) return fail(geom::tr("Choisissez une face plane (ou la face cylindrique d'un axe)."));
+        if (isMeshFace(face)) return fail(geom::tr("Face de maillage (STL, OBJ, 3MF) : pas de géométrie exacte, opération impossible."));
         TopoDS_Shape solid;
-        if (!findSolid(part, face, solid)) return fail("La face choisie n'appartient à aucun solide de la pièce.");
+        if (!findSolid(part, face, solid)) return fail(tr("La face choisie n'appartient à aucun solide de la pièce."));
         gp_Dir n;
         if (planeNormal(face, n)) {
             out.direction = n;
@@ -245,7 +246,7 @@ IoResult analyseStretch(const TopoDS_Shape& part, const TopoDS_Face& face, Stret
         } else {
             BRepAdaptor_Surface s(face, true);
             if (s.GetType() != GeomAbs_Cylinder)
-                return fail("Choisissez une face plane (elle indique le côté qui s'allonge) ou la face cylindrique d'un axe.");
+                return fail(tr("Choisissez une face plane (elle indique le côté qui s'allonge) ou la face cylindrique d'un axe."));
             // Cylindre extérieur seulement (un alésage se modifie avec « Diamètre du trou »).
             const gp_Cylinder cyl = s.Cylinder();
             const double u = 0.5 * (s.FirstUParameter() + s.LastUParameter());
@@ -254,17 +255,17 @@ IoResult analyseStretch(const TopoDS_Shape& part, const TopoDS_Face& face, Stret
             gp_Vec du, dv;
             s.D1(u, v, p, du, dv);
             gp_Vec nv = du.Crossed(dv);
-            if (nv.Magnitude() < 1e-12) return fail("Face cylindrique dégénérée.");
+            if (nv.Magnitude() < 1e-12) return fail(tr("Face cylindrique dégénérée."));
             if (face.Orientation() == TopAbs_REVERSED) nv.Reverse();
             const gp_Pnt o = cyl.Location();
             const gp_Dir a = cyl.Axis().Direction();
             gp_Vec radial(o, p);
             radial -= gp_Vec(a) * radial.Dot(gp_Vec(a));
             if (nv.Dot(radial) <= 0)
-                return fail("Face cylindrique intérieure (trou) : utilisez « Diamètre du trou » ou une face plane.");
+                return fail(tr("Face cylindrique intérieure (trou) : utilisez « Diamètre du trou » ou une face plane."));
             n = a;
             if (dir) {
-                if (!dir->IsParallel(a, 1e-6)) return fail("La direction imposée n'est pas parallèle à l'axe du cylindre.");
+                if (!dir->IsParallel(a, 1e-6)) return fail(tr("La direction imposée n'est pas parallèle à l'axe du cylindre."));
                 n = *dir;
             } else if (pick) {
                 double lo, hi;
@@ -287,8 +288,8 @@ IoResult stretchPart(const TopoDS_Shape& part, const TopoDS_Face& face, double d
         StretchInfo info;
         IoResult r = analyseStretch(part, face, info, pick, dir);
         if (!r.ok) return r;
-        if (std::abs(delta) < 1e-4) return fail("Variation de longueur nulle.");
-        if (delta < 0 && -delta >= info.length() - 1e-3) return fail("La pièce ne peut pas être raccourcie d'autant (longueur nulle ou négative).");
+        if (std::abs(delta) < 1e-4) return fail(tr("Variation de longueur nulle."));
+        if (delta < 0 && -delta >= info.length() - 1e-3) return fail(tr("La pièce ne peut pas être raccourcie d'autant (longueur nulle ou négative)."));
         TopoDS_Shape solid;
         findSolid(part, face, solid);
         const gp_Dir n = info.direction;
@@ -320,7 +321,7 @@ IoResult stretchPart(const TopoDS_Shape& part, const TopoDS_Face& face, double d
                 return a.edges != b.edges ? a.edges < b.edges : a.offCentre < b.offCentre;
             });
             for (size_t i = 0; i < cs.size() && i < 6; ++i) candidates.push_back(cs[i].c);
-            if (candidates.empty()) return fail("Aucune position de coupe possible pour cette pièce.");
+            if (candidates.empty()) return fail(tr("Aucune position de coupe possible pour cette pièce."));
         }
         IoResult last;
         for (double c : candidates) {
@@ -349,13 +350,13 @@ struct Blend {
 };
 
 IoResult analyseBlendImpl(const TopoDS_Shape& part, const TopoDS_Face& face, Blend& b) {
-    if (face.IsNull()) return fail("Aucune face choisie.");
-    if (isMeshFace(face)) return fail("Face de maillage (STL, OBJ, 3MF) : pas de géométrie exacte, opération impossible.");
+    if (face.IsNull()) return fail(tr("Aucune face choisie."));
+    if (isMeshFace(face)) return fail(tr("Face de maillage (STL, OBJ, 3MF) : pas de géométrie exacte, opération impossible."));
     BRepAdaptor_Surface s(face, true);
     if (s.GetType() == GeomAbs_Torus)
-        return fail("Arrondi d'arête courbe (tore) : pas encore pris en charge. Seuls les arrondis cylindriques le sont.");
-    if (s.GetType() != GeomAbs_Cylinder) return fail("La face choisie n'est pas un arrondi cylindrique.");
-    if (!findSolid(part, face, b.solid)) return fail("La face choisie n'appartient à aucun solide de la pièce.");
+        return fail(tr("Arrondi d'arête courbe (tore) : pas encore pris en charge. Seuls les arrondis cylindriques le sont."));
+    if (s.GetType() != GeomAbs_Cylinder) return fail(tr("La face choisie n'est pas un arrondi cylindrique."));
+    if (!findSolid(part, face, b.solid)) return fail(tr("La face choisie n'appartient à aucun solide de la pièce."));
     const gp_Cylinder cyl = s.Cylinder();
     const gp_Dir D = cyl.Axis().Direction();
 
@@ -380,8 +381,8 @@ IoResult analyseBlendImpl(const TopoDS_Shape& part, const TopoDS_Face& face, Ble
         if (straight && others == 0) seam = true;
     }
     if (seam || tangentNb.size() != 2)
-        return fail("Cette face cylindrique ne raccorde pas deux faces (c'est peut-être un trou ou un arbre : "
-                    "utilisez « Diamètre du trou » pour un alésage).");
+        return fail(tr("Cette face cylindrique ne raccorde pas deux faces (c'est peut-être un trou ou un arbre : "
+                    "utilisez « Diamètre du trou » pour un alésage)."));
     // Pli de tôlerie : un autre cylindre coaxial partage une face d'extrémité avec celui-ci.
     for (const auto& en : endNb) {
         for (TopExp_Explorer ex(en, TopAbs_EDGE); ex.More(); ex.Next()) {
@@ -393,8 +394,8 @@ IoResult analyseBlendImpl(const TopoDS_Shape& part, const TopoDS_Face& face, Ble
                 BRepAdaptor_Surface fs(f, true);
                 if (fs.GetType() == GeomAbs_Cylinder && fs.Cylinder().Axis().IsCoaxial(cyl.Axis(), 1e-6, 1e-4) &&
                     std::abs(fs.Cylinder().Radius() - cyl.Radius()) > 1e-4)
-                    return fail("C'est un pli de tôlerie (deux cylindres coaxiaux, intérieur et extérieur) : la modification "
-                                "du rayon de pli n'est pas encore prise en charge.");
+                    return fail(tr("C'est un pli de tôlerie (deux cylindres coaxiaux, intérieur et extérieur) : la modification "
+                                "du rayon de pli n'est pas encore prise en charge."));
             }
         }
     }
@@ -436,8 +437,8 @@ IoResult changeBlendRadius(const TopoDS_Shape& part, const TopoDS_Face& face, do
         IoResult r = analyseBlendImpl(part, face, b);
         if (!r.ok) return r;
         if (before) *before = b.info;
-        if (newRadius <= 1e-3) return fail("Le rayon doit être strictement positif.");
-        if (std::abs(newRadius - b.info.radius) < 1e-4) return fail("L'arrondi a déjà ce rayon.");
+        if (newRadius <= 1e-3) return fail(tr("Le rayon doit être strictement positif."));
+        if (std::abs(newRadius - b.info.radius) < 1e-4) return fail(tr("L'arrondi a déjà ce rayon."));
 
         BRepAlgoAPI_Defeaturing df;
         df.SetShape(b.solid);
@@ -445,7 +446,7 @@ IoResult changeBlendRadius(const TopoDS_Shape& part, const TopoDS_Face& face, do
         df.SetToFillHistory(Standard_True);
         df.Build();
         if (!df.IsDone() || df.Shape().IsNull())
-            return fail("Impossible de supprimer l'arrondi pour le refaire (faces voisines non prolongeables).");
+            return fail(tr("Impossible de supprimer l'arrondi pour le refaire (faces voisines non prolongeables)."));
         const TopoDS_Shape base = df.Shape();
 
         auto images = [&](const TopoDS_Face& f) {
@@ -465,16 +466,16 @@ IoResult changeBlendRadius(const TopoDS_Shape& part, const TopoDS_Face& face, do
         for (int i = 1; i <= i2.Extent(); ++i)
             for (TopExp_Explorer ex(i2(i), TopAbs_EDGE); ex.More(); ex.Next())
                 if (e1.Contains(ex.Current())) common.Add(ex.Current());
-        if (common.Extent() == 0) return fail("Arête à arrondir introuvable après suppression de l'arrondi.");
+        if (common.Extent() == 0) return fail(tr("Arête à arrondir introuvable après suppression de l'arrondi."));
 
         BRepFilletAPI_MakeFillet mf(base);
         for (int i = 1; i <= common.Extent(); ++i) mf.Add(newRadius, TopoDS::Edge(common(i)));
         mf.Build();
         if (!mf.IsDone())
-            return fail("Arrondi impossible avec ce rayon (trop grand pour les faces voisines ?).");
+            return fail(tr("Arrondi impossible avec ce rayon (trop grand pour les faces voisines ?)."));
         const TopoDS_Shape result = mf.Shape();
         if (countSolids(result) != 1 || !BRepCheck_Analyzer(result).IsValid())
-            return fail("Géométrie invalide avec ce rayon ; la pièce n'a pas été modifiée.");
+            return fail(tr("Géométrie invalide avec ce rayon ; la pièce n'a pas été modifiée."));
         out = rebuildPart(part, b.solid, result);
         return {true, {}};
     } catch (const Standard_Failure& e) {

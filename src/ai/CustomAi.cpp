@@ -1,4 +1,5 @@
 #include "CustomAi.h"
+#include "core/I18n.h"
 
 #include <algorithm>
 #include <cmath>
@@ -51,29 +52,29 @@ ServerAddress parseServerAddress(const QString& text) {
     ServerAddress r;
     const QString t = text.trimmed();
     if (t.isEmpty()) {
-        r.error = QStringLiteral("Adresse du serveur vide.");
+        r.error = vt("Adresse du serveur vide.");
         return r;
     }
     if (!t.contains(QStringLiteral("://"))) {
-        r.error = QStringLiteral("Indiquez le schéma : https://… (ou http://… en réseau local seulement).");
+        r.error = vt("Indiquez le schéma : https://… (ou http://… en réseau local seulement).");
         return r;
     }
     QUrl u(t, QUrl::StrictMode);
     const QString scheme = u.scheme().toLower();
     if (!u.isValid() || u.host().isEmpty()) {
-        r.error = QStringLiteral("Adresse du serveur invalide.");
+        r.error = vt("Adresse du serveur invalide.");
         return r;
     }
     if (scheme != QStringLiteral("https") && scheme != QStringLiteral("http")) {
-        r.error = QStringLiteral("Schéma « %1 » refusé : https://… (ou http://… en réseau local seulement).").arg(u.scheme());
+        r.error = vt("Schéma « %1 » refusé : https://… (ou http://… en réseau local seulement).").arg(u.scheme());
         return r;
     }
     if (u.hasQuery() || u.hasFragment() || !u.userInfo().isEmpty()) {
-        r.error = QStringLiteral("L'adresse ne doit contenir ni « ? », ni « # », ni identifiant : seulement schéma, hôte, port et chemin.");
+        r.error = vt("L'adresse ne doit contenir ni « ? », ni « # », ni identifiant : seulement schéma, hôte, port et chemin.");
         return r;
     }
     if (scheme == QStringLiteral("http") && !isPrivateHost(u.host())) {
-        r.error = QStringLiteral("http:// est refusé vers une adresse publique (%1) : le mot de passe et les échanges passeraient en clair. "
+        r.error = vt("http:// est refusé vers une adresse publique (%1) : le mot de passe et les échanges passeraient en clair. "
                                  "Utilisez https://.").arg(u.host());
         return r;
     }
@@ -344,13 +345,13 @@ void CustomAiClient::expire() {
     m_ping.stop();
     m_token.clear();
     m_ws->abort();
-    setState(ConnState::Expired, QStringLiteral("Session expirée, reconnectez-vous"));
+    setState(ConnState::Expired, vt("Session expirée, reconnectez-vous"));
     emit sessionExpired();
 }
 
 void CustomAiClient::connectToServer() {
     if (m_token.isEmpty()) {
-        setState(ConnState::Expired, QStringLiteral("Non connecté : identifiant et mot de passe dans les réglages"));
+        setState(ConnState::Expired, vt("Non connecté : identifiant et mot de passe dans les réglages"));
         return;
     }
     m_wanted = true;
@@ -407,7 +408,7 @@ void CustomAiClient::onText(const QString& text) {
             emit logLine(QStringLiteral("version de protocole %1 non prise en charge").arg(m.value(QStringLiteral("protocol")).toInt()));
             m_wanted = false;
             m_ws->close(1000);
-            setState(ConnState::Offline, QStringLiteral("Version de protocole incompatible : mettez VLCAD à jour"));
+            setState(ConnState::Offline, vt("Version de protocole incompatible : mettez VLCAD à jour"));
             emit protocolMismatch();
             return;
         }
@@ -486,7 +487,7 @@ void CustomAiClient::onClosed(int code, const QString& reason, int httpStatus, b
     }
     if (code == 4002) {
         m_wanted = false;
-        setState(ConnState::Offline, QStringLiteral("Version de protocole incompatible : mettez VLCAD à jour"));
+        setState(ConnState::Offline, vt("Version de protocole incompatible : mettez VLCAD à jour"));
         emit protocolMismatch();
         return;
     }
@@ -605,7 +606,7 @@ QNetworkReply* CustomAiClient::upload(const QString& fileName, const QByteArray&
         HttpResult h = resultOf(r, r->readAll());
         emit logLine(QStringLiteral("POST /files (%1 octets) → %2").arg(size).arg(h.status ? QString::number(h.status) : h.error));
         if (h.status == 401) expire();
-        if (h.status == 413) h.error = QStringLiteral("fichier trop volumineux pour le serveur (limite %1 Mo)")
+        if (h.status == 413) h.error = vt("fichier trop volumineux pour le serveur (limite %1 Mo)")
                                             .arg(m_limits.value(QStringLiteral("max_upload_bytes")).toDouble(524288000) / 1048576.0, 0, 'f', 0);
         if (done) done(h);
     });
@@ -640,7 +641,7 @@ QNetworkReply* CustomAiClient::download(const QString& fileId, const QString& ex
         else if (const auto m2 = plain.match(disp); m2.hasMatch()) name = m2.captured(1).trimmed();
         name = name.section('/', -1).section('\\', -1);   // jamais de chemin venant du serveur
         if (h.status != 200) {
-            if (h.error.isEmpty()) h.error = QStringLiteral("téléchargement refusé (HTTP %1)").arg(h.status);
+            if (h.error.isEmpty()) h.error = vt("téléchargement refusé (HTTP %1)").arg(h.status);
             if (done) done(h, name, {});
             return;
         }
@@ -648,7 +649,7 @@ QNetworkReply* CustomAiClient::download(const QString& fileId, const QString& ex
         const QString header = QString::fromLatin1(r->rawHeader("X-Content-SHA256")).trimmed().toLower();
         const QString expected = expectedSha256.trimmed().toLower();
         if ((!header.isEmpty() && header != sha) || (!expected.isEmpty() && expected != sha)) {
-            h.error = QStringLiteral("SHA-256 différent de celui annoncé : fichier refusé (transfert corrompu ?)");
+            h.error = vt("SHA-256 différent de celui annoncé : fichier refusé (transfert corrompu ?)");
             h.status = 0;
             if (done) done(h, name, {});
             return;

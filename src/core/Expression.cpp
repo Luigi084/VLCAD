@@ -1,4 +1,5 @@
 #include "Expression.h"
+#include "core/I18n.h"
 
 #include <cmath>
 
@@ -13,12 +14,12 @@ public:
 
     std::optional<double> run(QString* error) {
         skip();
-        if (m_pos >= m_t.size()) return fail(QStringLiteral("valeur vide"), error);
+        if (m_pos >= m_t.size()) return fail(vt("valeur vide"), error);
         const std::optional<double> v = expr();
         if (!v) return fail(m_err, error);
         skip();
-        if (m_pos < m_t.size()) return fail(QStringLiteral("« %1 » inattendu").arg(m_t.mid(m_pos, 6)), error);
-        if (!std::isfinite(*v)) return fail(QStringLiteral("résultat infini"), error);
+        if (m_pos < m_t.size()) return fail(vt("« %1 » inattendu").arg(m_t.mid(m_pos, 6)), error);
+        if (!std::isfinite(*v)) return fail(vt("résultat infini"), error);
         return v;
     }
 
@@ -79,7 +80,7 @@ private:
             const auto r = unary();
             if (!r) return r;
             if (div) {
-                if (std::abs(*r) < 1e-300) return err(QStringLiteral("division par zéro"));
+                if (std::abs(*r) < 1e-300) return err(vt("division par zéro"));
                 *v /= *r;
             } else {
                 *v *= *r;
@@ -102,12 +103,12 @@ private:
 
     std::optional<double> primary() {
         skip();
-        if (m_pos >= m_t.size()) return err(QStringLiteral("valeur manquante en fin de calcul"));
+        if (m_pos >= m_t.size()) return err(vt("valeur manquante en fin de calcul"));
         std::optional<double> v;
         if (eat('(')) {
             v = expr();
             if (!v) return v;
-            if (!eat(')')) return err(QStringLiteral("parenthèse fermante manquante"));
+            if (!eat(')')) return err(vt("parenthèse fermante manquante"));
         } else {
             v = number();
             if (!v) return v;
@@ -132,10 +133,10 @@ private:
             ++m_pos;
         }
         if (digits.isEmpty() || digits == QStringLiteral("."))
-            return err(m_pos < m_t.size() ? QStringLiteral("« %1 » inattendu").arg(m_t.mid(start, 6)) : QStringLiteral("nombre attendu"));
+            return err(m_pos < m_t.size() ? vt("« %1 » inattendu").arg(m_t.mid(start, 6)) : vt("nombre attendu"));
         bool ok = false;
         const double d = digits.toDouble(&ok);
-        if (!ok) return err(QStringLiteral("nombre « %1 » illisible").arg(digits));
+        if (!ok) return err(vt("nombre « %1 » illisible").arg(digits));
         return d;
     }
 
@@ -156,7 +157,7 @@ private:
         else if (m_units && u == QStringLiteral("cm")) f = 10;
         else if (m_units && u == QStringLiteral("m")) f = 1000;
         else if (!m_units && (u == QStringLiteral("deg") || u == QStringLiteral("degre") || u == QStringLiteral("degres"))) f = 1;
-        else return err(m_units ? QStringLiteral("unité « %1 » inconnue (mm, cm ou m)").arg(u) : QStringLiteral("unité « %1 » inconnue").arg(u));
+        else return err(m_units ? vt("unité « %1 » inconnue (mm, cm ou m)").arg(u) : vt("unité « %1 » inconnue").arg(u));
         m_pos = end;
         return v * f;
     }

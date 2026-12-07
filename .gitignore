@@ -3,3 +3,4 @@ dist/
 tools/linux/
 vcpkg_installed/
 vcpkg_installed.hidden/
+__pycache__/

@@ -12,7 +12,10 @@ proposée à tous ceux qui ont VLCAD installé. Aucune étiquette à créer à l
 1. Numéro de version dans `CMakeLists.txt` (les deux lignes du haut), `vcpkg.json` et `src/resources/vlcad.rc`.
    Convention : `alpha 0.15` = version `0.0.15` = étiquette git **`v0.0.15`** (créée automatiquement).
 2. Section `## alpha 0.15 — date` en tête de `CHANGELOG.md` : elle devient le texte de la version sur GitHub
-   et dans la fenêtre « Mise à jour disponible ».
+   et dans la fenêtre « Mise à jour disponible ». La même section en anglais dans `CHANGELOG.en.md` (même titre
+   `## alpha 0.15 — …`) est ajoutée aux notes ; VLCAD n'affiche que la partie de sa langue (français, ou anglais
+   pour les autres langues).
+   Textes nouveaux de l'interface : `python3 tools/i18n/i18n.py check` doit être vert (traductions complètes).
 3. Envoyer le code :
    ```
    git pull <paquet>.bundle main     (ou git add -A puis git commit -m "alpha 0.15")

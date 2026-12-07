@@ -1,5 +1,28 @@
 # Historique des versions de VLCAD
 
+## alpha 0.33 — 7 décembre 2026
+
+### VLCAD en 5 langues
+- Interface en **français, anglais, allemand, espagnol et italien** : menus, ruban, dialogues, messages, infobulles,
+  messages d'erreur de la géométrie, devis (PDF et CSV), noms des matériaux, boutons standard (OK, Annuler…).
+- **Windows** : la langue se choisit au début de la première installation (langue de Windows proposée) ;
+  l'installateur lui-même est traduit. Les mises à jour gardent la langue, sans question.
+- **Linux et macOS** : langue du système (anglais si elle n'est pas proposée).
+- **Aide > Langue** : changer de langue à tout moment ; VLCAD propose de redémarrer (le projet ouvert est rouvert,
+  avec proposition d'enregistrer s'il a été modifié).
+- Les nouveautés affichées par la mise à jour automatique sont en français ou en anglais selon la langue.
+- Les noms enregistrés dans les projets ne changent pas : un projet fait en français s'ouvre dans toutes les langues
+  (les matériaux s'affichent traduits).
+
+### GitHub en anglais et en français
+- `README.md` en anglais, `README.fr.md` en français, lien de l'un à l'autre en tête de page.
+- Notes de version bilingues (`CHANGELOG.en.md` pour la partie anglaise).
+
+### Pour les traducteurs
+- Textes écrits en français dans les sources, catalogues `src/resources/i18n/<langue>.json`.
+- `tools/i18n/i18n.py check` : texte manquant, espace réservé %1… ou balise différents, raccourci « & » perdu ;
+  lancé par CTest. `tools/i18n/i18n.py missing <langue>` : ce qui reste à traduire.
+
 ## alpha 0.32 — 7 décembre 2026
 
 ### Mesure

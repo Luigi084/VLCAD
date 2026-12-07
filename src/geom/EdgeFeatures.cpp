@@ -1,4 +1,5 @@
 #include "EdgeFeatures.h"
+#include "geom/Text.h"
 #include "MeshIO.h"
 
 #include <algorithm>
@@ -41,27 +42,27 @@ bool hasMesh(const TopoDS_Shape& s) {
 
 // Prépare les arêtes : sans doublon, appartenant à la forme, pas d'arête dégénérée.
 IoResult checkEdges(const TopoDS_Shape& shape, const std::vector<TopoDS_Edge>& edges, TopTools_IndexedMapOfShape& unique) {
-    if (shape.IsNull()) return fail("Pièce vide.");
-    if (hasMesh(shape)) return fail("Pièce maillée (STL, OBJ, 3MF) : pas d'arêtes exactes, congé et chanfrein impossibles.");
-    if (edges.empty()) return fail("Choisissez au moins une arête (ou une face pour toutes ses arêtes).");
+    if (shape.IsNull()) return fail(tr("Pièce vide."));
+    if (hasMesh(shape)) return fail(tr("Pièce maillée (STL, OBJ, 3MF) : pas d'arêtes exactes, congé et chanfrein impossibles."));
+    if (edges.empty()) return fail(tr("Choisissez au moins une arête (ou une face pour toutes ses arêtes)."));
     TopTools_IndexedMapOfShape all;
     TopExp::MapShapes(shape, TopAbs_EDGE, all);
     for (const TopoDS_Edge& e : edges) {
         if (e.IsNull() || BRep_Tool::Degenerated(e)) continue;
-        if (!all.Contains(e)) return fail("Une arête choisie n'appartient pas à la pièce.");
+        if (!all.Contains(e)) return fail(tr("Une arête choisie n'appartient pas à la pièce."));
         unique.Add(e);
     }
-    if (unique.IsEmpty()) return fail("Aucune arête utilisable.");
+    if (unique.IsEmpty()) return fail(tr("Aucune arête utilisable."));
     return {true, {}};
 }
 
 IoResult finish(BRepBuilderAPI_MakeShape& mk, const char* what, TopoDS_Shape& out) {
     mk.Build();
     if (!mk.IsDone() || mk.Shape().IsNull())
-        return fail(std::string(what) + " impossible : valeur trop grande pour ces arêtes, ou arêtes incompatibles "
-                                        "(essayez une valeur plus petite, ou moins d'arêtes à la fois).");
+        return fail(trf("%1 impossible : valeur trop grande pour ces arêtes, ou arêtes incompatibles "
+                        "(essayez une valeur plus petite, ou moins d'arêtes à la fois).", {tr(what)}));
     const TopoDS_Shape r = mk.Shape();
-    if (!BRepCheck_Analyzer(r).IsValid()) return fail(std::string(what) + " : résultat non valide (essayez une valeur plus petite).");
+    if (!BRepCheck_Analyzer(r).IsValid()) return fail(trf("%1 : résultat non valide (essayez une valeur plus petite).", {tr(what)}));
     out = r;
     return {true, {}};
 }
@@ -220,29 +221,29 @@ std::vector<TopoDS_Edge> faceEdges(const TopoDS_Shape& face) {
 
 IoResult filletEdges(const TopoDS_Shape& shape, const std::vector<TopoDS_Edge>& edges, double radius, TopoDS_Shape& out) {
     try {
-        if (!(radius > 0)) return fail("Rayon positif attendu.");
+        if (!(radius > 0)) return fail(tr("Rayon positif attendu."));
         TopTools_IndexedMapOfShape unique;
         if (IoResult r = checkEdges(shape, edges, unique); !r.ok) return r;
         BRepFilletAPI_MakeFillet mk(shape);
         for (int i = 1; i <= unique.Extent(); ++i) mk.Add(radius, TopoDS::Edge(unique(i)));
-        return finish(mk, "Congé", out);
+        return finish(mk, GT_NOOP("Congé"), out);
     } catch (const Standard_Failure& e) {
-        return fail(std::string("Congé impossible (OpenCASCADE : ") + (e.GetMessageString() ? e.GetMessageString() : "erreur") +
-                    "). Essayez un rayon plus petit.");
+        return fail(trf("Congé impossible (OpenCASCADE : %1). Essayez un rayon plus petit.",
+                        {e.GetMessageString() ? std::string(e.GetMessageString()) : tr("erreur")}));
     }
 }
 
 IoResult chamferEdges(const TopoDS_Shape& shape, const std::vector<TopoDS_Edge>& edges, double distance, TopoDS_Shape& out) {
     try {
-        if (!(distance > 0)) return fail("Distance positive attendue.");
+        if (!(distance > 0)) return fail(tr("Distance positive attendue."));
         TopTools_IndexedMapOfShape unique;
         if (IoResult r = checkEdges(shape, edges, unique); !r.ok) return r;
         BRepFilletAPI_MakeChamfer mk(shape);
         for (int i = 1; i <= unique.Extent(); ++i) mk.Add(distance, TopoDS::Edge(unique(i)));
-        return finish(mk, "Chanfrein", out);
+        return finish(mk, GT_NOOP("Chanfrein"), out);
     } catch (const Standard_Failure& e) {
-        return fail(std::string("Chanfrein impossible (OpenCASCADE : ") + (e.GetMessageString() ? e.GetMessageString() : "erreur") +
-                    "). Essayez une distance plus petite.");
+        return fail(trf("Chanfrein impossible (OpenCASCADE : %1). Essayez une distance plus petite.",
+                        {e.GetMessageString() ? std::string(e.GetMessageString()) : tr("erreur")}));
     }
 }
 

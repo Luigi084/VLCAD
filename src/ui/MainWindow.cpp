@@ -1,5 +1,7 @@
-#include "ExprSpinBox.h"
 #include "MainWindow.h"
+#include "ExprSpinBox.h"
+#include "core/I18n.h"
+#include "geom/Text.h"
 #include <algorithm>
 #include <memory>
 #include <cmath>
@@ -63,6 +65,7 @@
 #include <TopoDS.hxx>
 
 #include <QActionGroup>
+#include <QProcess>
 #include <QApplication>
 #include <QWidgetAction>
 #include <QPushButton>
@@ -155,7 +158,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     setSketching(false);
     registerCommands();
     applyTheme(true);
-    m_info = new QLabel(QStringLiteral("Threads : %1  |  OpenCASCADE %2")
+    m_info = new QLabel(vt("Threads : %1  |  OpenCASCADE %2")
                             .arg(core::TaskScheduler::instance().threadCount())
                             .arg(QString::fromLatin1(OCC_VERSION_STRING_EXT)), this);
     m_busy = new QProgressBar(this);
@@ -166,8 +169,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     m_busy->hide();
     statusBar()->addPermanentWidget(m_busy);
     statusBar()->addPermanentWidget(m_info);
-    log(QStringLiteral("VLCAD %1 — tapez « aide » pour la liste des commandes.").arg(QStringLiteral(VLCAD_VERSION_LABEL)));
-    log(QStringLiteral("Souris (3D) : molette = zoom ; molette enfoncée, ou Alt (Option sur Mac) + clic gauche glissé = rotation ; "
+    log(vt("VLCAD %1 — tapez « aide » pour la liste des commandes.").arg(QStringLiteral(VLCAD_VERSION_LABEL)));
+    log(vt("Souris (3D) : molette = zoom ; molette enfoncée, ou Alt (Option sur Mac) + clic gauche glissé = rotation ; "
                        "clic droit glissé, ou Ctrl / Maj + molette enfoncée = translation ; clic droit = menu."));
 
     // Projet : compteur de modifications de l'esquisse, titre « nom.vlcad* » tenu à jour.
@@ -199,26 +202,26 @@ void MainWindow::buildLayout() {
     setCentralWidget(m_stack);
     connect(m_canvas, &SketchCanvas::status, this, [this](const QString& t) { if (m_sketching) statusBar()->showMessage(t); });
     connect(m_viewport, &OcctViewport::errorOccurred, this,
-            [this](const QString& m) { showError(QStringLiteral("Affichage 3D"), m); });
+            [this](const QString& m) { showError(vt("Affichage 3D"), m); });
 
-    auto* treeDock = new QDockWidget(QStringLiteral("Pièces"), this);
+    auto* treeDock = new QDockWidget(vt("Pièces"), this);
     m_tree = new QTreeWidget(treeDock);
     m_tree->setHeaderHidden(true);
     m_tree->setSelectionMode(QAbstractItemView::ExtendedSelection);   // Ctrl / Maj + clic : plusieurs pièces
     m_tree->setEditTriggers(QAbstractItemView::EditKeyPressed | QAbstractItemView::SelectedClicked);
-    m_tree->setToolTip(QStringLiteral("Case à cocher : afficher / masquer. F2 ou clic sur la pièce sélectionnée : renommer."));
+    m_tree->setToolTip(vt("Case à cocher : afficher / masquer. F2 ou clic sur la pièce sélectionnée : renommer."));
     treeDock->setWidget(m_tree);
     addDockWidget(Qt::LeftDockWidgetArea, treeDock);
 
-    auto* propDock = new QDockWidget(QStringLiteral("Propriétés"), this);
+    auto* propDock = new QDockWidget(vt("Propriétés"), this);
     m_props = new QTreeWidget(propDock);
     m_props->setColumnCount(2);
-    m_props->setHeaderLabels({QStringLiteral("Propriété"), QStringLiteral("Valeur")});
+    m_props->setHeaderLabels({vt("Propriété"), vt("Valeur")});
     m_props->setRootIsDecorated(false);
     propDock->setWidget(m_props);
     addDockWidget(Qt::RightDockWidgetArea, propDock);
 
-    auto* cmdDock = new QDockWidget(QStringLiteral("Commandes"), this);
+    auto* cmdDock = new QDockWidget(vt("Commandes"), this);
     auto* box = new QWidget(cmdDock);
     auto* lay = new QVBoxLayout(box);
     lay->setContentsMargins(4, 4, 4, 4);
@@ -226,7 +229,7 @@ void MainWindow::buildLayout() {
     m_log->setReadOnly(true);
     m_log->setMaximumBlockCount(1000);
     m_input = new QLineEdit(box);
-    m_input->setPlaceholderText(QStringLiteral("Commande…"));
+    m_input->setPlaceholderText(vt("Commande…"));
     lay->addWidget(m_log);
     lay->addWidget(m_input);
     cmdDock->setWidget(box);
@@ -235,13 +238,13 @@ void MainWindow::buildLayout() {
     connect(m_input, &QLineEdit::returnPressed, this, &MainWindow::runCommand);
 
     // Assistant IA : à droite, en onglet avec les propriétés ; masqué jusqu'au premier usage.
-    m_aiDock = new QDockWidget(QStringLiteral("Assistant IA"), this);
+    m_aiDock = new QDockWidget(vt("Assistant IA"), this);
     m_aiDock->setObjectName(QStringLiteral("assistantDock"));
     m_aiPanel = new AiPanel(m_doc, m_aiDock);
     {
         // IA personnalisée : nom du projet (jamais le chemin), sélection, capture de la vue, mode actif.
         AiHost host;
-        host.documentName = [this] { return m_projectPath.isEmpty() ? QStringLiteral("sans titre") : QFileInfo(m_projectPath).fileName(); };
+        host.documentName = [this] { return m_projectPath.isEmpty() ? vt("sans titre") : QFileInfo(m_projectPath).fileName(); };
         host.documentModified = [this] { return isModified(); };
         host.activeMode = [this] { return m_sketching ? QStringLiteral("sketch") : QStringLiteral("part_design"); };
         host.capture = [this](int width) {
@@ -264,24 +267,24 @@ void MainWindow::buildLayout() {
                 TopExp::MapShapes(p.shape, TopAbs_FACE, faces);
                 const int f = faces.FindIndex(face);
                 if (f <= 0) continue;
-                QString kind = QStringLiteral("face"), label = QStringLiteral("Face F%1").arg(f);
+                QString kind = QStringLiteral("face"), label = vt("Face F%1").arg(f);
                 try {
                     BRepAdaptor_Surface sa(face);
                     switch (sa.GetType()) {
-                    case GeomAbs_Plane: kind = QStringLiteral("face/plane"); label += QStringLiteral(" plane"); break;
+                    case GeomAbs_Plane: kind = QStringLiteral("face/plane"); label += vt(" plane"); break;
                     case GeomAbs_Cylinder:
                         kind = QStringLiteral("face/cylinder");
-                        label += QStringLiteral(" cylindrique Ø%1").arg(QLocale().toString(2 * sa.Cylinder().Radius(), 'g', 6));
+                        label += vt(" cylindrique Ø%1").arg(QLocale().toString(2 * sa.Cylinder().Radius(), 'g', 6));
                         break;
-                    case GeomAbs_Cone: kind = QStringLiteral("face/cone"); label += QStringLiteral(" conique"); break;
-                    case GeomAbs_Sphere: kind = QStringLiteral("face/sphere"); label += QStringLiteral(" sphérique"); break;
-                    case GeomAbs_Torus: kind = QStringLiteral("face/torus"); label += QStringLiteral(" torique"); break;
+                    case GeomAbs_Cone: kind = QStringLiteral("face/cone"); label += vt(" conique"); break;
+                    case GeomAbs_Sphere: kind = QStringLiteral("face/sphere"); label += vt(" sphérique"); break;
+                    case GeomAbs_Torus: kind = QStringLiteral("face/torus"); label += vt(" torique"); break;
                     default: kind = QStringLiteral("face/freeform"); break;
                     }
                 } catch (...) {
                 }
                 sel.append(QJsonObject{{"ref", QStringLiteral("P%1.F%2").arg(i + 1).arg(f)}, {"kind", kind}, {"part", i + 1}, {"face", f},
-                                       {"label", label + QStringLiteral(" de « %1 »").arg(QString::fromStdString(p.name))}});
+                                       {"label", label + vt(" de « %1 »").arg(QString::fromStdString(p.name))}});
             }
             return sel;
         };
@@ -401,7 +404,7 @@ void MainWindow::buildLayout() {
     connect(m_viewport, &OcctViewport::ctrlEdgesChanged, this, [this](int n) {
         updateActionStates();
         if (n == 0) hideMiniBar();
-        else statusBar()->showMessage(QStringLiteral("%1 arête(s) sélectionnée(s) au Ctrl+clic : congé ou chanfrein dans la barre d'outils. "
+        else statusBar()->showMessage(vt("%1 arête(s) sélectionnée(s) au Ctrl+clic : congé ou chanfrein dans la barre d'outils. "
                                                      "Clic simple ou Échap pour abandonner.").arg(n), 8000);
     });
     connect(m_viewport, &OcctViewport::shapePicked, this, [this](int idx) {
@@ -425,7 +428,7 @@ void MainWindow::buildLayout() {
     connect(m_viewport, &OcctViewport::dragMoveFinished, this, [this](int part, const gp_Dir& d, double t) {
         ++m_moveSession;
         if (part < 0 || part >= m_doc.count()) return;
-        applyPartMove(part, gp_Vec(d) * t, QStringLiteral("« %1 » déplacée de %2 mm selon %3.")
+        applyPartMove(part, gp_Vec(d) * t, vt("« %1 » déplacée de %2 mm selon %3.")
                                                 .arg(QString::fromStdString(m_doc.part(part).name), num(std::abs(t)),
                                                      axisName(t < 0 ? d.Reversed() : d, true)));
     });
@@ -439,7 +442,7 @@ void MainWindow::buildLayout() {
     connect(m_viewport, &OcctViewport::dragMoveEnded, this, [this] {
         ++m_moveSession;
         if (m_movePanel) m_movePanel->close();
-        statusBar()->showMessage(QStringLiteral("Déplacement à la souris terminé."), 4000);
+        statusBar()->showMessage(vt("Déplacement à la souris terminé."), 4000);
     });
     connect(m_viewport, &OcctViewport::sketchSupportPicked, this, [this](int plane, int part, const TopoDS_Face& face) {
         statusBar()->clearMessage();
@@ -458,17 +461,17 @@ void MainWindow::buildLayout() {
         m_ctxFacePart = -1;
     });
     connect(m_viewport, &OcctViewport::sketchSupportPickCancelled, this, [this] {
-        statusBar()->showMessage(QStringLiteral("Nouvelle esquisse annulée."), 4000);
+        statusBar()->showMessage(vt("Nouvelle esquisse annulée."), 4000);
     });
     // Plans de référence : désignation dans la vue.
     connect(m_viewport, &OcctViewport::refPickProgress, this, [this](int done, int total) {
-        if (done < total) statusBar()->showMessage(QStringLiteral("Géométrie de référence : %1 / %2 élément(s) désigné(s). Échap : abandon.").arg(done).arg(total));
+        if (done < total) statusBar()->showMessage(vt("Géométrie de référence : %1 / %2 élément(s) désigné(s). Échap : abandon.").arg(done).arg(total));
     });
     connect(m_viewport, &OcctViewport::refPickRejected, this, [this](const QString& why) {
-        statusBar()->showMessage(QStringLiteral("Géométrie de référence : %1 Échap : abandon.").arg(why));
+        statusBar()->showMessage(vt("Géométrie de référence : %1 Échap : abandon.").arg(why));
     });
     connect(m_viewport, &OcctViewport::refPickCancelled, this, [this] {
-        statusBar()->showMessage(QStringLiteral("Construction de référence abandonnée."), 4000);
+        statusBar()->showMessage(vt("Construction de référence abandonnée."), 4000);
     });
     connect(m_viewport, &OcctViewport::refPickFinished, this, [this](const std::vector<OcctViewport::RefPick>& picks) {
         statusBar()->clearMessage();
@@ -485,112 +488,112 @@ void MainWindow::buildMenus() {
     };
     // Icône du ruban attachée à l'action (aussi visible dans les menus) ; l'action est retrouvée par ce nom.
     auto ic = [this](const char* icon, QAction* a) { return setActionIcon(a, QLatin1String(icon)); };
-    QMenu* file = menuBar()->addMenu(QStringLiteral("&Fichier"));
-    ic("nouveau", add(file, QStringLiteral("&Nouveau projet"), QKeySequence::New, [this] { newProject(); }));
-    ic("ouvrir", add(file, QStringLiteral("&Ouvrir…"), QKeySequence::Open, [this] { openFiles(); }));
-    m_recentMenu = file->addMenu(QStringLiteral("Fichiers &récents"));
+    QMenu* file = menuBar()->addMenu(vt("&Fichier"));
+    ic("nouveau", add(file, vt("&Nouveau projet"), QKeySequence::New, [this] { newProject(); }));
+    ic("ouvrir", add(file, vt("&Ouvrir…"), QKeySequence::Open, [this] { openFiles(); }));
+    m_recentMenu = file->addMenu(vt("Fichiers &récents"));
     connect(m_recentMenu, &QMenu::aboutToShow, this, [this] { rebuildRecentMenu(); });
-    ic("enregistrer", add(file, QStringLiteral("&Enregistrer"), QKeySequence::Save, [this] { saveProject(); }));
-    ic("enregistrer-sous", add(file, QStringLiteral("Enregistrer &sous…"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S), [this] { saveProjectAs(); }));
+    ic("enregistrer", add(file, vt("&Enregistrer"), QKeySequence::Save, [this] { saveProject(); }));
+    ic("enregistrer-sous", add(file, vt("Enregistrer &sous…"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S), [this] { saveProjectAs(); }));
     file->addSeparator();
-    ic("export-step", add(file, QStringLiteral("Exporter en &STEP…"), {}, [this] { exportAs(false); }));
-    ic("export-stl", add(file, QStringLiteral("Exporter en S&TL…"), {}, [this] { exportAs(true); }));
-    m_modelOnly << ic("export-image", add(file, QStringLiteral("Exporter l'&image de la vue (PNG, JPEG)…"), {}, [this] { exportImage(); }));
+    ic("export-step", add(file, vt("Exporter en &STEP…"), {}, [this] { exportAs(false); }));
+    ic("export-stl", add(file, vt("Exporter en S&TL…"), {}, [this] { exportAs(true); }));
+    m_modelOnly << ic("export-image", add(file, vt("Exporter l'&image de la vue (PNG, JPEG)…"), {}, [this] { exportImage(); }));
     file->addSeparator();
-    add(file, QStringLiteral("Importer un profil &DXF et l'extruder…"), {}, [this] { importDxfExtrude(); });
-    ic("contour-face-dxf", add(file, QStringLiteral("Exporter le contour de la &face sélectionnée (DXF)…"), {}, [this] { exportFaceDxf(); }));
-    m_modelOnly << ic("plan-2d", add(file, QStringLiteral("Exporter les pièces en plan &2D (DXF, projection)…"), {}, [this] { projectTo2D(false); }));
+    add(file, vt("Importer un profil &DXF et l'extruder…"), {}, [this] { importDxfExtrude(); });
+    ic("contour-face-dxf", add(file, vt("Exporter le contour de la &face sélectionnée (DXF)…"), {}, [this] { exportFaceDxf(); }));
+    m_modelOnly << ic("plan-2d", add(file, vt("Exporter les pièces en plan &2D (DXF, projection)…"), {}, [this] { projectTo2D(false); }));
     file->addSeparator();
-    add(file, QStringLiteral("&Quitter"), QKeySequence::Quit, [this] { close(); });
+    add(file, vt("&Quitter"), QKeySequence::Quit, [this] { close(); });
 
-    QMenu* create = menuBar()->addMenu(QStringLiteral("&Créer"));
-    ic("boite", add(create, QStringLiteral("&Boîte…"), {}, [this] { createBox(); }));
-    ic("cylindre", add(create, QStringLiteral("&Cylindre…"), {}, [this] { createCylinder(); }));
+    QMenu* create = menuBar()->addMenu(vt("&Créer"));
+    ic("boite", add(create, vt("&Boîte…"), {}, [this] { createBox(); }));
+    ic("cylindre", add(create, vt("&Cylindre…"), {}, [this] { createCylinder(); }));
     create->addSeparator();
     {
         // Plans de référence (SolidWorks : Géométrie de référence > Plan).
-        QMenu* planes = create->addMenu(QStringLiteral("&Plan de référence"));
+        QMenu* planes = create->addMenu(vt("&Plan de référence"));
         planes->setIcon(ribbonIcon(QStringLiteral("plan-ref")));
-        m_modelOnly << ic("plan-decale", add(planes, QStringLiteral("Plan &décalé d'un plan ou d'une face…"), {}, [this] { startRefPlane(RefPlaneMethod::Offset); }));
-        m_modelOnly << ic("plan-3points", add(planes, QStringLiteral("Plan par &3 points"), {}, [this] { startRefPlane(RefPlaneMethod::ThreePoints); }));
-        m_modelOnly << ic("plan-milieu", add(planes, QStringLiteral("Plan &milieu de deux plans ou faces"), {}, [this] { startRefPlane(RefPlaneMethod::Mid); }));
-        m_modelOnly << ic("plan-perpendiculaire", add(planes, QStringLiteral("Plan &perpendiculaire à une arête…"), {}, [this] { startRefPlane(RefPlaneMethod::NormalToEdge); }));
-        m_modelOnly << ic("plan-incline", add(planes, QStringLiteral("Plan &incliné (autour d'un axe X, Y, Z)…"), {}, [this] { angledPlaneDialog(); }));
-        m_modelOnly << ic("plan-incline-arete", add(planes, QStringLiteral("Plan incliné autour d'une &arête de pièce…"), {}, [this] { startRefPlane(RefPlaneMethod::Angled); }));
-        add(planes, QStringLiteral("Plan perpendiculaire à un a&xe, par un point"), {}, [this] { startRefPlane(RefPlaneMethod::NormalToAxis); });
+        m_modelOnly << ic("plan-decale", add(planes, vt("Plan &décalé d'un plan ou d'une face…"), {}, [this] { startRefPlane(RefPlaneMethod::Offset); }));
+        m_modelOnly << ic("plan-3points", add(planes, vt("Plan par &3 points"), {}, [this] { startRefPlane(RefPlaneMethod::ThreePoints); }));
+        m_modelOnly << ic("plan-milieu", add(planes, vt("Plan &milieu de deux plans ou faces"), {}, [this] { startRefPlane(RefPlaneMethod::Mid); }));
+        m_modelOnly << ic("plan-perpendiculaire", add(planes, vt("Plan &perpendiculaire à une arête…"), {}, [this] { startRefPlane(RefPlaneMethod::NormalToEdge); }));
+        m_modelOnly << ic("plan-incline", add(planes, vt("Plan &incliné (autour d'un axe X, Y, Z)…"), {}, [this] { angledPlaneDialog(); }));
+        m_modelOnly << ic("plan-incline-arete", add(planes, vt("Plan incliné autour d'une &arête de pièce…"), {}, [this] { startRefPlane(RefPlaneMethod::Angled); }));
+        add(planes, vt("Plan perpendiculaire à un a&xe, par un point"), {}, [this] { startRefPlane(RefPlaneMethod::NormalToAxis); });
         // Axes et points de référence.
-        QMenu* axes = create->addMenu(QStringLiteral("A&xe de référence"));
+        QMenu* axes = create->addMenu(vt("A&xe de référence"));
         axes->setIcon(ribbonIcon(QStringLiteral("axe-ref")));
-        add(axes, QStringLiteral("Axe d'une arête, d'un &cylindre ou d'un cône"), {}, [this] { startRefPlane(RefPlaneMethod::AxisOfElement); });
-        add(axes, QStringLiteral("Axe par &2 points"), {}, [this] { startRefPlane(RefPlaneMethod::AxisTwoPoints); });
-        add(axes, QStringLiteral("Axe à l'&intersection de 2 plans"), {}, [this] { startRefPlane(RefPlaneMethod::AxisTwoPlanes); });
-        QAction* axisAction = setActionIcon(new QAction(QStringLiteral("Axe de référence"), this), QStringLiteral("axe-ref"));
+        add(axes, vt("Axe d'une arête, d'un &cylindre ou d'un cône"), {}, [this] { startRefPlane(RefPlaneMethod::AxisOfElement); });
+        add(axes, vt("Axe par &2 points"), {}, [this] { startRefPlane(RefPlaneMethod::AxisTwoPoints); });
+        add(axes, vt("Axe à l'&intersection de 2 plans"), {}, [this] { startRefPlane(RefPlaneMethod::AxisTwoPlanes); });
+        QAction* axisAction = setActionIcon(new QAction(vt("Axe de référence"), this), QStringLiteral("axe-ref"));
         axisAction->setMenu(axes);
-        axisAction->setToolTip(QStringLiteral("Nouvel axe de référence : d'une arête ou d'un cylindre, par 2 points, intersection de 2 plans"));
+        axisAction->setToolTip(vt("Nouvel axe de référence : d'une arête ou d'un cylindre, par 2 points, intersection de 2 plans"));
         connect(axisAction, &QAction::triggered, this, [this] { startRefPlane(RefPlaneMethod::AxisOfElement); });
         m_modelOnly << axisAction;
-        QMenu* pts = create->addMenu(QStringLiteral("P&oint de référence"));
+        QMenu* pts = create->addMenu(vt("P&oint de référence"));
         pts->setIcon(ribbonIcon(QStringLiteral("point-ref")));
-        add(pts, QStringLiteral("Point sur un &sommet ou au point cliqué"), {}, [this] { startRefPlane(RefPlaneMethod::PointAt); });
-        add(pts, QStringLiteral("&Centre d'un cercle, d'un arc ou milieu d'une arête"), {}, [this] { startRefPlane(RefPlaneMethod::PointCenterEdge); });
-        add(pts, QStringLiteral("Centre d'une &face"), {}, [this] { startRefPlane(RefPlaneMethod::PointCenterFace); });
-        add(pts, QStringLiteral("Point par &coordonnées…"), {}, [this] { pointCoordinatesDialog(); });
-        QAction* pointAction = setActionIcon(new QAction(QStringLiteral("Point de référence"), this), QStringLiteral("point-ref"));
+        add(pts, vt("Point sur un &sommet ou au point cliqué"), {}, [this] { startRefPlane(RefPlaneMethod::PointAt); });
+        add(pts, vt("&Centre d'un cercle, d'un arc ou milieu d'une arête"), {}, [this] { startRefPlane(RefPlaneMethod::PointCenterEdge); });
+        add(pts, vt("Centre d'une &face"), {}, [this] { startRefPlane(RefPlaneMethod::PointCenterFace); });
+        add(pts, vt("Point par &coordonnées…"), {}, [this] { pointCoordinatesDialog(); });
+        QAction* pointAction = setActionIcon(new QAction(vt("Point de référence"), this), QStringLiteral("point-ref"));
         pointAction->setMenu(pts);
-        pointAction->setToolTip(QStringLiteral("Nouveau point de référence : sommet, centre d'un cercle, centre d'une face, coordonnées"));
+        pointAction->setToolTip(vt("Nouveau point de référence : sommet, centre d'un cercle, centre d'une face, coordonnées"));
         connect(pointAction, &QAction::triggered, this, [this] { startRefPlane(RefPlaneMethod::PointAt); });
         m_modelOnly << pointAction;
-        QAction* refAction = setActionIcon(new QAction(QStringLiteral("Plan de référence"), this), QStringLiteral("plan-ref"));
+        QAction* refAction = setActionIcon(new QAction(vt("Plan de référence"), this), QStringLiteral("plan-ref"));
         refAction->setMenu(planes);
-        refAction->setToolTip(QStringLiteral("Nouveau plan de référence : décalé, par 3 points, milieu, perpendiculaire à une arête, incliné"));
+        refAction->setToolTip(vt("Nouveau plan de référence : décalé, par 3 points, milieu, perpendiculaire à une arête, incliné"));
         connect(refAction, &QAction::triggered, this, [this] { startRefPlane(RefPlaneMethod::Offset); });
         m_modelOnly << refAction;
     }
 
-    QMenu* edit = menuBar()->addMenu(QStringLiteral("&Édition"));
-    ic("annuler", add(edit, QStringLiteral("&Annuler"), QKeySequence::Undo, [this] { undoAction(); }));
-    ic("retablir", add(edit, QStringLiteral("&Rétablir"), QKeySequence::Redo, [this] { redoAction(); }));
+    QMenu* edit = menuBar()->addMenu(vt("&Édition"));
+    ic("annuler", add(edit, vt("&Annuler"), QKeySequence::Undo, [this] { undoAction(); }));
+    ic("retablir", add(edit, vt("&Rétablir"), QKeySequence::Redo, [this] { redoAction(); }));
     edit->addSeparator();
     // Presse-papiers (CATIA / SolidWorks) : pièces en 3D, entités en esquisse. Les champs de texte (ligne de commande,
     // journal) gardent leur propre Ctrl+C / Ctrl+V.
-    ic("copier", add(edit, QStringLiteral("&Copier"), QKeySequence::Copy, [this] { copyAction(); }))
-        ->setToolTip(QStringLiteral("Copier les pièces sélectionnées (ou les entités de l'esquisse) — Ctrl+C"));
-    ic("coller", add(edit, QStringLiteral("C&oller"), QKeySequence::Paste, [this] { pasteAction(); }))
-        ->setToolTip(QStringLiteral("Coller : la copie arrive décalée à côté de l'original — Ctrl+V"));
-    ic("tout-selectionner", add(edit, QStringLiteral("&Tout sélectionner"), QKeySequence::SelectAll, [this] { selectAllAction(); }))
-        ->setToolTip(QStringLiteral("Sélectionner toutes les pièces (ou toutes les entités de l'esquisse) — Ctrl+A"));
+    ic("copier", add(edit, vt("&Copier"), QKeySequence::Copy, [this] { copyAction(); }))
+        ->setToolTip(vt("Copier les pièces sélectionnées (ou les entités de l'esquisse) — Ctrl+C"));
+    ic("coller", add(edit, vt("C&oller"), QKeySequence::Paste, [this] { pasteAction(); }))
+        ->setToolTip(vt("Coller : la copie arrive décalée à côté de l'original — Ctrl+V"));
+    ic("tout-selectionner", add(edit, vt("&Tout sélectionner"), QKeySequence::SelectAll, [this] { selectAllAction(); }))
+        ->setToolTip(vt("Sélectionner toutes les pièces (ou toutes les entités de l'esquisse) — Ctrl+A"));
     edit->addSeparator();
-    m_modelOnly << ic("supprimer", add(edit, QStringLiteral("&Supprimer les pièces sélectionnées"), QKeySequence::Delete, [this] { deletePart(); }));
+    m_modelOnly << ic("supprimer", add(edit, vt("&Supprimer les pièces sélectionnées"), QKeySequence::Delete, [this] { deletePart(); }));
 
-    QMenu* sk = menuBar()->addMenu(QStringLiteral("E&squisse"));
-    ic("esquisse-plan", add(sk, QStringLiteral("Nouvelle esquisse — plan &Dessus / Dessous"), {}, [this] { startSketch(geom::SketchPlane::XY); }));
-    ic("esquisse-nouvelle", add(sk, QStringLiteral("&Nouvelle esquisse… (cliquer un plan ou une face)"), {}, [this] {
+    QMenu* sk = menuBar()->addMenu(vt("E&squisse"));
+    ic("esquisse-plan", add(sk, vt("Nouvelle esquisse — plan &Dessus / Dessous"), {}, [this] { startSketch(geom::SketchPlane::XY); }));
+    ic("esquisse-nouvelle", add(sk, vt("&Nouvelle esquisse… (cliquer un plan ou une face)"), {}, [this] {
         if (m_featEdit.part >= 0) cancelFeatureEdit();
         if (m_sketching) setSketching(false);
         if (m_hasSketch && !confirmReplaceSketch()) return;
         m_hasSketch = false;
         chooseSketchSupport();
     }));
-    add(sk, QStringLiteral("Nouvelle esquisse — plan &Face / Arrière"), {}, [this] { startSketch(geom::SketchPlane::XZ); });
-    add(sk, QStringLiteral("Nouvelle esquisse — plan &Gauche / Droite"), {}, [this] { startSketch(geom::SketchPlane::YZ); });
-    ic("esquisse-face", add(sk, QStringLiteral("Nouvelle esquisse sur la &face sélectionnée"), {}, [this] { startSketchOnFace(false); }));
-    ic("esquisse-contour", add(sk, QStringLiteral("Esquisse à partir du &contour de la face sélectionnée"), {}, [this] { startSketchOnFace(true); }));
-    m_modelOnly << ic("projection", add(sk, QStringLiteral("Esquisse depuis les pièces 3D (&projection)…"), {}, [this] { projectTo2D(true); }));
-    m_resumeSketchAction = add(sk, QStringLiteral("&Reprendre la dernière esquisse"), {}, [this] { resumeSketch(); });
+    add(sk, vt("Nouvelle esquisse — plan &Face / Arrière"), {}, [this] { startSketch(geom::SketchPlane::XZ); });
+    add(sk, vt("Nouvelle esquisse — plan &Gauche / Droite"), {}, [this] { startSketch(geom::SketchPlane::YZ); });
+    ic("esquisse-face", add(sk, vt("Nouvelle esquisse sur la &face sélectionnée"), {}, [this] { startSketchOnFace(false); }));
+    ic("esquisse-contour", add(sk, vt("Esquisse à partir du &contour de la face sélectionnée"), {}, [this] { startSketchOnFace(true); }));
+    m_modelOnly << ic("projection", add(sk, vt("Esquisse depuis les pièces 3D (&projection)…"), {}, [this] { projectTo2D(true); }));
+    m_resumeSketchAction = add(sk, vt("&Reprendre la dernière esquisse"), {}, [this] { resumeSketch(); });
     sk->addSeparator();
-    m_sketchOnly << ic("import-dxf", add(sk, QStringLiteral("&Importer un DXF dans l'esquisse…"), {}, [this] { importDxfIntoSketch(); }));
-    ic("import-svg", add(sk, QStringLiteral("Importer un &SVG (logo, découpe…)…"), {}, [this] { importSvgIntoSketch(); }));
-    m_sketchOnly << ic("export-dxf", add(sk, QStringLiteral("E&xporter l'esquisse en DXF…"), {}, [this] { exportSketchDxf(); }));
+    m_sketchOnly << ic("import-dxf", add(sk, vt("&Importer un DXF dans l'esquisse…"), {}, [this] { importDxfIntoSketch(); }));
+    ic("import-svg", add(sk, vt("Importer un &SVG (logo, découpe…)…"), {}, [this] { importSvgIntoSketch(); }));
+    m_sketchOnly << ic("export-dxf", add(sk, vt("E&xporter l'esquisse en DXF…"), {}, [this] { exportSketchDxf(); }));
     sk->addSeparator();
-    m_sketchOnly << ic("extruder", add(sk, QStringLiteral("&Terminer et extruder…"), QKeySequence(Qt::CTRL | Qt::Key_Return), [this] { finishSketch(); }));
-    m_sketchOnly << ic("revolution", add(sk, QStringLiteral("&Révolution autour de la ligne sélectionnée…"), {}, [this] { revolveSketch(); }));
-    m_sketchOnly << ic("eclater-polylignes", add(sk, QStringLiteral("É&clater les polylignes en lignes et arcs"), {}, [this] { m_canvas->explodeSelectedPolylines(); }));
-    m_sketchOnly << ic("quitter-esquisse", add(sk, QStringLiteral("&Quitter l'esquisse"), {}, [this] {
+    m_sketchOnly << ic("extruder", add(sk, vt("&Terminer et extruder…"), QKeySequence(Qt::CTRL | Qt::Key_Return), [this] { finishSketch(); }));
+    m_sketchOnly << ic("revolution", add(sk, vt("&Révolution autour de la ligne sélectionnée…"), {}, [this] { revolveSketch(); }));
+    m_sketchOnly << ic("eclater-polylignes", add(sk, vt("É&clater les polylignes en lignes et arcs"), {}, [this] { m_canvas->explodeSelectedPolylines(); }));
+    m_sketchOnly << ic("quitter-esquisse", add(sk, vt("&Quitter l'esquisse"), {}, [this] {
         if (m_featEdit.part >= 0) cancelFeatureEdit();
         else setSketching(false);
     }));
 
-    QMenu* sel = menuBar()->addMenu(QStringLiteral("&Sélection"));
+    QMenu* sel = menuBar()->addMenu(vt("&Sélection"));
     auto* pickGroup = new QActionGroup(this);
     auto pick = [this, sel, pickGroup](const QString& text, OcctViewport::PickMode mode, const QKeySequence& key) {
         QAction* a = sel->addAction(text);
@@ -604,50 +607,50 @@ void MainWindow::buildMenus() {
             hideMiniBar();
             m_viewport->setPickMode(mode);
             if (mode == OcctViewport::PickMode::Measure)
-                statusBar()->showMessage(QStringLiteral("Mesure : cliquez un sommet, une arête ou une face, puis éventuellement un second élément. "
+                statusBar()->showMessage(vt("Mesure : cliquez un sommet, une arête ou une face, puis éventuellement un second élément. "
                                                         "Clic dans le vide = recommencer."));
             else if (mode == OcctViewport::PickMode::Points)
-                statusBar()->showMessage(QStringLiteral("Distance entre 2 points : cliquez le point A puis le point B "
+                statusBar()->showMessage(vt("Distance entre 2 points : cliquez le point A puis le point B "
                                                         "(accroche aux sommets proches). Clic dans le vide = recommencer."));
             else if (mode == OcctViewport::PickMode::Face)
-                statusBar()->showMessage(QStringLiteral("Sélection de faces : cliquez une face de pièce."), 6000);
+                statusBar()->showMessage(vt("Sélection de faces : cliquez une face de pièce."), 6000);
             else
                 statusBar()->clearMessage();
         });
         m_modelOnly << a;
         return a;
     };
-    m_pickPart = pick(QStringLiteral("&Pièces entières"), OcctViewport::PickMode::Part, {});
-    m_pickFace = pick(QStringLiteral("Sélectionner des &faces"), OcctViewport::PickMode::Face, {});
-    m_pickMeasure = pick(QStringLiteral("&Mesure (sommets, arêtes, faces)"), OcctViewport::PickMode::Measure, QKeySequence(Qt::Key_M));
-    m_pickPoints = pick(QStringLiteral("Distance entre 2 &points"), OcctViewport::PickMode::Points, QKeySequence(Qt::SHIFT | Qt::Key_M));
+    m_pickPart = pick(vt("&Pièces entières"), OcctViewport::PickMode::Part, {});
+    m_pickFace = pick(vt("Sélectionner des &faces"), OcctViewport::PickMode::Face, {});
+    m_pickMeasure = pick(vt("&Mesure (sommets, arêtes, faces)"), OcctViewport::PickMode::Measure, QKeySequence(Qt::Key_M));
+    m_pickPoints = pick(vt("Distance entre 2 &points"), OcctViewport::PickMode::Points, QKeySequence(Qt::SHIFT | Qt::Key_M));
     m_pickPart->setChecked(true);
     setActionIcon(m_pickPart, QStringLiteral("sel-pieces"));
     setActionIcon(m_pickFace, QStringLiteral("sel-faces"));
     setActionIcon(m_pickMeasure, QStringLiteral("mesurer"));
     setActionIcon(m_pickPoints, QStringLiteral("mesurer-points"));
-    QMenu* tools = menuBar()->addMenu(QStringLiteral("&Outils"));
-    ic("assistant-ia", add(tools, QStringLiteral("&Assistant IA…"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_I), [this] { showAssistant(); }));
-    add(tools, QStringLiteral("&Réglages de l'assistant IA…"), {}, [this] { m_aiPanel->openSettings(); });
+    QMenu* tools = menuBar()->addMenu(vt("&Outils"));
+    ic("assistant-ia", add(tools, vt("&Assistant IA…"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_I), [this] { showAssistant(); }));
+    add(tools, vt("&Réglages de l'assistant IA…"), {}, [this] { m_aiPanel->openSettings(); });
     tools->addSeparator();
-    m_modelOnly << ic("mesurer", add(tools, QStringLiteral("&Mesurer"), {}, [this] { m_pickMeasure->setChecked(true); }));
-    m_modelOnly << ic("cote-garder", add(tools, QStringLiteral("&Conserver la cote affichée"), QKeySequence(Qt::CTRL | Qt::Key_K), [this] {
+    m_modelOnly << ic("mesurer", add(tools, vt("&Mesurer"), {}, [this] { m_pickMeasure->setChecked(true); }));
+    m_modelOnly << ic("cote-garder", add(tools, vt("&Conserver la cote affichée"), QKeySequence(Qt::CTRL | Qt::Key_K), [this] {
         if (m_viewport->keepAnnotation())
-            statusBar()->showMessage(QStringLiteral("Cote conservée (%1 au total).").arg(m_viewport->annotationCount()), 5000);
+            statusBar()->showMessage(vt("Cote conservée (%1 au total).").arg(m_viewport->annotationCount()), 5000);
         else
-            statusBar()->showMessage(QStringLiteral("Aucune cote à conserver : mesurez d'abord un élément."), 5000);
+            statusBar()->showMessage(vt("Aucune cote à conserver : mesurez d'abord un élément."), 5000);
     }));
-    m_modelOnly << ic("cotes-effacer", add(tools, QStringLiteral("&Effacer les cotes"), {}, [this] { m_viewport->clearAnnotations(); }));
+    m_modelOnly << ic("cotes-effacer", add(tools, vt("&Effacer les cotes"), {}, [this] { m_viewport->clearAnnotations(); }));
     tools->addSeparator();
-    QMenu* direct = tools->addMenu(QStringLiteral("É&dition directe (pièces importées)"));
-    m_modelOnly << ic("trou-diametre", add(direct, QStringLiteral("Modifier le &diamètre du trou…"), QKeySequence(Qt::CTRL | Qt::Key_D), [this] { resizeHoleDialog(); }));
-    m_modelOnly << ic("trou-deplacer", add(direct, QStringLiteral("Dé&placer le trou…"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_M), [this] { moveHoleDialog(); }));
-    m_modelOnly << ic("longueur", add(direct, QStringLiteral("Changer une &longueur (étirer / raccourcir)…"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_L), [this] { stretchDialog(); }));
-    m_modelOnly << ic("arrondi-rayon", add(direct, QStringLiteral("Changer le &rayon d'un arrondi…"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_R), [this] { blendRadiusDialog(); }));
+    QMenu* direct = tools->addMenu(vt("É&dition directe (pièces importées)"));
+    m_modelOnly << ic("trou-diametre", add(direct, vt("Modifier le &diamètre du trou…"), QKeySequence(Qt::CTRL | Qt::Key_D), [this] { resizeHoleDialog(); }));
+    m_modelOnly << ic("trou-deplacer", add(direct, vt("Dé&placer le trou…"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_M), [this] { moveHoleDialog(); }));
+    m_modelOnly << ic("longueur", add(direct, vt("Changer une &longueur (étirer / raccourcir)…"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_L), [this] { stretchDialog(); }));
+    m_modelOnly << ic("arrondi-rayon", add(direct, vt("Changer le &rayon d'un arrondi…"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_R), [this] { blendRadiusDialog(); }));
     direct->addSeparator();
-    ic("aide", add(direct, QStringLiteral("Comment faire ?"), {}, [this] {
-        QMessageBox::information(this, QStringLiteral("Édition directe"),
-            QStringLiteral("Pour modifier une pièce importée (STEP) :\n\n"
+    ic("aide", add(direct, vt("Comment faire ?"), {}, [this] {
+        QMessageBox::information(this, vt("Édition directe"),
+            vt("Pour modifier une pièce importée (STEP) :\n\n"
                            "1. Menu Sélection > Sélectionner des faces.\n"
                            "2. Clic droit sur la face à modifier : le menu propose ce qui s'applique à cette face.\n\n"
                            "• Face plane, ou face cylindrique d'un axe (côté cliqué) : changer une longueur. "
@@ -658,20 +661,20 @@ void MainWindow::buildMenus() {
                            "• Arrondi (congé, angle arrondi d'une découpe) : rayon.\n\n"
                            "Chaque modification s'annule avec Ctrl+Z."));
     }));
-    m_modelOnly << ic("eclater-piece", add(tools, QStringLiteral("É&clater la pièce en corps séparés"), {}, [this] { explodePart(); }));
-    m_modelOnly << ic("f-conge", add(tools, QStringLiteral("Congé sur arêtes…"), {}, [this] { edgeFeatureOnSelection(false); }));
-    m_modelOnly << ic("f-chanfrein", add(tools, QStringLiteral("Chanfrein sur arêtes…"), {}, [this] { edgeFeatureOnSelection(true); }));
+    m_modelOnly << ic("eclater-piece", add(tools, vt("É&clater la pièce en corps séparés"), {}, [this] { explodePart(); }));
+    m_modelOnly << ic("f-conge", add(tools, vt("Congé sur arêtes…"), {}, [this] { edgeFeatureOnSelection(false); }));
+    m_modelOnly << ic("f-chanfrein", add(tools, vt("Chanfrein sur arêtes…"), {}, [this] { edgeFeatureOnSelection(true); }));
     tools->addSeparator();
-    m_modelOnly << ic("materiau", add(tools, QStringLiteral("&Matériau de la pièce…"), {}, [this] { materialDialog(currentPart()); }));
-    m_modelOnly << ic("masse", add(tools, QStringLiteral("Masse des pièces…"), {}, [this] { massDialog(); }));
-    m_modelOnly << ic("deplacer", add(tools, QStringLiteral("&Déplacer une pièce à la souris"), QKeySequence(Qt::Key_G), [this] {
+    m_modelOnly << ic("materiau", add(tools, vt("&Matériau de la pièce…"), {}, [this] { materialDialog(currentPart()); }));
+    m_modelOnly << ic("masse", add(tools, vt("Masse des pièces…"), {}, [this] { massDialog(); }));
+    m_modelOnly << ic("deplacer", add(tools, vt("&Déplacer une pièce à la souris"), QKeySequence(Qt::Key_G), [this] {
         startDragMove(currentPart());
     }));
 
-    QMenu* quoteMenu = menuBar()->addMenu(QStringLiteral("&Devis"));
-    m_modelOnly << ic("devis", add(quoteMenu, QStringLiteral("&Nouveau devis…"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_D), [this] { openQuote(); }));
-    ic("tarifs", add(quoteMenu, QStringLiteral("&Tarifs et matériaux…"), {}, [this] { editTariffs(); }));
-    ic("dossier", add(quoteMenu, QStringLiteral("&Dossier des devis enregistrés"), {}, [this] {
+    QMenu* quoteMenu = menuBar()->addMenu(vt("&Devis"));
+    m_modelOnly << ic("devis", add(quoteMenu, vt("&Nouveau devis…"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_D), [this] { openQuote(); }));
+    ic("tarifs", add(quoteMenu, vt("&Tarifs et matériaux…"), {}, [this] { editTariffs(); }));
+    ic("dossier", add(quoteMenu, vt("&Dossier des devis enregistrés"), {}, [this] {
         const QString dir = QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)).filePath(QStringLiteral("devis"));
         QDir().mkpath(dir);
         QDesktopServices::openUrl(QUrl::fromLocalFile(dir));
@@ -680,18 +683,18 @@ void MainWindow::buildMenus() {
     // Mode : passer de la 3D à l'esquisse et inversement, sans perdre l'esquisse (boutons du ruban).
     auto* modeGroup = new QActionGroup(this);
     m_mode3D = setActionIcon(new QAction(QStringLiteral("3D"), this), QStringLiteral("mode-3d"));
-    m_modeSketch = setActionIcon(new QAction(QStringLiteral("Esquisse"), this), QStringLiteral("mode-esquisse"));
+    m_modeSketch = setActionIcon(new QAction(vt("Esquisse"), this), QStringLiteral("mode-esquisse"));
     for (QAction* a : {m_mode3D, m_modeSketch}) { a->setCheckable(true); modeGroup->addAction(a); }
     m_mode3D->setChecked(true);
-    m_mode3D->setToolTip(QStringLiteral("Vue 3D (F3). L'esquisse en cours reste affichée en bleu à sa place."));
-    m_modeSketch->setToolTip(QStringLiteral("Revenir à l'esquisse en cours, ou en commencer une sur le plan Dessus (F3)."));
+    m_mode3D->setToolTip(vt("Vue 3D (F3). L'esquisse en cours reste affichée en bleu à sa place."));
+    m_modeSketch->setToolTip(vt("Revenir à l'esquisse en cours, ou en commencer une sur le plan Dessus (F3)."));
     connect(m_mode3D, &QAction::triggered, this, [this] { if (m_sketching) toggleSketch3D(); });
     connect(m_modeSketch, &QAction::triggered, this, [this] { if (!m_sketching) toggleSketch3D(); });
-    m_explodeAction = setActionIcon(new QAction(QStringLiteral("Vue éclatée"), this), QStringLiteral("vue-eclatee"));
+    m_explodeAction = setActionIcon(new QAction(vt("Vue éclatée"), this), QStringLiteral("vue-eclatee"));
     addAction(m_explodeAction);
     m_explodeAction->setCheckable(true);
     m_explodeAction->setShortcut(QKeySequence(Qt::Key_F4));
-    m_explodeAction->setToolTip(QStringLiteral("Écarter les pièces en gardant leur alignement, puis les remettre en place (F4). "
+    m_explodeAction->setToolTip(vt("Écarter les pièces en gardant leur alignement, puis les remettre en place (F4). "
                                                "Affichage seulement : les pièces ne sont pas déplacées dans le document."));
     connect(m_explodeAction, &QAction::toggled, this, [this](bool on) {
         if (on && m_viewport->pickMode() != OcctViewport::PickMode::Part) m_pickPart->setChecked(true);
@@ -702,25 +705,25 @@ void MainWindow::buildMenus() {
     m_explodeSlider->setRange(0, 100);
     m_explodeSlider->setValue(35);
     m_explodeSlider->setFixedWidth(110);
-    m_explodeSlider->setToolTip(QStringLiteral("Écartement de la vue éclatée"));
+    m_explodeSlider->setToolTip(vt("Écartement de la vue éclatée"));
     connect(m_explodeSlider, &QSlider::valueChanged, this, [this] {
         if (m_explodeAction->isChecked()) setExploded(true, false);   // réglage en direct
     });
 
-    QMenu* view = menuBar()->addMenu(QStringLiteral("&Vue"));
-    add(view, QStringLiteral("Basculer 3D / esquisse"), QKeySequence(Qt::Key_F3), [this] { toggleSketch3D(); });
+    QMenu* view = menuBar()->addMenu(vt("&Vue"));
+    add(view, vt("Basculer 3D / esquisse"), QKeySequence(Qt::Key_F3), [this] { toggleSketch3D(); });
     view->addSeparator();
-    ic("ajuster", add(view, QStringLiteral("&Ajuster à l'écran"), QKeySequence(Qt::Key_F), [this] { if (m_sketching) m_canvas->fitView(); else m_viewport->fitAll(); }));
-    ic("vue-iso", add(view, QStringLiteral("&Isométrique"), {}, [this] { m_viewport->setStdView(OcctViewport::StdView::Iso); }));
-    ic("vue-face", add(view, QStringLiteral("&Face"), {}, [this] { m_viewport->setStdView(OcctViewport::StdView::Front); }));
-    ic("vue-dessus", add(view, QStringLiteral("&Dessus"), {}, [this] { m_viewport->setStdView(OcctViewport::StdView::Top); }));
-    ic("vue-droite", add(view, QStringLiteral("D&roite"), {}, [this] { m_viewport->setStdView(OcctViewport::StdView::Right); }));
+    ic("ajuster", add(view, vt("&Ajuster à l'écran"), QKeySequence(Qt::Key_F), [this] { if (m_sketching) m_canvas->fitView(); else m_viewport->fitAll(); }));
+    ic("vue-iso", add(view, vt("&Isométrique"), {}, [this] { m_viewport->setStdView(OcctViewport::StdView::Iso); }));
+    ic("vue-face", add(view, vt("&Face"), {}, [this] { m_viewport->setStdView(OcctViewport::StdView::Front); }));
+    ic("vue-dessus", add(view, vt("&Dessus"), {}, [this] { m_viewport->setStdView(OcctViewport::StdView::Top); }));
+    ic("vue-droite", add(view, vt("D&roite"), {}, [this] { m_viewport->setStdView(OcctViewport::StdView::Right); }));
     view->addSeparator();
     {
         // Plans de référence et origine (demande de Vincent), état mémorisé.
-        QAction* planes = ic("plans", add(view, QStringLiteral("&Plans et origine"), {}, [] {}));
+        QAction* planes = ic("plans", add(view, vt("&Plans et origine"), {}, [] {}));
         planes->setCheckable(true);
-        planes->setToolTip(QStringLiteral("Affiche les plans Face / Arrière, Dessus / Dessous, Gauche / Droite et l'origine (axes en pointillés)."));
+        planes->setToolTip(vt("Affiche les plans Face / Arrière, Dessus / Dessous, Gauche / Droite et l'origine (axes en pointillés)."));
         planes->setChecked(QSettings().value(QStringLiteral("view/planes"), true).toBool());
         connect(planes, &QAction::toggled, this, [this](bool on) {
             m_viewport->setShowPlanes(on);
@@ -731,19 +734,19 @@ void MainWindow::buildMenus() {
     view->addSeparator();
     {
         // Affichage façon SolidWorks (réunion du 03/12) : styles, perspective, fond, orientation, coupe.
-        QMenu* styles = view->addMenu(QStringLiteral("&Style d'affichage"));
+        QMenu* styles = view->addMenu(vt("&Style d'affichage"));
         auto* group = new QActionGroup(this);
         using DS = OcctViewport::DisplayStyle;
         const struct { const char* text; DS style; const char* key; } defs[] = {
-            {"Ombré avec arêtes", DS::ShadedEdges, "shaded-edges"},
-            {"Ombré", DS::Shaded, "shaded"},
-            {"Lignes cachées supprimées", DS::HiddenRemoved, "hidden-removed"},
-            {"Lignes cachées apparentes", DS::HiddenVisible, "hidden-visible"},
-            {"Filaire (toutes les arêtes)", DS::Wireframe, "wireframe"},
+            {VT_NOOP("Ombré avec arêtes"), DS::ShadedEdges, "shaded-edges"},
+            {VT_NOOP("Ombré"), DS::Shaded, "shaded"},
+            {VT_NOOP("Lignes cachées supprimées"), DS::HiddenRemoved, "hidden-removed"},
+            {VT_NOOP("Lignes cachées apparentes"), DS::HiddenVisible, "hidden-visible"},
+            {VT_NOOP("Filaire (toutes les arêtes)"), DS::Wireframe, "wireframe"},
         };
         const QString saved = QSettings().value(QStringLiteral("view/style"), QStringLiteral("shaded-edges")).toString();
         for (const auto& d : defs) {
-            QAction* a = styles->addAction(QString::fromUtf8(d.text));
+            QAction* a = styles->addAction(vt(d.text));
             a->setCheckable(true);
             group->addAction(a);
             const DS style = d.style;
@@ -757,13 +760,13 @@ void MainWindow::buildMenus() {
                 QTimer::singleShot(0, this, [this, style] { m_viewport->setDisplayStyle(style); });
             }
         }
-        QAction* styleAction = setActionIcon(new QAction(QStringLiteral("Style d'affichage"), this), QStringLiteral("style-affichage"));
+        QAction* styleAction = setActionIcon(new QAction(vt("Style d'affichage"), this), QStringLiteral("style-affichage"));
         styleAction->setMenu(styles);
-        styleAction->setToolTip(QStringLiteral("Ombré avec ou sans arêtes, lignes cachées, filaire"));
+        styleAction->setToolTip(vt("Ombré avec ou sans arêtes, lignes cachées, filaire"));
 
-        QAction* persp = ic("perspective", add(view, QStringLiteral("&Perspective"), {}, [] {}));
+        QAction* persp = ic("perspective", add(view, vt("&Perspective"), {}, [] {}));
         persp->setCheckable(true);
-        persp->setToolTip(QStringLiteral("Perspective (cochée) ou projection parallèle, comme une vue isométrique (décochée)"));
+        persp->setToolTip(vt("Perspective (cochée) ou projection parallèle, comme une vue isométrique (décochée)"));
         persp->setChecked(QSettings().value(QStringLiteral("view/perspective"), false).toBool());
         connect(persp, &QAction::toggled, this, [this](bool on) {
             m_viewport->setPerspective(on);
@@ -776,23 +779,23 @@ void MainWindow::buildMenus() {
                                       st.value(QStringLiteral("view/bgBottom"), 0x595961).toInt(),
                                       st.value(QStringLiteral("view/bgGradient"), true).toBool());
         });
-        ic("fond", add(view, QStringLiteral("&Fond de la vue…"), {}, [this] { backgroundDialog(); }))
-            ->setToolTip(QStringLiteral("Couleur du fond : dégradé haut / bas ou uni"));
-        QAction* orient = ic("orientation", add(view, QStringLiteral("&Orientation…"), QKeySequence(Qt::Key_Space), [this] { showOrientationMenu(); }));
-        orient->setToolTip(QStringLiteral("Choisir l'orientation de la vue (Espace)"));
+        ic("fond", add(view, vt("&Fond de la vue…"), {}, [this] { backgroundDialog(); }))
+            ->setToolTip(vt("Couleur du fond : dégradé haut / bas ou uni"));
+        QAction* orient = ic("orientation", add(view, vt("&Orientation…"), QKeySequence(Qt::Key_Space), [this] { showOrientationMenu(); }));
+        orient->setToolTip(vt("Choisir l'orientation de la vue (Espace)"));
         m_modelOnly << orient;
-        m_miniBarAction = add(view, QStringLiteral("&Barre d'outils au clic sur une face"), {}, [] {});
+        m_miniBarAction = add(view, vt("&Barre d'outils au clic sur une face"), {}, [] {});
         m_miniBarAction->setCheckable(true);
         m_miniBarAction->setChecked(QSettings().value(QStringLiteral("view/miniBar"), true).toBool());
-        m_miniBarAction->setToolTip(QStringLiteral("Au clic sur une face ou une arête : icônes des fonctions possibles à côté du curseur"));
+        m_miniBarAction->setToolTip(vt("Au clic sur une face ou une arête : icônes des fonctions possibles à côté du curseur"));
         connect(m_miniBarAction, &QAction::toggled, this, [this](bool on) {
             QSettings().setValue(QStringLiteral("view/miniBar"), on);
             if (!on) hideMiniBar();
         });
-        QAction* hover = add(view, QStringLiteral("Mesure au &survol (mode Mesure)"), {}, [] {});
+        QAction* hover = add(view, vt("Mesure au &survol (mode Mesure)"), {}, [] {});
         hover->setCheckable(true);
         hover->setChecked(QSettings().value(QStringLiteral("view/hoverMeasure"), true).toBool());
-        hover->setToolTip(QStringLiteral("En mode Mesure : longueur, diamètre, aire, courbure de l'élément survolé"));
+        hover->setToolTip(vt("En mode Mesure : longueur, diamètre, aire, courbure de l'élément survolé"));
         m_viewport->setHoverMeasure(hover->isChecked());
         QTimer::singleShot(0, this, [this] { updateActionStates(); });   // état initial (document vide)
         connect(hover, &QAction::toggled, this, [this](bool on) {
@@ -800,27 +803,49 @@ void MainWindow::buildMenus() {
             m_viewport->setHoverMeasure(on);
         });
         view->addSeparator();
-        QAction* cut = ic("coupe", add(view, QStringLiteral("Vue en &coupe…"), {}, [this] { sectionDialog(); }));
-        cut->setToolTip(QStringLiteral("Couper les pièces par un plan déplaçable (Face, Dessus, Droite ou une face plane)"));
+        QAction* cut = ic("coupe", add(view, vt("Vue en &coupe…"), {}, [this] { sectionDialog(); }));
+        cut->setToolTip(vt("Couper les pièces par un plan déplaçable (Face, Dessus, Droite ou une face plane)"));
         m_modelOnly << cut;
-        QAction* sprops = ic("section-props", add(view, QStringLiteral("Propriétés de la &section…"), {}, [this] { sectionPropsDialog(); }));
-        sprops->setToolTip(QStringLiteral("Aire de la coupe (mm²), centre de gravité et moments quadratiques, par pièce et au total"));
+        QAction* sprops = ic("section-props", add(view, vt("Propriétés de la &section…"), {}, [this] { sectionPropsDialog(); }));
+        sprops->setToolTip(vt("Aire de la coupe (mm²), centre de gravité et moments quadratiques, par pièce et au total"));
         m_modelOnly << sprops;
     }
 
-    QMenu* help = menuBar()->addMenu(QStringLiteral("&Aide"));
-    help->addAction(QStringLiteral("Rechercher des &mises à jour…"), this, [this] { m_updater->check(false); });
-    QAction* autoCheck = help->addAction(QStringLiteral("Vérifier les mises à jour au &démarrage"));
+    QMenu* help = menuBar()->addMenu(vt("&Aide"));
+    help->addAction(vt("Rechercher des &mises à jour…"), this, [this] { m_updater->check(false); });
+    QAction* autoCheck = help->addAction(vt("Vérifier les mises à jour au &démarrage"));
     autoCheck->setCheckable(true);
     autoCheck->setChecked(Updater::autoCheckEnabled());
     connect(autoCheck, &QAction::toggled, this, [](bool on) { Updater::setAutoCheckEnabled(on); });
+    // Langue de l'interface (prise en compte au redémarrage). « Language » ajouté pour qui ne lit pas la langue
+    // affichée.
+    QMenu* langMenu = help->addMenu(i18n::currentLanguage() == QLatin1String("en") ? vt("&Langue")
+                                                                                   : vt("&Langue") + vt(" / Language"));
+    auto* langGroup = new QActionGroup(langMenu);
+    for (const QString& code : i18n::supportedLanguages()) {
+        QAction* a = langMenu->addAction(i18n::nativeName(code));
+        a->setCheckable(true);
+        a->setChecked(code == i18n::currentLanguage());   // langue affichée
+        langGroup->addAction(a);
+        connect(a, &QAction::triggered, this, [this, code] {
+            if (code == i18n::currentLanguage()) {
+                i18n::setChosenLanguage(code);
+                return;
+            }
+            i18n::setChosenLanguage(code);
+            const auto r = QMessageBox::question(this, vt("Langue"),
+                vt("La langue choisie sera appliquée au prochain démarrage de VLCAD. Redémarrer maintenant ?"),
+                QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes);
+            if (r == QMessageBox::Yes) restartApplication();
+        });
+    }
     help->addSeparator();
-    help->addAction(QStringLiteral("Site de VLCAD (téléchargements)"), this, [] {
+    help->addAction(vt("Site de VLCAD (téléchargements)"), this, [] {
         QDesktopServices::openUrl(QUrl(QString::fromLatin1(core::kWebsite)));
     });
-    help->addAction(QStringLiteral("&À propos de VLCAD"), this, [this] {
-        QMessageBox::about(this, QStringLiteral("À propos de VLCAD"),
-            QStringLiteral("<b>VLCAD %1</b><br>CAO / DAO mécanique.<br><br>Un logiciel de Luigi Laplace et Vincent Belloy.<br>© 2026 Luigi Laplace<br>"
+    help->addAction(vt("&À propos de VLCAD"), this, [this] {
+        QMessageBox::about(this, vt("À propos de VLCAD"),
+            vt("<b>VLCAD %1</b><br>CAO / DAO mécanique.<br><br>Un logiciel de Luigi Laplace et Vincent Belloy.<br>© 2026 Luigi Laplace<br>"
                            "<a href=\"%2\">%2</a><br><a href=\"https://github.com/%3\">github.com/%3</a><br><br>"
                            "Utilise Qt %4 (LGPL) et OpenCASCADE (LGPL 2.1 avec exception).")
                 .arg(QStringLiteral(VLCAD_VERSION_LABEL), QString::fromLatin1(core::kWebsite),
@@ -828,34 +853,47 @@ void MainWindow::buildMenus() {
     });
 }
 
+// Redémarrage (changement de langue) : fermeture normale (proposition d'enregistrer), puis relance du programme
+// avec le document en cours s'il a un fichier.
+void MainWindow::restartApplication() {
+    // AppImage : relancer le fichier .AppImage lui-même (son dossier monté disparaît à la sortie).
+    const QString appImage = qEnvironmentVariable("APPIMAGE");
+    const QString program = appImage.isEmpty() ? QCoreApplication::applicationFilePath() : appImage;
+    QStringList args;
+    if (!m_projectPath.isEmpty()) args << m_projectPath;
+    if (!close()) return;   // annulé (document non enregistré)
+    QProcess::startDetached(program, args);
+    QCoreApplication::quit();
+}
+
 void MainWindow::registerCommands() {
-    m_commands.add(QStringLiteral("aide"), QStringLiteral("Liste les commandes"),
+    m_commands.add(QStringLiteral("aide"), vt("Liste les commandes"),
         [this](const QStringList&) {
             QStringList lines;
             for (const QString& n : m_commands.names())
                 lines << QStringLiteral("  %1 : %2").arg(n, m_commands.help(n));
             return core::CommandResult{true, lines.join('\n')};
         });
-    m_commands.add(QStringLiteral("theme"), QStringLiteral("theme sombre|clair"),
+    m_commands.add(QStringLiteral("theme"), vt("theme sombre|clair"),
         [this](const QStringList& a) {
             if (a.isEmpty() || (a[0] != "sombre" && a[0] != "clair"))
-                return core::CommandResult{false, QStringLiteral("Usage : theme sombre|clair")};
+                return core::CommandResult{false, vt("Usage : theme sombre|clair")};
             applyTheme(a[0] == "sombre");
-            return core::CommandResult{true, QStringLiteral("Thème appliqué.")};
+            return core::CommandResult{true, vt("Thème appliqué.")};
         });
-    m_commands.add(QStringLiteral("threads"), QStringLiteral("threads [n] : affiche ou fixe le nombre de threads de calcul"),
+    m_commands.add(QStringLiteral("threads"), vt("threads [n] : affiche ou fixe le nombre de threads de calcul"),
         [](const QStringList& a) {
             auto& s = core::TaskScheduler::instance();
             if (!a.isEmpty()) {
                 bool ok = false;
                 const int n = a[0].toInt(&ok);
                 if (!ok || n < 1)
-                    return core::CommandResult{false, QStringLiteral("Nombre invalide.")};
+                    return core::CommandResult{false, vt("Nombre invalide.")};
                 s.setThreadCount(n);
             }
-            return core::CommandResult{true, QStringLiteral("Threads de calcul : %1").arg(s.threadCount())};
+            return core::CommandResult{true, vt("Threads de calcul : %1").arg(s.threadCount())};
         });
-    m_commands.add(QStringLiteral("vue"), QStringLiteral("vue iso|face|dessus|droite|ajuster"),
+    m_commands.add(QStringLiteral("vue"), vt("vue iso|face|dessus|droite|ajuster"),
         [this](const QStringList& a) {
             const QString v = a.value(0);
             using V = OcctViewport::StdView;
@@ -864,63 +902,63 @@ void MainWindow::registerCommands() {
             else if (v == "dessus") m_viewport->setStdView(V::Top);
             else if (v == "droite") m_viewport->setStdView(V::Right);
             else if (v == "ajuster") m_viewport->fitAll();
-            else return core::CommandResult{false, QStringLiteral("Usage : vue iso|face|dessus|droite|ajuster")};
+            else return core::CommandResult{false, vt("Usage : vue iso|face|dessus|droite|ajuster")};
             return core::CommandResult{true, QString()};
         });
-    m_commands.add(QStringLiteral("ouvrir"), QStringLiteral("ouvrir <chemin> : ouvre un STEP ou un STL"),
+    m_commands.add(QStringLiteral("ouvrir"), vt("ouvrir <chemin> : ouvre un STEP ou un STL"),
         [this](const QStringList& a) {
-            if (a.isEmpty()) return core::CommandResult{false, QStringLiteral("Usage : ouvrir <chemin>")};
+            if (a.isEmpty()) return core::CommandResult{false, vt("Usage : ouvrir <chemin>")};
             loadFile(a.join(QLatin1Char(' ')));
             return core::CommandResult{true, QString()};
         });
-    m_commands.add(QStringLiteral("boite"), QStringLiteral("boite L l h : crée une boîte"),
+    m_commands.add(QStringLiteral("boite"), vt("boite L l h : crée une boîte"),
         [this](const QStringList& a) {
             bool ok1 = false, ok2 = false, ok3 = false;
             const double x = a.value(0).toDouble(&ok1), y = a.value(1).toDouble(&ok2), z = a.value(2).toDouble(&ok3);
             if (!ok1 || !ok2 || !ok3 || x <= 0 || y <= 0 || z <= 0)
-                return core::CommandResult{false, QStringLiteral("Usage : boite longueur largeur hauteur")};
-            addPart(QStringLiteral("Boîte %1").arg(m_doc.count() + 1), BRepPrimAPI_MakeBox(x, y, z).Shape());
+                return core::CommandResult{false, vt("Usage : boite longueur largeur hauteur")};
+            addPart(vt("Boîte %1").arg(m_doc.count() + 1), BRepPrimAPI_MakeBox(x, y, z).Shape());
             return core::CommandResult{true, QString()};
         });
-    m_commands.add(QStringLiteral("mesure"), QStringLiteral("Active la mesure (sommets, arêtes, faces)"),
+    m_commands.add(QStringLiteral("mesure"), vt("Active la mesure (sommets, arêtes, faces)"),
         [this](const QStringList&) {
             m_pickMeasure->setChecked(true);
             return core::CommandResult{true, QString()};
         });
-    m_commands.add(QStringLiteral("diametre"), QStringLiteral("diametre <d> : change le diamètre du trou sélectionné"),
+    m_commands.add(QStringLiteral("diametre"), vt("diametre <d> : change le diamètre du trou sélectionné"),
         [this](const QStringList& a) {
             bool ok = false;
             const double d = a.value(0).toDouble(&ok);
-            if (!ok || d <= 0) return core::CommandResult{false, QStringLiteral("Usage : diametre <nouveau diamètre en mm>")};
+            if (!ok || d <= 0) return core::CommandResult{false, vt("Usage : diametre <nouveau diamètre en mm>")};
             resizeHoleDialog(d);
             return core::CommandResult{true, QString()};
         });
-    m_commands.add(QStringLiteral("eclater"), QStringLiteral("Éclate la pièce sélectionnée en corps séparés"),
+    m_commands.add(QStringLiteral("eclater"), vt("Éclate la pièce sélectionnée en corps séparés"),
         [this](const QStringList&) { explodePart(); return core::CommandResult{true, QString()}; });
-    m_commands.add(QStringLiteral("annuler"), QStringLiteral("Annule la dernière modification"),
+    m_commands.add(QStringLiteral("annuler"), vt("Annule la dernière modification"),
         [this](const QStringList&) { undoAction(); return core::CommandResult{true, QString()}; });
-    m_commands.add(QStringLiteral("retablir"), QStringLiteral("Rétablit la modification annulée"),
+    m_commands.add(QStringLiteral("retablir"), vt("Rétablit la modification annulée"),
         [this](const QStringList&) { redoAction(); return core::CommandResult{true, QString()}; });
-    m_commands.add(QStringLiteral("devis"), QStringLiteral("Ouvre un devis pour les pièces visibles"),
+    m_commands.add(QStringLiteral("devis"), vt("Ouvre un devis pour les pièces visibles"),
         [this](const QStringList&) { openQuote(); return core::CommandResult{true, QString()}; });
-    m_commands.add(QStringLiteral("tarifs"), QStringLiteral("Ouvre les tarifs et matériaux"),
+    m_commands.add(QStringLiteral("tarifs"), vt("Ouvre les tarifs et matériaux"),
         [this](const QStringList&) { editTariffs(); return core::CommandResult{true, QString()}; });
-    m_commands.add(QStringLiteral("plan2d"), QStringLiteral("Projette les pièces en 2D (esquisse ou DXF)"),
+    m_commands.add(QStringLiteral("plan2d"), vt("Projette les pièces en 2D (esquisse ou DXF)"),
         [this](const QStringList&) { projectTo2D(true); return core::CommandResult{true, QString()}; });
-    m_commands.add(QStringLiteral("version"), QStringLiteral("Affiche la version de VLCAD"),
+    m_commands.add(QStringLiteral("version"), vt("Affiche la version de VLCAD"),
         [](const QStringList&) {
-            return core::CommandResult{true, QStringLiteral("VLCAD %1 (%2), OpenCASCADE %3, Qt %4")
+            return core::CommandResult{true, vt("VLCAD %1 (%2), OpenCASCADE %3, Qt %4")
                 .arg(QStringLiteral(VLCAD_VERSION_LABEL), QStringLiteral(VLCAD_VERSION_STRING),
                      QStringLiteral(OCC_VERSION_STRING_EXT), QString::fromLatin1(qVersion()))};
         });
-    m_commands.add(QStringLiteral("quitter"), QStringLiteral("Ferme l'application"),
+    m_commands.add(QStringLiteral("quitter"), vt("Ferme l'application"),
         [this](const QStringList&) {
             QTimer::singleShot(0, this, [this] { close(); });
             return core::CommandResult{true, QString()};
         });
-    m_commands.add(QStringLiteral("enregistrer"), QStringLiteral("Enregistre le projet (.vlcad)"),
+    m_commands.add(QStringLiteral("enregistrer"), vt("Enregistre le projet (.vlcad)"),
         [this](const QStringList&) { saveProject(); return core::CommandResult{true, QString()}; });
-    m_commands.add(QStringLiteral("nouveau"), QStringLiteral("Nouveau projet vide"),
+    m_commands.add(QStringLiteral("nouveau"), vt("Nouveau projet vide"),
         [this](const QStringList&) { newProject(); return core::CommandResult{true, QString()}; });
 }
 
@@ -930,13 +968,13 @@ void MainWindow::runCommand() {
     log(QStringLiteral("> ") + line);
     const auto r = m_commands.execute(line);
     if (!r.message.isEmpty())
-        log((r.ok ? QString() : QStringLiteral("Erreur : ")) + r.message);
+        log((r.ok ? QString() : vt("Erreur : ")) + r.message);
 }
 
 void MainWindow::log(const QString& text) { m_log->appendPlainText(text); }
 
 void MainWindow::showError(const QString& title, const QString& text) {
-    log(QStringLiteral("Erreur : ") + text);
+    log(vt("Erreur : ") + text);
     QMessageBox::warning(this, title, text);
 }
 
@@ -958,7 +996,7 @@ void MainWindow::applyPartEdit(int part, const TopoDS_Shape& result, const QStri
     m_viewport->replaceShape(part, result);
     m_viewport->clearMeasureSelection();
     rebuildTree(part);
-    statusBar()->showMessage(message + QStringLiteral(" (Ctrl+Z pour annuler)"), 8000);
+    statusBar()->showMessage(message + vt(" (Ctrl+Z pour annuler)"), 8000);
     log(message);
 }
 
@@ -996,7 +1034,7 @@ bool askExtrudeFeature(QWidget* parent, const QString& title, const ExtrudeOps& 
     QDialog dlg(parent);
     dlg.setWindowTitle(title);
     auto* form = new QFormLayout(&dlg);
-    auto* hint = new QLabel(QStringLiteral("Sens normal : vers l'extérieur du plan ou de la face (ajout), vers l'intérieur de la matière "
+    auto* hint = new QLabel(vt("Sens normal : vers l'extérieur du plan ou de la face (ajout), vers l'intérieur de la matière "
                                            "(enlèvement).\nDistances des faces : comptées le long de la normale de l'esquisse."), &dlg);
     hint->setStyleSheet(QStringLiteral("color: gray;"));
     form->addRow(hint);
@@ -1005,7 +1043,7 @@ bool askExtrudeFeature(QWidget* parent, const QString& title, const ExtrudeOps& 
     if (auto* model = qobject_cast<QStandardItemModel*>(opBox->model()))
         for (int i = 0; i < int(ops.enabled.size()) && i < opBox->count(); ++i) model->item(i)->setEnabled(ops.enabled[size_t(i)]);
     opBox->setCurrentIndex(ops.current);
-    form->addRow(QStringLiteral("Opération"), opBox);
+    form->addRow(vt("Opération"), opBox);
 
     struct SideUi {
         QGroupBox* box = nullptr;
@@ -1023,26 +1061,26 @@ bool askExtrudeFeature(QWidget* parent, const QString& title, const ExtrudeOps& 
         ui->box = new QGroupBox(name, &dlg);
         ui->lay = new QFormLayout(ui->box);
         ui->end = new QComboBox(ui->box);
-        ui->end->addItem(QStringLiteral("Borgne (distance)"), int(geom::ExtrudeEnd::Blind));
-        ui->end->addItem(QStringLiteral("À travers tout (enlèvement)"), int(geom::ExtrudeEnd::ThroughAll));
-        if (first) ui->end->addItem(QStringLiteral("Plan milieu (moitié de chaque côté)"), int(geom::ExtrudeEnd::MidPlane));
-        ui->end->addItem(QStringLiteral("Jusqu'à un plan ou une face"), int(geom::ExtrudeEnd::UpToPlane));
+        ui->end->addItem(vt("Borgne (distance)"), int(geom::ExtrudeEnd::Blind));
+        ui->end->addItem(vt("À travers tout (enlèvement)"), int(geom::ExtrudeEnd::ThroughAll));
+        if (first) ui->end->addItem(vt("Plan milieu (moitié de chaque côté)"), int(geom::ExtrudeEnd::MidPlane));
+        ui->end->addItem(vt("Jusqu'à un plan ou une face"), int(geom::ExtrudeEnd::UpToPlane));
         // « Jusqu'à une face » se choisit dans la même liste que les plans.
         ui->end->setCurrentIndex(std::max(0, ui->end->findData(int(cur.end == geom::ExtrudeEnd::UpToFace ? geom::ExtrudeEnd::UpToPlane : cur.end))));
-        ui->lay->addRow(QStringLiteral("Condition de fin"), ui->end);
+        ui->lay->addRow(vt("Condition de fin"), ui->end);
         ui->dist = mmSpin(ui->box, cur.distance, 0.001, 100000);
-        ui->lay->addRow(QStringLiteral("Distance"), ui->dist);
+        ui->lay->addRow(vt("Distance"), ui->dist);
         ui->plane = new QComboBox(ui->box);
         if (cur.end == geom::ExtrudeEnd::UpToFace) {   // face actuelle en tête (copie enregistrée dans la fonction)
-            const QString curLabel = QString::fromStdString(cur.upToLabel.empty() ? std::string("face") : cur.upToLabel);
-            ui->plane->addItem(QStringLiteral("%1 (actuelle)").arg(curLabel));
+            const QString curLabel = QString::fromStdString(cur.upToLabel.empty() ? geom::tr("face") : cur.upToLabel);
+            ui->plane->addItem(vt("%1 (actuelle)").arg(curLabel));
             ui->frames.push_back(geom::Frame3{});
             ui->labels.push_back(curLabel);
             ui->faces.push_back(cur.upToFace);
         }
         if (cur.end == geom::ExtrudeEnd::UpToPlane) {   // plan actuel en tête (il peut ne plus exister)
-            const QString curLabel = QString::fromStdString(cur.upToLabel.empty() ? std::string("plan") : cur.upToLabel);
-            ui->plane->addItem(QStringLiteral("%1 (actuel)").arg(curLabel));
+            const QString curLabel = QString::fromStdString(cur.upToLabel.empty() ? geom::tr("plan") : cur.upToLabel);
+            ui->plane->addItem(vt("%1 (actuel)").arg(curLabel));
             ui->frames.push_back(cur.upTo);
             ui->labels.push_back(curLabel);
             ui->faces.push_back(TopoDS_Shape());
@@ -1054,21 +1092,21 @@ bool askExtrudeFeature(QWidget* parent, const QString& title, const ExtrudeOps& 
             ui->faces.push_back(c.face);
         }
         ui->plane->setMaximumWidth(380);
-        ui->lay->addRow(QStringLiteral("Jusqu'à"), ui->plane);
+        ui->lay->addRow(vt("Jusqu'à"), ui->plane);
         ui->offset = mmSpin(ui->box, cur.upToOffset, 0, 100000);
-        ui->offset->setToolTip(QStringLiteral("L'extrusion s'arrête à cette distance avant le plan visé (sans effet pour une face courbe)."));
-        ui->lay->addRow(QStringLiteral("Décalage avant le plan"), ui->offset);
+        ui->offset->setToolTip(vt("L'extrusion s'arrête à cette distance avant le plan visé (sans effet pour une face courbe)."));
+        ui->lay->addRow(vt("Décalage avant le plan"), ui->offset);
         form->addRow(ui->box);
         return ui;
     };
-    const std::shared_ptr<SideUi> s1 = makeSide(QStringLiteral("Direction 1"), geom::side1Of(f), true);
-    auto* rev = new QCheckBox(QStringLiteral("Sens inverse"), s1->box);
+    const std::shared_ptr<SideUi> s1 = makeSide(vt("Direction 1"), geom::side1Of(f), true);
+    auto* rev = new QCheckBox(vt("Sens inverse"), s1->box);
     rev->setChecked(f.reverse);
     s1->lay->addRow(QString(), rev);
-    auto* two = new QCheckBox(QStringLiteral("Direction 2 (de l'autre côté du plan d'esquisse)"), &dlg);
+    auto* two = new QCheckBox(vt("Direction 2 (de l'autre côté du plan d'esquisse)"), &dlg);
     two->setChecked(f.twoSided);
     form->addRow(two);
-    const std::shared_ptr<SideUi> s2 = makeSide(QStringLiteral("Direction 2"), f.side2, false);
+    const std::shared_ptr<SideUi> s2 = makeSide(vt("Direction 2"), f.side2, false);
 
     auto refresh = [&, s1, s2] {
         const bool cut = ops.cutIndex >= 0 && opBox->currentIndex() == ops.cutIndex;
@@ -1136,11 +1174,11 @@ QString axisName(const gp_Dir& d, bool withSign = false) {
 } // namespace
 
 void MainWindow::stretchDialog() {
-    const QString title = QStringLiteral("Changer une longueur");
+    const QString title = vt("Changer une longueur");
     TopoDS_Face face;
     int part = -1;
     if (!selectedFace(face, part)) {
-        QMessageBox::information(this, title, QStringLiteral("Sélectionnez d'abord la face qui doit avancer ou reculer (face plane,\n"
+        QMessageBox::information(this, title, vt("Sélectionnez d'abord la face qui doit avancer ou reculer (face plane,\n"
                                                              "ou face cylindrique d'un axe) : menu Sélection > Sélectionner des faces,\n"
                                                              "puis clic sur la face. Plus simple : clic droit sur la face > Modifier la face."));
         return;
@@ -1157,34 +1195,34 @@ void MainWindow::stretchDialog() {
     QDialog dlg(this);
     dlg.setWindowTitle(title);
     auto* form = new QFormLayout(&dlg);
-    form->addRow(QStringLiteral("Pièce"), new QLabel(QString::fromStdString(m_doc.part(part).name), &dlg));
+    form->addRow(vt("Pièce"), new QLabel(QString::fromStdString(m_doc.part(part).name), &dlg));
     auto* dirLabel = new QLabel(&dlg);
-    form->addRow(QStringLiteral("Direction"), dirLabel);
+    form->addRow(vt("Direction"), dirLabel);
     QCheckBox* other = nullptr;
     if (info.alongAxis) {
-        other = new QCheckBox(QStringLiteral("Allonger de l'autre côté"), &dlg);
-        other->setToolTip(QStringLiteral("Par défaut, c'est l'extrémité la plus proche du point cliqué qui avance."));
+        other = new QCheckBox(vt("Allonger de l'autre côté"), &dlg);
+        other->setToolTip(vt("Par défaut, c'est l'extrémité la plus proche du point cliqué qui avance."));
         form->addRow(other);
     }
-    form->addRow(QStringLiteral("Longueur actuelle"), new QLabel(QStringLiteral("%1 mm").arg(num(info.length())), &dlg));
+    form->addRow(vt("Longueur actuelle"), new QLabel(vt("%1 mm").arg(num(info.length())), &dlg));
     auto* len = mmSpin(&dlg, info.length(), 0.001, 1e6);
-    form->addRow(QStringLiteral("Nouvelle longueur"), len);
+    form->addRow(vt("Nouvelle longueur"), len);
     auto* delta = new QLabel(&dlg);
     auto upd = [delta, len, &info] {
         const double d = len->value() - info.length();
         delta->setText(std::abs(d) < 1e-4 ? QStringLiteral("aucune")
-                       : d > 0 ? QStringLiteral("allonger de %1 mm").arg(num(d)) : QStringLiteral("raccourcir de %1 mm").arg(num(-d)));
+                       : d > 0 ? vt("allonger de %1 mm").arg(num(d)) : vt("raccourcir de %1 mm").arg(num(-d)));
     };
     upd();
     connect(len, &QDoubleSpinBox::valueChanged, &dlg, upd);
-    form->addRow(QStringLiteral("Variation"), delta);
-    auto* autoPlane = new QCheckBox(QStringLiteral("Plan de coupe automatique (évite trous et découpes)"), &dlg);
+    form->addRow(vt("Variation"), delta);
+    auto* autoPlane = new QCheckBox(vt("Plan de coupe automatique (évite trous et découpes)"), &dlg);
     autoPlane->setChecked(true);
     form->addRow(autoPlane);
     auto* plane = mmSpin(&dlg, 0.5 * (info.minAlong + info.maxAlong), info.minAlong, info.maxAlong);
     plane->setEnabled(false);
     connect(autoPlane, &QCheckBox::toggled, plane, [plane](bool on) { plane->setEnabled(!on); });
-    form->addRow(QStringLiteral("Plan de coupe à"), plane);
+    form->addRow(vt("Plan de coupe à"), plane);
     // Le plan de coupe est saisi en coordonnée du document (X, Y ou Z) quand la direction est un axe ; en interne,
     // la position est comptée le long de la direction (signe inversé pour -X, -Y, -Z).
     auto sgn = [&info] {
@@ -1194,13 +1232,13 @@ void MainWindow::stretchDialog() {
     };
     auto updDir = [&] {
         dirLabel->setText(info.alongAxis
-                              ? QStringLiteral("%1 (axe du cylindre, extrémité %2)").arg(axisName(info.direction, true),
-                                                                                         other && other->isChecked() ? QStringLiteral("opposée au clic") : QStringLiteral("côté clic"))
-                              : QStringLiteral("%1 (normale de la face choisie)").arg(axisName(info.direction)));
+                              ? vt("%1 (axe du cylindre, extrémité %2)").arg(axisName(info.direction, true),
+                                                                                         other && other->isChecked() ? vt("opposée au clic") : vt("côté clic"))
+                              : vt("%1 (normale de la face choisie)").arg(axisName(info.direction)));
         const double a = sgn() * info.minAlong, b = sgn() * info.maxAlong;
         plane->setRange(std::min(a, b), std::max(a, b));
         plane->setValue(0.5 * (a + b));
-        plane->setToolTip(QStringLiteral("Position du plan de coupe (coordonnée %1, entre %2 et %3 mm).\n"
+        plane->setToolTip(vt("Position du plan de coupe (coordonnée %1, entre %2 et %3 mm).\n"
                                          "Tout ce qui est au-delà (côté qui s'allonge) se déplace.")
                               .arg(axisName(info.direction), num(std::min(a, b)), num(std::max(a, b))));
     };
@@ -1223,18 +1261,18 @@ void MainWindow::stretchDialog() {
                           nullptr, info.alongAxis ? &dir : nullptr);
     QApplication::restoreOverrideCursor();
     if (!r.ok) { showError(title, QString::fromStdString(r.message)); return; }
-    applyPartEdit(part, result, QStringLiteral("« %1 » : longueur %2 → %3 mm selon %4 (coupe à %5 = %6 mm).")
+    applyPartEdit(part, result, vt("« %1 » : longueur %2 → %3 mm selon %4 (coupe à %5 = %6 mm).")
                                     .arg(QString::fromStdString(m_doc.part(part).name), num(info.length()), num(len->value()),
                                          axisName(info.direction, info.alongAxis), axisName(info.direction), num(sgn() * used)),
-                  QStringLiteral("Longueur %1 → %2 mm").arg(num(info.length(), 1), num(len->value(), 1)));
+                  vt("Longueur %1 → %2 mm").arg(num(info.length(), 1), num(len->value(), 1)));
 }
 
 void MainWindow::moveHoleDialog() {
-    const QString title = QStringLiteral("Déplacer le trou");
+    const QString title = vt("Déplacer le trou");
     TopoDS_Face face;
     int part = -1;
     if (!selectedFace(face, part)) {
-        QMessageBox::information(this, title, QStringLiteral("Cliquez d'abord la paroi du trou :\n"
+        QMessageBox::information(this, title, vt("Cliquez d'abord la paroi du trou :\n"
                                                              "menu Sélection > Sélectionner des faces, puis clic sur le trou."));
         return;
     }
@@ -1247,10 +1285,10 @@ void MainWindow::moveHoleDialog() {
     QDialog dlg(this);
     dlg.setWindowTitle(title);
     auto* form = new QFormLayout(&dlg);
-    form->addRow(QStringLiteral("Pièce"), new QLabel(QString::fromStdString(m_doc.part(part).name), &dlg));
-    form->addRow(QStringLiteral("Trou"), new QLabel(QStringLiteral("Ø %1 mm, %2, axe %3").arg(num(h.diameter))
-        .arg(h.through() ? QStringLiteral("débouchant") : QStringLiteral("borgne %1 mm").arg(num(h.depth)), axisName(ax)), &dlg));
-    form->addRow(new QLabel(QStringLiteral("Position du centre (mm). La coordonnée le long de l'axe du trou ne change rien."), &dlg));
+    form->addRow(vt("Pièce"), new QLabel(QString::fromStdString(m_doc.part(part).name), &dlg));
+    form->addRow(vt("Trou"), new QLabel(vt("Ø %1 mm, %2, axe %3").arg(num(h.diameter))
+        .arg(h.through() ? vt("débouchant") : vt("borgne %1 mm").arg(num(h.depth)), axisName(ax)), &dlg));
+    form->addRow(new QLabel(vt("Position du centre (mm). La coordonnée le long de l'axe du trou ne change rien."), &dlg));
     auto* x = mmSpin(&dlg, c.X());
     auto* y = mmSpin(&dlg, c.Y());
     auto* z = mmSpin(&dlg, c.Z());
@@ -1261,7 +1299,7 @@ void MainWindow::moveHoleDialog() {
     form->addRow(QStringLiteral("X"), x);
     form->addRow(QStringLiteral("Y"), y);
     form->addRow(QStringLiteral("Z"), z);
-    if (!h.through()) form->addRow(new QLabel(QStringLiteral("Trou borgne : la profondeur est conservée, le fond devient plat."), &dlg));
+    if (!h.through()) form->addRow(new QLabel(vt("Trou borgne : la profondeur est conservée, le fond devient plat."), &dlg));
     if (!runDialog(dlg, form)) return;
 
     const gp_Vec delta(x->value() - c.X(), y->value() - c.Y(), z->value() - c.Z());
@@ -1270,18 +1308,18 @@ void MainWindow::moveHoleDialog() {
     r = geom::moveHole(m_doc.part(part).shape, face, delta, result);
     QApplication::restoreOverrideCursor();
     if (!r.ok) { showError(title, QString::fromStdString(r.message)); return; }
-    applyPartEdit(part, result, QStringLiteral("Trou Ø %1 de « %2 » déplacé en (%3 ; %4 ; %5).")
+    applyPartEdit(part, result, vt("Trou Ø %1 de « %2 » déplacé en (%3 ; %4 ; %5).")
                                     .arg(num(h.diameter), QString::fromStdString(m_doc.part(part).name),
                                          num(x->value()), num(y->value()), num(z->value())),
-                  QStringLiteral("Trou Ø %1 déplacé").arg(num(h.diameter, 1)));
+                  vt("Trou Ø %1 déplacé").arg(num(h.diameter, 1)));
 }
 
 void MainWindow::blendRadiusDialog() {
-    const QString title = QStringLiteral("Rayon de l'arrondi");
+    const QString title = vt("Rayon de l'arrondi");
     TopoDS_Face face;
     int part = -1;
     if (!selectedFace(face, part)) {
-        QMessageBox::information(this, title, QStringLiteral("Cliquez d'abord la face arrondie :\n"
+        QMessageBox::information(this, title, vt("Cliquez d'abord la face arrondie :\n"
                                                              "menu Sélection > Sélectionner des faces, puis clic sur l'arrondi."));
         return;
     }
@@ -1291,23 +1329,23 @@ void MainWindow::blendRadiusDialog() {
     QDialog dlg(this);
     dlg.setWindowTitle(title);
     auto* form = new QFormLayout(&dlg);
-    form->addRow(QStringLiteral("Pièce"), new QLabel(QString::fromStdString(m_doc.part(part).name), &dlg));
-    form->addRow(QStringLiteral("Arrondi"), new QLabel(QStringLiteral("%1, longueur %2 mm")
-        .arg(b.concave ? QStringLiteral("creux (angle rentrant)") : QStringLiteral("bombé (angle sortant)"), num(b.length)), &dlg));
-    form->addRow(QStringLiteral("Rayon actuel"), new QLabel(QStringLiteral("R %1 mm").arg(num(b.radius)), &dlg));
+    form->addRow(vt("Pièce"), new QLabel(QString::fromStdString(m_doc.part(part).name), &dlg));
+    form->addRow(vt("Arrondi"), new QLabel(vt("%1, longueur %2 mm")
+        .arg(b.concave ? vt("creux (angle rentrant)") : vt("bombé (angle sortant)"), num(b.length)), &dlg));
+    form->addRow(vt("Rayon actuel"), new QLabel(vt("R %1 mm").arg(num(b.radius)), &dlg));
     auto* rad = mmSpin(&dlg, b.radius, 0.001, 1e5);
     rad->setPrefix(QStringLiteral("R "));
     rad->selectAll();
-    form->addRow(QStringLiteral("Nouveau rayon"), rad);
+    form->addRow(vt("Nouveau rayon"), rad);
     if (!runDialog(dlg, form)) return;
     TopoDS_Shape result;
     QApplication::setOverrideCursor(Qt::WaitCursor);
     r = geom::changeBlendRadius(m_doc.part(part).shape, face, rad->value(), result);
     QApplication::restoreOverrideCursor();
     if (!r.ok) { showError(title, QString::fromStdString(r.message)); return; }
-    applyPartEdit(part, result, QStringLiteral("Arrondi de « %1 » : R %2 → R %3 mm.")
+    applyPartEdit(part, result, vt("Arrondi de « %1 » : R %2 → R %3 mm.")
                                     .arg(QString::fromStdString(m_doc.part(part).name), num(b.radius), num(rad->value())),
-                  QStringLiteral("Arrondi R %1").arg(num(rad->value(), 1)));
+                  vt("Arrondi R %1").arg(num(rad->value(), 1)));
 }
 
 void MainWindow::showViewportMenu(const QPoint& globalPos) {
@@ -1327,12 +1365,12 @@ void MainWindow::showViewportMenu(const QPoint& globalPos) {
     const int part = (cp.part >= 0 && cp.part < m_doc.count()) ? cp.part : -1;
 
     auto viewItems = [this](QMenu* m) {
-        m->addAction(ribbonIcon(QStringLiteral("ajuster")), QStringLiteral("Ajuster à l'écran"), this, [this] { m_viewport->fitAll(); });
-        QMenu* views = m->addMenu(ribbonIcon(QStringLiteral("vue-iso")), QStringLiteral("Vue"));
-        views->addAction(ribbonIcon(QStringLiteral("vue-iso")), QStringLiteral("Isométrique"), this, [this] { m_viewport->setStdView(OcctViewport::StdView::Iso); });
-        views->addAction(ribbonIcon(QStringLiteral("vue-face")), QStringLiteral("Face"), this, [this] { m_viewport->setStdView(OcctViewport::StdView::Front); });
-        views->addAction(ribbonIcon(QStringLiteral("vue-dessus")), QStringLiteral("Dessus"), this, [this] { m_viewport->setStdView(OcctViewport::StdView::Top); });
-        views->addAction(ribbonIcon(QStringLiteral("vue-droite")), QStringLiteral("Droite"), this, [this] { m_viewport->setStdView(OcctViewport::StdView::Right); });
+        m->addAction(ribbonIcon(QStringLiteral("ajuster")), vt("Ajuster à l'écran"), this, [this] { m_viewport->fitAll(); });
+        QMenu* views = m->addMenu(ribbonIcon(QStringLiteral("vue-iso")), vt("Vue"));
+        views->addAction(ribbonIcon(QStringLiteral("vue-iso")), vt("Isométrique"), this, [this] { m_viewport->setStdView(OcctViewport::StdView::Iso); });
+        views->addAction(ribbonIcon(QStringLiteral("vue-face")), vt("Face"), this, [this] { m_viewport->setStdView(OcctViewport::StdView::Front); });
+        views->addAction(ribbonIcon(QStringLiteral("vue-dessus")), vt("Dessus"), this, [this] { m_viewport->setStdView(OcctViewport::StdView::Top); });
+        views->addAction(ribbonIcon(QStringLiteral("vue-droite")), vt("Droite"), this, [this] { m_viewport->setStdView(OcctViewport::StdView::Right); });
     };
     auto showAll = [this] {
         for (int i = 0; i < m_doc.count(); ++i) setPartVisible(i, true);
@@ -1343,7 +1381,7 @@ void MainWindow::showViewportMenu(const QPoint& globalPos) {
     if (part < 0) {
         // Clic dans le vide.
         viewItems(&menu);
-        if (anyHidden) menu.addAction(QStringLiteral("Afficher toutes les pièces"), this, showAll);
+        if (anyHidden) menu.addAction(vt("Afficher toutes les pièces"), this, showAll);
         menu.addAction(iconAction(QStringLiteral("style-affichage")));
         menu.addAction(iconAction(QStringLiteral("coupe")));
         menu.addSeparator();
@@ -1377,16 +1415,16 @@ void MainWindow::showViewportMenu(const QPoint& globalPos) {
             QString et = QString::fromStdString(em.title);
             if (const geom::MeasureItem* d = em.find(geom::MeasureKind::Diameter)) et += QStringLiteral(" — %1").arg(QString::fromStdString(geom::formatValue(*d)));
             else if (const geom::MeasureItem* l = em.find(geom::MeasureKind::Length)) et += QStringLiteral(" — %1").arg(QString::fromStdString(geom::formatValue(*l)));
-            header(QStringLiteral("Arête : %1").arg(et));
+            header(vt("Arête : %1").arg(et));
             const TopoDS_Edge edge = cp.edge;
-            menu.addAction(ribbonIcon(QStringLiteral("f-conge")), QStringLiteral("Congé sur cette arête…"), this,
+            menu.addAction(ribbonIcon(QStringLiteral("f-conge")), vt("Congé sur cette arête…"), this,
                            [this, part, edge] { edgeFeatureDialog(part, false, nullptr, &edge); });
-            menu.addAction(ribbonIcon(QStringLiteral("f-chanfrein")), QStringLiteral("Chanfrein sur cette arête…"), this,
+            menu.addAction(ribbonIcon(QStringLiteral("f-chanfrein")), vt("Chanfrein sur cette arête…"), this,
                            [this, part, edge] { edgeFeatureDialog(part, true, nullptr, &edge); });
-            menu.addAction(ribbonIcon(QStringLiteral("mesurer")), QStringLiteral("Mesurer cette arête"), this,
+            menu.addAction(ribbonIcon(QStringLiteral("mesurer")), vt("Mesurer cette arête"), this,
                            [this, em, edge, part] { showMeasure(em, edge, part); });
             const gp_Pnt at = cp.point;
-            menu.addAction(ribbonIcon(QStringLiteral("plan-perpendiculaire")), QStringLiteral("Plan perpendiculaire à cette arête…"), this,
+            menu.addAction(ribbonIcon(QStringLiteral("plan-perpendiculaire")), vt("Plan perpendiculaire à cette arête…"), this,
                            [this, edge, part, at] {
                                OcctViewport::RefPick p;
                                p.kind = OcctViewport::RefKind::Edge;
@@ -1419,23 +1457,23 @@ void MainWindow::showViewportMenu(const QPoint& globalPos) {
         QString title = QString::fromStdString(fm.title);
         if (const geom::MeasureItem* a = fm.find(geom::MeasureKind::Area))
             title += QStringLiteral(" — %1").arg(QString::fromStdString(geom::formatValue(*a)));
-        header(QStringLiteral("Face : %1").arg(title));
+        header(vt("Face : %1").arg(title));
 
-        menu.addAction(ribbonIcon(QStringLiteral("mesurer")), QStringLiteral("Mesurer cette face"), this,
+        menu.addAction(ribbonIcon(QStringLiteral("mesurer")), vt("Mesurer cette face"), this,
                        [this, fm, face, part] {
                            showMeasure(fm, face, part);
                        });
-        menu.addAction(QStringLiteral("Mesurer entre deux éléments (mode Mesure)"), this, [this] {
+        menu.addAction(vt("Mesurer entre deux éléments (mode Mesure)"), this, [this] {
             m_pickMeasure->setChecked(true);
-            statusBar()->showMessage(QStringLiteral("Mesure : cliquez un premier élément, puis un deuxième avec Ctrl."), 8000);
+            statusBar()->showMessage(vt("Mesure : cliquez un premier élément, puis un deuxième avec Ctrl."), 8000);
         });
         if (isPlane) {
-            menu.addAction(ribbonIcon(QStringLiteral("vue-face")), QStringLiteral("Regarder cette face (vue normale)"), this,
+            menu.addAction(ribbonIcon(QStringLiteral("vue-face")), vt("Regarder cette face (vue normale)"), this,
                            [this, normal] { m_viewport->lookAlong(normal); });
             if (!isMesh) {
-                menu.addAction(ribbonIcon(QStringLiteral("coupe")), QStringLiteral("Vue en coupe selon cette face"), this,
+                menu.addAction(ribbonIcon(QStringLiteral("coupe")), vt("Vue en coupe selon cette face"), this,
                                [this, face] { sectionDialog(&face); });
-                menu.addAction(ribbonIcon(QStringLiteral("plan-decale")), QStringLiteral("Plan de référence décalé de cette face…"), this,
+                menu.addAction(ribbonIcon(QStringLiteral("plan-decale")), vt("Plan de référence décalé de cette face…"), this,
                                [this, face, part] {
                                    OcctViewport::RefPick p;
                                    p.kind = OcctViewport::RefKind::Plane;
@@ -1447,7 +1485,7 @@ void MainWindow::showViewportMenu(const QPoint& globalPos) {
 
         if (!isMesh && isPlane) {
             // Demande de Vincent : l'esquisse sur la face directement au premier niveau du menu.
-            menu.addAction(ribbonIcon(QStringLiteral("esquisse-face")), QStringLiteral("Nouvelle esquisse sur cette face"), this,
+            menu.addAction(ribbonIcon(QStringLiteral("esquisse-face")), vt("Nouvelle esquisse sur cette face"), this,
                            [this, face, part] {
                                m_ctxFace = face; m_ctxFacePart = part;
                                startSketchOnFace(false);
@@ -1455,57 +1493,57 @@ void MainWindow::showViewportMenu(const QPoint& globalPos) {
                            });
         }
         if (!isMesh) {
-            QMenu* sk = menu.addMenu(ribbonIcon(QStringLiteral("esquisse-contour")), QStringLiteral("Autres esquisses"));
+            QMenu* sk = menu.addMenu(ribbonIcon(QStringLiteral("esquisse-contour")), vt("Autres esquisses"));
             sk->setEnabled(isPlane);
-            if (!isPlane) sk->setTitle(QStringLiteral("Esquisse (face plane seulement)"));
-            sk->addAction(ribbonIcon(QStringLiteral("esquisse-face")), QStringLiteral("Nouvelle esquisse sur cette face"), this,
+            if (!isPlane) sk->setTitle(vt("Esquisse (face plane seulement)"));
+            sk->addAction(ribbonIcon(QStringLiteral("esquisse-face")), vt("Nouvelle esquisse sur cette face"), this,
                           [this, face, part] {
                               m_ctxFace = face; m_ctxFacePart = part;
                               startSketchOnFace(false);
                               m_ctxFace.Nullify(); m_ctxFacePart = -1;
                           });
-            sk->addAction(ribbonIcon(QStringLiteral("esquisse-contour")), QStringLiteral("Esquisse à partir du contour de la face"), this,
+            sk->addAction(ribbonIcon(QStringLiteral("esquisse-contour")), vt("Esquisse à partir du contour de la face"), this,
                           [this, face, part] {
                               m_ctxFace = face; m_ctxFacePart = part;
                               startSketchOnFace(true);
                               m_ctxFace.Nullify(); m_ctxFacePart = -1;
                           });
-            sk->addAction(ribbonIcon(QStringLiteral("contour-face-dxf")), QStringLiteral("Exporter le contour de la face (DXF)…"),
+            sk->addAction(ribbonIcon(QStringLiteral("contour-face-dxf")), vt("Exporter le contour de la face (DXF)…"),
                           this, onFace(&MainWindow::exportFaceDxf));
 
             // ---- Édition directe
-            QMenu* de = menu.addMenu(ribbonIcon(QStringLiteral("longueur")), QStringLiteral("Modifier la face"));
+            QMenu* de = menu.addMenu(ribbonIcon(QStringLiteral("longueur")), vt("Modifier la face"));
             geom::StretchInfo si;
             geom::HoleInfo hi;
             geom::BlendInfo bi;
             try {
                 if (geom::analyseStretch(shape, face, si, cp.hasPoint ? &cp.point : nullptr).ok)
                     de->addAction(ribbonIcon(QStringLiteral("longueur")),
-                                  si.alongAxis ? QStringLiteral("Longueur de l'axe (%1 mm, côté %2)…").arg(num(si.length()), axisName(si.direction, true))
-                                               : QStringLiteral("Changer la longueur (%1 mm selon %2)…").arg(num(si.length()), axisName(si.direction)),
+                                  si.alongAxis ? vt("Longueur de l'axe (%1 mm, côté %2)…").arg(num(si.length()), axisName(si.direction, true))
+                                               : vt("Changer la longueur (%1 mm selon %2)…").arg(num(si.length()), axisName(si.direction)),
                                   this, onFace(&MainWindow::stretchDialog));
                 if (geom::analyseHole(shape, face, hi).ok) {
-                    de->addAction(ribbonIcon(QStringLiteral("trou-diametre")), QStringLiteral("Diamètre du trou (Ø %1)…").arg(num(hi.diameter)),
+                    de->addAction(ribbonIcon(QStringLiteral("trou-diametre")), vt("Diamètre du trou (Ø %1)…").arg(num(hi.diameter)),
                                   this, [this, face, part] {
                                       m_ctxFace = face; m_ctxFacePart = part;
                                       resizeHoleDialog();
                                       m_ctxFace.Nullify(); m_ctxFacePart = -1;
                                   });
-                    de->addAction(ribbonIcon(QStringLiteral("trou-deplacer")), QStringLiteral("Déplacer le trou…"),
+                    de->addAction(ribbonIcon(QStringLiteral("trou-deplacer")), vt("Déplacer le trou…"),
                                   this, onFace(&MainWindow::moveHoleDialog));
                 }
                 const geom::IoResult br = geom::analyseBlend(shape, face, bi);
                 if (br.ok)
-                    de->addAction(ribbonIcon(QStringLiteral("arrondi-rayon")), QStringLiteral("Rayon de l'arrondi (R %1)…").arg(num(bi.radius)),
+                    de->addAction(ribbonIcon(QStringLiteral("arrondi-rayon")), vt("Rayon de l'arrondi (R %1)…").arg(num(bi.radius)),
                                   this, onFace(&MainWindow::blendRadiusDialog));
                 else if (br.message.find("pli") != std::string::npos)
-                    de->addAction(QStringLiteral("Pli de tôlerie : rayon non modifiable pour l'instant"))->setEnabled(false);
+                    de->addAction(vt("Pli de tôlerie : rayon non modifiable pour l'instant"))->setEnabled(false);
             } catch (const Standard_Failure&) {}
             if (de->actions().isEmpty()) {
-                de->addAction(QStringLiteral("Aucune modification directe pour ce type de face"))->setEnabled(false);
+                de->addAction(vt("Aucune modification directe pour ce type de face"))->setEnabled(false);
             }
         } else {
-            menu.addAction(QStringLiteral("Maillage (STL / OBJ / 3MF) : esquisse et édition directe indisponibles"))->setEnabled(false);
+            menu.addAction(vt("Maillage (STL / OBJ / 3MF) : esquisse et édition directe indisponibles"))->setEnabled(false);
         }
     }
 
@@ -1515,8 +1553,8 @@ void MainWindow::showViewportMenu(const QPoint& globalPos) {
             if (m_tree->topLevelItem(i)->data(0, Qt::UserRole).toInt() == idx) m_tree->setCurrentItem(m_tree->topLevelItem(i));
     };
     const QString partName = QString::fromStdString(m_doc.part(part).name);
-    header(QStringLiteral("Pièce : %1").arg(partName));
-    menu.addAction(ribbonIcon(QStringLiteral("sel-pieces")), QStringLiteral("Propriétés, volume et masse"), this, [this, part, selectInTree] {
+    header(vt("Pièce : %1").arg(partName));
+    menu.addAction(ribbonIcon(QStringLiteral("sel-pieces")), vt("Propriétés, volume et masse"), this, [this, part, selectInTree] {
         selectInTree(part);
         showProps(part);
     });
@@ -1538,24 +1576,24 @@ void MainWindow::showViewportMenu(const QPoint& globalPos) {
             } catch (const Standard_Failure&) {}
         }
         if (!face.IsNull() && !geom::isMeshFace(face)) {
-            menu.addAction(ribbonIcon(QStringLiteral("f-conge")), QStringLiteral("Congé (arêtes de cette face pré-choisies)…"), this,
+            menu.addAction(ribbonIcon(QStringLiteral("f-conge")), vt("Congé (arêtes de cette face pré-choisies)…"), this,
                            [this, part, face] { edgeFeatureDialog(part, false, &face); });
-            menu.addAction(ribbonIcon(QStringLiteral("f-chanfrein")), QStringLiteral("Chanfrein (arêtes de cette face pré-choisies)…"), this,
+            menu.addAction(ribbonIcon(QStringLiteral("f-chanfrein")), vt("Chanfrein (arêtes de cette face pré-choisies)…"), this,
                            [this, part, face] { edgeFeatureDialog(part, true, &face); });
         }
-        menu.addAction(QStringLiteral("Couleur…"), this, [this, part] { colorDialog(part); });
-        menu.addAction(ribbonIcon(QStringLiteral("materiau")), QStringLiteral("Matériau…"), this, [this, part] { materialDialog(part); });
-        menu.addAction(ribbonIcon(QStringLiteral("deplacer")), QStringLiteral("Déplacer à la souris (flèches, accroches)"), this,
+        menu.addAction(vt("Couleur…"), this, [this, part] { colorDialog(part); });
+        menu.addAction(ribbonIcon(QStringLiteral("materiau")), vt("Matériau…"), this, [this, part] { materialDialog(part); });
+        menu.addAction(ribbonIcon(QStringLiteral("deplacer")), vt("Déplacer à la souris (flèches, accroches)"), this,
                        [this, part] { startDragMove(part); });
-        menu.addAction(ribbonIcon(QStringLiteral("deplacer-distance")), QStringLiteral("Déplacer d'une distance… (axe, jusqu'au contact)"), this,
+        menu.addAction(ribbonIcon(QStringLiteral("deplacer-distance")), vt("Déplacer d'une distance… (axe, jusqu'au contact)"), this,
                        [this, part, planar, n] { movePartDialog(part, planar ? &n : nullptr); });
     }
-    menu.addAction(QStringLiteral("Masquer"), this, [this, part] { setPartVisible(part, false); });
-    menu.addAction(QStringLiteral("Isoler (masquer les autres)"), this, [this, part] {
+    menu.addAction(vt("Masquer"), this, [this, part] { setPartVisible(part, false); });
+    menu.addAction(vt("Isoler (masquer les autres)"), this, [this, part] {
         for (int i = 0; i < m_doc.count(); ++i) setPartVisible(i, i == part);
     });
-    if (anyHidden) menu.addAction(QStringLiteral("Afficher toutes les pièces"), this, showAll);
-    QAction* split = menu.addAction(ribbonIcon(QStringLiteral("eclater-piece")), QStringLiteral("Éclater en corps séparés"), this,
+    if (anyHidden) menu.addAction(vt("Afficher toutes les pièces"), this, showAll);
+    QAction* split = menu.addAction(ribbonIcon(QStringLiteral("eclater-piece")), vt("Éclater en corps séparés"), this,
                                     [this, part, selectInTree] {
                                         selectInTree(part);
                                         explodePart();
@@ -1563,7 +1601,7 @@ void MainWindow::showViewportMenu(const QPoint& globalPos) {
     int solids = 0;
     for (TopExp_Explorer ex(shape, TopAbs_SOLID); ex.More() && solids < 2; ex.Next()) ++solids;
     split->setEnabled(solids > 1);
-    menu.addAction(ribbonIcon(QStringLiteral("supprimer")), QStringLiteral("Supprimer la pièce"), this, [this, part, selectInTree] {
+    menu.addAction(ribbonIcon(QStringLiteral("supprimer")), vt("Supprimer la pièce"), this, [this, part, selectInTree] {
         selectInTree(part);
         deletePart();
     });
@@ -1578,12 +1616,12 @@ void MainWindow::showViewportMenu(const QPoint& globalPos) {
 QString MainWindow::nextFeatureName(int part, geom::FeatureKind kind, geom::FeatureOp op) const {
     QString base;
     switch (kind) {
-    case geom::FeatureKind::Extrude: base = op == geom::FeatureOp::Cut ? QStringLiteral("Enlèvement") : QStringLiteral("Extrusion"); break;
-    case geom::FeatureKind::Revolve: base = op == geom::FeatureOp::Cut ? QStringLiteral("Enlèvement tourné") : QStringLiteral("Révolution"); break;
-    case geom::FeatureKind::Move: base = QStringLiteral("Déplacement"); break;
-    case geom::FeatureKind::Fillet: base = QStringLiteral("Congé"); break;
-    case geom::FeatureKind::Chamfer: base = QStringLiteral("Chanfrein"); break;
-    default: base = QStringLiteral("Fonction"); break;
+    case geom::FeatureKind::Extrude: base = op == geom::FeatureOp::Cut ? vt("Enlèvement") : vt("Extrusion"); break;
+    case geom::FeatureKind::Revolve: base = op == geom::FeatureOp::Cut ? vt("Enlèvement tourné") : vt("Révolution"); break;
+    case geom::FeatureKind::Move: base = vt("Déplacement"); break;
+    case geom::FeatureKind::Fillet: base = vt("Congé"); break;
+    case geom::FeatureKind::Chamfer: base = vt("Chanfrein"); break;
+    default: base = vt("Fonction"); break;
     }
     int n = 1;
     if (part >= 0 && part < m_doc.count())
@@ -1600,8 +1638,8 @@ bool MainWindow::applyHistory(int part, std::vector<geom::Feature> h, const QStr
     const geom::IoResult r = geom::rebuildPart(h, shape, &failed);
     QApplication::restoreOverrideCursor();
     if (!r.ok) {
-        showError(QStringLiteral("Recalcul de la pièce impossible"),
-                  QStringLiteral("%1\n\nLa pièce n'a pas été modifiée.").arg(QString::fromStdString(r.message)));
+        showError(vt("Recalcul de la pièce impossible"),
+                  vt("%1\n\nLa pièce n'a pas été modifiée.").arg(QString::fromStdString(r.message)));
         return false;
     }
     m_doc.checkpoint();
@@ -1610,7 +1648,7 @@ bool MainWindow::applyHistory(int part, std::vector<geom::Feature> h, const QStr
     m_viewport->replaceShape(part, shape);
     m_viewport->clearMeasureSelection();
     rebuildTree(part);
-    statusBar()->showMessage(message + QStringLiteral(" (Ctrl+Z pour annuler)"), 8000);
+    statusBar()->showMessage(message + vt(" (Ctrl+Z pour annuler)"), 8000);
     log(message);
     return true;
 }
@@ -1620,8 +1658,8 @@ bool MainWindow::dropFrozenAfter(int part, int feature, std::vector<geom::Featur
     for (size_t k = size_t(feature) + 1; k < h.size(); ++k)
         if (h[k].kind == geom::FeatureKind::Frozen) names << QString::fromStdString(h[k].name);
     if (names.isEmpty()) return true;
-    const auto answer = QMessageBox::question(this, QStringLiteral("Modifications directes"),
-        QStringLiteral("Les modifications directes faites après « %1 » ne peuvent pas être recalculées :\n  • %2\n\n"
+    const auto answer = QMessageBox::question(this, vt("Modifications directes"),
+        vt("Les modifications directes faites après « %1 » ne peuvent pas être recalculées :\n  • %2\n\n"
                        "Elles seront supprimées (les autres fonctions sont recalculées). Continuer ?")
             .arg(QString::fromStdString(h[size_t(feature)].name), names.join(QStringLiteral("\n  • "))));
     if (answer != QMessageBox::Yes) return false;
@@ -1639,16 +1677,16 @@ void MainWindow::editFeature(int part, int feature) {
     switch (f.kind) {
     case geom::FeatureKind::Base:
     case geom::FeatureKind::Frozen:
-        QMessageBox::information(this, title, QStringLiteral("Forme figée (pièce importée ou modification directe) : elle n'a pas de "
+        QMessageBox::information(this, title, vt("Forme figée (pièce importée ou modification directe) : elle n'a pas de "
                                                              "paramètres. Modifiez plutôt la pièce par l'édition directe (clic droit sur une face)."));
         return;
     case geom::FeatureKind::Extrude: {
         ExtrudeOps ops;
         if (feature == 0) {
-            ops.items = {QStringLiteral("Nouvelle pièce (première fonction)")};
+            ops.items = {vt("Nouvelle pièce (première fonction)")};
             ops.enabled = {true};
         } else {
-            ops.items = {QStringLiteral("Ajouter de la matière"), QStringLiteral("Enlever de la matière")};
+            ops.items = {vt("Ajouter de la matière"), vt("Enlever de la matière")};
             ops.enabled = {true, true};
             ops.current = f.op == geom::FeatureOp::Cut ? 1 : 0;
             ops.cutIndex = 1;
@@ -1676,8 +1714,9 @@ void MainWindow::editFeature(int part, int feature) {
             // Nom automatique qui suit l'opération (« Extrusion 2 » <-> « Enlèvement 2 »).
             QString n = QString::fromStdString(f.name);
             if (newOp != f.op) {
-                if (newOp == geom::FeatureOp::Cut && n.startsWith(QStringLiteral("Extrusion "))) n.replace(0, 9, QStringLiteral("Enlèvement"));
-                else if (newOp == geom::FeatureOp::Add && n.startsWith(QStringLiteral("Enlèvement "))) n.replace(0, 10, QStringLiteral("Extrusion"));
+                const QString ex = vt("Extrusion"), cut = vt("Enlèvement");
+                if (newOp == geom::FeatureOp::Cut && n.startsWith(ex + QLatin1Char(' '))) n.replace(0, ex.size(), cut);
+                else if (newOp == geom::FeatureOp::Add && n.startsWith(cut + QLatin1Char(' '))) n.replace(0, cut.size(), ex);
                 f.name = n.toStdString();
             }
             f.op = newOp;
@@ -1697,44 +1736,44 @@ void MainWindow::editFeature(int part, int feature) {
         angle->setDecimals(2);
         angle->setValue(f.angle);
         angle->setSuffix(QStringLiteral(" °"));
-        form->addRow(QStringLiteral("Angle"), angle);
+        form->addRow(vt("Angle"), angle);
         if (!runDialog(dlg, form)) return;
         f.angle = angle->value();
         break;
     }
     case geom::FeatureKind::Box: {
         QList<double> v;
-        if (!askValues(title, {"Longueur (X)", "Largeur (Y)", "Hauteur (Z)"}, {f.sx, f.sy, f.sz}, v)) return;
+        if (!askValues(title, {vt("Longueur (X)"), vt("Largeur (Y)"), vt("Hauteur (Z)")}, {f.sx, f.sy, f.sz}, v)) return;
         f.sx = v[0]; f.sy = v[1]; f.sz = v[2];
         break;
     }
     case geom::FeatureKind::Cylinder: {
         QList<double> v;
-        if (!askValues(title, {"Rayon", "Hauteur"}, {f.radius, f.height}, v)) return;
+        if (!askValues(title, {vt("Rayon"), vt("Hauteur")}, {f.radius, f.height}, v)) return;
         f.radius = v[0]; f.height = v[1];
         break;
     }
     case geom::FeatureKind::Move: {
         QList<double> v;
-        if (!askValues(title, {"Déplacement X", "Déplacement Y", "Déplacement Z"}, {f.mx, f.my, f.mz}, v, true)) return;
+        if (!askValues(title, {vt("Déplacement X"), vt("Déplacement Y"), vt("Déplacement Z")}, {f.mx, f.my, f.mz}, v, true)) return;
         f.mx = v[0]; f.my = v[1]; f.mz = v[2];
         break;
     }
     case geom::FeatureKind::Fillet: {
         QList<double> v;
-        if (!askValues(title, {"Rayon du congé"}, {f.radius}, v)) return;
+        if (!askValues(title, {vt("Rayon du congé")}, {f.radius}, v)) return;
         f.radius = v[0];
         break;
     }
     case geom::FeatureKind::Chamfer: {
         QList<double> v;
-        if (!askValues(title, {"Distance du chanfrein"}, {f.distance}, v)) return;
+        if (!askValues(title, {vt("Distance du chanfrein")}, {f.distance}, v)) return;
         f.distance = v[0];
         break;
     }
     }
     if (!dropFrozenAfter(part, feature, h)) return;
-    applyHistory(part, std::move(h), QStringLiteral("« %1 » modifiée, pièce recalculée.").arg(title));
+    applyHistory(part, std::move(h), vt("« %1 » modifiée, pièce recalculée.").arg(title));
 }
 
 void MainWindow::editFeatureSketch(int part, int feature) {
@@ -1755,7 +1794,7 @@ void MainWindow::editFeatureSketch(int part, int feature) {
     m_canvas->loadSketch(f.sketch);
     m_hasSketch = true;
     setSketching(true);
-    const QString msg = QStringLiteral("Modification de l'esquisse de « %1 » (%2) : « Extruder » ou « Terminer » recalcule la pièce, "
+    const QString msg = vt("Modification de l'esquisse de « %1 » (%2) : « Extruder » ou « Terminer » recalcule la pièce, "
                                        "« Quitter » annule.")
                             .arg(QString::fromStdString(f.name), QString::fromStdString(m_doc.part(part).name));
     statusBar()->showMessage(msg);
@@ -1779,7 +1818,7 @@ void MainWindow::applyFeatureSketchEdit() {
     }
     const QString name = QString::fromStdString(f.name);
     if (!dropFrozenAfter(fe.part, fe.feature, h)) return;
-    if (!applyHistory(fe.part, std::move(h), QStringLiteral("Esquisse de « %1 » modifiée, pièce recalculée.").arg(name))) return;   // on reste dans l'esquisse
+    if (!applyHistory(fe.part, std::move(h), vt("Esquisse de « %1 » modifiée, pièce recalculée.").arg(name))) return;   // on reste dans l'esquisse
     m_featEdit = {};
     m_canvas->newSketch();
     m_hasSketch = false;
@@ -1793,7 +1832,7 @@ void MainWindow::cancelFeatureEdit() {
     m_hasSketch = false;
     setSketching(false);
     m_viewport->setSketchOverlay(TopoDS_Shape());
-    statusBar()->showMessage(QStringLiteral("Modification de l'esquisse annulée : la pièce n'a pas changé."), 6000);
+    statusBar()->showMessage(vt("Modification de l'esquisse annulée : la pièce n'a pas changé."), 6000);
 }
 
 void MainWindow::deleteFeature(int part, int feature) {
@@ -1801,17 +1840,17 @@ void MainWindow::deleteFeature(int part, int feature) {
     std::vector<geom::Feature> h = m_doc.part(part).history;
     if (feature < 0 || feature >= int(h.size())) return;
     if (feature == 0) {
-        QMessageBox::information(this, QStringLiteral("Supprimer la fonction"),
-            QStringLiteral("La première fonction crée la pièce : pour l'enlever, supprimez la pièce."));
+        QMessageBox::information(this, vt("Supprimer la fonction"),
+            vt("La première fonction crée la pièce : pour l'enlever, supprimez la pièce."));
         return;
     }
     const QString name = QString::fromStdString(h[size_t(feature)].name);
-    if (QMessageBox::question(this, QStringLiteral("Supprimer la fonction"),
-            QStringLiteral("Supprimer « %1 » et recalculer la pièce ?").arg(name)) != QMessageBox::Yes)
+    if (QMessageBox::question(this, vt("Supprimer la fonction"),
+            vt("Supprimer « %1 » et recalculer la pièce ?").arg(name)) != QMessageBox::Yes)
         return;
     if (!dropFrozenAfter(part, feature, h)) return;
     h.erase(h.begin() + feature);
-    applyHistory(part, std::move(h), QStringLiteral("« %1 » supprimée, pièce recalculée.").arg(name));
+    applyHistory(part, std::move(h), vt("« %1 » supprimée, pièce recalculée.").arg(name));
 }
 
 void MainWindow::showTreeMenu(const QPoint& pos) {
@@ -1829,7 +1868,7 @@ void MainWindow::showTreeMenu(const QPoint& pos) {
     }
     if (item->data(0, Qt::UserRole + 2).toInt() == 10) {
         QMenu menu(this);
-        menu.addAction(ribbonIcon(QStringLiteral("plan-ref")), QStringLiteral("Nouveau plan de référence…"), this, [this] { startRefPlane(RefPlaneMethod::Offset); });
+        menu.addAction(ribbonIcon(QStringLiteral("plan-ref")), vt("Nouveau plan de référence…"), this, [this] { startRefPlane(RefPlaneMethod::Offset); });
         menu.exec(m_tree->viewport()->mapToGlobal(pos));
         return;
     }
@@ -1838,31 +1877,31 @@ void MainWindow::showTreeMenu(const QPoint& pos) {
     QMenu menu(this);
     if (!item->parent()) {
         m_tree->setCurrentItem(item);
-        menu.addAction(QStringLiteral("Couleur…"), this, [this, part] { colorDialog(part); });
-        menu.addAction(ribbonIcon(QStringLiteral("materiau")), QStringLiteral("Matériau…"), this, [this, part] { materialDialog(part); });
-        menu.addAction(ribbonIcon(QStringLiteral("deplacer")), QStringLiteral("Déplacer à la souris"), this, [this, part] { startDragMove(part); });
-        menu.addAction(ribbonIcon(QStringLiteral("deplacer-distance")), QStringLiteral("Déplacer d'une distance…"), this, [this, part] { movePartDialog(part); });
-        menu.addAction(QStringLiteral("Renommer"), this, [this, item] { m_tree->editItem(item, 0); });
-        menu.addAction(QStringLiteral("Isoler (masquer les autres)"), this, [this, part] {
+        menu.addAction(vt("Couleur…"), this, [this, part] { colorDialog(part); });
+        menu.addAction(ribbonIcon(QStringLiteral("materiau")), vt("Matériau…"), this, [this, part] { materialDialog(part); });
+        menu.addAction(ribbonIcon(QStringLiteral("deplacer")), vt("Déplacer à la souris"), this, [this, part] { startDragMove(part); });
+        menu.addAction(ribbonIcon(QStringLiteral("deplacer-distance")), vt("Déplacer d'une distance…"), this, [this, part] { movePartDialog(part); });
+        menu.addAction(vt("Renommer"), this, [this, item] { m_tree->editItem(item, 0); });
+        menu.addAction(vt("Isoler (masquer les autres)"), this, [this, part] {
             for (int i = 0; i < m_doc.count(); ++i) setPartVisible(i, i == part);
         });
-        menu.addAction(QStringLiteral("Afficher toutes les pièces"), this, [this] {
+        menu.addAction(vt("Afficher toutes les pièces"), this, [this] {
             for (int i = 0; i < m_doc.count(); ++i) setPartVisible(i, true);
         });
-        menu.addAction(ribbonIcon(QStringLiteral("supprimer")), QStringLiteral("Supprimer la pièce"), this, [this] { deletePart(); });
+        menu.addAction(ribbonIcon(QStringLiteral("supprimer")), vt("Supprimer la pièce"), this, [this] { deletePart(); });
     } else {
         const int feat = item->data(0, Qt::UserRole + 1).toInt();
         const auto& h = m_doc.part(part).history;
         if (feat < 0 || feat >= int(h.size())) return;
         const geom::Feature& f = h[size_t(feat)];
-        QAction* edit = menu.addAction(QStringLiteral("Modifier « %1 »…").arg(QString::fromStdString(f.name)), this,
+        QAction* edit = menu.addAction(vt("Modifier « %1 »…").arg(QString::fromStdString(f.name)), this,
                                        [this, part, feat] { editFeature(part, feat); });
         edit->setEnabled(f.kind != geom::FeatureKind::Base && f.kind != geom::FeatureKind::Frozen);
         if (f.kind == geom::FeatureKind::Extrude || f.kind == geom::FeatureKind::Revolve)
-            menu.addAction(ribbonIcon(QStringLiteral("mode-esquisse")), QStringLiteral("Modifier l'esquisse"), this,
+            menu.addAction(ribbonIcon(QStringLiteral("mode-esquisse")), vt("Modifier l'esquisse"), this,
                            [this, part, feat] { editFeatureSketch(part, feat); });
         menu.addSeparator();
-        QAction* del = menu.addAction(ribbonIcon(QStringLiteral("supprimer")), QStringLiteral("Supprimer la fonction"), this,
+        QAction* del = menu.addAction(ribbonIcon(QStringLiteral("supprimer")), vt("Supprimer la fonction"), this,
                                       [this, part, feat] { deleteFeature(part, feat); });
         del->setEnabled(feat > 0);
     }
@@ -1873,7 +1912,7 @@ void MainWindow::movePartDialog(int part, const gp_Dir* faceNormal) {
     if (part < 0 || part >= m_doc.count()) return;
     const QString partName = QString::fromStdString(m_doc.part(part).name);
     QDialog dlg(this);
-    dlg.setWindowTitle(QStringLiteral("Déplacer « %1 »").arg(partName));
+    dlg.setWindowTitle(vt("Déplacer « %1 »").arg(partName));
     auto* form = new QFormLayout(&dlg);
     auto* axis = new QComboBox(&dlg);
     axis->addItem(QStringLiteral("X"));
@@ -1881,25 +1920,25 @@ void MainWindow::movePartDialog(int part, const gp_Dir* faceNormal) {
     axis->addItem(QStringLiteral("Z"));
     gp_Dir normal = faceNormal ? *faceNormal : gp::DZ();
     if (faceNormal) {
-        axis->addItem(QStringLiteral("Perpendiculaire à la face cliquée (%1)").arg(axisName(normal, true)));
+        axis->addItem(vt("Perpendiculaire à la face cliquée (%1)").arg(axisName(normal, true)));
         axis->setCurrentIndex(3);
     } else {
         axis->setCurrentIndex(2);
     }
-    form->addRow(QStringLiteral("Axe"), axis);
+    form->addRow(vt("Axe"), axis);
     auto* sense = new QComboBox(&dlg);
-    sense->addItem(QStringLiteral("Sens positif (+)"));
-    sense->addItem(QStringLiteral("Sens négatif (−)"));
-    if (faceNormal) sense->setItemText(0, QStringLiteral("Sens positif (+, vers l'extérieur de la face)"));
-    form->addRow(QStringLiteral("Sens"), sense);
+    sense->addItem(vt("Sens positif (+)"));
+    sense->addItem(vt("Sens négatif (−)"));
+    if (faceNormal) sense->setItemText(0, vt("Sens positif (+, vers l'extérieur de la face)"));
+    form->addRow(vt("Sens"), sense);
     auto* dist = mmSpin(&dlg, 10.0, 0.0, 1e6);
-    form->addRow(QStringLiteral("Distance"), dist);
+    form->addRow(vt("Distance"), dist);
     auto* gap = mmSpin(&dlg, 0.0, 0.0, 1000);
-    gap->setToolTip(QStringLiteral("Jeu laissé avec l'obstacle quand on va au contact."));
-    form->addRow(QStringLiteral("Jeu au contact"), gap);
-    auto* contactBtn = new QPushButton(QStringLiteral("Aller au contact"), &dlg);
-    contactBtn->setToolTip(QStringLiteral("Calcule la course jusqu'à la première pièce visible rencontrée dans cette direction."));
-    auto* contactInfo = new QLabel(QStringLiteral("Contact : calculé sur les pièces visibles (maillage fin, exact sur faces planes)."), &dlg);
+    gap->setToolTip(vt("Jeu laissé avec l'obstacle quand on va au contact."));
+    form->addRow(vt("Jeu au contact"), gap);
+    auto* contactBtn = new QPushButton(vt("Aller au contact"), &dlg);
+    contactBtn->setToolTip(vt("Calcule la course jusqu'à la première pièce visible rencontrée dans cette direction."));
+    auto* contactInfo = new QLabel(vt("Contact : calculé sur les pièces visibles (maillage fin, exact sur faces planes)."), &dlg);
     contactInfo->setWordWrap(true);
     form->addRow(contactBtn);
     form->addRow(contactInfo);
@@ -1917,14 +1956,14 @@ void MainWindow::movePartDialog(int part, const gp_Dir* faceNormal) {
         const geom::ContactResult c = geom::contactAlong(m_doc.part(part).shape, obstacles, direction());
         QApplication::restoreOverrideCursor();
         if (!c.hit) {
-            contactInfo->setText(QStringLiteral("Aucune pièce visible dans cette direction : rien ne bloque."));
+            contactInfo->setText(vt("Aucune pièce visible dans cette direction : rien ne bloque."));
             return;
         }
         const double travel = std::max(0.0, c.distance - gap->value());
         dist->setValue(travel);
-        contactInfo->setText(QStringLiteral("Contact avec « %1 » après %2 mm%3.")
+        contactInfo->setText(vt("Contact avec « %1 » après %2 mm%3.")
                                  .arg(QString::fromStdString(m_doc.part(index[size_t(c.obstacle)]).name), num(c.distance),
-                                      gap->value() > 0 ? QStringLiteral(" (distance réglée à %1 mm avec le jeu)").arg(num(travel)) : QString()));
+                                      gap->value() > 0 ? vt(" (distance réglée à %1 mm avec le jeu)").arg(num(travel)) : QString()));
     });
     if (!runDialog(dlg, form)) return;
     const gp_Dir d = direction();
@@ -1937,7 +1976,7 @@ void MainWindow::movePartDialog(int part, const gp_Dir* faceNormal) {
     mv.mz = d.Z() * L;
     for (double* c : {&mv.mx, &mv.my, &mv.mz})
         if (std::abs(*c) < 1e-12) *c = 0;
-    applyPartMove(part, gp_Vec(mv.mx, mv.my, mv.mz), QStringLiteral("« %1 » déplacée de %2 mm selon %3.").arg(partName, num(L), axisName(d, true)));
+    applyPartMove(part, gp_Vec(mv.mx, mv.my, mv.mz), vt("« %1 » déplacée de %2 mm selon %3.").arg(partName, num(L), axisName(d, true)));
 }
 
 // Déplacement d'une pièce : fonction « Déplacement » dans l'historique (fusionnée avec la précédente si c'en est
@@ -1955,7 +1994,7 @@ void MainWindow::applyPartMove(int part, const gp_Vec& v, const QString& message
         m_viewport->replaceShape(part, moved);
         m_viewport->clearMeasureSelection();
         rebuildTree(part);
-        statusBar()->showMessage(message + QStringLiteral(" (Ctrl+Z pour annuler)"), 8000);
+        statusBar()->showMessage(message + vt(" (Ctrl+Z pour annuler)"), 8000);
         log(message);
         return;
     }
@@ -1983,7 +2022,7 @@ void MainWindow::applyPartMove(int part, const gp_Vec& v, const QString& message
 
 void MainWindow::startDragMove(int part) {
     if (part < 0 || part >= m_doc.count()) {
-        statusBar()->showMessage(QStringLiteral("Déplacer à la souris : cliquez d'abord une pièce."), 6000);
+        statusBar()->showMessage(vt("Déplacer à la souris : cliquez d'abord une pièce."), 6000);
         return;
     }
     if (m_sketching) return;
@@ -1992,7 +2031,7 @@ void MainWindow::startDragMove(int part) {
     m_viewport->setDragMoveSnap([this](double raw, double px, bool free, QString* label) { return dragMoveSnap(raw, px, free, label); });
     m_moveSnapper = {};
     ++m_moveSession;
-    const QString msg = QStringLiteral("Déplacer « %1 » : glissez une flèche (rouge X, verte Y, bleue Z). La pièce s'accroche au contact, "
+    const QString msg = vt("Déplacer « %1 » : glissez une flèche (rouge X, verte Y, bleue Z). La pièce s'accroche au contact, "
                                        "aux faces et aux axes des autres pièces ; Maj = libre. Clic sur une autre pièce pour la déplacer ; "
                                        "Échap ou clic droit pour terminer.")
                             .arg(QString::fromStdString(m_doc.part(part).name));
@@ -2007,26 +2046,26 @@ void MainWindow::showMovePanel(int part) {
     if (part < 0 || part >= m_doc.count()) return;
     const QString name = QString::fromStdString(m_doc.part(part).name);
     if (m_movePanel) {
-        m_movePanel->setWindowTitle(QStringLiteral("Déplacer « %1 »").arg(name));
+        m_movePanel->setWindowTitle(vt("Déplacer « %1 »").arg(name));
         return;
     }
     auto* dlg = new QDialog(this, Qt::Tool);
     dlg->setAttribute(Qt::WA_DeleteOnClose);
-    dlg->setWindowTitle(QStringLiteral("Déplacer « %1 »").arg(name));
+    dlg->setWindowTitle(vt("Déplacer « %1 »").arg(name));
     auto* form = new QFormLayout(dlg);
-    form->addRow(new QLabel(QStringLiteral("Déplacement par valeur (calcul accepté, ex. « 200 - 50 »).\n"
+    form->addRow(new QLabel(vt("Déplacement par valeur (calcul accepté, ex. « 200 - 50 »).\n"
                                            "Les flèches de la vue restent disponibles."), dlg));
     QDoubleSpinBox* d[3];
-    const char* axes[3] = {"ΔX", "ΔY", "ΔZ"};
+    const char* axes[3] = {"ΔX", "ΔY", "ΔZ"};   // symboles, identiques dans toutes les langues
     for (int k = 0; k < 3; ++k) {
         d[k] = mmSpin(dlg, 0.0);
         form->addRow(QString::fromUtf8(axes[k]), d[k]);
     }
     auto* box = new QDialogButtonBox(dlg);
-    QPushButton* apply = box->addButton(QStringLiteral("Appliquer"), QDialogButtonBox::AcceptRole);
-    QPushButton* close = box->addButton(QStringLiteral("Terminer"), QDialogButtonBox::RejectRole);
-    QPushButton* contact = box->addButton(QStringLiteral("Distance / contact…"), QDialogButtonBox::ActionRole);
-    contact->setToolTip(QStringLiteral("Déplacer d'une distance selon un axe, ou jusqu'au contact d'une autre pièce."));
+    QPushButton* apply = box->addButton(vt("Appliquer"), QDialogButtonBox::AcceptRole);
+    QPushButton* close = box->addButton(vt("Terminer"), QDialogButtonBox::RejectRole);
+    QPushButton* contact = box->addButton(vt("Distance / contact…"), QDialogButtonBox::ActionRole);
+    contact->setToolTip(vt("Déplacer d'une distance selon un axe, ou jusqu'au contact d'une autre pièce."));
     apply->setDefault(true);
     form->addRow(box);
     connect(apply, &QPushButton::clicked, dlg, [this, d] {
@@ -2034,14 +2073,14 @@ void MainWindow::showMovePanel(int part) {
         if (p < 0 || p >= m_doc.count()) return;
         const gp_Vec v(d[0]->value(), d[1]->value(), d[2]->value());
         if (v.Magnitude() < 1e-9) {
-            statusBar()->showMessage(QStringLiteral("Déplacement nul : saisissez ΔX, ΔY ou ΔZ."), 5000);
+            statusBar()->showMessage(vt("Déplacement nul : saisissez ΔX, ΔY ou ΔZ."), 5000);
             return;
         }
         QStringList parts;
         const char* n[3] = {"X", "Y", "Z"};
         for (int k = 0; k < 3; ++k)
-            if (std::abs(d[k]->value()) > 1e-12) parts << QStringLiteral("%1 %2%3 mm").arg(QLatin1String(n[k]), d[k]->value() > 0 ? QStringLiteral("+") : QString(), num(d[k]->value()));
-        applyPartMove(p, v, QStringLiteral("« %1 » déplacée de %2.").arg(QString::fromStdString(m_doc.part(p).name), parts.join(QStringLiteral(", "))));
+            if (std::abs(d[k]->value()) > 1e-12) parts << vt("%1 %2%3 mm").arg(QLatin1String(n[k]), d[k]->value() > 0 ? QStringLiteral("+") : QString(), num(d[k]->value()));
+        applyPartMove(p, v, vt("« %1 » déplacée de %2.").arg(QString::fromStdString(m_doc.part(p).name), parts.join(QStringLiteral(", "))));
         for (auto* s : d) s->setValue(0);
         d[0]->setFocus();
         d[0]->selectAll();
@@ -2073,9 +2112,9 @@ void MainWindow::edgeFeatureOnSelection(bool chamfer) {
 
 void MainWindow::edgeFeatureDialog(int part, bool chamfer, const TopoDS_Face* initialFace, const TopoDS_Edge* initialEdge,
                                    const std::vector<TopoDS_Edge>& initialEdges) {
-    const QString what = chamfer ? QStringLiteral("Chanfrein") : QStringLiteral("Congé");
+    const QString what = chamfer ? vt("Chanfrein") : vt("Congé");
     if (part < 0 || part >= m_doc.count()) {
-        QMessageBox::information(this, what, QStringLiteral("Sélectionnez d'abord la pièce dans l'arbre (ou clic droit sur une de ses faces > %1).")
+        QMessageBox::information(this, what, vt("Sélectionnez d'abord la pièce dans l'arbre (ou clic droit sur une de ses faces > %1).")
                                                  .arg(what.toLower()));
         return;
     }
@@ -2088,20 +2127,20 @@ void MainWindow::edgeFeatureDialog(int part, bool chamfer, const TopoDS_Face* in
     dlg->setAttribute(Qt::WA_DeleteOnClose);
     dlg->setWindowTitle(QStringLiteral("%1 — « %2 »").arg(what, partName));
     auto* form = new QFormLayout(dlg);
-    auto* help = new QLabel(QStringLiteral("Dans la vue : clic sur une arête pour l'ajouter ou la retirer, clic sur une face pour\n"
+    auto* help = new QLabel(vt("Dans la vue : clic sur une arête pour l'ajouter ou la retirer, clic sur une face pour\n"
                                            "toutes ses arêtes. Échap ou Annuler pour abandonner."), dlg);
     form->addRow(help);
     // Dernière valeur appliquée (congé et chanfrein séparément), pour n'avoir qu'à valider la fois suivante.
     const QString lastKey = chamfer ? QStringLiteral("features/lastChamfer") : QStringLiteral("features/lastFillet");
     const double last = QSettings().value(lastKey, chamfer ? 1.0 : 2.0).toDouble();
     auto* value = mmSpin(dlg, last > 0 ? last : (chamfer ? 1.0 : 2.0), 0.001, 1e5);
-    form->addRow(chamfer ? QStringLiteral("Distance") : QStringLiteral("Rayon"), value);
+    form->addRow(chamfer ? vt("Distance") : vt("Rayon"), value);
     auto* count = new QLabel(dlg);
-    form->addRow(QStringLiteral("Arêtes choisies"), count);
+    form->addRow(vt("Arêtes choisies"), count);
     auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, dlg);
     form->addRow(box);
     auto setCount = [count, box](int n) {
-        count->setText(n == 0 ? QStringLiteral("aucune — cliquez des arêtes dans la vue") : QString::number(n));
+        count->setText(n == 0 ? vt("aucune — cliquez des arêtes dans la vue") : QString::number(n));
         box->button(QDialogButtonBox::Ok)->setEnabled(n > 0);
     };
     std::vector<TopoDS_Edge> initial;
@@ -2129,7 +2168,7 @@ void MainWindow::edgeFeatureDialog(int part, bool chamfer, const TopoDS_Face* in
         QApplication::restoreOverrideCursor();
         if (!r.ok) { showError(what, QString::fromStdString(r.message)); return; }   // le dialogue reste ouvert : corriger
         QSettings().setValue(lastKey, v);
-        const QString msg = QStringLiteral("« %1 » : %2 %3 %4 mm sur %5 arête(s).")
+        const QString msg = vt("« %1 » : %2 %3 %4 mm sur %5 arête(s).")
                                 .arg(partName, what.toLower(), chamfer ? QString() : QStringLiteral("R"), num(v)).arg(edges.size());
         std::vector<geom::Feature> h = m_doc.part(part).history;
         m_viewport->endEdgePick();
@@ -2156,7 +2195,7 @@ void MainWindow::edgeFeatureDialog(int part, bool chamfer, const TopoDS_Face* in
     dlg->move(mapToGlobal(QPoint(width() - dlg->sizeHint().width() - 260, 170)));
     value->setFocus();
     value->selectAll();
-    const QString msg = QStringLiteral("%1 sur « %2 » : cliquez les arêtes (ou une face) dans la vue, puis OK.").arg(what, partName);
+    const QString msg = vt("%1 sur « %2 » : cliquez les arêtes (ou une face) dans la vue, puis OK.").arg(what, partName);
     statusBar()->showMessage(msg);
     log(msg);
 }
@@ -2182,7 +2221,7 @@ void MainWindow::setPartColors(const std::vector<int>& parts, int rgb, const QSt
         m_viewport->setShapeColor(i, rgb);
     }
     rebuildTree(currentPart() >= 0 ? currentPart() : parts.front());
-    statusBar()->showMessage(message + QStringLiteral(" (Ctrl+Z pour annuler)"), 6000);
+    statusBar()->showMessage(message + vt(" (Ctrl+Z pour annuler)"), 6000);
     log(message);
 }
 
@@ -2195,7 +2234,7 @@ void MainWindow::colorDialog(int part) {
     const int cur = m_doc.part(part).color;
 
     QDialog dlg(this);
-    dlg.setWindowTitle(QStringLiteral("Couleur de « %1 »").arg(name));
+    dlg.setWindowTitle(vt("Couleur de « %1 »").arg(name));
     auto* lay = new QVBoxLayout(&dlg);
     auto* picker = new QColorDialog(cur >= 0 ? QColor(QRgb(cur)) : QColor(QRgb(geom::paletteColor(0))), &dlg);
     picker->setOptions(QColorDialog::NoButtons | QColorDialog::DontUseNativeDialog);
@@ -2203,15 +2242,15 @@ void MainWindow::colorDialog(int part) {
     lay->addWidget(picker);
     QCheckBox* all = nullptr;
     if (!same.empty()) {
-        all = new QCheckBox(same.size() == 1 ? QStringLiteral("Appliquer aussi à l'objet identique (1 autre pièce)")
-                                             : QStringLiteral("Appliquer aussi aux objets identiques (%1 autres pièces)").arg(same.size()),
+        all = new QCheckBox(same.size() == 1 ? vt("Appliquer aussi à l'objet identique (1 autre pièce)")
+                                             : vt("Appliquer aussi aux objets identiques (%1 autres pièces)").arg(same.size()),
                             &dlg);
         all->setChecked(true);
-        all->setToolTip(QStringLiteral("Mêmes pièces placées ailleurs : instances d'un STEP, copies, STL identiques."));
+        all->setToolTip(vt("Mêmes pièces placées ailleurs : instances d'un STEP, copies, STL identiques."));
         lay->addWidget(all);
     }
     auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
-    auto* reset = box->addButton(QStringLiteral("Couleur par défaut"), QDialogButtonBox::ResetRole);
+    auto* reset = box->addButton(vt("Couleur par défaut"), QDialogButtonBox::ResetRole);
     lay->addWidget(box);
     // Entrée = OK : les boutons internes du sélecteur (« Prendre une couleur à l'écran »…) ne doivent pas
     // être boutons par défaut, sinon Entrée lance la capture d'écran au lieu de valider.
@@ -2236,10 +2275,10 @@ void MainWindow::colorDialog(int part) {
     std::vector<int> targets{part};
     if (all && all->isChecked()) targets.insert(targets.end(), same.begin(), same.end());
     const int rgb = toDefault ? geom::kNoColor : int(picker->currentColor().rgb() & 0xFFFFFF);
-    const QString what = targets.size() > 1 ? QStringLiteral("« %1 » et %2 pièce(s) identique(s)").arg(name).arg(targets.size() - 1)
+    const QString what = targets.size() > 1 ? vt("« %1 » et %2 pièce(s) identique(s)").arg(name).arg(targets.size() - 1)
                                             : QStringLiteral("« %1 »").arg(name);
-    setPartColors(targets, rgb, toDefault ? QStringLiteral("%1 : couleur par défaut.").arg(what)
-                                          : QStringLiteral("%1 : couleur %2.").arg(what, picker->currentColor().name()));
+    setPartColors(targets, rgb, toDefault ? vt("%1 : couleur par défaut.").arg(what)
+                                          : vt("%1 : couleur %2.").arg(what, picker->currentColor().name()));
 }
 
 void MainWindow::dragMoveGrabbed(int part, const gp_Dir& dir) {
@@ -2282,14 +2321,14 @@ double MainWindow::dragMoveSnap(double raw, double mmPerPixel, bool free, QStrin
         if (r.kind != geom::MoveSnapKind::None) {
             what = QString::fromUtf8(geom::snapKindLabel(r.kind));
             if (r.obstacle >= 0 && r.obstacle < int(m_moveObstacles.size()))
-                what += QStringLiteral(" avec « %1 »").arg(QString::fromStdString(m_doc.part(m_moveObstacles[size_t(r.obstacle)]).name));
+                what += vt(" avec « %1 »").arg(QString::fromStdString(m_doc.part(m_moveObstacles[size_t(r.obstacle)]).name));
         }
         if (!m_moveSnapper.hasContacts() && !m_moveObstacles.empty())
-            what += what.isEmpty() ? QStringLiteral("calcul du contact…") : QStringLiteral(" — calcul du contact…");
+            what += what.isEmpty() ? vt("calcul du contact…") : vt(" — calcul du contact…");
     }
     if (label) {
         const QString ax = axisName(m_moveDir, false);
-        *label = QStringLiteral("%1 %2%3 mm%4").arg(ax, t < 0 ? QStringLiteral("−") : QStringLiteral("+"), num(std::abs(t)),
+        *label = vt("%1 %2%3 mm%4").arg(ax, t < 0 ? QStringLiteral("−") : QStringLiteral("+"), num(std::abs(t)),
                                                     what.isEmpty() ? QString() : QStringLiteral("   ·   ") + what);
     }
     return t;
@@ -2308,8 +2347,8 @@ void MainWindow::markSaved() {
 }
 
 void MainWindow::updateTitle() {
-    const QString name = m_projectPath.isEmpty() ? QStringLiteral("Sans titre") : QFileInfo(m_projectPath).fileName();
-    const QString t = QStringLiteral("%1%2 — VLCAD %3").arg(name, isModified() ? QStringLiteral("*") : QString(),
+    const QString name = m_projectPath.isEmpty() ? vt("Sans titre") : QFileInfo(m_projectPath).fileName();
+    const QString t = vt("%1%2 — VLCAD %3").arg(name, isModified() ? QStringLiteral("*") : QString(),
                                                             QStringLiteral(VLCAD_VERSION_LABEL));
     if (t != m_shownTitle) {
         m_shownTitle = t;
@@ -2321,9 +2360,9 @@ bool MainWindow::maybeSave() {
     if (!isModified()) return true;
     // Rien à perdre : document vide et esquisse vide.
     if (m_doc.empty() && m_canvas->drawing().entities.empty()) return true;
-    const auto answer = QMessageBox::question(this, QStringLiteral("Enregistrer le projet ?"),
-        QStringLiteral("Le projet « %1 » a été modifié. Enregistrer les modifications ?")
-            .arg(m_projectPath.isEmpty() ? QStringLiteral("Sans titre") : QFileInfo(m_projectPath).fileName()),
+    const auto answer = QMessageBox::question(this, vt("Enregistrer le projet ?"),
+        vt("Le projet « %1 » a été modifié. Enregistrer les modifications ?")
+            .arg(m_projectPath.isEmpty() ? vt("Sans titre") : QFileInfo(m_projectPath).fileName()),
         QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
     if (answer == QMessageBox::Cancel) return false;
     if (answer == QMessageBox::Discard) return true;
@@ -2356,14 +2395,14 @@ void MainWindow::newProject() {
     m_viewport->clearAnnotations();
     m_projectPath.clear();
     markSaved();
-    statusBar()->showMessage(QStringLiteral("Nouveau projet."), 4000);
+    statusBar()->showMessage(vt("Nouveau projet."), 4000);
 }
 
 void MainWindow::openProjectFile(const QString& path) {
     if (!maybeSave()) return;
     m_viewport->endDragMove();
     if (m_sectionDlg) m_sectionDlg->close();
-    beginBusy(QStringLiteral("Ouverture du projet %1…").arg(QFileInfo(path).fileName()));
+    beginBusy(vt("Ouverture du projet %1…").arg(QFileInfo(path).fileName()));
     core::TaskScheduler::instance().submit([this, path](const core::CancelToken&) {
         auto data = std::make_shared<project::ProjectData>();
         const project::ProjectResult r = project::loadProject(path, *data);
@@ -2376,7 +2415,7 @@ void MainWindow::openProjectFile(const QString& path) {
             endBusy();
             if (!r.ok) {
                 statusBar()->clearMessage();
-                showError(QStringLiteral("Ouverture du projet impossible"), r.message);
+                showError(vt("Ouverture du projet impossible"), r.message);
                 return;
             }
             setExploded(false, false);
@@ -2402,12 +2441,12 @@ void MainWindow::openProjectFile(const QString& path) {
             markSaved();
             addRecent(path);
             if (data->historyDropped > 0)
-                QMessageBox::warning(this, QStringLiteral("Historique de construction"),
-                    QStringLiteral("L'historique de %1 pièce(s) n'a pas pu être lu (fichier d'une version plus récente ?) : "
+                QMessageBox::warning(this, vt("Historique de construction"),
+                    vt("L'historique de %1 pièce(s) n'a pas pu être lu (fichier d'une version plus récente ?) : "
                                    "ces pièces sont ouvertes telles quelles, sans arbre de fonctions.").arg(data->historyDropped));
-            const QString msg = QStringLiteral("Projet « %1 » ouvert : %2 pièce(s)%3.")
+            const QString msg = vt("Projet « %1 » ouvert : %2 pièce(s)%3.")
                 .arg(QFileInfo(path).fileName()).arg(data->parts.size())
-                .arg(sk.exists && !sk.drawing.entities.empty() ? QStringLiteral(", esquisse (F3 pour la reprendre)") : QString());
+                .arg(sk.exists && !sk.drawing.entities.empty() ? vt(", esquisse (F3 pour la reprendre)") : QString());
             statusBar()->showMessage(msg, 8000);
             log(msg);
         }, Qt::QueuedConnection);
@@ -2435,13 +2474,13 @@ bool MainWindow::writeProject(const QString& path) {
     const project::ProjectResult r = project::saveProject(path, data, QStringLiteral("VLCAD " VLCAD_VERSION_LABEL));
     QApplication::restoreOverrideCursor();
     if (!r.ok) {
-        showError(QStringLiteral("Enregistrement impossible"), r.message);
+        showError(vt("Enregistrement impossible"), r.message);
         return false;
     }
     m_projectPath = path;
     markSaved();
     addRecent(path);
-    const QString msg = QStringLiteral("Projet enregistré : %1").arg(QDir::toNativeSeparators(path));
+    const QString msg = vt("Projet enregistré : %1").arg(QDir::toNativeSeparators(path));
     statusBar()->showMessage(msg, 6000);
     log(msg);
     return true;
@@ -2458,8 +2497,8 @@ bool MainWindow::saveProjectAs() {
         const QString first = m_doc.empty() ? QStringLiteral("projet") : QString::fromStdString(m_doc.part(0).name);
         start = inLastDir(DirKind::Save, first + QStringLiteral(".vlcad"));
     }
-    QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Enregistrer le projet"), start,
-                                                QStringLiteral("Projet VLCAD (*.vlcad)"));
+    QString path = QFileDialog::getSaveFileName(this, vt("Enregistrer le projet"), start,
+                                                vt("Projet VLCAD (*.vlcad)"));
     if (path.isEmpty()) return false;
     rememberDir(DirKind::Save, path);
     if (!path.endsWith(QStringLiteral(".vlcad"), Qt::CaseInsensitive)) path += QStringLiteral(".vlcad");
@@ -2488,10 +2527,10 @@ void MainWindow::rebuildRecentMenu() {
         a->setStatusTip(QDir::toNativeSeparators(f));
         connect(a, &QAction::triggered, this, [this, f] { loadFile(f); });
     }
-    if (n == 0) m_recentMenu->addAction(QStringLiteral("(aucun)"))->setEnabled(false);
+    if (n == 0) m_recentMenu->addAction(vt("(aucun)"))->setEnabled(false);
     else {
         m_recentMenu->addSeparator();
-        connect(m_recentMenu->addAction(QStringLiteral("Effacer la liste")), &QAction::triggered, this, [] {
+        connect(m_recentMenu->addAction(vt("Effacer la liste")), &QAction::triggered, this, [] {
             QSettings(QStringLiteral("VLCAD"), QStringLiteral("VLCAD")).remove(QStringLiteral("recentFiles"));
         });
     }
@@ -2501,8 +2540,8 @@ void MainWindow::rebuildRecentMenu() {
 
 void MainWindow::openFiles() {
     const QStringList paths = QFileDialog::getOpenFileNames(
-        this, QStringLiteral("Ouvrir"), lastDir(DirKind::Open),
-        QStringLiteral("Projets et modèles 3D (*.vlcad *.step *.stp *.stl *.obj *.3mf);;Projets VLCAD (*.vlcad);;"
+        this, vt("Ouvrir"), lastDir(DirKind::Open),
+        vt("Projets et modèles 3D (*.vlcad *.step *.stp *.stl *.obj *.3mf);;Projets VLCAD (*.vlcad);;"
                        "Modèles 3D (*.step *.stp *.stl *.obj *.3mf);;STEP (*.step *.stp);;"
                        "Maillages STL, OBJ, 3MF (*.stl *.obj *.3mf);;Tous les fichiers (*)"));
     if (!paths.isEmpty()) rememberDir(DirKind::Open, paths.first());
@@ -2513,7 +2552,7 @@ void MainWindow::openPaths(const QStringList& paths) {
     for (const QString& p : paths) {
         const QFileInfo fi(p);
         if (fi.isFile()) loadFile(fi.absoluteFilePath());
-        else statusBar()->showMessage(QStringLiteral("Fichier introuvable : %1").arg(p), 8000);
+        else statusBar()->showMessage(vt("Fichier introuvable : %1").arg(p), 8000);
     }
 }
 
@@ -2524,7 +2563,7 @@ void MainWindow::loadFile(const QString& path) {
     }
     addRecent(path);
     const QString name = QFileInfo(path).completeBaseName();
-    beginBusy(QStringLiteral("Chargement de %1…").arg(name));
+    beginBusy(vt("Chargement de %1…").arg(name));
     const std::string p = path.toStdString();
     core::TaskScheduler::instance().submit([this, p, name](const core::CancelToken&) {
         std::vector<geom::NamedShape> parts;
@@ -2545,7 +2584,7 @@ void MainWindow::onLoaded(const QString& fileName, const std::vector<geom::Named
     endBusy();
     if (!r.ok) {
         statusBar()->clearMessage();
-        showError(QStringLiteral("Ouverture impossible"), QString::fromStdString(r.message));
+        showError(vt("Ouverture impossible"), QString::fromStdString(r.message));
         return;
     }
     m_doc.checkpoint();   // Ctrl+Z retire le fichier ouvert
@@ -2556,7 +2595,7 @@ void MainWindow::onLoaded(const QString& fileName, const std::vector<geom::Named
         QString n = QString::fromStdString(ns.name);
         // pièce sans nom dans le fichier : on prend le nom du fichier
         if (n.isEmpty()) n = fileName;
-        else if (n.startsWith(QStringLiteral("Pièce"))) n.replace(0, 5, fileName);
+        else if (n.startsWith(vt("Pièce"))) n.replace(0, vt("Pièce").size(), fileName);
         m_doc.add(n.toStdString(), ns.shape);
         m_viewport->addShape(ns.shape);
     }
@@ -2598,8 +2637,8 @@ void MainWindow::onLoaded(const QString& fileName, const std::vector<geom::Named
     rebuildTree(m_doc.count() - 1);
     m_viewport->fitAll();
     const QString msg = parts.size() > 1
-        ? QStringLiteral("« %1 » chargé : %2 pièces.").arg(fileName).arg(parts.size())
-        : QStringLiteral("« %1 » chargé.").arg(fileName);
+        ? vt("« %1 » chargé : %2 pièces.").arg(fileName).arg(parts.size())
+        : vt("« %1 » chargé.").arg(fileName);
     statusBar()->showMessage(msg, 6000);
     log(msg);
 }
@@ -2628,7 +2667,7 @@ void MainWindow::rebuildTree(int current) {
     // plan, UserRole + 2 = 10 pour le groupe, 11 pour un plan.
     const auto& planes = m_doc.refPlanes();
     if (!planes.empty()) {
-        auto* group = new QTreeWidgetItem(m_tree, {QStringLiteral("Plans de référence")});
+        auto* group = new QTreeWidgetItem(m_tree, {vt("Plans de référence")});
         group->setData(0, Qt::UserRole, -1);
         group->setData(0, Qt::UserRole + 1, -1);
         group->setData(0, Qt::UserRole + 2, 10);
@@ -2644,7 +2683,7 @@ void MainWindow::rebuildTree(int current) {
             pi->setFlags(pi->flags() | Qt::ItemIsUserCheckable | Qt::ItemIsEditable);
             pi->setCheckState(0, rp.visible ? Qt::Checked : Qt::Unchecked);
             if (!rp.visible) pi->setForeground(0, m_tree->palette().color(QPalette::Disabled, QPalette::Text));
-            pi->setToolTip(0, QStringLiteral("%1\nDouble-clic : esquisse sur ce plan. Clic droit : autres actions.")
+            pi->setToolTip(0, vt("%1\nDouble-clic : esquisse sur ce plan. Clic droit : autres actions.")
                                   .arg(QString::fromStdString(rp.definition.empty() ? rp.name : rp.definition)));
         }
         group->setExpanded(true);
@@ -2657,14 +2696,14 @@ void MainWindow::rebuildTree(int current) {
         for (int i = 0; i < m_tree->topLevelItemCount() && !group; ++i)
             if (m_tree->topLevelItem(i)->data(0, Qt::UserRole + 2).toInt() == 10) group = m_tree->topLevelItem(i);
         if (!group) {
-            group = new QTreeWidgetItem(m_tree, {QStringLiteral("Géométrie de référence")});
+            group = new QTreeWidgetItem(m_tree, {vt("Géométrie de référence")});
             group->setData(0, Qt::UserRole, -1);
             group->setData(0, Qt::UserRole + 1, -1);
             group->setData(0, Qt::UserRole + 2, 10);
             group->setIcon(0, ribbonIcon(QStringLiteral("plans")));
             group->setFlags(group->flags() & ~Qt::ItemIsEditable);
         }
-        group->setText(0, QStringLiteral("Géométrie de référence"));
+        group->setText(0, vt("Géométrie de référence"));
         auto addItem = [&](const std::string& name, const std::string& def, bool visible, int role, int k, const char* icon) {
             auto* it = new QTreeWidgetItem(group, {QString::fromStdString(name)});
             it->setData(0, Qt::UserRole, -1);
@@ -2723,15 +2762,15 @@ void MainWindow::rebuildTree(int current) {
             }
             fi->setIcon(0, ribbonIcon(QLatin1String(icon)));
             fi->setToolTip(0, geom::isParametric(f.kind) || f.kind == geom::FeatureKind::Move
-                                  ? QStringLiteral("Double-clic : modifier. Clic droit : autres actions.")
-                                  : QStringLiteral("Forme figée (pièce importée ou modification directe) : non modifiable."));
+                                  ? vt("Double-clic : modifier. Clic droit : autres actions.")
+                                  : vt("Forme figée (pièce importée ou modification directe) : non modifiable."));
             if (f.kind == geom::FeatureKind::Extrude || f.kind == geom::FeatureKind::Revolve) {
-                auto* si = new QTreeWidgetItem(fi, {QStringLiteral("Esquisse (%1)").arg(QString::fromStdString(f.sketchLabel.empty() ? "plan" : f.sketchLabel))});
+                auto* si = new QTreeWidgetItem(fi, {vt("Esquisse (%1)").arg(QString::fromStdString(f.sketchLabel.empty() ? geom::tr("plan") : f.sketchLabel))});
                 si->setData(0, Qt::UserRole, i);
                 si->setData(0, Qt::UserRole + 1, int(k));
                 si->setData(0, Qt::UserRole + 2, 2);
                 si->setIcon(0, ribbonIcon(QStringLiteral("mode-esquisse")));
-                si->setToolTip(0, QStringLiteral("Double-clic : modifier l'esquisse, puis « Extruder » ou « Terminer » pour recalculer."));
+                si->setToolTip(0, vt("Double-clic : modifier l'esquisse, puis « Extruder » ou « Terminer » pour recalculer."));
             }
         }
         if (i == current && !p.history.empty()) item->setExpanded(true);
@@ -2759,29 +2798,29 @@ void MainWindow::syncFromDocument() {
 void MainWindow::undoAction() {
     if (m_sketching) { m_canvas->undo(); return; }
     if (m_featEdit.part >= 0) cancelFeatureEdit();   // les indices de pièces / fonctions vont changer
-    if (!m_doc.undo()) { statusBar()->showMessage(QStringLiteral("Rien à annuler."), 3000); return; }
+    if (!m_doc.undo()) { statusBar()->showMessage(vt("Rien à annuler."), 3000); return; }
     syncFromDocument();
-    statusBar()->showMessage(QStringLiteral("Modification annulée."), 3000);
+    statusBar()->showMessage(vt("Modification annulée."), 3000);
 }
 
 void MainWindow::redoAction() {
     if (m_sketching) { m_canvas->redo(); return; }
     if (m_featEdit.part >= 0) cancelFeatureEdit();   // les indices de pièces / fonctions vont changer
-    if (!m_doc.redo()) { statusBar()->showMessage(QStringLiteral("Rien à rétablir."), 3000); return; }
+    if (!m_doc.redo()) { statusBar()->showMessage(vt("Rien à rétablir."), 3000); return; }
     syncFromDocument();
-    statusBar()->showMessage(QStringLiteral("Modification rétablie."), 3000);
+    statusBar()->showMessage(vt("Modification rétablie."), 3000);
 }
 
 void MainWindow::exportAs(bool stl) {
     if (m_doc.empty()) {
-        QMessageBox::information(this, QStringLiteral("Exporter"),
-                                 QStringLiteral("Aucune pièce à exporter. Ouvrez ou créez d'abord une pièce."));
+        QMessageBox::information(this, vt("Exporter"),
+                                 vt("Aucune pièce à exporter. Ouvrez ou créez d'abord une pièce."));
         return;
     }
     QString path = QFileDialog::getSaveFileName(
-        this, stl ? QStringLiteral("Exporter en STL") : QStringLiteral("Exporter en STEP"),
+        this, stl ? vt("Exporter en STL") : vt("Exporter en STEP"),
         inLastDir(DirKind::Save, QString::fromStdString(m_doc.part(0).name)),
-        stl ? QStringLiteral("STL (*.stl)") : QStringLiteral("STEP (*.step *.stp)"));
+        stl ? vt("STL (*.stl)") : vt("STEP (*.step *.stp)"));
     if (path.isEmpty()) return;
     rememberDir(DirKind::Save, path);
     const QString lower = path.toLower();
@@ -2795,16 +2834,16 @@ void MainWindow::exportAs(bool stl) {
         parts.push_back({part.name, BRepBuilderAPI_Copy(part.shape, true, false).Shape()});
     const TopoDS_Shape visible = BRepBuilderAPI_Copy(m_doc.asCompound(true), true, false).Shape();
     const std::string p = path.toStdString();
-    beginBusy(QStringLiteral("Export en cours…"));
+    beginBusy(vt("Export en cours…"));
     core::TaskScheduler::instance().submit([this, p, parts, visible, stl, path](const core::CancelToken&) {
         const geom::IoResult r = stl ? geom::writeStl(p, visible) : geom::writeStepParts(p, parts);
         QMetaObject::invokeMethod(this, [this, r, path] {
             endBusy();
             if (r.ok)
-                statusBar()->showMessage(QStringLiteral("Exporté : %1").arg(path), 8000);
+                statusBar()->showMessage(vt("Exporté : %1").arg(path), 8000);
             else {
                 statusBar()->clearMessage();
-                showError(QStringLiteral("Export impossible"), QString::fromStdString(r.message));
+                showError(vt("Export impossible"), QString::fromStdString(r.message));
             }
         }, Qt::QueuedConnection);
     });
@@ -2839,36 +2878,36 @@ bool MainWindow::askValues(const QString& title, const QStringList& labels,
 
 void MainWindow::createBox() {
     QList<double> v;
-    if (!askValues(QStringLiteral("Boîte"), {"Longueur (X)", "Largeur (Y)", "Hauteur (Z)"}, {50, 30, 20}, v))
+    if (!askValues(vt("Boîte"), {vt("Longueur (X)"), vt("Largeur (Y)"), vt("Hauteur (Z)")}, {50, 30, 20}, v))
         return;
     geom::Feature f;
     f.kind = geom::FeatureKind::Box;
-    f.name = "Boîte";
+    f.name = geom::tr("Boîte");
     f.sx = v[0]; f.sy = v[1]; f.sz = v[2];
     TopoDS_Shape shape;
     if (const geom::IoResult r = geom::rebuildPart({f}, shape); !r.ok) {
-        showError(QStringLiteral("Boîte"), QString::fromStdString(r.message));
+        showError(vt("Boîte"), QString::fromStdString(r.message));
         return;
     }
-    addPart(QStringLiteral("Boîte %1").arg(m_doc.count() + 1), shape);
+    addPart(vt("Boîte %1").arg(m_doc.count() + 1), shape);
     m_doc.setHistory(m_doc.count() - 1, {f});
     rebuildTree(m_doc.count() - 1);
 }
 
 void MainWindow::createCylinder() {
     QList<double> v;
-    if (!askValues(QStringLiteral("Cylindre"), {"Rayon", "Hauteur"}, {15, 40}, v)) return;
+    if (!askValues(vt("Cylindre"), {vt("Rayon"), vt("Hauteur")}, {15, 40}, v)) return;
     geom::Feature f;
     f.kind = geom::FeatureKind::Cylinder;
-    f.name = "Cylindre";
+    f.name = geom::tr("Cylindre");
     f.radius = v[0];
     f.height = v[1];
     TopoDS_Shape shape;
     if (const geom::IoResult r = geom::rebuildPart({f}, shape); !r.ok) {
-        showError(QStringLiteral("Cylindre"), QString::fromStdString(r.message));
+        showError(vt("Cylindre"), QString::fromStdString(r.message));
         return;
     }
-    addPart(QStringLiteral("Cylindre %1").arg(m_doc.count() + 1), shape);
+    addPart(vt("Cylindre %1").arg(m_doc.count() + 1), shape);
     m_doc.setHistory(m_doc.count() - 1, {f});
     rebuildTree(m_doc.count() - 1);
 }
@@ -2877,15 +2916,15 @@ void MainWindow::createCylinder() {
 
 void MainWindow::importDxfExtrude() {
     const QString path = QFileDialog::getOpenFileName(
-        this, QStringLiteral("Importer un profil DXF"), lastDir(DirKind::Open), QStringLiteral("DXF (*.dxf)"));
+        this, vt("Importer un profil DXF"), lastDir(DirKind::Open), vt("DXF (*.dxf)"));
     if (path.isEmpty()) return;
     rememberDir(DirKind::Open, path);
     QList<double> v;
-    if (!askValues(QStringLiteral("Extrusion"), {QStringLiteral("Distance d'extrusion")}, {10}, v)) return;
+    if (!askValues(vt("Extrusion"), {vt("Distance d'extrusion")}, {10}, v)) return;
     const double dist = v[0];
     const QString name = QFileInfo(path).completeBaseName();
     const std::string p = path.toStdString();
-    statusBar()->showMessage(QStringLiteral("Import du DXF…"));
+    statusBar()->showMessage(vt("Import du DXF…"));
 
     core::TaskScheduler::instance().submit([this, p, name, dist](const core::CancelToken&) {
         geom::Drawing drawing;
@@ -2898,7 +2937,7 @@ void MainWindow::importDxfExtrude() {
         QMetaObject::invokeMethod(this, [this, name, shape, r, report, profile] {
             statusBar()->clearMessage();
             if (!r.ok) {
-                showError(QStringLiteral("Import DXF impossible"), QString::fromStdString(r.message));
+                showError(vt("Import DXF impossible"), QString::fromStdString(r.message));
                 return;
             }
             addPart(name, shape);
@@ -2907,13 +2946,13 @@ void MainWindow::importDxfExtrude() {
                 QStringList l;
                 for (const auto& kv : report.skipped)
                     l << QStringLiteral("%1 ×%2").arg(QString::fromStdString(kv.first)).arg(kv.second);
-                notes << QStringLiteral("Entités ignorées (non prises en charge) : %1.").arg(l.join(QStringLiteral(", ")));
+                notes << vt("Entités ignorées (non prises en charge) : %1.").arg(l.join(QStringLiteral(", ")));
             }
             if (profile.openChains > 0)
-                notes << QStringLiteral("%1 contour(s) non fermé(s) ignoré(s).").arg(profile.openChains);
+                notes << vt("%1 contour(s) non fermé(s) ignoré(s).").arg(profile.openChains);
             if (!notes.isEmpty())
-                QMessageBox::information(this, QStringLiteral("Import DXF"), notes.join(QLatin1Char('\n')));
-            statusBar()->showMessage(QStringLiteral("« %1 » extrudé.").arg(name), 6000);
+                QMessageBox::information(this, vt("Import DXF"), notes.join(QLatin1Char('\n')));
+            statusBar()->showMessage(vt("« %1 » extrudé.").arg(name), 6000);
         }, Qt::QueuedConnection);
     });
 }
@@ -2922,28 +2961,28 @@ void MainWindow::exportFaceDxf() {
     TopoDS_Face face;
     int facePart = -1;
     if (!selectedFace(face, facePart)) {
-        QMessageBox::information(this, QStringLiteral("Exporter le contour"),
-            QStringLiteral("Activez « Sélectionner des faces » dans le menu Sélection, puis cliquez une face plane de la pièce."));
+        QMessageBox::information(this, vt("Exporter le contour"),
+            vt("Activez « Sélectionner des faces » dans le menu Sélection, puis cliquez une face plane de la pièce."));
         return;
     }
     geom::Drawing drawing;
     const geom::IoResult fr = geom::faceToDrawing(face, drawing);
     if (!fr.ok) {
-        showError(QStringLiteral("Export du contour"), QString::fromStdString(fr.message));
+        showError(vt("Export du contour"), QString::fromStdString(fr.message));
         return;
     }
-    QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Exporter le contour en DXF"),
-                                                inLastDir(DirKind::Save, QStringLiteral("contour")), QStringLiteral("DXF (*.dxf)"));
+    QString path = QFileDialog::getSaveFileName(this, vt("Exporter le contour en DXF"),
+                                                inLastDir(DirKind::Save, QStringLiteral("contour")), vt("DXF (*.dxf)"));
     if (path.isEmpty()) return;
     rememberDir(DirKind::Save, path);
     if (!path.toLower().endsWith(QStringLiteral(".dxf"))) path += QStringLiteral(".dxf");
     const geom::IoResult wr = geom::writeDxf(path.toStdString(), drawing);
     if (!wr.ok) {
-        showError(QStringLiteral("Export du contour"), QString::fromStdString(wr.message));
+        showError(vt("Export du contour"), QString::fromStdString(wr.message));
         return;
     }
     const geom::Bounds2D b = geom::boundsOf(drawing);
-    statusBar()->showMessage(QStringLiteral("Contour exporté : %1 × %2 mm, %3 entités — %4")
+    statusBar()->showMessage(vt("Contour exporté : %1 × %2 mm, %3 entités — %4")
                                  .arg(num(b.xmax - b.xmin, 2)).arg(num(b.ymax - b.ymin, 2))
                                  .arg(drawing.entities.size()).arg(path), 10000);
 }
@@ -2953,9 +2992,9 @@ void MainWindow::exportFaceDxf() {
 namespace {
 QString planeName(geom::SketchPlane p) {
     switch (p) {
-    case geom::SketchPlane::XY: return QStringLiteral("Dessus / Dessous");
-    case geom::SketchPlane::XZ: return QStringLiteral("Face / Arrière");
-    case geom::SketchPlane::YZ: return QStringLiteral("Gauche / Droite");
+    case geom::SketchPlane::XY: return vt("Dessus / Dessous");
+    case geom::SketchPlane::XZ: return vt("Face / Arrière");
+    case geom::SketchPlane::YZ: return vt("Gauche / Droite");
     }
     return QString();
 }
@@ -2977,7 +3016,7 @@ QAction* MainWindow::iconAction(const QString& name) const {
 void MainWindow::buildRibbon() {
     // Ruban à icônes (demande de Vincent Belloy) : mêmes actions que les menus, regroupées par métier.
     m_ribbon = new Ribbon;
-    auto* bar = new QToolBar(QStringLiteral("Ruban"), this);
+    auto* bar = new QToolBar(vt("Ruban"), this);
     bar->setObjectName(QStringLiteral("ribbonBar"));
     bar->setMovable(false);
     bar->setFloatable(false);
@@ -2988,67 +3027,67 @@ void MainWindow::buildRibbon() {
     auto A = [this](const char* n) { return iconAction(QLatin1String(n)); };
     // Libellés courts du ruban (les menus gardent le texte complet, repris en info-bulle).
     const std::pair<const char*, const char*> shortLabels[] = {
-        {"nouveau", "Nouveau"}, {"ouvrir", "Ouvrir"}, {"enregistrer-sous", "Enregistrer sous"},
-        {"export-step", "Export STEP"}, {"export-stl", "Export STL"}, {"export-image", "Export image"}, {"ajuster", "Ajuster"},
-        {"esquisse-plan", "Sur le plan Dessus"}, {"esquisse-face", "Sur une face"}, {"esquisse-contour", "Contour d'une face"},
-        {"projection", "Projection"}, {"eclater-polylignes", "Éclater"}, {"import-dxf", "Importer DXF"},
-        {"import-svg", "Importer SVG"}, {"export-dxf", "Exporter DXF"}, {"extruder", "Extruder"},
-        {"revolution", "Révolution"}, {"quitter-esquisse", "Quitter"}, {"boite", "Boîte"}, {"cylindre", "Cylindre"},
-        {"eclater-piece", "Éclater en corps"}, {"supprimer", "Supprimer"}, {"longueur", "Longueur"},
-        {"trou-diametre", "Ø du trou"}, {"trou-deplacer", "Déplacer un trou"}, {"arrondi-rayon", "Rayon d'arrondi"},
-        {"aide", "Comment faire ?"}, {"sel-pieces", "Pièces"}, {"sel-faces", "Faces"}, {"mesurer", "Mesure"},
-        {"cote-garder", "Conserver la cote"}, {"cotes-effacer", "Effacer les cotes"}, {"plan-2d", "Plan 2D (DXF)"},
-        {"contour-face-dxf", "Contour de face (DXF)"}, {"devis", "Nouveau devis"}, {"tarifs", "Tarifs"},
-        {"dossier", "Devis enregistrés"}, {"deplacer", "Déplacer"}, {"f-conge", "Congé"}, {"f-chanfrein", "Chanfrein"},
-        {"style-affichage", "Style"}, {"coupe", "Vue en coupe"}, {"section-props", "Propriétés de section"},
-        {"orientation", "Orientation"}, {"perspective", "Perspective"}, {"fond", "Fond"},
-        {"materiau", "Matériau"}, {"masse", "Masse"}, {"copier", "Copier"}, {"coller", "Coller"},
-        {"tout-selectionner", "Tout sélectionner"}, {"plan-ref", "Plan"}, {"plan-decale", "Décalé"},
-        {"plan-3points", "3 points"}, {"plan-milieu", "Milieu"}, {"plan-perpendiculaire", "Perpendiculaire"},
-        {"plan-incline", "Incliné"}, {"plan-incline-arete", "Incliné sur arête"}, {"assistant-ia", "Assistant IA"}, {"axe-ref", "Axe"}, {"point-ref", "Point"}};
+        {"nouveau", VT_NOOP("Nouveau")}, {"ouvrir", VT_NOOP("Ouvrir")}, {"enregistrer-sous", VT_NOOP("Enregistrer sous")},
+        {"export-step", VT_NOOP("Export STEP")}, {"export-stl", VT_NOOP("Export STL")}, {"export-image", VT_NOOP("Export image")}, {"ajuster", VT_NOOP("Ajuster")},
+        {"esquisse-plan", VT_NOOP("Sur le plan Dessus")}, {"esquisse-face", VT_NOOP("Sur une face")}, {"esquisse-contour", VT_NOOP("Contour d'une face")},
+        {"projection", VT_NOOP("Projection")}, {"eclater-polylignes", VT_NOOP("Éclater")}, {"import-dxf", VT_NOOP("Importer DXF")},
+        {"import-svg", VT_NOOP("Importer SVG")}, {"export-dxf", VT_NOOP("Exporter DXF")}, {"extruder", VT_NOOP("Extruder")},
+        {"revolution", VT_NOOP("Révolution")}, {"quitter-esquisse", VT_NOOP("Quitter")}, {"boite", VT_NOOP("Boîte")}, {"cylindre", VT_NOOP("Cylindre")},
+        {"eclater-piece", VT_NOOP("Éclater en corps")}, {"supprimer", VT_NOOP("Supprimer")}, {"longueur", VT_NOOP("Longueur")},
+        {"trou-diametre", VT_NOOP("Ø du trou")}, {"trou-deplacer", VT_NOOP("Déplacer un trou")}, {"arrondi-rayon", VT_NOOP("Rayon d'arrondi")},
+        {"aide", VT_NOOP("Comment faire ?")}, {"sel-pieces", VT_NOOP("Pièces")}, {"sel-faces", VT_NOOP("Faces")}, {"mesurer", VT_NOOP("Mesure")},
+        {"cote-garder", VT_NOOP("Conserver la cote")}, {"cotes-effacer", VT_NOOP("Effacer les cotes")}, {"plan-2d", VT_NOOP("Plan 2D (DXF)")},
+        {"contour-face-dxf", VT_NOOP("Contour de face (DXF)")}, {"devis", VT_NOOP("Nouveau devis")}, {"tarifs", VT_NOOP("Tarifs")},
+        {"dossier", VT_NOOP("Devis enregistrés")}, {"deplacer", VT_NOOP("Déplacer")}, {"f-conge", VT_NOOP("Congé")}, {"f-chanfrein", VT_NOOP("Chanfrein")},
+        {"style-affichage", VT_NOOP("Style")}, {"coupe", VT_NOOP("Vue en coupe")}, {"section-props", VT_NOOP("Propriétés de section")},
+        {"orientation", VT_NOOP("Orientation")}, {"perspective", VT_NOOP("Perspective")}, {"fond", VT_NOOP("Fond")},
+        {"materiau", VT_NOOP("Matériau")}, {"masse", VT_NOOP("Masse")}, {"copier", VT_NOOP("Copier")}, {"coller", VT_NOOP("Coller")},
+        {"tout-selectionner", VT_NOOP("Tout sélectionner")}, {"plan-ref", VT_NOOP("Plan")}, {"plan-decale", VT_NOOP("Décalé")},
+        {"plan-3points", VT_NOOP("3 points")}, {"plan-milieu", VT_NOOP("Milieu")}, {"plan-perpendiculaire", VT_NOOP("Perpendiculaire")},
+        {"plan-incline", VT_NOOP("Incliné")}, {"plan-incline-arete", VT_NOOP("Incliné sur arête")}, {"assistant-ia", VT_NOOP("Assistant IA")}, {"axe-ref", VT_NOOP("Axe")}, {"point-ref", VT_NOOP("Point")}};
     for (const auto& [icon, label] : shortLabels) {
         QAction* a = A(icon);
         QString full = a->text();
         full.remove(QLatin1Char('&'));
         if (a->toolTip().remove(QLatin1Char('&')) == a->iconText()) a->setToolTip(full);
-        a->setIconText(QString::fromUtf8(label));
+        a->setIconText(vt(label));
     }
 
-    const int home = m_ribbon->addTab(QStringLiteral("Accueil"));
-    RibbonGroup* g = m_ribbon->addGroup(home, QStringLiteral("Fichier"));
+    const int home = m_ribbon->addTab(vt("Accueil"));
+    RibbonGroup* g = m_ribbon->addGroup(home, vt("Fichier"));
     g->addLarge(A("nouveau"));
     g->addLarge(A("ouvrir"));
     g->addLarge(A("enregistrer"));
     g->addSmall(A("enregistrer-sous"));
     g->addSmall(A("export-step"));
     g->addSmall(A("export-stl"));
-    g = m_ribbon->addGroup(home, QStringLiteral("Mode"));
+    g = m_ribbon->addGroup(home, vt("Mode"));
     g->addLarge(m_mode3D);
     g->addLarge(m_modeSketch);
     g->addLarge(m_explodeAction);
     g->addTallWidget(m_explodeSlider);
-    g = m_ribbon->addGroup(home, QStringLiteral("Vue"));
+    g = m_ribbon->addGroup(home, vt("Vue"));
     g->addLarge(A("ajuster"));
     g->addSmall(A("vue-iso"));
     g->addSmall(A("vue-face"));
     g->addSmall(A("vue-dessus"));
     g->addSmall(A("vue-droite"));
     g->addSmall(A("plans"));
-    g = m_ribbon->addGroup(home, QStringLiteral("Affichage"));
+    g = m_ribbon->addGroup(home, vt("Affichage"));
     if (QToolButton* b = g->addLarge(A("style-affichage"))) b->setPopupMode(QToolButton::InstantPopup);
     g->addLarge(A("coupe"));
     g->addSmall(A("orientation"));
     g->addSmall(A("perspective"));
     g->addSmall(A("fond"));
-    g = m_ribbon->addGroup(home, QStringLiteral("Historique"));
+    g = m_ribbon->addGroup(home, vt("Historique"));
     g->addLarge(A("annuler"));
     g->addLarge(A("retablir"));
 
-    m_sketchTab = m_ribbon->addTab(QStringLiteral("Esquisse"));
-    g = m_ribbon->addGroup(m_sketchTab, QStringLiteral("Créer"));
+    m_sketchTab = m_ribbon->addTab(vt("Esquisse"));
+    g = m_ribbon->addGroup(m_sketchTab, vt("Créer"));
     // Groupes secondaires de l'onglet Esquisse en icônes seules (info-bulles) : l'onglet tient sur 1366 px.
     g->addIconGrid({A("esquisse-nouvelle"), A("esquisse-plan"), A("esquisse-face"), A("esquisse-contour")}, 3);
-    g = m_ribbon->addGroup(m_sketchTab, QStringLiteral("Dessin"));
+    g = m_ribbon->addGroup(m_sketchTab, vt("Dessin"));
     for (QAction* a : m_sketchTools) {
         if (a->property("ribbonIcon").toString() == QLatin1String("selection")) g->addLarge(a);
     }
@@ -3057,34 +3096,34 @@ void MainWindow::buildRibbon() {
         if (n == QLatin1String("ligne") || n == QLatin1String("rectangle") || n == QLatin1String("cercle") || n == QLatin1String("arc"))
             g->addLarge(a);
     }
-    g = m_ribbon->addGroup(m_sketchTab, QStringLiteral("Modifier"));
+    g = m_ribbon->addGroup(m_sketchTab, vt("Modifier"));
     for (QAction* a : m_sketchTools) {
         const QString n = a->property("ribbonIcon").toString();
         if (n == QLatin1String("conge") || n == QLatin1String("chanfrein")) g->addSmall(a);
     }
     g->addSmall(m_editSketchAction);
     g->addLarge(A("eclater-polylignes"));
-    g = m_ribbon->addGroup(m_sketchTab, QStringLiteral("Contraintes"));
+    g = m_ribbon->addGroup(m_sketchTab, vt("Contraintes"));
     g->addLarge(m_dimensionAction);
     g->addIconGrid(m_constraintActions, 3);
-    g = m_ribbon->addGroup(m_sketchTab, QStringLiteral("Affichage"));
+    g = m_ribbon->addGroup(m_sketchTab, vt("Affichage"));
     g->addSmallWidget(m_gridCheck);
     g->addSmallWidget(m_gridStep);
     g->addSmallWidget(m_dimsCheck);
-    g = m_ribbon->addGroup(m_sketchTab, QStringLiteral("Saisie"));
+    g = m_ribbon->addGroup(m_sketchTab, vt("Saisie"));
     g->addTallWidget(m_valueEdit);
-    g = m_ribbon->addGroup(m_sketchTab, QStringLiteral("Fichiers"));
+    g = m_ribbon->addGroup(m_sketchTab, vt("Fichiers"));
     g->addIconGrid({A("import-dxf"), A("import-svg"), A("export-dxf")}, 3);
-    g = m_ribbon->addGroup(m_sketchTab, QStringLiteral("Vers la 3D"));
+    g = m_ribbon->addGroup(m_sketchTab, vt("Vers la 3D"));
     g->addLarge(A("extruder"));
     g->addLarge(A("revolution"));
     g->addLarge(A("quitter-esquisse"));
 
-    const int feat = m_ribbon->addTab(QStringLiteral("Fonctions"));
-    g = m_ribbon->addGroup(feat, QStringLiteral("Primitives"));
+    const int feat = m_ribbon->addTab(vt("Fonctions"));
+    g = m_ribbon->addGroup(feat, vt("Primitives"));
     g->addLarge(A("boite"));
     g->addLarge(A("cylindre"));
-    g = m_ribbon->addGroup(feat, QStringLiteral("Référence"));
+    g = m_ribbon->addGroup(feat, vt("Référence"));
     if (QToolButton* b = g->addLarge(A("plan-ref"))) b->setPopupMode(QToolButton::MenuButtonPopup);
     g->addSmall(A("plan-3points"));
     g->addSmall(A("plan-milieu"));
@@ -3092,53 +3131,53 @@ void MainWindow::buildRibbon() {
     g->addSmall(A("plan-incline"));
     if (QToolButton* b = g->addLarge(A("axe-ref"))) b->setPopupMode(QToolButton::MenuButtonPopup);
     if (QToolButton* b = g->addLarge(A("point-ref"))) b->setPopupMode(QToolButton::MenuButtonPopup);
-    g = m_ribbon->addGroup(feat, QStringLiteral("Arêtes"));
+    g = m_ribbon->addGroup(feat, vt("Arêtes"));
     g->addLarge(A("f-conge"));
     g->addLarge(A("f-chanfrein"));
-    g = m_ribbon->addGroup(feat, QStringLiteral("Pièce"));
+    g = m_ribbon->addGroup(feat, vt("Pièce"));
     g->addSmall(A("copier"));
     g->addSmall(A("coller"));
     g->addSmall(A("tout-selectionner"));
     g->addLarge(A("deplacer"));
     g->addLarge(A("eclater-piece"));
     g->addLarge(A("supprimer"));
-    g = m_ribbon->addGroup(feat, QStringLiteral("IA"));
+    g = m_ribbon->addGroup(feat, vt("IA"));
     g->addLarge(A("assistant-ia"));
 
-    const int direct = m_ribbon->addTab(QStringLiteral("Édition directe"));
-    g = m_ribbon->addGroup(direct, QStringLiteral("Modifier la géométrie"));
+    const int direct = m_ribbon->addTab(vt("Édition directe"));
+    g = m_ribbon->addGroup(direct, vt("Modifier la géométrie"));
     g->addLarge(A("longueur"));
     g->addLarge(A("trou-diametre"));
     g->addLarge(A("trou-deplacer"));
     g->addLarge(A("arrondi-rayon"));
-    g = m_ribbon->addGroup(direct, QStringLiteral("Aide"));
+    g = m_ribbon->addGroup(direct, vt("Aide"));
     g->addLarge(A("aide"));
 
-    const int eval = m_ribbon->addTab(QStringLiteral("Évaluer"));
-    g = m_ribbon->addGroup(eval, QStringLiteral("Sélection"));
+    const int eval = m_ribbon->addTab(vt("Évaluer"));
+    g = m_ribbon->addGroup(eval, vt("Sélection"));
     g->addLarge(m_pickPart);
     g->addLarge(m_pickFace);
     g->addLarge(m_pickMeasure);
     g->addLarge(m_pickPoints);
-    g = m_ribbon->addGroup(eval, QStringLiteral("Cotes"));
+    g = m_ribbon->addGroup(eval, vt("Cotes"));
     g->addLarge(A("cote-garder"));
     g->addLarge(A("cotes-effacer"));
-    g = m_ribbon->addGroup(eval, QStringLiteral("Masse"));
+    g = m_ribbon->addGroup(eval, vt("Masse"));
     g->addLarge(A("materiau"));
     g->addLarge(A("masse"));
-    g = m_ribbon->addGroup(eval, QStringLiteral("Coupe"));
+    g = m_ribbon->addGroup(eval, vt("Coupe"));
     g->addLarge(A("coupe"));
     g->addLarge(A("section-props"));
 
-    const int drawing = m_ribbon->addTab(QStringLiteral("Mise en plan"));
-    g = m_ribbon->addGroup(drawing, QStringLiteral("Plan"));
+    const int drawing = m_ribbon->addTab(vt("Mise en plan"));
+    g = m_ribbon->addGroup(drawing, vt("Plan"));
     g->addLarge(A("projection"));
     g->addLarge(A("plan-2d"));
     g->addLarge(A("contour-face-dxf"));
     g->addLarge(A("export-image"));
 
-    const int quote = m_ribbon->addTab(QStringLiteral("Devis"));
-    g = m_ribbon->addGroup(quote, QStringLiteral("Chiffrage"));
+    const int quote = m_ribbon->addTab(vt("Devis"));
+    g = m_ribbon->addGroup(quote, vt("Chiffrage"));
     g->addLarge(A("devis"));
     g->addLarge(A("tarifs"));
     g->addLarge(A("dossier"));
@@ -3161,20 +3200,20 @@ void MainWindow::buildSketchToolbar() {
         m_sketchOnly << a;
         return a;
     };
-    tool(QStringLiteral("Sélection"), "selection", QKeySequence(Qt::Key_S), SketchCanvas::Tool::Select);
-    QAction* line = tool(QStringLiteral("Ligne"), "ligne", QKeySequence(Qt::Key_L), SketchCanvas::Tool::Line);
-    tool(QStringLiteral("Rectangle"), "rectangle", QKeySequence(Qt::Key_R), SketchCanvas::Tool::Rectangle);
-    tool(QStringLiteral("Cercle"), "cercle", QKeySequence(Qt::Key_C), SketchCanvas::Tool::Circle);
-    tool(QStringLiteral("Arc"), "arc", QKeySequence(Qt::Key_A), SketchCanvas::Tool::Arc);
-    tool(QStringLiteral("Congé"), "conge", QKeySequence(Qt::Key_F), SketchCanvas::Tool::Fillet)
-        ->setToolTip(QStringLiteral("Congé (F) : arrondi entre deux lignes, cliquez le coin. Rayon : tapez-le dans la zone de saisie + Entrée."));
-    tool(QStringLiteral("Chanfrein"), "chanfrein", QKeySequence(Qt::Key_H), SketchCanvas::Tool::Chamfer)
-        ->setToolTip(QStringLiteral("Chanfrein (H) entre deux lignes : cliquez le coin. Distance : tapez-la dans la zone de saisie + Entrée."));
+    tool(vt("Sélection"), "selection", QKeySequence(Qt::Key_S), SketchCanvas::Tool::Select);
+    QAction* line = tool(vt("Ligne"), "ligne", QKeySequence(Qt::Key_L), SketchCanvas::Tool::Line);
+    tool(vt("Rectangle"), "rectangle", QKeySequence(Qt::Key_R), SketchCanvas::Tool::Rectangle);
+    tool(vt("Cercle"), "cercle", QKeySequence(Qt::Key_C), SketchCanvas::Tool::Circle);
+    tool(vt("Arc"), "arc", QKeySequence(Qt::Key_A), SketchCanvas::Tool::Arc);
+    tool(vt("Congé"), "conge", QKeySequence(Qt::Key_F), SketchCanvas::Tool::Fillet)
+        ->setToolTip(vt("Congé (F) : arrondi entre deux lignes, cliquez le coin. Rayon : tapez-le dans la zone de saisie + Entrée."));
+    tool(vt("Chanfrein"), "chanfrein", QKeySequence(Qt::Key_H), SketchCanvas::Tool::Chamfer)
+        ->setToolTip(vt("Chanfrein (H) entre deux lignes : cliquez le coin. Distance : tapez-la dans la zone de saisie + Entrée."));
     line->setChecked(true);
     m_canvas->setTool(SketchCanvas::Tool::Line);
     m_sketchTools = group->actions();
 
-    m_gridCheck = new QCheckBox(QStringLiteral("Grille"));
+    m_gridCheck = new QCheckBox(vt("Grille"));
     m_gridCheck->setChecked(true);
     connect(m_gridCheck, &QCheckBox::toggled, this, [this](bool on) { m_canvas->setGridSnap(on); });
     m_gridStep = new ExprSpinBox;
@@ -3182,68 +3221,68 @@ void MainWindow::buildSketchToolbar() {
     m_gridStep->setDecimals(2);
     m_gridStep->setValue(1.0);
     m_gridStep->setSuffix(QStringLiteral(" mm"));
-    m_gridStep->setToolTip(QStringLiteral("Pas de la grille"));
+    m_gridStep->setToolTip(vt("Pas de la grille"));
     connect(m_gridStep, &QDoubleSpinBox::valueChanged, this, [this](double v) { m_canvas->setGridStep(v); });
-    m_dimsCheck = new QCheckBox(QStringLiteral("Cotes"));
-    m_dimsCheck->setToolTip(QStringLiteral("Affiche toutes les longueurs, diamètres, rayons et angles de l'esquisse."));
+    m_dimsCheck = new QCheckBox(vt("Cotes"));
+    m_dimsCheck->setToolTip(vt("Affiche toutes les longueurs, diamètres, rayons et angles de l'esquisse."));
     connect(m_dimsCheck, &QCheckBox::toggled, this, [this](bool on) { m_canvas->setShowDimensions(on); });
 
-    m_editSketchAction = setActionIcon(new QAction(QStringLiteral("Modifier"), this), QStringLiteral("modifier"));
+    m_editSketchAction = setActionIcon(new QAction(vt("Modifier"), this), QStringLiteral("modifier"));
     addAction(m_editSketchAction);
     m_editSketchAction->setShortcut(QKeySequence(Qt::Key_E));
-    m_editSketchAction->setToolTip(QStringLiteral("Modifier (E) l'entité sélectionnée (longueur, angle, rayon…) ou l'angle entre deux lignes (Ctrl+clic)."));
+    m_editSketchAction->setToolTip(vt("Modifier (E) l'entité sélectionnée (longueur, angle, rayon…) ou l'angle entre deux lignes (Ctrl+clic)."));
     connect(m_editSketchAction, &QAction::triggered, this, [this] { m_canvas->editSelection(); });
     m_sketchOnly << m_editSketchAction;
 
     // Contraintes : cote pilotante (D) et relations, appliquées à la sélection de l'outil Sélection.
-    m_dimensionAction = setActionIcon(new QAction(QStringLiteral("Coter"), this), QStringLiteral("coter"));
+    m_dimensionAction = setActionIcon(new QAction(vt("Coter"), this), QStringLiteral("coter"));
     addAction(m_dimensionAction);
     m_dimensionAction->setShortcut(QKeySequence(Qt::Key_D));
-    m_dimensionAction->setToolTip(QStringLiteral("Coter (D) : cote pilotante sur la sélection — ligne : longueur ; cercle : Ø ; arc : R ; "
+    m_dimensionAction->setToolTip(vt("Coter (D) : cote pilotante sur la sélection — ligne : longueur ; cercle : Ø ; arc : R ; "
                                                  "deux lignes : angle (ou distance si parallèles) ; deux entités : distance.\n"
                                                  "Double-clic sur une cote pour changer sa valeur."));
     connect(m_dimensionAction, &QAction::triggered, this, [this] { m_canvas->dimensionSelection(); });
     m_sketchOnly << m_dimensionAction;
     struct Rel { const char* text; const char* icon; geom::ConstraintType type; const char* help; };
     const Rel rels[] = {
-        {"Horizontale", "c-horizontal", geom::ConstraintType::Horizontal, "une ou plusieurs lignes"},
-        {"Verticale", "c-vertical", geom::ConstraintType::Vertical, "une ou plusieurs lignes"},
-        {"Coïncidente", "c-coincident", geom::ConstraintType::Coincident, "deux entités : leurs points les plus proches sont réunis"},
-        {"Parallèle", "c-parallel", geom::ConstraintType::Parallel, "deux lignes"},
-        {"Perpendiculaire", "c-perpendicular", geom::ConstraintType::Perpendicular, "deux lignes"},
-        {"Égale", "c-equal", geom::ConstraintType::Equal, "lignes (même longueur) ou cercles / arcs (même rayon)"},
-        {"Tangente", "c-tangent", geom::ConstraintType::Tangent, "une ligne et un cercle / arc, ou deux cercles / arcs"},
-        {"Concentrique", "c-concentric", geom::ConstraintType::Concentric, "deux cercles / arcs"},
-        {"Fixe", "c-fixed", geom::ConstraintType::Fixed, "entités qui ne doivent plus bouger"},
-        {"Milieu", "c-midpoint", geom::ConstraintType::Midpoint, "une ligne et l'entité dont un point ira en son milieu"},
-        {"Point sur", "c-pointon", geom::ConstraintType::PointOnEntity, "une entité et l'entité dont le point le plus proche ira dessus"},
+        {VT_NOOP("Horizontale"), "c-horizontal", geom::ConstraintType::Horizontal, VT_NOOP("une ou plusieurs lignes")},
+        {VT_NOOP("Verticale"), "c-vertical", geom::ConstraintType::Vertical, VT_NOOP("une ou plusieurs lignes")},
+        {VT_NOOP("Coïncidente"), "c-coincident", geom::ConstraintType::Coincident, VT_NOOP("deux entités : leurs points les plus proches sont réunis")},
+        {VT_NOOP("Parallèle"), "c-parallel", geom::ConstraintType::Parallel, VT_NOOP("deux lignes")},
+        {VT_NOOP("Perpendiculaire"), "c-perpendicular", geom::ConstraintType::Perpendicular, VT_NOOP("deux lignes")},
+        {VT_NOOP("Égale"), "c-equal", geom::ConstraintType::Equal, VT_NOOP("lignes (même longueur) ou cercles / arcs (même rayon)")},
+        {VT_NOOP("Tangente"), "c-tangent", geom::ConstraintType::Tangent, VT_NOOP("une ligne et un cercle / arc, ou deux cercles / arcs")},
+        {VT_NOOP("Concentrique"), "c-concentric", geom::ConstraintType::Concentric, VT_NOOP("deux cercles / arcs")},
+        {VT_NOOP("Fixe"), "c-fixed", geom::ConstraintType::Fixed, VT_NOOP("entités qui ne doivent plus bouger")},
+        {VT_NOOP("Milieu"), "c-midpoint", geom::ConstraintType::Midpoint, VT_NOOP("une ligne et l'entité dont un point ira en son milieu")},
+        {VT_NOOP("Point sur"), "c-pointon", geom::ConstraintType::PointOnEntity, VT_NOOP("une entité et l'entité dont le point le plus proche ira dessus")},
     };
     QMenu* relMenu = nullptr;
     for (QAction* a : menuBar()->actions())
-        if (a->menu() && a->text().contains(QStringLiteral("Esquisse"))) {
-            relMenu = a->menu()->addMenu(QStringLiteral("&Contraintes"));
+        if (a->menu() && a->text().remove(QLatin1Char('&')).contains(vt("Esquisse"))) {
+            relMenu = a->menu()->addMenu(vt("&Contraintes"));
             relMenu->addAction(m_dimensionAction);
             relMenu->addSeparator();
             break;
         }
     for (const Rel& r : rels) {
-        QAction* a = setActionIcon(new QAction(QString::fromUtf8(r.text), this), QLatin1String(r.icon));
-        a->setToolTip(QStringLiteral("%1 : sélectionnez %2.").arg(QString::fromUtf8(r.text), QString::fromUtf8(r.help)));
+        QAction* a = setActionIcon(new QAction(vt(r.text), this), QLatin1String(r.icon));
+        a->setToolTip(vt("%1 : sélectionnez %2.").arg(vt(r.text), vt(r.help)));
         const geom::ConstraintType t = r.type;
         connect(a, &QAction::triggered, this, [this, t] { m_canvas->applyConstraint(t); });
         m_sketchOnly << a;
         m_constraintActions.push_back(a);
         if (relMenu) relMenu->addAction(a);
     }
-    QAction* delRel = setActionIcon(new QAction(QStringLiteral("Supprimer les contraintes"), this), QStringLiteral("c-supprimer"));
-    delRel->setToolTip(QStringLiteral("Supprime les contraintes et cotes des entités sélectionnées (toutes si rien n'est sélectionné)."));
+    QAction* delRel = setActionIcon(new QAction(vt("Supprimer les contraintes"), this), QStringLiteral("c-supprimer"));
+    delRel->setToolTip(vt("Supprime les contraintes et cotes des entités sélectionnées (toutes si rien n'est sélectionné)."));
     connect(delRel, &QAction::triggered, this, [this] { m_canvas->removeSelectionConstraints(); });
     m_sketchOnly << delRel;
     m_constraintActions.push_back(delRel);
-    QAction* showRel = setActionIcon(new QAction(QStringLiteral("Afficher les relations"), this), QStringLiteral("c-afficher"));
+    QAction* showRel = setActionIcon(new QAction(vt("Afficher les relations"), this), QStringLiteral("c-afficher"));
     showRel->setCheckable(true);
     showRel->setChecked(true);
-    showRel->setToolTip(QStringLiteral("Affiche ou masque les symboles des relations (H, V, //, ⊥…). Les cotes restent affichées."));
+    showRel->setToolTip(vt("Affiche ou masque les symboles des relations (H, V, //, ⊥…). Les cotes restent affichées."));
     connect(showRel, &QAction::toggled, this, [this](bool on) { m_canvas->setShowConstraints(on); });
     m_constraintActions.push_back(showRel);
     if (relMenu) {
@@ -3253,8 +3292,8 @@ void MainWindow::buildSketchToolbar() {
     }
 
     m_valueEdit = new QLineEdit;
-    m_valueEdit->setPlaceholderText(QStringLiteral("Saisie : x;y, longueur;angle, rayon…"));
-    m_valueEdit->setToolTip(QStringLiteral("x;y = point ; longueur;angle = ligne ; largeur;hauteur = rectangle ; rayon = cercle, congé ; distance = chanfrein"));
+    m_valueEdit->setPlaceholderText(vt("Saisie : x;y, longueur;angle, rayon…"));
+    m_valueEdit->setToolTip(vt("x;y = point ; longueur;angle = ligne ; largeur;hauteur = rectangle ; rayon = cercle, congé ; distance = chanfrein"));
     m_valueEdit->setMinimumWidth(170);
     connect(m_valueEdit, &QLineEdit::returnPressed, this, [this] {
         m_canvas->enterValues(m_valueEdit->text());
@@ -3266,7 +3305,7 @@ void MainWindow::toggleSketch3D() {
     if (m_sketching) {
         setSketching(false);
         if (m_hasSketch && m_sketchPlaced && !m_canvas->drawing().entities.empty())
-            statusBar()->showMessage(QStringLiteral("Vue 3D : l'esquisse reste affichée en bleu. F3 ou « Esquisse » pour y revenir."), 6000);
+            statusBar()->showMessage(vt("Vue 3D : l'esquisse reste affichée en bleu. F3 ou « Esquisse » pour y revenir."), 6000);
     } else if (m_hasSketch) {
         resumeSketch();
     } else {
@@ -3290,7 +3329,7 @@ void MainWindow::chooseSketchSupport() {
         return;
     }
     m_viewport->beginSketchSupportPick();
-    const QString msg = QStringLiteral("Nouvelle esquisse : cliquez un plan (Face, Dessus, Droite, plan de référence) ou une face plane d'une pièce. Échap ou clic droit : annuler.");
+    const QString msg = vt("Nouvelle esquisse : cliquez un plan (Face, Dessus, Droite, plan de référence) ou une face plane d'une pièce. Échap ou clic droit : annuler.");
     statusBar()->showMessage(msg);
     log(msg);
 }
@@ -3323,21 +3362,21 @@ void MainWindow::setSketching(bool on) {
     if (m_resumeSketchAction) m_resumeSketchAction->setEnabled(!on && m_hasSketch);
     if (on) {
         m_canvas->setFocus();
-        statusBar()->showMessage(QStringLiteral("Esquisse : %1.").arg(m_sketchLabel), 6000);
+        statusBar()->showMessage(vt("Esquisse : %1.").arg(m_sketchLabel), 6000);
     }
 }
 
 bool MainWindow::confirmReplaceSketch() {
     if (!m_hasSketch || m_canvas->drawing().entities.empty()) return true;
-    return QMessageBox::question(this, QStringLiteral("Nouvelle esquisse"),
-               QStringLiteral("L'esquisse actuelle sera remplacée (elle n'est pas enregistrée). Continuer ?"))
+    return QMessageBox::question(this, vt("Nouvelle esquisse"),
+               vt("L'esquisse actuelle sera remplacée (elle n'est pas enregistrée). Continuer ?"))
            == QMessageBox::Yes;
 }
 
 void MainWindow::startSketch(geom::SketchPlane plane) {
     if (!confirmReplaceSketch()) return;
     m_sketchFrame = geom::frameOf(plane);
-    m_sketchLabel = QStringLiteral("plan %1").arg(planeName(plane));
+    m_sketchLabel = vt("plan %1").arg(planeName(plane));
     m_sketchTarget = m_tree->currentItem() ? m_tree->currentItem()->data(0, Qt::UserRole).toInt() : -1;
     m_sketchOnFace = false;
     m_sketchPlaced = true;
@@ -3380,64 +3419,64 @@ void MainWindow::startRefPlane(RefPlaneMethod m) {
     case RefPlaneMethod::Offset:
         steps = {K::Plane};
         needsPart = false;
-        msg = QStringLiteral("Plan décalé : cliquez le plan de départ (Face, Dessus, Droite, plan de référence) ou une face plane.");
+        msg = vt("Plan décalé : cliquez le plan de départ (Face, Dessus, Droite, plan de référence) ou une face plane.");
         break;
     case RefPlaneMethod::ThreePoints:
         steps = {K::Point, K::Point, K::Point};
-        msg = QStringLiteral("Plan par 3 points : cliquez trois sommets (ou des points sur des arêtes ou des faces).");
+        msg = vt("Plan par 3 points : cliquez trois sommets (ou des points sur des arêtes ou des faces).");
         break;
     case RefPlaneMethod::Mid:
         steps = {K::Plane, K::Plane};
         needsPart = false;
-        msg = QStringLiteral("Plan milieu : cliquez deux plans ou faces planes (parallèles : à mi-distance ; sécants : plan bissecteur).");
+        msg = vt("Plan milieu : cliquez deux plans ou faces planes (parallèles : à mi-distance ; sécants : plan bissecteur).");
         break;
     case RefPlaneMethod::NormalToEdge:
         steps = {K::Edge};
-        msg = QStringLiteral("Plan perpendiculaire : cliquez l'arête (le plan passe par le point cliqué, position réglable ensuite).");
+        msg = vt("Plan perpendiculaire : cliquez l'arête (le plan passe par le point cliqué, position réglable ensuite).");
         break;
     case RefPlaneMethod::Angled:
         steps = {K::Edge, K::Plane};
-        msg = QStringLiteral("Plan incliné : cliquez l'arête droite (ou l'axe) qui sert d'axe, puis le plan de départ (parallèle à l'arête).");
+        msg = vt("Plan incliné : cliquez l'arête droite (ou l'axe) qui sert d'axe, puis le plan de départ (parallèle à l'arête).");
         break;
     case RefPlaneMethod::NormalToAxis:
         steps = {K::AxisSource, K::Point};
-        msg = QStringLiteral("Plan perpendiculaire : cliquez l'axe (axe de référence, arête droite, cylindre…), puis le point par où il passe.");
+        msg = vt("Plan perpendiculaire : cliquez l'axe (axe de référence, arête droite, cylindre…), puis le point par où il passe.");
         break;
     case RefPlaneMethod::AxisTwoPoints:
         steps = {K::Point, K::Point};
-        msg = QStringLiteral("Axe par 2 points : cliquez deux sommets, points de référence ou points d'une pièce.");
+        msg = vt("Axe par 2 points : cliquez deux sommets, points de référence ou points d'une pièce.");
         break;
     case RefPlaneMethod::AxisOfElement:
         steps = {K::AxisSource};
-        msg = QStringLiteral("Axe : cliquez une arête droite ou circulaire, ou une face cylindrique / conique (son axe).");
+        msg = vt("Axe : cliquez une arête droite ou circulaire, ou une face cylindrique / conique (son axe).");
         break;
     case RefPlaneMethod::AxisTwoPlanes:
         steps = {K::Plane, K::Plane};
         needsPart = false;
-        msg = QStringLiteral("Axe d'intersection : cliquez deux plans ou faces planes non parallèles.");
+        msg = vt("Axe d'intersection : cliquez deux plans ou faces planes non parallèles.");
         break;
     case RefPlaneMethod::PointAt:
         steps = {K::Point};
-        msg = QStringLiteral("Point : cliquez un sommet (ou un point sur une arête ou une face).");
+        msg = vt("Point : cliquez un sommet (ou un point sur une arête ou une face).");
         break;
     case RefPlaneMethod::PointCenterEdge:
         steps = {K::Edge};
-        msg = QStringLiteral("Point : cliquez un cercle ou un arc (son centre), ou une autre arête (son milieu).");
+        msg = vt("Point : cliquez un cercle ou un arc (son centre), ou une autre arête (son milieu).");
         break;
     case RefPlaneMethod::PointCenterFace:
         steps = {K::Face};
-        msg = QStringLiteral("Point : cliquez une face (son centre).");
+        msg = vt("Point : cliquez une face (son centre).");
         break;
     }
     // Sans pièce, les axes et points de référence peuvent encore servir de sommets / d'axes.
     if (needsPart && m_doc.empty() && m_doc.refAxes().empty() && m_doc.refPoints().empty()) {
-        QMessageBox::information(this, QStringLiteral("Géométrie de référence"),
-                                 QStringLiteral("Cette construction s'appuie sur des sommets, des arêtes ou des faces de pièces : créez ou ouvrez d'abord une pièce."));
+        QMessageBox::information(this, vt("Géométrie de référence"),
+                                 vt("Cette construction s'appuie sur des sommets, des arêtes ou des faces de pièces : créez ou ouvrez d'abord une pièce."));
         return;
     }
     m_refMethod = m;
     m_viewport->beginRefPick(steps);
-    statusBar()->showMessage(msg + QStringLiteral(" Échap : abandon."));
+    statusBar()->showMessage(msg + vt(" Échap : abandon."));
     log(msg);
 }
 
@@ -3451,8 +3490,8 @@ void MainWindow::addRefPlane(const geom::Frame3& frame, const QString& definitio
     m_doc.addRefPlane(rp);
     rebuildTree(currentPart());
     if (m_doc.empty()) m_viewport->fitAll();   // pas encore de pièce : cadrer sur le plan
-    const QString msg = QStringLiteral("%1 créé : %2.").arg(QString::fromStdString(rp.name), definition);
-    statusBar()->showMessage(msg + QStringLiteral(" Double-clic dans l'arbre : esquisse sur ce plan (Ctrl+Z pour annuler)."), 8000);
+    const QString msg = vt("%1 créé : %2.").arg(QString::fromStdString(rp.name), definition);
+    statusBar()->showMessage(msg + vt(" Double-clic dans l'arbre : esquisse sur ce plan (Ctrl+Z pour annuler)."), 8000);
     log(msg);
 }
 
@@ -3460,17 +3499,17 @@ void MainWindow::finishRefPlane(RefPlaneMethod m, const std::vector<OcctViewport
     auto nameOf = [this](const OcctViewport::RefPick& p) {
         if (!p.label.isEmpty()) return p.label;
         const QString part = p.part >= 0 && p.part < m_doc.count() ? QString::fromStdString(m_doc.part(p.part).name) : QStringLiteral("?");
-        if (p.kind == OcctViewport::RefKind::Point) return QStringLiteral("point de « %1 »").arg(part);
+        if (p.kind == OcctViewport::RefKind::Point) return vt("point de « %1 »").arg(part);
         const bool edge = p.kind == OcctViewport::RefKind::Edge || (p.kind == OcctViewport::RefKind::AxisSource && !p.edge.IsNull());
-        return (edge ? QStringLiteral("arête de « %1 »") : QStringLiteral("face de « %1 »")).arg(part);
+        return (edge ? vt("arête de « %1 »") : vt("face de « %1 »")).arg(part);
     };
     // Aperçu du plan pendant le réglage (en plus des plans du document).
     auto preview = [this](const geom::Frame3* f) {
         std::vector<geom::RefPlane> v = m_doc.refPlanes();
-        if (f) v.push_back({"Aperçu", *f, {}, true});
+        if (f) v.push_back({geom::tr("Aperçu"), *f, {}, true});
         m_viewport->setRefPlanes(v);
     };
-    const QString title = QStringLiteral("Plan de référence");
+    const QString title = vt("Plan de référence");
     geom::Frame3 out;
     QString def;
     switch (m) {
@@ -3478,12 +3517,12 @@ void MainWindow::finishRefPlane(RefPlaneMethod m, const std::vector<OcctViewport
         if (picks.size() != 1) return;
         const geom::Frame3 base = picks[0].plane;
         QDialog dlg(this);
-        dlg.setWindowTitle(QStringLiteral("Plan décalé"));
+        dlg.setWindowTitle(vt("Plan décalé"));
         auto* form = new QFormLayout(&dlg);
-        form->addRow(new QLabel(QStringLiteral("Depuis : %1").arg(nameOf(picks[0])), &dlg));
+        form->addRow(new QLabel(vt("Depuis : %1").arg(nameOf(picks[0])), &dlg));
         auto* dist = mmSpin(&dlg, 10, 0, 100000);
-        form->addRow(QStringLiteral("Distance"), dist);
-        auto* rev = new QCheckBox(QStringLiteral("Sens inverse (de l'autre côté)"), &dlg);
+        form->addRow(vt("Distance"), dist);
+        auto* rev = new QCheckBox(vt("Sens inverse (de l'autre côté)"), &dlg);
         form->addRow(QString(), rev);
         auto update = [&] {
             geom::Frame3 f;
@@ -3497,39 +3536,39 @@ void MainWindow::finishRefPlane(RefPlaneMethod m, const std::vector<OcctViewport
         if (!okDlg) return;
         const double d = rev->isChecked() ? -dist->value() : dist->value();
         if (!geom::planeOffset(base, d, out).ok) return;
-        def = QStringLiteral("décalé de %1 mm de %2").arg(shortNum(d), nameOf(picks[0]));
+        def = vt("décalé de %1 mm de %2").arg(shortNum(d), nameOf(picks[0]));
         break;
     }
     case RefPlaneMethod::ThreePoints: {
         if (picks.size() != 3) return;
         const geom::IoResult r = geom::planeThreePoints(picks[0].point, picks[1].point, picks[2].point, out);
         if (!r.ok) { showError(title, QString::fromStdString(r.message)); return; }
-        def = QStringLiteral("par 3 points");
+        def = vt("par 3 points");
         break;
     }
     case RefPlaneMethod::Mid: {
         if (picks.size() != 2) return;
         const geom::IoResult r = geom::planeMid(picks[0].plane, picks[1].plane, out);
         if (!r.ok) { showError(title, QString::fromStdString(r.message)); return; }
-        def = QStringLiteral("plan milieu de %1 et %2").arg(nameOf(picks[0]), nameOf(picks[1]));
+        def = vt("plan milieu de %1 et %2").arg(nameOf(picks[0]), nameOf(picks[1]));
         break;
     }
     case RefPlaneMethod::NormalToEdge: {
         if (picks.size() != 1 || picks[0].edge.IsNull()) return;
         const TopoDS_Edge edge = picks[0].edge;
         QDialog dlg(this);
-        dlg.setWindowTitle(QStringLiteral("Plan perpendiculaire à une arête"));
+        dlg.setWindowTitle(vt("Plan perpendiculaire à une arête"));
         auto* form = new QFormLayout(&dlg);
-        form->addRow(new QLabel(QStringLiteral("Arête : %1").arg(nameOf(picks[0])), &dlg));
+        form->addRow(new QLabel(vt("Arête : %1").arg(nameOf(picks[0])), &dlg));
         auto* pos = new ExprSpinBox(&dlg);
         pos->setRange(0, 100);
         pos->setDecimals(1);
         pos->setSuffix(QStringLiteral(" %"));
         pos->setValue(std::round(geom::edgeFractionAt(edge, picks[0].point) * 1000.0) / 10.0);
-        form->addRow(QStringLiteral("Position sur l'arête"), pos);
+        form->addRow(vt("Position sur l'arête"), pos);
         auto* row = new QHBoxLayout;
-        for (const auto& [label, v] : {std::pair{QStringLiteral("Début"), 0.0}, std::pair{QStringLiteral("Milieu"), 50.0},
-                                       std::pair{QStringLiteral("Fin"), 100.0}}) {
+        for (const auto& [label, v] : {std::pair{vt("Début"), 0.0}, std::pair{vt("Milieu"), 50.0},
+                                       std::pair{vt("Fin"), 100.0}}) {
             auto* b = new QPushButton(label, &dlg);
             const double value = v;
             connect(b, &QPushButton::clicked, &dlg, [pos, value] { pos->setValue(value); });
@@ -3547,7 +3586,7 @@ void MainWindow::finishRefPlane(RefPlaneMethod m, const std::vector<OcctViewport
         if (!okDlg) return;
         const geom::IoResult r = geom::planeNormalToEdge(edge, pos->value() / 100.0, out);
         if (!r.ok) { showError(title, QString::fromStdString(r.message)); return; }
-        def = QStringLiteral("perpendiculaire à : %1, à %2 % de sa longueur").arg(nameOf(picks[0]), shortNum(pos->value()));
+        def = vt("perpendiculaire à : %1, à %2 % de sa longueur").arg(nameOf(picks[0]), shortNum(pos->value()));
         break;
     }
     case RefPlaneMethod::Angled: {
@@ -3557,15 +3596,15 @@ void MainWindow::finishRefPlane(RefPlaneMethod m, const std::vector<OcctViewport
         geom::Frame3 probe;
         if (const geom::IoResult r = geom::planeAngled(base, edge, 0, probe); !r.ok) { showError(title, QString::fromStdString(r.message)); return; }
         QDialog dlg(this);
-        dlg.setWindowTitle(QStringLiteral("Plan incliné"));
+        dlg.setWindowTitle(vt("Plan incliné"));
         auto* form = new QFormLayout(&dlg);
-        form->addRow(new QLabel(QStringLiteral("Axe : %1\nDepuis : %2").arg(nameOf(picks[0]), nameOf(picks[1])), &dlg));
+        form->addRow(new QLabel(vt("Axe : %1\nDepuis : %2").arg(nameOf(picks[0]), nameOf(picks[1])), &dlg));
         auto* angle = new ExprSpinBox(&dlg);
         angle->setRange(-180, 180);
         angle->setDecimals(2);
         angle->setSuffix(QStringLiteral(" °"));
         angle->setValue(45);
-        form->addRow(QStringLiteral("Angle"), angle);
+        form->addRow(vt("Angle"), angle);
         auto update = [&] {
             geom::Frame3 f;
             if (geom::planeAngled(base, edge, angle->value(), f).ok) preview(&f);
@@ -3576,7 +3615,7 @@ void MainWindow::finishRefPlane(RefPlaneMethod m, const std::vector<OcctViewport
         preview(nullptr);
         if (!okDlg) return;
         if (!geom::planeAngled(base, edge, angle->value(), out).ok) return;
-        def = QStringLiteral("incliné de %1° sur %2 (axe : %3)").arg(shortNum(angle->value()), nameOf(picks[1]), nameOf(picks[0]));
+        def = vt("incliné de %1° sur %2 (axe : %3)").arg(shortNum(angle->value()), nameOf(picks[1]), nameOf(picks[0]));
         break;
     }
     case RefPlaneMethod::NormalToAxis: {
@@ -3585,7 +3624,7 @@ void MainWindow::finishRefPlane(RefPlaneMethod m, const std::vector<OcctViewport
         const geom::IoResult ra = !picks[0].edge.IsNull() ? geom::axisOfEdge(picks[0].edge, axis) : geom::axisOfFace(picks[0].face, axis);
         if (!ra.ok) { showError(title, QString::fromStdString(ra.message)); return; }
         if (const geom::IoResult r = geom::planeNormalToAxis(axis, picks[1].point, out); !r.ok) { showError(title, QString::fromStdString(r.message)); return; }
-        def = QStringLiteral("perpendiculaire à %1, par %2").arg(nameOf(picks[0]), picks[1].label.isEmpty() ? QStringLiteral("un point cliqué") : picks[1].label);
+        def = vt("perpendiculaire à %1, par %2").arg(nameOf(picks[0]), picks[1].label.isEmpty() ? vt("un point cliqué") : picks[1].label);
         break;
     }
     case RefPlaneMethod::AxisTwoPoints:
@@ -3597,17 +3636,17 @@ void MainWindow::finishRefPlane(RefPlaneMethod m, const std::vector<OcctViewport
         if (m == RefPlaneMethod::AxisTwoPoints) {
             if (picks.size() != 2) return;
             r = geom::axisTwoPoints(picks[0].point, picks[1].point, axis);
-            adef = QStringLiteral("Par 2 points");
+            adef = vt("Par 2 points");
         } else if (m == RefPlaneMethod::AxisOfElement) {
             if (picks.size() != 1) return;
             r = !picks[0].edge.IsNull() ? geom::axisOfEdge(picks[0].edge, axis) : geom::axisOfFace(picks[0].face, axis);
-            adef = picks[0].label.isEmpty() ? QStringLiteral("Axe de la %1").arg(nameOf(picks[0])) : QStringLiteral("Axe de %1").arg(picks[0].label);
+            adef = picks[0].label.isEmpty() ? vt("Axe de la %1").arg(nameOf(picks[0])) : vt("Axe de %1").arg(picks[0].label);
         } else {
             if (picks.size() != 2) return;
             r = geom::axisTwoPlanes(picks[0].plane, picks[1].plane, axis);
-            adef = QStringLiteral("Intersection de %1 et %2").arg(nameOf(picks[0]), nameOf(picks[1]));
+            adef = vt("Intersection de %1 et %2").arg(nameOf(picks[0]), nameOf(picks[1]));
         }
-        if (!r.ok) { showError(QStringLiteral("Axe de référence"), QString::fromStdString(r.message)); return; }
+        if (!r.ok) { showError(vt("Axe de référence"), QString::fromStdString(r.message)); return; }
         addRefAxis(axis, adef);
         return;
     }
@@ -3616,16 +3655,16 @@ void MainWindow::finishRefPlane(RefPlaneMethod m, const std::vector<OcctViewport
     case RefPlaneMethod::PointCenterFace: {
         if (picks.size() != 1) return;
         gp_Pnt p = picks[0].point;
-        QString pdef = QStringLiteral("Point cliqué sur %1").arg(nameOf(picks[0]));
+        QString pdef = vt("Point cliqué sur %1").arg(nameOf(picks[0]));
         geom::IoResult r{true, {}};
         if (m == RefPlaneMethod::PointCenterEdge) {
             r = geom::pointCenterOfEdge(picks[0].edge, p);
-            pdef = QStringLiteral("Centre / milieu d'une %1").arg(nameOf(picks[0]));
+            pdef = vt("Centre / milieu d'une %1").arg(nameOf(picks[0]));
         } else if (m == RefPlaneMethod::PointCenterFace) {
             r = geom::pointCenterOfFace(picks[0].face, p);
-            pdef = QStringLiteral("Centre d'une %1").arg(nameOf(picks[0]));
+            pdef = vt("Centre d'une %1").arg(nameOf(picks[0]));
         }
-        if (!r.ok) { showError(QStringLiteral("Point de référence"), QString::fromStdString(r.message)); return; }
+        if (!r.ok) { showError(vt("Point de référence"), QString::fromStdString(r.message)); return; }
         addRefPoint(p, pdef);
         return;
     }
@@ -3640,9 +3679,9 @@ void MainWindow::addRefAxis(const geom::RefAxis& axis, const QString& definition
     m_doc.checkpoint();
     m_doc.refAxesMut().push_back(a);
     rebuildTree(currentPart());
-    const QString msg = QStringLiteral("%1 créé : %2, direction (%3 ; %4 ; %5).")
+    const QString msg = vt("%1 créé : %2, direction (%3 ; %4 ; %5).")
                             .arg(QString::fromStdString(a.name), definition, shortNum(a.dx), shortNum(a.dy), shortNum(a.dz));
-    statusBar()->showMessage(msg + QStringLiteral(" (Ctrl+Z pour annuler)"), 8000);
+    statusBar()->showMessage(msg + vt(" (Ctrl+Z pour annuler)"), 8000);
     log(msg);
 }
 
@@ -3654,16 +3693,16 @@ void MainWindow::addRefPoint(const gp_Pnt& at, const QString& definition) {
     m_doc.checkpoint();
     m_doc.refPointsMut().push_back(p);
     rebuildTree(currentPart());
-    const QString msg = QStringLiteral("%1 créé en (%2 ; %3 ; %4) : %5.")
+    const QString msg = vt("%1 créé en (%2 ; %3 ; %4) : %5.")
                             .arg(QString::fromStdString(p.name), shortNum(p.x), shortNum(p.y), shortNum(p.z), definition);
-    statusBar()->showMessage(msg + QStringLiteral(" (Ctrl+Z pour annuler)"), 8000);
+    statusBar()->showMessage(msg + vt(" (Ctrl+Z pour annuler)"), 8000);
     log(msg);
 }
 
 void MainWindow::pointCoordinatesDialog() {
     if (m_sketching) setSketching(false);
     QDialog dlg(this);
-    dlg.setWindowTitle(QStringLiteral("Point par coordonnées"));
+    dlg.setWindowTitle(vt("Point par coordonnées"));
     auto* form = new QFormLayout(&dlg);
     auto* x = mmSpin(&dlg, 0, -1e6, 1e6);
     auto* y = mmSpin(&dlg, 0, -1e6, 1e6);
@@ -3672,7 +3711,7 @@ void MainWindow::pointCoordinatesDialog() {
     form->addRow(QStringLiteral("Y"), y);
     form->addRow(QStringLiteral("Z"), z);
     if (!runDialog(dlg, form)) return;
-    addRefPoint(gp_Pnt(x->value(), y->value(), z->value()), QStringLiteral("Par coordonnées"));
+    addRefPoint(gp_Pnt(x->value(), y->value(), z->value()), vt("Par coordonnées"));
     if (m_doc.empty()) m_viewport->fitAll();
 }
 
@@ -3691,7 +3730,7 @@ void MainWindow::deleteRefItem(int role, int index) {
         v.erase(v.begin() + index);
     }
     rebuildTree(currentPart());
-    statusBar()->showMessage(QStringLiteral("« %1 » supprimé (Ctrl+Z pour annuler).").arg(name), 6000);
+    statusBar()->showMessage(vt("« %1 » supprimé (Ctrl+Z pour annuler).").arg(name), 6000);
 }
 
 void MainWindow::refAxisPointMenu(int role, int index, const QPoint& globalPos) {
@@ -3707,29 +3746,29 @@ void MainWindow::refAxisPointMenu(int role, int index, const QPoint& globalPos) 
     menu.addSeparator();
     if (axis) {
         const geom::RefAxis a = m_doc.refAxes()[size_t(index)];
-        menu.addAction(QStringLiteral("Plan perpendiculaire à cet axe, par son origine"), this, [this, a] {
+        menu.addAction(vt("Plan perpendiculaire à cet axe, par son origine"), this, [this, a] {
             geom::Frame3 f;
             if (geom::planeNormalToAxis(a, gp_Pnt(a.ox, a.oy, a.oz), f).ok)
-                addRefPlane(f, QStringLiteral("Perpendiculaire à %1").arg(QString::fromStdString(a.name)));
+                addRefPlane(f, vt("Perpendiculaire à %1").arg(QString::fromStdString(a.name)));
         });
-        menu.addAction(QStringLiteral("Regarder le long de cet axe"), this, [this, a] {
+        menu.addAction(vt("Regarder le long de cet axe"), this, [this, a] {
             if (m_sketching) setSketching(false);
             m_viewport->lookAlong(gp_Dir(a.dx, a.dy, a.dz));
         });
     } else {
         const geom::RefPoint p = m_doc.refPoints()[size_t(index)];
-        menu.addAction(QStringLiteral("Copier les coordonnées"), this, [p] {
+        menu.addAction(vt("Copier les coordonnées"), this, [p] {
             QApplication::clipboard()->setText(QStringLiteral("%1 ; %2 ; %3").arg(shortNum(p.x), shortNum(p.y), shortNum(p.z)));
         });
     }
     menu.addSeparator();
-    menu.addAction(visible ? QStringLiteral("Masquer") : QStringLiteral("Afficher"), this, [this, axis, index, visible] {
+    menu.addAction(visible ? vt("Masquer") : vt("Afficher"), this, [this, axis, index, visible] {
         m_doc.checkpoint();
         if (axis) m_doc.refAxesMut()[size_t(index)].visible = !visible;
         else m_doc.refPointsMut()[size_t(index)].visible = !visible;
         rebuildTree(currentPart());
     });
-    menu.addAction(QStringLiteral("Renommer"), this, [this, role, index] {
+    menu.addAction(vt("Renommer"), this, [this, role, index] {
         for (QTreeWidgetItemIterator it(m_tree); *it; ++it)
             if ((*it)->data(0, Qt::UserRole + 2).toInt() == role && (*it)->data(0, Qt::UserRole + 1).toInt() == index) {
                 m_tree->setCurrentItem(*it);
@@ -3737,7 +3776,7 @@ void MainWindow::refAxisPointMenu(int role, int index, const QPoint& globalPos) 
                 return;
             }
     });
-    menu.addAction(ribbonIcon(QStringLiteral("supprimer")), QStringLiteral("Supprimer"), this, [this, role, index] { deleteRefItem(role, index); });
+    menu.addAction(ribbonIcon(QStringLiteral("supprimer")), vt("Supprimer"), this, [this, role, index] { deleteRefItem(role, index); });
     menu.exec(globalPos);
 }
 
@@ -3749,11 +3788,11 @@ void MainWindow::angledPlaneDialog(int baseRefPlane) {
     struct Base { QString name; geom::Frame3 frame; std::vector<Axis> axes; };
     std::vector<Base> bases;
     const gp_Pnt o = gp::Origin();
-    const Axis ax{QStringLiteral("axe X de l'origine"), o, gp_Vec(1, 0, 0)}, ay{QStringLiteral("axe Y de l'origine"), o, gp_Vec(0, 1, 0)},
-        az{QStringLiteral("axe Z de l'origine"), o, gp_Vec(0, 0, 1)};
-    bases.push_back({QStringLiteral("plan Dessus"), geom::frameOf(geom::SketchPlane::XY), {ax, ay}});
-    bases.push_back({QStringLiteral("plan Face"), geom::frameOf(geom::SketchPlane::XZ), {ax, az}});
-    bases.push_back({QStringLiteral("plan Droite"), geom::frameOf(geom::SketchPlane::YZ), {ay, az}});
+    const Axis ax{vt("axe X de l'origine"), o, gp_Vec(1, 0, 0)}, ay{vt("axe Y de l'origine"), o, gp_Vec(0, 1, 0)},
+        az{vt("axe Z de l'origine"), o, gp_Vec(0, 0, 1)};
+    bases.push_back({vt("plan Dessus"), geom::frameOf(geom::SketchPlane::XY), {ax, ay}});
+    bases.push_back({vt("plan Face"), geom::frameOf(geom::SketchPlane::XZ), {ax, az}});
+    bases.push_back({vt("plan Droite"), geom::frameOf(geom::SketchPlane::YZ), {ay, az}});
     int start = 0;
     for (size_t k = 0; k < m_doc.refPlanes().size(); ++k) {
         geom::Frame3 f = m_doc.refPlanes()[k].frame;
@@ -3762,31 +3801,31 @@ void MainWindow::angledPlaneDialog(int baseRefPlane) {
         const gp_Pnt po(f.ox, f.oy, f.oz);
         if (int(k) == baseRefPlane) start = int(bases.size());
         bases.push_back({QString::fromStdString(m_doc.refPlanes()[k].name), f,
-                         {{QStringLiteral("axe X du plan"), po, x}, {QStringLiteral("axe Y du plan"), po, n ^ x}}});
+                         {{vt("axe X du plan"), po, x}, {vt("axe Y du plan"), po, n ^ x}}});
     }
     auto preview = [this](const geom::Frame3* f) {
         std::vector<geom::RefPlane> v = m_doc.refPlanes();
-        if (f) v.push_back({"Aperçu", *f, {}, true});
+        if (f) v.push_back({geom::tr("Aperçu"), *f, {}, true});
         m_viewport->setRefPlanes(v);
     };
     QDialog dlg(this);
-    dlg.setWindowTitle(QStringLiteral("Plan incliné"));
+    dlg.setWindowTitle(vt("Plan incliné"));
     auto* form = new QFormLayout(&dlg);
-    auto* hint = new QLabel(QStringLiteral("Le plan de départ tourne autour de l'axe choisi. Ensuite : double-clic sur le nouveau plan\n"
+    auto* hint = new QLabel(vt("Le plan de départ tourne autour de l'axe choisi. Ensuite : double-clic sur le nouveau plan\n"
                                            "dans l'arbre pour y dessiner l'esquisse de la pièce inclinée."), &dlg);
     hint->setStyleSheet(QStringLiteral("color: gray;"));
     form->addRow(hint);
     auto* baseBox = new QComboBox(&dlg);
     for (const Base& b : bases) baseBox->addItem(b.name);
-    form->addRow(QStringLiteral("Plan de départ"), baseBox);
+    form->addRow(vt("Plan de départ"), baseBox);
     auto* axisBox = new QComboBox(&dlg);
-    form->addRow(QStringLiteral("Axe de rotation"), axisBox);
+    form->addRow(vt("Axe de rotation"), axisBox);
     auto* angle = new ExprSpinBox(&dlg);
     angle->setRange(-180, 180);
     angle->setDecimals(2);
     angle->setSuffix(QStringLiteral(" °"));
     angle->setValue(30);
-    form->addRow(QStringLiteral("Angle"), angle);
+    form->addRow(vt("Angle"), angle);
     auto compute = [&](geom::Frame3& f) {
         const int b = baseBox->currentIndex(), a = axisBox->currentIndex();
         if (b < 0 || a < 0 || a >= int(bases[size_t(b)].axes.size())) return false;
@@ -3818,9 +3857,10 @@ void MainWindow::angledPlaneDialog(int baseRefPlane) {
     geom::Frame3 out;
     if (!compute(out)) return;
     const QString baseName = baseBox->currentText();
-    addRefPlane(out, QStringLiteral("Incliné de %1° sur %2%3, autour de l'%4")
-                         .arg(shortNum(angle->value()), baseName.startsWith(QStringLiteral("plan ")) ? QStringLiteral("le ") : QString(),
-                              baseName, axisBox->currentText()));
+    // « sur le plan Dessus » mais « sur Plan 2 » (plan de référence nommé).
+    const QString planeFmt = baseName.startsWith(vt("plan ")) ? vt("Incliné de %1° sur le %2, autour de l'%3")
+                                                              : vt("Incliné de %1° sur %2, autour de l'%3");
+    addRefPlane(out, planeFmt.arg(shortNum(angle->value()), baseName, axisBox->currentText()));
 }
 
 void MainWindow::deleteRefPlane(int index) {
@@ -3830,7 +3870,7 @@ void MainWindow::deleteRefPlane(int index) {
     m_doc.removeRefPlane(index);
     rebuildTree(currentPart());
     // Les esquisses et les extrusions « jusqu'au plan » gardent leur position (repères absolus).
-    statusBar()->showMessage(QStringLiteral("« %1 » supprimé (Ctrl+Z pour annuler).").arg(name), 6000);
+    statusBar()->showMessage(vt("« %1 » supprimé (Ctrl+Z pour annuler).").arg(name), 6000);
 }
 
 void MainWindow::refPlaneMenu(int index, const QPoint& globalPos) {
@@ -3842,28 +3882,28 @@ void MainWindow::refPlaneMenu(int index, const QPoint& globalPos) {
                                                                   QString::fromStdString(rp.definition.empty() ? std::string("plan") : rp.definition)));
     head->setEnabled(false);
     menu.addSeparator();
-    menu.addAction(ribbonIcon(QStringLiteral("mode-esquisse")), QStringLiteral("Esquisse sur ce plan"), this, [this, index] { startSketchOnRefPlane(index); });
-    menu.addAction(ribbonIcon(QStringLiteral("plan-decale")), QStringLiteral("Plan décalé de ce plan…"), this, [this, rp] {
+    menu.addAction(ribbonIcon(QStringLiteral("mode-esquisse")), vt("Esquisse sur ce plan"), this, [this, index] { startSketchOnRefPlane(index); });
+    menu.addAction(ribbonIcon(QStringLiteral("plan-decale")), vt("Plan décalé de ce plan…"), this, [this, rp] {
         OcctViewport::RefPick p;
         p.kind = OcctViewport::RefKind::Plane;
         p.plane = rp.frame;
         p.label = QString::fromStdString(rp.name);
         finishRefPlane(RefPlaneMethod::Offset, {p});
     });
-    menu.addAction(ribbonIcon(QStringLiteral("plan-incline")), QStringLiteral("Plan incliné depuis ce plan…"), this, [this, index] { angledPlaneDialog(index); });
-    QAction* cut = menu.addAction(ribbonIcon(QStringLiteral("coupe")), QStringLiteral("Vue en coupe sur ce plan"), this, [this, index] { sectionDialog(nullptr, index); });
+    menu.addAction(ribbonIcon(QStringLiteral("plan-incline")), vt("Plan incliné depuis ce plan…"), this, [this, index] { angledPlaneDialog(index); });
+    QAction* cut = menu.addAction(ribbonIcon(QStringLiteral("coupe")), vt("Vue en coupe sur ce plan"), this, [this, index] { sectionDialog(nullptr, index); });
     cut->setEnabled(!m_doc.empty() && !m_sketching);
-    menu.addAction(QStringLiteral("Regarder ce plan de face"), this, [this, rp] {
+    menu.addAction(vt("Regarder ce plan de face"), this, [this, rp] {
         if (m_sketching) setSketching(false);
         m_viewport->lookAlong(gp_Dir(rp.frame.nx, rp.frame.ny, rp.frame.nz));
     });
     menu.addSeparator();
-    menu.addAction(rp.visible ? QStringLiteral("Masquer") : QStringLiteral("Afficher"), this, [this, index, rp] {
+    menu.addAction(rp.visible ? vt("Masquer") : vt("Afficher"), this, [this, index, rp] {
         m_doc.checkpoint();
         m_doc.setRefPlaneVisible(index, !rp.visible);
         rebuildTree(currentPart());
     });
-    menu.addAction(QStringLiteral("Renommer"), this, [this, index] {
+    menu.addAction(vt("Renommer"), this, [this, index] {
         for (QTreeWidgetItemIterator it(m_tree); *it; ++it)
             if ((*it)->data(0, Qt::UserRole + 2).toInt() == 11 && (*it)->data(0, Qt::UserRole + 1).toInt() == index) {
                 m_tree->setCurrentItem(*it);
@@ -3871,7 +3911,7 @@ void MainWindow::refPlaneMenu(int index, const QPoint& globalPos) {
                 return;
             }
     });
-    menu.addAction(ribbonIcon(QStringLiteral("supprimer")), QStringLiteral("Supprimer"), this, [this, index] { deleteRefPlane(index); });
+    menu.addAction(ribbonIcon(QStringLiteral("supprimer")), vt("Supprimer"), this, [this, index] { deleteRefPlane(index); });
     menu.exec(globalPos);
 }
 
@@ -3890,17 +3930,17 @@ std::vector<UpToChoice> MainWindow::extrudePlaneChoices(int targetPart, const ge
         const double dist = gp_Vec(so, gp_Pnt(f.ox, f.oy, f.oz)).Dot(sn);
         const bool parallel = c > std::cos(1e-6);
         if (parallel && std::abs(dist) < 1e-6) return;
-        const QString where = parallel ? QStringLiteral("à %1%2 mm").arg(dist > 0 ? QStringLiteral("+") : QString(), shortNum(dist))
-                                       : QStringLiteral("incliné de %1°").arg(shortNum(std::round(std::acos(std::min(1.0, c)) * 1800.0 / 3.14159265358979323846) / 10.0));
+        const QString where = parallel ? vt("à %1%2 mm").arg(dist > 0 ? QStringLiteral("+") : QString(), shortNum(dist))
+                                       : vt("incliné de %1°").arg(shortNum(std::round(std::acos(std::min(1.0, c)) * 1800.0 / 3.14159265358979323846) / 10.0));
         v.push_back({QStringLiteral("%1 (%2)").arg(label, where), label, f});
     };
     for (const geom::RefPlane& rp : m_doc.refPlanes()) {
         geom::Frame3 f = rp.frame;
         if (geom::normalizeFrame(f)) add(QString::fromStdString(rp.name), f);
     }
-    add(QStringLiteral("plan Dessus"), geom::frameOf(geom::SketchPlane::XY));
-    add(QStringLiteral("plan Face"), geom::frameOf(geom::SketchPlane::XZ));
-    add(QStringLiteral("plan Droite"), geom::frameOf(geom::SketchPlane::YZ));
+    add(vt("plan Dessus"), geom::frameOf(geom::SketchPlane::XY));
+    add(vt("plan Face"), geom::frameOf(geom::SketchPlane::XZ));
+    add(vt("plan Droite"), geom::frameOf(geom::SketchPlane::YZ));
     // Pièces dont les faces sont proposées : la pièce visée, ou (nouvelle pièce) les pièces visibles, 8 au plus.
     std::vector<int> parts;
     if (targetPart >= 0 && targetPart < m_doc.count()) parts.push_back(targetPart);
@@ -3923,9 +3963,9 @@ std::vector<UpToChoice> MainWindow::extrudePlaneChoices(int targetPart, const ge
                 BRepGProp::SurfaceProperties(face, g);
                 QString what;
                 switch (su.GetType()) {
-                case GeomAbs_Cylinder: what = QStringLiteral("cylindrique Ø %1").arg(shortNum(2 * su.Cylinder().Radius())); break;
+                case GeomAbs_Cylinder: what = vt("cylindrique Ø %1").arg(shortNum(2 * su.Cylinder().Radius())); break;
                 case GeomAbs_Cone: what = QStringLiteral("conique"); break;
-                case GeomAbs_Sphere: what = QStringLiteral("sphérique R %1").arg(shortNum(su.Sphere().Radius())); break;
+                case GeomAbs_Sphere: what = vt("sphérique R %1").arg(shortNum(su.Sphere().Radius())); break;
                 case GeomAbs_Torus: what = QStringLiteral("torique"); break;
                 default: what = QStringLiteral("gauche"); break;
                 }
@@ -3947,15 +3987,15 @@ std::vector<UpToChoice> MainWindow::extrudePlaneChoices(int targetPart, const ge
         const QString pname = QString::fromStdString(m_doc.part(pi).name);
         for (const FacePlane& fp : faces) {
             const size_t before = v.size();
-            add(QStringLiteral("face de « %1 »").arg(pname), fp.f);
+            add(vt("face de « %1 »").arg(pname), fp.f);
             if (v.size() > before) v.back().label = v.back().display;   // une face : le texte complet sert de nom
         }
         std::stable_sort(curved.begin(), curved.end(), [](const Curved& a, const Curved& b) { return a.area > b.area; });
         if (curved.size() > 25) curved.resize(25);
         for (const Curved& c : curved) {
             UpToChoice u;
-            u.label = QStringLiteral("face %1 de « %2 »").arg(c.what, pname);
-            u.display = QStringLiteral("%1 (aire %2 mm²)").arg(u.label, shortNum(std::round(c.area)));
+            u.label = vt("face %1 de « %2 »").arg(c.what, pname);
+            u.display = vt("%1 (aire %2 mm²)").arg(u.label, shortNum(std::round(c.area)));
             u.face = c.face;
             v.push_back(u);
         }
@@ -3967,15 +4007,15 @@ void MainWindow::startSketchOnFace(bool importOutline) {
     TopoDS_Face face;
     int part = -1;
     if (!selectedFace(face, part)) {
-        QMessageBox::information(this, QStringLiteral("Esquisse sur une face"),
-            QStringLiteral("Activez « Sélectionner des faces » dans le menu Sélection, puis cliquez une face plane de la pièce."));
+        QMessageBox::information(this, vt("Esquisse sur une face"),
+            vt("Activez « Sélectionner des faces » dans le menu Sélection, puis cliquez une face plane de la pièce."));
         return;
     }
     geom::Drawing outline;
     geom::Frame3 frame;
     const geom::IoResult r = geom::faceToDrawing(face, outline, false, &frame);
     if (!r.ok) {
-        showError(QStringLiteral("Esquisse sur une face"), QString::fromStdString(r.message));
+        showError(vt("Esquisse sur une face"), QString::fromStdString(r.message));
         return;
     }
     if (!confirmReplaceSketch()) return;
@@ -3984,8 +4024,8 @@ void MainWindow::startSketchOnFace(bool importOutline) {
     m_sketchOnFace = true;
     m_sketchPlaced = true;
     m_sketchLabel = m_sketchTarget >= 0
-        ? QStringLiteral("face de « %1 »").arg(QString::fromStdString(m_doc.part(m_sketchTarget).name))
-        : QStringLiteral("face sélectionnée");
+        ? vt("face de « %1 »").arg(QString::fromStdString(m_doc.part(m_sketchTarget).name))
+        : vt("face sélectionnée");
     m_canvas->newSketch();
     m_canvas->setReference(outline);                 // contour de la face affiché en pointillés, accrochable
     if (importOutline) m_canvas->appendDrawing(outline);   // et recopié en entités modifiables
@@ -4009,13 +4049,13 @@ void MainWindow::finishSketch() {
     for (const auto& e : m_canvas->drawing().entities)
         if (e.layer != geom::kHiddenLayer) d.entities.push_back(e);
     if (d.entities.empty()) {
-        QMessageBox::information(this, QStringLiteral("Esquisse"), QStringLiteral("L'esquisse est vide."));
+        QMessageBox::information(this, vt("Esquisse"), vt("L'esquisse est vide."));
         return;
     }
     geom::ProfileResult profile;
     geom::IoResult r = geom::buildProfile(d, profile);
     if (!r.ok) {
-        showError(QStringLiteral("Esquisse"), QString::fromStdString(r.message));
+        showError(vt("Esquisse"), QString::fromStdString(r.message));
         return;
     }
 
@@ -4024,7 +4064,7 @@ void MainWindow::finishSketch() {
     geom::Feature feature = geom::makeExtrude(m_canvas->drawing(), m_sketchFrame, m_sketchLabel.toStdString(), geom::FeatureOp::NewBody,
                                               10.0, false, false);
     ExtrudeOps ops;
-    ops.items = {QStringLiteral("Nouvelle pièce"), QStringLiteral("Ajouter à la pièce visée"), QStringLiteral("Enlever de la pièce visée")};
+    ops.items = {vt("Nouvelle pièce"), vt("Ajouter à la pièce visée"), vt("Enlever de la pièce visée")};
     ops.enabled = {true, hasTarget, hasTarget};
     ops.current = hasTarget ? (m_sketchOnFace ? 1 : 0) : 0;
     ops.cutIndex = 2;
@@ -4033,24 +4073,24 @@ void MainWindow::finishSketch() {
     TopoDS_Shape tool;
     // En cas d'erreur (plan visé du mauvais côté…), le dialogue revient avec les valeurs saisies.
     for (;;) {
-        if (!askExtrudeFeature(this, QStringLiteral("Extrusion"), ops, choices, feature, mode)) return;
+        if (!askExtrudeFeature(this, vt("Extrusion"), ops, choices, feature, mode)) return;
         feature.op = static_cast<geom::FeatureOp>(mode);
         ops.current = mode;
         r = geom::featureSolid(feature, hasTarget ? m_doc.part(m_sketchTarget).shape : TopoDS_Shape(), tool);
         if (r.ok) break;
-        showError(QStringLiteral("Extrusion"), QString::fromStdString(r.message));
+        showError(vt("Extrusion"), QString::fromStdString(r.message));
     }
-    if (!applySketchSolid(tool, mode, QStringLiteral("Esquisse"), std::move(feature))) return;
+    if (!applySketchSolid(tool, mode, vt("Esquisse"), std::move(feature))) return;
     if (profile.openChains > 0)
-        QMessageBox::information(this, QStringLiteral("Esquisse"),
-            QStringLiteral("%1 contour(s) non fermé(s) n'ont pas été utilisés.").arg(profile.openChains));
+        QMessageBox::information(this, vt("Esquisse"),
+            vt("%1 contour(s) non fermé(s) n'ont pas été utilisés.").arg(profile.openChains));
 }
 
 bool MainWindow::applySketchSolid(const TopoDS_Shape& solid, int mode, const QString& opName, geom::Feature feature) {
     if (mode == 0) {
         setSketching(false);
         feature.op = geom::FeatureOp::NewBody;
-        feature.name = (feature.kind == geom::FeatureKind::Revolve ? "Révolution 1" : "Extrusion 1");
+        feature.name = (feature.kind == geom::FeatureKind::Revolve ? geom::tr("Révolution") : geom::tr("Extrusion")) + " 1";
         addPart(QStringLiteral("%1 %2").arg(opName).arg(++m_sketchCounter), solid);
         m_doc.setHistory(m_doc.count() - 1, {std::move(feature)});
         rebuildTree(m_doc.count() - 1);
@@ -4059,7 +4099,7 @@ bool MainWindow::applySketchSolid(const TopoDS_Shape& solid, int mode, const QSt
         const geom::IoResult r = geom::combine(m_doc.part(m_sketchTarget).shape, solid,
                                                mode == 1 ? geom::BoolOp::Fuse : geom::BoolOp::Cut, combined);
         if (!r.ok) {
-            showError(mode == 1 ? QStringLiteral("Ajout de matière") : QStringLiteral("Coupe"), QString::fromStdString(r.message));
+            showError(mode == 1 ? vt("Ajout de matière") : vt("Coupe"), QString::fromStdString(r.message));
             return false;   // on reste dans l'esquisse pour pouvoir corriger
         }
         const int idx = m_sketchTarget;
@@ -4068,7 +4108,7 @@ bool MainWindow::applySketchSolid(const TopoDS_Shape& solid, int mode, const QSt
         if (h.empty()) {
             geom::Feature base;
             base.kind = geom::FeatureKind::Base;
-            base.name = "Corps de départ";
+            base.name = geom::tr("Corps de départ");
             base.shape = m_doc.part(idx).shape;
             h.push_back(std::move(base));
         }
@@ -4082,7 +4122,7 @@ bool MainWindow::applySketchSolid(const TopoDS_Shape& solid, int mode, const QSt
         m_viewport->replaceShape(idx, combined);
         setSketching(false);
         showProps(idx);
-        statusBar()->showMessage(QStringLiteral("« %1 » modifiée.").arg(QString::fromStdString(m_doc.part(idx).name)), 6000);
+        statusBar()->showMessage(vt("« %1 » modifiée.").arg(QString::fromStdString(m_doc.part(idx).name)), 6000);
     }
     m_viewport->setSketchOverlay(TopoDS_Shape());   // l'esquisse est devenue de la matière : on ne la superpose plus
     // L'esquisse est conservée dans la fonction (arbre : double-clic pour la modifier) : la suivante repart de zéro.
@@ -4099,8 +4139,8 @@ void MainWindow::revolveSketch() {
     const geom::Drawing& all = m_canvas->drawing();
     const auto& sel = m_canvas->selection();
     if (sel.size() != 1 || all.entities[size_t(sel[0])].kind != geom::EntityKind::Line) {
-        QMessageBox::information(this, QStringLiteral("Révolution"),
-            QStringLiteral("Sélectionnez d'abord la ligne qui sert d'axe (outil Sélection, un clic sur la ligne), puis relancez la révolution.\n"
+        QMessageBox::information(this, vt("Révolution"),
+            vt("Sélectionnez d'abord la ligne qui sert d'axe (outil Sélection, un clic sur la ligne), puis relancez la révolution.\n"
                            "Le profil doit rester d'un seul côté de cet axe."));
         return;
     }
@@ -4111,27 +4151,27 @@ void MainWindow::revolveSketch() {
     geom::ProfileResult profile;
     geom::IoResult r = geom::buildProfile(d, profile);
     if (!r.ok) {
-        showError(QStringLiteral("Révolution"), QString::fromStdString(r.message));
+        showError(vt("Révolution"), QString::fromStdString(r.message));
         return;
     }
     const bool hasTarget = m_sketchTarget >= 0 && m_sketchTarget < m_doc.count();
     QDialog dlg(this);
-    dlg.setWindowTitle(QStringLiteral("Révolution"));
+    dlg.setWindowTitle(vt("Révolution"));
     auto* form = new QFormLayout(&dlg);
     auto* angle = new ExprSpinBox(&dlg);
     angle->setRange(0.1, 360.0);
     angle->setDecimals(2);
     angle->setValue(360.0);
     angle->setSuffix(QStringLiteral(" °"));
-    form->addRow(QStringLiteral("Angle"), angle);
+    form->addRow(vt("Angle"), angle);
     auto* mode = new QComboBox(&dlg);
-    mode->addItem(QStringLiteral("Nouvelle pièce"));
+    mode->addItem(vt("Nouvelle pièce"));
     if (hasTarget) {
-        mode->addItem(QStringLiteral("Ajouter à « %1 »").arg(QString::fromStdString(m_doc.part(m_sketchTarget).name)));
-        mode->addItem(QStringLiteral("Enlever de « %1 »").arg(QString::fromStdString(m_doc.part(m_sketchTarget).name)));
+        mode->addItem(vt("Ajouter à « %1 »").arg(QString::fromStdString(m_doc.part(m_sketchTarget).name)));
+        mode->addItem(vt("Enlever de « %1 »").arg(QString::fromStdString(m_doc.part(m_sketchTarget).name)));
     }
-    form->addRow(QStringLiteral("Opération"), mode);
-    form->addRow(new QLabel(QStringLiteral("Axe : la ligne sélectionnée (%1 mm).").arg(num(geom::lineLength(axis))), &dlg));
+    form->addRow(vt("Opération"), mode);
+    form->addRow(new QLabel(vt("Axe : la ligne sélectionnée (%1 mm).").arg(num(geom::lineLength(axis))), &dlg));
     auto* bb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
     form->addRow(bb);
     connect(bb, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
@@ -4141,7 +4181,7 @@ void MainWindow::revolveSketch() {
     TopoDS_Shape solid;
     r = geom::revolve(profile, axis.a, axis.b, angle->value(), solid);
     if (!r.ok) {
-        showError(QStringLiteral("Révolution"), QString::fromStdString(r.message));
+        showError(vt("Révolution"), QString::fromStdString(r.message));
         return;
     }
     geom::Feature feature;
@@ -4152,7 +4192,7 @@ void MainWindow::revolveSketch() {
     feature.angle = angle->value();
     feature.frame = m_sketchFrame;
     feature.sketchLabel = m_sketchLabel.toStdString();
-    applySketchSolid(geom::placeOnFrame(solid, m_sketchFrame), mode->currentIndex(), QStringLiteral("Révolution"), std::move(feature));
+    applySketchSolid(geom::placeOnFrame(solid, m_sketchFrame), mode->currentIndex(), vt("Révolution"), std::move(feature));
 }
 
 void MainWindow::setExploded(bool on, bool animate) {
@@ -4181,14 +4221,14 @@ void MainWindow::setExploded(bool on, bool animate) {
 
 void MainWindow::importDxfIntoSketch() {
     const QString path = QFileDialog::getOpenFileName(
-        this, QStringLiteral("Importer un DXF dans l'esquisse"), lastDir(DirKind::Open), QStringLiteral("DXF (*.dxf)"));
+        this, vt("Importer un DXF dans l'esquisse"), lastDir(DirKind::Open), vt("DXF (*.dxf)"));
     if (path.isEmpty()) return;
     rememberDir(DirKind::Open, path);
     geom::Drawing drawing;
     geom::DxfReport report;
     const geom::IoResult r = geom::readDxf(path.toStdString(), drawing, report);
     if (!r.ok) {
-        showError(QStringLiteral("Import DXF impossible"), QString::fromStdString(r.message));
+        showError(vt("Import DXF impossible"), QString::fromStdString(r.message));
         return;
     }
     m_canvas->appendDrawing(drawing);
@@ -4196,20 +4236,20 @@ void MainWindow::importDxfIntoSketch() {
         QStringList l;
         for (const auto& kv : report.skipped)
             l << QStringLiteral("%1 ×%2").arg(QString::fromStdString(kv.first)).arg(kv.second);
-        QMessageBox::information(this, QStringLiteral("Import DXF"),
-            QStringLiteral("Entités ignorées (non prises en charge) : %1.").arg(l.join(QStringLiteral(", "))));
+        QMessageBox::information(this, vt("Import DXF"),
+            vt("Entités ignorées (non prises en charge) : %1.").arg(l.join(QStringLiteral(", "))));
     }
-    statusBar()->showMessage(QStringLiteral("%1 entité(s) importée(s).").arg(report.imported), 6000);
+    statusBar()->showMessage(vt("%1 entité(s) importée(s).").arg(report.imported), 6000);
 }
 
 void MainWindow::importSvgIntoSketch() {
     const QString path = QFileDialog::getOpenFileName(
-        this, QStringLiteral("Importer un SVG dans l'esquisse"), lastDir(DirKind::Open), QStringLiteral("SVG (*.svg)"));
+        this, vt("Importer un SVG dans l'esquisse"), lastDir(DirKind::Open), vt("SVG (*.svg)"));
     if (path.isEmpty()) return;
     rememberDir(DirKind::Open, path);
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
-        showError(QStringLiteral("Import SVG impossible"), QStringLiteral("Lecture impossible : %1").arg(file.errorString()));
+        showError(vt("Import SVG impossible"), vt("Lecture impossible : %1").arg(file.errorString()));
         return;
     }
     const std::string text = file.readAll().toStdString();
@@ -4219,14 +4259,14 @@ void MainWindow::importSvgIntoSketch() {
     geom::SvgInfo natural;
     geom::IoResult r = geom::readSvgString(text, geom::SvgOptions{}, probe, &natural);
     if (!r.ok) {
-        showError(QStringLiteral("Import SVG impossible"), QString::fromStdString(r.message));
+        showError(vt("Import SVG impossible"), QString::fromStdString(r.message));
         return;
     }
 
     QDialog dlg(this);
-    dlg.setWindowTitle(QStringLiteral("Importer un SVG"));
+    dlg.setWindowTitle(vt("Importer un SVG"));
     auto* form = new QFormLayout(&dlg);
-    form->addRow(new QLabel(QStringLiteral("« %1 » : %2 contour(s), %3 × %4 mm à la taille du fichier.")
+    form->addRow(new QLabel(vt("« %1 » : %2 contour(s), %3 × %4 mm à la taille du fichier.")
                                 .arg(QFileInfo(path).fileName()).arg(natural.contours)
                                 .arg(num(natural.naturalWidth)).arg(num(natural.naturalHeight)), &dlg));
     auto* width = new ExprSpinBox(&dlg);
@@ -4234,16 +4274,16 @@ void MainWindow::importSvgIntoSketch() {
     width->setDecimals(3);
     width->setSuffix(QStringLiteral(" mm"));
     width->setValue(natural.naturalWidth);
-    form->addRow(QStringLiteral("Largeur"), width);
+    form->addRow(vt("Largeur"), width);
     const double ratio = natural.naturalWidth > 0 ? natural.naturalHeight / natural.naturalWidth : 1.0;
     auto* height = new QLabel(&dlg);
     auto updateHeight = [height, width, ratio] {
-        height->setText(QStringLiteral("%1 mm (proportions conservées)").arg(num(width->value() * ratio)));
+        height->setText(vt("%1 mm (proportions conservées)").arg(num(width->value() * ratio)));
     };
     updateHeight();
     connect(width, &QDoubleSpinBox::valueChanged, &dlg, updateHeight);
-    form->addRow(QStringLiteral("Hauteur"), height);
-    auto* center = new QCheckBox(QStringLiteral("Centrer sur l'origine (sinon coin bas-gauche en 0,0)"), &dlg);
+    form->addRow(vt("Hauteur"), height);
+    auto* center = new QCheckBox(vt("Centrer sur l'origine (sinon coin bas-gauche en 0,0)"), &dlg);
     center->setChecked(true);
     form->addRow(center);
     auto* tol = new ExprSpinBox(&dlg);
@@ -4252,9 +4292,9 @@ void MainWindow::importSvgIntoSketch() {
     tol->setSingleStep(0.005);
     tol->setValue(0.01);
     tol->setSuffix(QStringLiteral(" mm"));
-    tol->setToolTip(QStringLiteral("Écart maximal entre les courbes du SVG et les segments créés.\n"
+    tol->setToolTip(vt("Écart maximal entre les courbes du SVG et les segments créés.\n"
                                    "Plus petit = plus fidèle, mais plus de segments."));
-    form->addRow(QStringLiteral("Précision des courbes"), tol);
+    form->addRow(vt("Précision des courbes"), tol);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
     connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
@@ -4269,7 +4309,7 @@ void MainWindow::importSvgIntoSketch() {
     geom::SvgInfo info;
     r = geom::readSvgString(text, opt, drawing, &info);
     if (!r.ok) {
-        showError(QStringLiteral("Import SVG impossible"), QString::fromStdString(r.message));
+        showError(vt("Import SVG impossible"), QString::fromStdString(r.message));
         return;
     }
     // Ouvre l'esquisse si besoin : la reprend si elle existe, sinon nouvelle esquisse sur le plan XY.
@@ -4282,14 +4322,14 @@ void MainWindow::importSvgIntoSketch() {
     m_canvas->fitView();
     QStringList notes;
     if (info.skippedText > 0)
-        notes << QStringLiteral("%1 texte(s) ignoré(s) : convertissez le texte en tracés avant l'export "
+        notes << vt("%1 texte(s) ignoré(s) : convertissez le texte en tracés avant l'export "
                                 "(Inkscape : Chemin > Objet en chemin ; Illustrator : Texte > Vectoriser).").arg(info.skippedText);
     if (info.skippedImages > 0)
-        notes << QStringLiteral("%1 image(s) bitmap ignorée(s) : seuls les tracés vectoriels sont importés.").arg(info.skippedImages);
+        notes << vt("%1 image(s) bitmap ignorée(s) : seuls les tracés vectoriels sont importés.").arg(info.skippedImages);
     if (info.closedContours < info.contours)
-        notes << QStringLiteral("%1 contour(s) ouvert(s) : ils seront ignorés à l'extrusion.").arg(info.contours - info.closedContours);
-    if (!notes.isEmpty()) QMessageBox::information(this, QStringLiteral("Import SVG"), notes.join(QStringLiteral("\n\n")));
-    const QString msg = QStringLiteral("SVG importé : %1 contour(s), %2 × %3 mm. « Extruder… » (Ctrl+Entrée) pour en faire un solide.")
+        notes << vt("%1 contour(s) ouvert(s) : ils seront ignorés à l'extrusion.").arg(info.contours - info.closedContours);
+    if (!notes.isEmpty()) QMessageBox::information(this, vt("Import SVG"), notes.join(QStringLiteral("\n\n")));
+    const QString msg = vt("SVG importé : %1 contour(s), %2 × %3 mm. « Extruder… » (Ctrl+Entrée) pour en faire un solide.")
                             .arg(info.contours).arg(num(info.width)).arg(num(info.height));
     statusBar()->showMessage(msg, 10000);
     log(msg);
@@ -4297,20 +4337,20 @@ void MainWindow::importSvgIntoSketch() {
 
 void MainWindow::exportSketchDxf() {
     if (m_canvas->drawing().entities.empty()) {
-        QMessageBox::information(this, QStringLiteral("Esquisse"), QStringLiteral("L'esquisse est vide."));
+        QMessageBox::information(this, vt("Esquisse"), vt("L'esquisse est vide."));
         return;
     }
-    QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Exporter l'esquisse en DXF"),
-                                                inLastDir(DirKind::Save, QStringLiteral("esquisse")), QStringLiteral("DXF (*.dxf)"));
+    QString path = QFileDialog::getSaveFileName(this, vt("Exporter l'esquisse en DXF"),
+                                                inLastDir(DirKind::Save, QStringLiteral("esquisse")), vt("DXF (*.dxf)"));
     if (path.isEmpty()) return;
     rememberDir(DirKind::Save, path);
     if (!path.toLower().endsWith(QStringLiteral(".dxf"))) path += QStringLiteral(".dxf");
     const geom::IoResult r = geom::writeDxf(path.toStdString(), m_canvas->drawing());
     if (!r.ok) {
-        showError(QStringLiteral("Export DXF"), QString::fromStdString(r.message));
+        showError(vt("Export DXF"), QString::fromStdString(r.message));
         return;
     }
-    statusBar()->showMessage(QStringLiteral("Esquisse exportée : %1").arg(path), 8000);
+    statusBar()->showMessage(vt("Esquisse exportée : %1").arg(path), 8000);
 }
 
 // ---------- Mesure, trous, pièces ----------
@@ -4330,16 +4370,16 @@ void MainWindow::onPointsChanged() {
     if (pts.empty()) {
         showProps(currentPart());
         if (m_viewport->pickMode() == OcctViewport::PickMode::Points)
-            statusBar()->showMessage(QStringLiteral("Distance entre 2 points : cliquez le point A."));
+            statusBar()->showMessage(vt("Distance entre 2 points : cliquez le point A."));
         return;
     }
     if (pts.size() == 1) {
         m_props->clear();
         const gp_Pnt& a = pts[0].point;
-        const QString xyz = QStringLiteral("%1 ; %2 ; %3 mm").arg(a.X(), 0, 'f', 3).arg(a.Y(), 0, 'f', 3).arg(a.Z(), 0, 'f', 3);
-        new QTreeWidgetItem(m_props, {QStringLiteral("Mesure"), QStringLiteral("Distance entre 2 points")});
-        new QTreeWidgetItem(m_props, {QStringLiteral("Point A (%1)").arg(QString::fromStdString(pts[0].kind)), xyz});
-        statusBar()->showMessage(QStringLiteral("Point A (%1) : %2. Cliquez le point B.").arg(QString::fromStdString(pts[0].kind), xyz));
+        const QString xyz = vt("%1 ; %2 ; %3 mm").arg(a.X(), 0, 'f', 3).arg(a.Y(), 0, 'f', 3).arg(a.Z(), 0, 'f', 3);
+        new QTreeWidgetItem(m_props, {vt("Mesure"), vt("Distance entre 2 points")});
+        new QTreeWidgetItem(m_props, {vt("Point A (%1)").arg(QString::fromStdString(pts[0].kind)), xyz});
+        statusBar()->showMessage(vt("Point A (%1) : %2. Cliquez le point B.").arg(QString::fromStdString(pts[0].kind), xyz));
         return;
     }
     showMeasure(geom::measurePoints(pts[0].point, pts[1].point, pts[0].kind, pts[1].kind), TopoDS_Shape(), -1);
@@ -4352,17 +4392,17 @@ void MainWindow::showMeasure(geom::MeasureResult r, const TopoDS_Shape& single, 
     if (!single.IsNull() && single.ShapeType() == TopAbs_FACE && validPart) {
         geom::HoleInfo h;
         if (geom::analyseHole(m_doc.part(part).shape, TopoDS::Face(single), h).ok) {
-            r.title = "Trou";
-            r.items.push_back({"Type", 0, geom::MeasureKind::Info, h.through() ? "débouchant" : "borgne"});
-            r.items.push_back({"Profondeur (partie cylindrique)", h.depth, geom::MeasureKind::Length, {}});
-            holeLine = QStringLiteral("  (Ctrl+D pour modifier son diamètre)");
+            r.title = geom::tr("Trou");
+            r.items.push_back({geom::tr("Type"), 0, geom::MeasureKind::Info, h.through() ? geom::tr("débouchant") : geom::tr("borgne")});
+            r.items.push_back({geom::tr("Profondeur (partie cylindrique)"), h.depth, geom::MeasureKind::Length, {}});
+            holeLine = vt("  (Ctrl+D pour modifier son diamètre)");
         }
     }
 
     m_props->clear();
     auto row = [this](const QString& k, const QString& v) { new QTreeWidgetItem(m_props, {k, v}); };
-    row(QStringLiteral("Mesure"), QString::fromStdString(r.title));
-    if (validPart) row(QStringLiteral("Pièce"), QString::fromStdString(m_doc.part(part).name));
+    row(vt("Mesure"), QString::fromStdString(r.title));
+    if (validPart) row(vt("Pièce"), QString::fromStdString(m_doc.part(part).name));
     QStringList summary;
     for (const auto& it : r.items) {
         const QString v = QString::fromStdString(geom::formatValue(it));
@@ -4374,7 +4414,7 @@ void MainWindow::showMeasure(geom::MeasureResult r, const TopoDS_Shape& single, 
     m_viewport->showAnnotation(r.annotation);
     const QString line = QStringLiteral("%1 : %2").arg(QString::fromStdString(r.title), summary.join(QStringLiteral(" ; ")));
     statusBar()->showMessage(line + holeLine);
-    log(QStringLiteral("Mesure — ") + line);
+    log(vt("Mesure — ") + line);
 }
 
 void MainWindow::setPartVisible(int index, bool visible) {
@@ -4416,27 +4456,27 @@ void MainWindow::resizeHoleDialog(double presetDiameter) {
     TopoDS_Face face;
     int part = -1;
     if (!selectedFace(face, part)) {
-        QMessageBox::information(this, QStringLiteral("Modifier le diamètre du trou"),
-            QStringLiteral("Cliquez d'abord la paroi du trou :\n"
+        QMessageBox::information(this, vt("Modifier le diamètre du trou"),
+            vt("Cliquez d'abord la paroi du trou :\n"
                            "menu Sélection > Mesure (touche M) ou Sélectionner des faces, puis clic sur le trou."));
         return;
     }
     geom::HoleInfo h;
     geom::IoResult r = geom::analyseHole(m_doc.part(part).shape, face, h);
     if (!r.ok) {
-        showError(QStringLiteral("Modifier le diamètre du trou"), QString::fromStdString(r.message));
+        showError(vt("Modifier le diamètre du trou"), QString::fromStdString(r.message));
         return;
     }
     double newDiameter = presetDiameter;
     if (newDiameter <= 0) {
         QDialog dlg(this);
-        dlg.setWindowTitle(QStringLiteral("Modifier le diamètre du trou"));
+        dlg.setWindowTitle(vt("Modifier le diamètre du trou"));
         auto* form = new QFormLayout(&dlg);
-        form->addRow(QStringLiteral("Pièce"), new QLabel(QString::fromStdString(m_doc.part(part).name), &dlg));
-        form->addRow(QStringLiteral("Type"), new QLabel(h.through() ? QStringLiteral("débouchant")
-                                                                    : QStringLiteral("borgne (la profondeur est conservée)"), &dlg));
-        form->addRow(QStringLiteral("Diamètre actuel"), new QLabel(QStringLiteral("Ø %1 mm").arg(num(h.diameter)), &dlg));
-        form->addRow(QStringLiteral("Profondeur"), new QLabel(QStringLiteral("%1 mm").arg(num(h.depth)), &dlg));
+        form->addRow(vt("Pièce"), new QLabel(QString::fromStdString(m_doc.part(part).name), &dlg));
+        form->addRow(vt("Type"), new QLabel(h.through() ? vt("débouchant")
+                                                                    : vt("borgne (la profondeur est conservée)"), &dlg));
+        form->addRow(vt("Diamètre actuel"), new QLabel(vt("Ø %1 mm").arg(num(h.diameter)), &dlg));
+        form->addRow(vt("Profondeur"), new QLabel(vt("%1 mm").arg(num(h.depth)), &dlg));
         auto* spin = new ExprSpinBox(&dlg);
         spin->setRange(0.01, 100000.0);
         spin->setDecimals(3);
@@ -4444,9 +4484,9 @@ void MainWindow::resizeHoleDialog(double presetDiameter) {
         spin->setSuffix(QStringLiteral(" mm"));
         spin->setValue(h.diameter);
         spin->selectAll();
-        form->addRow(QStringLiteral("Nouveau diamètre"), spin);
+        form->addRow(vt("Nouveau diamètre"), spin);
         if (!h.through())
-            form->addRow(new QLabel(QStringLiteral("Réduction d'un trou borgne : le fond devient plat."), &dlg));
+            form->addRow(new QLabel(vt("Réduction d'un trou borgne : le fond devient plat."), &dlg));
         auto* bb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
         form->addRow(bb);
         connect(bb, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
@@ -4459,26 +4499,26 @@ void MainWindow::resizeHoleDialog(double presetDiameter) {
     r = geom::resizeHole(m_doc.part(part).shape, face, newDiameter, result);
     QApplication::restoreOverrideCursor();
     if (!r.ok) {
-        showError(QStringLiteral("Modifier le diamètre du trou"), QString::fromStdString(r.message));
+        showError(vt("Modifier le diamètre du trou"), QString::fromStdString(r.message));
         return;
     }
     applyPartEdit(part, result,
-                  QStringLiteral("Trou de « %1 » : Ø %2 → Ø %3 mm.").arg(QString::fromStdString(m_doc.part(part).name), num(h.diameter), num(newDiameter)),
-                  QStringLiteral("Trou Ø %1 → Ø %2").arg(num(h.diameter, 1), num(newDiameter, 1)));
+                  vt("Trou de « %1 » : Ø %2 → Ø %3 mm.").arg(QString::fromStdString(m_doc.part(part).name), num(h.diameter), num(newDiameter)),
+                  vt("Trou Ø %1 → Ø %2").arg(num(h.diameter, 1), num(newDiameter, 1)));
 }
 
 void MainWindow::explodePart() {
     if (m_featEdit.part >= 0) cancelFeatureEdit();   // les indices de pièces / fonctions vont changer
     const int idx = currentPart();
     if (idx < 0) {
-        QMessageBox::information(this, QStringLiteral("Éclater"), QStringLiteral("Sélectionnez d'abord une pièce dans l'arbre."));
+        QMessageBox::information(this, vt("Éclater"), vt("Sélectionnez d'abord une pièce dans l'arbre."));
         return;
     }
     const geom::Part part = m_doc.part(idx);
     std::vector<geom::NamedShape> bodies = geom::splitSolids(part.shape, part.name);
     if (bodies.size() <= 1) {
-        QMessageBox::information(this, QStringLiteral("Éclater"),
-                                 QStringLiteral("« %1 » ne contient qu'un seul corps.").arg(QString::fromStdString(part.name)));
+        QMessageBox::information(this, vt("Éclater"),
+                                 vt("« %1 » ne contient qu'un seul corps.").arg(QString::fromStdString(part.name)));
         return;
     }
     m_doc.checkpoint();
@@ -4487,7 +4527,7 @@ void MainWindow::explodePart() {
         m_doc.insert(idx + static_cast<int>(i), {bodies[i].name, bodies[i].shape, part.visible, part.material});
     m_viewport->setParts(m_doc.parts());
     rebuildTree(idx);
-    const QString msg = QStringLiteral("« %1 » éclatée en %2 pièces.").arg(QString::fromStdString(part.name)).arg(bodies.size());
+    const QString msg = vt("« %1 » éclatée en %2 pièces.").arg(QString::fromStdString(part.name)).arg(bodies.size());
     statusBar()->showMessage(msg, 6000);
     log(msg);
 }
@@ -4507,14 +4547,14 @@ void MainWindow::deletePart() {
     if (m_featEdit.part >= 0) cancelFeatureEdit();   // les indices de pièces / fonctions vont changer
     std::vector<int> parts = selectedParts();
     if (parts.empty()) return;
-    const QString name = parts.size() == 1 ? QStringLiteral("« %1 » supprimée").arg(QString::fromStdString(m_doc.part(parts.front()).name))
-                                           : QStringLiteral("%1 pièces supprimées").arg(parts.size());
+    const QString name = parts.size() == 1 ? vt("« %1 » supprimée").arg(QString::fromStdString(m_doc.part(parts.front()).name))
+                                           : vt("%1 pièces supprimées").arg(parts.size());
     m_doc.checkpoint();
     std::sort(parts.rbegin(), parts.rend());
     for (int i : parts) m_doc.remove(i);
     m_viewport->setParts(m_doc.parts());
     rebuildTree(std::min(parts.back(), m_doc.count() - 1));
-    statusBar()->showMessage(name + QStringLiteral(" (Ctrl+Z pour annuler)."), 6000);
+    statusBar()->showMessage(name + vt(" (Ctrl+Z pour annuler)."), 6000);
 }
 
 std::vector<int> MainWindow::selectedParts() const {
@@ -4536,10 +4576,10 @@ void MainWindow::copyAction() {
     if (m_sketching) {
         geom::Drawing clip = m_canvas->copySelection();
         if (clip.entities.empty()) {
-            statusBar()->showMessage(QStringLiteral("Rien à copier : sélectionnez des entités de l'esquisse (outil Sélection)."), 6000);
+            statusBar()->showMessage(vt("Rien à copier : sélectionnez des entités de l'esquisse (outil Sélection)."), 6000);
             return;
         }
-        statusBar()->showMessage(QStringLiteral("%1 entité(s) copiée(s), %2 contrainte(s) — Ctrl+V pour coller.")
+        statusBar()->showMessage(vt("%1 entité(s) copiée(s), %2 contrainte(s) — Ctrl+V pour coller.")
                                      .arg(clip.entities.size()).arg(clip.constraints.size()), 6000);
         m_sketchClip = std::move(clip);
         m_pasteCount = 0;
@@ -4548,31 +4588,31 @@ void MainWindow::copyAction() {
     }
     const std::vector<int> parts = selectedParts();
     if (parts.empty()) {
-        statusBar()->showMessage(QStringLiteral("Rien à copier : sélectionnez une ou plusieurs pièces (arbre, Ctrl+clic)."), 6000);
+        statusBar()->showMessage(vt("Rien à copier : sélectionnez une ou plusieurs pièces (arbre, Ctrl+clic)."), 6000);
         return;
     }
     m_partClip.clear();
     for (int i : parts) m_partClip.push_back(m_doc.part(i));   // la géométrie est partagée, pas recopiée
     m_pasteCount = 0;
     updateActionStates();
-    const QString what = parts.size() == 1 ? QStringLiteral("« %1 » copiée").arg(QString::fromStdString(m_doc.part(parts.front()).name))
-                                           : QStringLiteral("%1 pièces copiées").arg(parts.size());
-    statusBar()->showMessage(what + QStringLiteral(" — Ctrl+V pour coller (copie décalée)."), 6000);
+    const QString what = parts.size() == 1 ? vt("« %1 » copiée").arg(QString::fromStdString(m_doc.part(parts.front()).name))
+                                           : vt("%1 pièces copiées").arg(parts.size());
+    statusBar()->showMessage(what + vt(" — Ctrl+V pour coller (copie décalée)."), 6000);
 }
 
 void MainWindow::pasteAction() {
     if (m_sketching) {
         if (m_sketchClip.entities.empty()) {
-            statusBar()->showMessage(QStringLiteral("Rien à coller : Ctrl+C sur des entités de l'esquisse d'abord."), 6000);
+            statusBar()->showMessage(vt("Rien à coller : Ctrl+C sur des entités de l'esquisse d'abord."), 6000);
             return;
         }
         const int n = m_canvas->pasteDrawing(m_sketchClip, ++m_pasteCount);
         if (n == 0) { --m_pasteCount; return; }
-        statusBar()->showMessage(QStringLiteral("%1 entité(s) collée(s), décalées à droite (Ctrl+Z pour annuler).").arg(n), 6000);
+        statusBar()->showMessage(vt("%1 entité(s) collée(s), décalées à droite (Ctrl+Z pour annuler).").arg(n), 6000);
         return;
     }
     if (m_partClip.empty()) {
-        statusBar()->showMessage(QStringLiteral("Rien à coller : Ctrl+C sur une pièce d'abord."), 6000);
+        statusBar()->showMessage(vt("Rien à coller : Ctrl+C sur une pièce d'abord."), 6000);
         return;
     }
     if (m_featEdit.part >= 0) cancelFeatureEdit();
@@ -4614,8 +4654,8 @@ void MainWindow::pasteAction() {
                 mv.mx = dx;
                 int n = 1;
                 for (const geom::Feature& f : q.history)
-                    if (f.name.rfind("Déplacement ", 0) == 0) ++n;
-                mv.name = "Déplacement " + std::to_string(n);
+                    if (f.name.rfind(geom::tr("Déplacement "), 0) == 0) ++n;
+                mv.name = geom::tr("Déplacement ") + std::to_string(n);
                 q.history.push_back(mv);
             }
         }
@@ -4628,8 +4668,8 @@ void MainWindow::pasteAction() {
     for (int i = first; i < m_doc.count() && i < m_tree->topLevelItemCount(); ++i) m_tree->topLevelItem(i)->setSelected(true);
     m_treeSync = false;
     syncViewportSelection();
-    const QString msg = QStringLiteral("%1 pièce(s) collée(s), décalée(s) de %2 mm selon X").arg(m_partClip.size()).arg(num(dx, 1));
-    statusBar()->showMessage(msg + QStringLiteral(" (Ctrl+Z pour annuler)."), 8000);
+    const QString msg = vt("%1 pièce(s) collée(s), décalée(s) de %2 mm selon X").arg(m_partClip.size()).arg(num(dx, 1));
+    statusBar()->showMessage(msg + vt(" (Ctrl+Z pour annuler)."), 8000);
     log(msg);
 }
 
@@ -4644,7 +4684,7 @@ void MainWindow::selectAllAction() {
     for (int i = 0; i < m_tree->topLevelItemCount(); ++i) m_tree->topLevelItem(i)->setSelected(true);
     m_treeSync = false;
     syncViewportSelection();
-    statusBar()->showMessage(QStringLiteral("%1 pièce(s) sélectionnée(s).").arg(m_tree->topLevelItemCount()), 5000);
+    statusBar()->showMessage(vt("%1 pièce(s) sélectionnée(s).").arg(m_tree->topLevelItemCount()), 5000);
 }
 
 // ---------- Projection 2D, devis ----------
@@ -4661,49 +4701,49 @@ struct ProjectionChoice {
 
 bool askProjection(QWidget* parent, bool hasSelection, ProjectionChoice& c) {
     QDialog dlg(parent);
-    dlg.setWindowTitle(c.toSketch ? QStringLiteral("Esquisse depuis les pièces 3D") : QStringLiteral("Exporter les pièces en plan 2D (DXF)"));
+    dlg.setWindowTitle(c.toSketch ? vt("Esquisse depuis les pièces 3D") : vt("Exporter les pièces en plan 2D (DXF)"));
     auto* form = new QFormLayout(&dlg);
     auto* view = new QComboBox(&dlg);
     const QList<QPair<QString, geom::ProjView>> views = {
-        {QStringLiteral("Dessus"), geom::ProjView::Top}, {QStringLiteral("Face"), geom::ProjView::Front},
-        {QStringLiteral("Gauche"), geom::ProjView::Left}, {QStringLiteral("Droite"), geom::ProjView::Right},
-        {QStringLiteral("Dessous"), geom::ProjView::Bottom}, {QStringLiteral("Arrière"), geom::ProjView::Back}};
+        {vt("Dessus"), geom::ProjView::Top}, {vt("Face"), geom::ProjView::Front},
+        {vt("Gauche"), geom::ProjView::Left}, {vt("Droite"), geom::ProjView::Right},
+        {vt("Dessous"), geom::ProjView::Bottom}, {vt("Arrière"), geom::ProjView::Back}};
     for (const auto& v : views) view->addItem(v.first, static_cast<int>(v.second));
-    form->addRow(QStringLiteral("Vue"), view);
+    form->addRow(vt("Vue"), view);
 
-    auto* together = new QRadioButton(QStringLiteral("Toutes les pièces dans une même vue"), &dlg);
-    auto* side = new QRadioButton(QStringLiteral("Une vue par pièce, côte à côte (un calque par pièce, idéal découpe)"), &dlg);
-    auto* three = new QRadioButton(QStringLiteral("Mise en plan 3 vues : face, dessus, gauche (méthode européenne)"), &dlg);
-    auto* six = new QRadioButton(QStringLiteral("Mise en plan 6 vues : tous les côtés (méthode européenne)"), &dlg);
+    auto* together = new QRadioButton(vt("Toutes les pièces dans une même vue"), &dlg);
+    auto* side = new QRadioButton(vt("Une vue par pièce, côte à côte (un calque par pièce, idéal découpe)"), &dlg);
+    auto* three = new QRadioButton(vt("Mise en plan 3 vues : face, dessus, gauche (méthode européenne)"), &dlg);
+    auto* six = new QRadioButton(vt("Mise en plan 6 vues : tous les côtés (méthode européenne)"), &dlg);
     together->setChecked(true);
     auto* layoutBox = new QVBoxLayout;
     layoutBox->addWidget(together);
     layoutBox->addWidget(side);
     layoutBox->addWidget(three);
     layoutBox->addWidget(six);
-    form->addRow(QStringLiteral("Disposition"), layoutBox);
+    form->addRow(vt("Disposition"), layoutBox);
 
     auto* which = new QComboBox(&dlg);
-    which->addItem(QStringLiteral("Toutes les pièces visibles"));
-    which->addItem(QStringLiteral("Seulement la pièce sélectionnée"));
+    which->addItem(vt("Toutes les pièces visibles"));
+    which->addItem(vt("Seulement la pièce sélectionnée"));
     if (!hasSelection) {
         if (auto* m = qobject_cast<QStandardItemModel*>(which->model())) m->item(1)->setEnabled(false);
     }
-    form->addRow(QStringLiteral("Pièces"), which);
-    auto* hidden = new QCheckBox(QStringLiteral("Arêtes cachées (pointillés, calque CACHE)"), &dlg);
-    auto* tangent = new QCheckBox(QStringLiteral("Arêtes de raccordement (bords des congés)"), &dlg);
+    form->addRow(vt("Pièces"), which);
+    auto* hidden = new QCheckBox(vt("Arêtes cachées (pointillés, calque CACHE)"), &dlg);
+    auto* tangent = new QCheckBox(vt("Arêtes de raccordement (bords des congés)"), &dlg);
     tangent->setChecked(true);
     form->addRow(QString(), hidden);
     form->addRow(QString(), tangent);
     auto* precision = new QComboBox(&dlg);
-    precision->addItem(QStringLiteral("Rapide : calcul sur maillage, droites / arcs / cercles reconstruits (recommandé)"));
-    precision->addItem(QStringLiteral("Exacte : arêtes exactes (peut être très long sur des pièces complexes)"));
-    form->addRow(QStringLiteral("Précision"), precision);
+    precision->addItem(vt("Rapide : calcul sur maillage, droites / arcs / cercles reconstruits (recommandé)"));
+    precision->addItem(vt("Exacte : arêtes exactes (peut être très long sur des pièces complexes)"));
+    form->addRow(vt("Précision"), precision);
     auto* dest = new QComboBox(&dlg);
-    dest->addItem(QStringLiteral("Ouvrir dans l'esquisse (modifiable, puis export DXF ou extrusion)"));
-    dest->addItem(QStringLiteral("Enregistrer directement en DXF"));
+    dest->addItem(vt("Ouvrir dans l'esquisse (modifiable, puis export DXF ou extrusion)"));
+    dest->addItem(vt("Enregistrer directement en DXF"));
     dest->setCurrentIndex(c.toSketch ? 0 : 1);
-    form->addRow(QStringLiteral("Destination"), dest);
+    form->addRow(vt("Destination"), dest);
     auto multi = [view, three, six] { view->setEnabled(!three->isChecked() && !six->isChecked()); };
     QObject::connect(three, &QRadioButton::toggled, view, multi);
     QObject::connect(six, &QRadioButton::toggled, view, multi);
@@ -4729,7 +4769,7 @@ bool askProjection(QWidget* parent, bool hasSelection, ProjectionChoice& c) {
 
 void MainWindow::projectTo2D(bool toSketch) {
     if (m_doc.empty()) {
-        QMessageBox::information(this, QStringLiteral("Projection 2D"), QStringLiteral("Ouvrez ou créez d'abord une pièce."));
+        QMessageBox::information(this, vt("Projection 2D"), vt("Ouvrez ou créez d'abord une pièce."));
         return;
     }
     const int cur = currentPart();
@@ -4744,25 +4784,25 @@ void MainWindow::projectTo2D(bool toSketch) {
         parts.push_back({p.name, BRepBuilderAPI_Copy(p.shape, true, false).Shape()});   // copie : calcul en arrière-plan
     }
     if (parts.empty()) {
-        QMessageBox::information(this, QStringLiteral("Projection 2D"), QStringLiteral("Aucune pièce visible à projeter."));
+        QMessageBox::information(this, vt("Projection 2D"), vt("Aucune pièce visible à projeter."));
         return;
     }
     QString dxfPath;
     if (c.toSketch) {
         if (!confirmReplaceSketch()) return;
     } else {
-        dxfPath = QFileDialog::getSaveFileName(this, QStringLiteral("Enregistrer le plan DXF"),
+        dxfPath = QFileDialog::getSaveFileName(this, vt("Enregistrer le plan DXF"),
                                                inLastDir(DirKind::Save, QString::fromStdString(parts.size() == 1 ? parts[0].name : std::string("plan"))),
-                                               QStringLiteral("DXF (*.dxf)"));
+                                               vt("DXF (*.dxf)"));
         if (dxfPath.isEmpty()) return;
         rememberDir(DirKind::Save, dxfPath);
         if (!dxfPath.endsWith(QStringLiteral(".dxf"), Qt::CaseInsensitive)) dxfPath += QStringLiteral(".dxf");
     }
     // Fenêtre de progression : pièces projetées / total, temps écoulé, annulation.
     auto cancel = std::make_shared<std::atomic_bool>(false);
-    QPointer<QProgressDialog> dlg = new QProgressDialog(QStringLiteral("Projection de %1 pièce(s)…").arg(parts.size()),
-                                                        QStringLiteral("Annuler"), 0, 100, this);
-    dlg->setWindowTitle(QStringLiteral("Projection 2D"));
+    QPointer<QProgressDialog> dlg = new QProgressDialog(vt("Projection de %1 pièce(s)…").arg(parts.size()),
+                                                        vt("Annuler"), 0, 100, this);
+    dlg->setWindowTitle(vt("Projection 2D"));
     dlg->setWindowModality(Qt::WindowModal);
     dlg->setMinimumDuration(300);   // pas de fenêtre pour un calcul instantané
     dlg->setAutoClose(false);
@@ -4770,11 +4810,11 @@ void MainWindow::projectTo2D(bool toSketch) {
     dlg->setValue(0);
     connect(dlg, &QProgressDialog::canceled, this, [cancel, dlg] {
         cancel->store(true);
-        if (dlg) dlg->setLabelText(QStringLiteral("Annulation : fin des pièces en cours de calcul…"));
+        if (dlg) dlg->setLabelText(vt("Annulation : fin des pièces en cours de calcul…"));
     });
     auto timer = std::make_shared<QElapsedTimer>();
     timer->start();
-    beginBusy(QStringLiteral("Projection en cours…"));
+    beginBusy(vt("Projection en cours…"));
     const int threads = core::TaskScheduler::instance().threadCount();
     core::TaskScheduler::instance().submit([this, parts, c, dxfPath, cancel, dlg, timer, threads](const core::CancelToken&) {
         geom::Drawing d;
@@ -4787,7 +4827,7 @@ void MainWindow::projectTo2D(bool toSketch) {
                 if (!dlg || cancel->load()) return;
                 dlg->setMaximum(std::max(1, total));
                 dlg->setValue(done);
-                dlg->setLabelText(QStringLiteral("Projection : %1 / %2 pièce(s) — %3 s")
+                dlg->setLabelText(vt("Projection : %1 / %2 pièce(s) — %3 s")
                                       .arg(done).arg(total).arg(timer->elapsed() / 1000.0, 0, 'f', 1));
             }, Qt::QueuedConnection);
         };
@@ -4798,25 +4838,25 @@ void MainWindow::projectTo2D(bool toSketch) {
             if (dlg) dlg->deleteLater();
             statusBar()->clearMessage();
             if (cancel->load()) {
-                statusBar()->showMessage(QStringLiteral("Projection annulée."), 5000);
+                statusBar()->showMessage(vt("Projection annulée."), 5000);
                 return;
             }
             if (!r.ok) {
-                showError(QStringLiteral("Projection 2D"), QString::fromStdString(r.message));
+                showError(vt("Projection 2D"), QString::fromStdString(r.message));
                 return;
             }
-            log(QStringLiteral("Projection calculée en %1 s.").arg(timer->elapsed() / 1000.0, 0, 'f', 1));
-            QString summary = QStringLiteral("%1 arête(s) visible(s)").arg(rep.visible);
-            if (c.opt.hiddenLines) summary += QStringLiteral(", %1 cachée(s)").arg(rep.hidden);
+            log(vt("Projection calculée en %1 s.").arg(timer->elapsed() / 1000.0, 0, 'f', 1));
+            QString summary = vt("%1 arête(s) visible(s)").arg(rep.visible);
+            if (c.opt.hiddenLines) summary += vt(", %1 cachée(s)").arg(rep.hidden);
             if (!rep.skipped.empty()) {
                 QStringList names;
                 for (const auto& s : rep.skipped) names << QString::fromStdString(s);
-                QMessageBox::information(this, QStringLiteral("Projection 2D"),
-                    QStringLiteral("Maillages (STL) ignorés, sans arêtes exactes : %1").arg(names.join(QStringLiteral(", "))));
+                QMessageBox::information(this, vt("Projection 2D"),
+                    vt("Maillages (STL) ignorés, sans arêtes exactes : %1").arg(names.join(QStringLiteral(", "))));
             }
             if (!c.toSketch) {
                 const geom::Bounds2D b = geom::boundsOf(d);
-                const QString msg = QStringLiteral("Plan DXF enregistré (%1 ; %2 × %3 mm) : %4")
+                const QString msg = vt("Plan DXF enregistré (%1 ; %2 × %3 mm) : %4")
                                         .arg(summary, num(b.xmax - b.xmin, 1), num(b.ymax - b.ymin, 1), dxfPath);
                 statusBar()->showMessage(msg, 10000);
                 log(msg);
@@ -4844,17 +4884,17 @@ void MainWindow::projectTo2D(bool toSketch) {
             m_sketchTarget = -1;
             m_sketchOnFace = false;
             m_sketchPlaced = c.layout == geom::ProjLayout::Together;   // une mise en plan multivue n'a pas de place en 3D
-            m_sketchLabel = c.layout == geom::ProjLayout::SixViews ? QStringLiteral("mise en plan 6 vues")
+            m_sketchLabel = c.layout == geom::ProjLayout::SixViews ? vt("mise en plan 6 vues")
                           : c.layout == geom::ProjLayout::ThreeViews
-                ? QStringLiteral("mise en plan 3 vues")
-                : QStringLiteral("projection, vue de %1").arg(QString::fromUtf8(geom::viewName(c.view)));
+                ? vt("mise en plan 3 vues")
+                : vt("projection, %1").arg(vt(geom::viewName(c.view)));
             m_canvas->newSketch();
             m_canvas->setReference(geom::Drawing{});
             m_canvas->appendDrawing(d);
             m_hasSketch = true;
             setSketching(true);
             m_canvas->fitView();   // cadrage une fois la zone de dessin affichée (sa taille est alors connue)
-            log(QStringLiteral("Esquisse depuis %1 pièce(s) : %2. Cochez « Cotes » pour afficher les dimensions, "
+            log(vt("Esquisse depuis %1 pièce(s) : %2. Cochez « Cotes » pour afficher les dimensions, "
                                "double-clic sur une entité pour la modifier.").arg(n).arg(summary));
         }, Qt::QueuedConnection);
     });
@@ -4865,8 +4905,8 @@ void MainWindow::editTariffs() {
     if (dlg.exec() != QDialog::Accepted) return;
     m_tariffs = dlg.tariffs();
     QString err;
-    if (!m_tariffs.save(quote::Tariffs::defaultPath(), &err)) showError(QStringLiteral("Tarifs"), err);
-    else statusBar()->showMessage(QStringLiteral("Tarifs enregistrés : %1").arg(quote::Tariffs::defaultPath()), 6000);
+    if (!m_tariffs.save(quote::Tariffs::defaultPath(), &err)) showError(vt("Tarifs"), err);
+    else statusBar()->showMessage(vt("Tarifs enregistrés : %1").arg(quote::Tariffs::defaultPath()), 6000);
     showProps(currentPart());
 }
 
@@ -4875,7 +4915,7 @@ void MainWindow::openQuote() {
     for (int i = 0; i < m_doc.count(); ++i)
         if (m_doc.part(i).visible) indices << i;
     if (indices.isEmpty()) {
-        QMessageBox::information(this, QStringLiteral("Devis"), QStringLiteral("Aucune pièce visible à chiffrer."));
+        QMessageBox::information(this, vt("Devis"), vt("Aucune pièce visible à chiffrer."));
         return;
     }
     QList<QuoteSource> sources;
@@ -4924,29 +4964,29 @@ void MainWindow::showProps(int index) {
     const geom::ShapeProps p = geom::computeProps(part.shape);
     auto row = [this](const QString& k, const QString& v) { new QTreeWidgetItem(m_props, {k, v}); };
 
-    row(QStringLiteral("Nom"), QString::fromStdString(part.name));
-    row(QStringLiteral("Type"), p.solidCount > 0 ? QStringLiteral("Solide (%1)").arg(p.solidCount)
-                                                 : QStringLiteral("Surface / maillage"));
+    row(vt("Nom"), QString::fromStdString(part.name));
+    row(vt("Type"), p.solidCount > 0 ? vt("Solide (%1)").arg(p.solidCount)
+                                                 : vt("Surface / maillage"));
     if (p.hasBox) {
-        row(QStringLiteral("Dimensions X (mm)"), num(p.xmax - p.xmin));
-        row(QStringLiteral("Dimensions Y (mm)"), num(p.ymax - p.ymin));
-        row(QStringLiteral("Dimensions Z (mm)"), num(p.zmax - p.zmin));
+        row(vt("Dimensions X (mm)"), num(p.xmax - p.xmin));
+        row(vt("Dimensions Y (mm)"), num(p.ymax - p.ymin));
+        row(vt("Dimensions Z (mm)"), num(p.zmax - p.zmin));
     }
     if (p.hasVolume) {
-        row(QStringLiteral("Volume (mm³)"), num(p.volume));
-        row(QStringLiteral("Centre de gravité (mm)"), QStringLiteral("%1 ; %2 ; %3").arg(num(p.cx), num(p.cy), num(p.cz)));
+        row(vt("Volume (mm³)"), num(p.volume));
+        row(vt("Centre de gravité (mm)"), QStringLiteral("%1 ; %2 ; %3").arg(num(p.cx), num(p.cy), num(p.cz)));
     }
-    if (p.hasArea) row(QStringLiteral("Surface (mm²)"), num(p.area));
+    if (p.hasArea) row(vt("Surface (mm²)"), num(p.area));
     QString matLabel;
     const double rho = partDensity(index, &matLabel);
     if (rho > 0) {
-        row(QStringLiteral("Matériau"), matLabel);
+        row(vt("Matériau"), matLabel);
         if (const geom::IndustrialMaterial* m = geom::findMaterial(part.material))
-            row(QStringLiteral("Désignation"), QString::fromStdString(m->designation));
-        row(QStringLiteral("Masse volumique (g/cm³)"), num(rho, 2));
-        if (p.hasVolume) row(QStringLiteral("Masse (kg)"), num(geom::massKg(p.volume, rho), 4));
+            row(vt("Désignation"), vt(m->designation.c_str()));
+        row(vt("Masse volumique (g/cm³)"), num(rho, 2));
+        if (p.hasVolume) row(vt("Masse (kg)"), num(geom::massKg(p.volume, rho), 4));
     } else {
-        row(QStringLiteral("Matériau"), QStringLiteral("non défini (clic droit > Matériau…)"));
+        row(vt("Matériau"), vt("non défini (clic droit > Matériau…)"));
     }
     m_props->resizeColumnToContents(0);
 }
@@ -5058,7 +5098,7 @@ void MainWindow::sectionDialog(const TopoDS_Face* face, int refPlane) {
     if (m_explodeAction && m_explodeAction->isChecked()) setExploded(false, false);
     double x0, y0, z0, x1, y1, z1;
     if (!m_viewport->visibleBounds(x0, y0, z0, x1, y1, z1)) {
-        QMessageBox::information(this, QStringLiteral("Vue en coupe"), QStringLiteral("Aucune pièce visible à couper."));
+        QMessageBox::information(this, vt("Vue en coupe"), vt("Aucune pièce visible à couper."));
         return;
     }
     // Plan de la face choisie (repère du document).
@@ -5074,31 +5114,31 @@ void MainWindow::sectionDialog(const TopoDS_Face* face, int refPlane) {
             }
         } catch (const Standard_Failure&) {}
         if (!hasFace) {
-            QMessageBox::information(this, QStringLiteral("Vue en coupe"), QStringLiteral("La coupe selon une face demande une face plane."));
+            QMessageBox::information(this, vt("Vue en coupe"), vt("La coupe selon une face demande une face plane."));
             return;
         }
     }
 
     auto* dlg = new QDialog(this, Qt::Tool);
     dlg->setAttribute(Qt::WA_DeleteOnClose);
-    dlg->setWindowTitle(QStringLiteral("Vue en coupe"));
+    dlg->setWindowTitle(vt("Vue en coupe"));
     auto* form = new QFormLayout(dlg);
     auto* plane = new QComboBox(dlg);
     // Comme SolidWorks : le plan est désigné par la vue depuis laquelle on regarde la coupe ; le côté masqué est
     // celui de l'observateur de cette vue (Face : on enlève l'avant et on voit l'intérieur de face).
-    plane->addItem(ribbonIcon(QStringLiteral("vue-face")), QStringLiteral("Face"));
-    plane->addItem(QStringLiteral("Arrière"));
-    plane->addItem(ribbonIcon(QStringLiteral("vue-dessus")), QStringLiteral("Dessus"));
-    plane->addItem(QStringLiteral("Dessous"));
-    plane->addItem(QStringLiteral("Gauche"));
-    plane->addItem(ribbonIcon(QStringLiteral("vue-droite")), QStringLiteral("Droite"));
+    plane->addItem(ribbonIcon(QStringLiteral("vue-face")), vt("Face"));
+    plane->addItem(vt("Arrière"));
+    plane->addItem(ribbonIcon(QStringLiteral("vue-dessus")), vt("Dessus"));
+    plane->addItem(vt("Dessous"));
+    plane->addItem(vt("Gauche"));
+    plane->addItem(ribbonIcon(QStringLiteral("vue-droite")), vt("Droite"));
     // Modes 6 et suivants : face choisie, puis plans de référence (repère : origine, normale, axe X).
     struct CustomPlane { QString label; gp_Pnt origin; gp_Dir normal, xdir; bool face; };
     std::vector<CustomPlane> custom;
     if (hasFace) {
-        custom.push_back({QStringLiteral("parallèle à la face choisie"), facePln.Location(), facePln.Axis().Direction(),
+        custom.push_back({vt("parallèle à la face choisie"), facePln.Location(), facePln.Axis().Direction(),
                           facePln.XAxis().Direction(), true});
-        plane->addItem(ribbonIcon(QStringLiteral("sel-faces")), QStringLiteral("Parallèle à la face choisie"));
+        plane->addItem(ribbonIcon(QStringLiteral("sel-faces")), vt("Parallèle à la face choisie"));
     }
     int refMode = -1;
     for (size_t k = 0; k < m_doc.refPlanes().size(); ++k) {
@@ -5109,22 +5149,22 @@ void MainWindow::sectionDialog(const TopoDS_Face* face, int refPlane) {
         custom.push_back({name, gp_Pnt(f.ox, f.oy, f.oz), gp_Dir(f.nx, f.ny, f.nz), gp_Dir(f.xx, f.xy, f.xz), false});
         plane->addItem(ribbonIcon(QStringLiteral("plan-ref")), name);
     }
-    form->addRow(QStringLiteral("Plan de coupe"), plane);
+    form->addRow(vt("Plan de coupe"), plane);
     auto* slider = new QSlider(Qt::Horizontal, dlg);
     slider->setRange(0, 1000);
     slider->setMinimumWidth(260);
-    form->addRow(QStringLiteral("Position"), slider);
+    form->addRow(vt("Position"), slider);
     auto* value = mmSpin(dlg, 0);
     auto* valueLabel = new QLabel(dlg);
     form->addRow(valueLabel, value);
-    auto* flip = new QCheckBox(QStringLiteral("Inverser le côté coupé"), dlg);
+    auto* flip = new QCheckBox(vt("Inverser le côté coupé"), dlg);
     form->addRow(flip);
-    auto* help = new QLabel(QStringLiteral("Glissez le curseur (ou la molette sur le curseur) pour déplacer la coupe.\n"
+    auto* help = new QLabel(vt("Glissez le curseur (ou la molette sur le curseur) pour déplacer la coupe.\n"
                                            "Clic droit sur une face plane > Vue en coupe selon cette face."), dlg);
     help->setStyleSheet(QStringLiteral("color: gray;"));
     form->addRow(help);
     auto* box = new QDialogButtonBox(QDialogButtonBox::Close, dlg);
-    QPushButton* propsBtn = box->addButton(QStringLiteral("Propriétés de la section…"), QDialogButtonBox::ActionRole);
+    QPushButton* propsBtn = box->addButton(vt("Propriétés de la section…"), QDialogButtonBox::ActionRole);
     propsBtn->setIcon(ribbonIcon(QStringLiteral("section-props")));
     form->addRow(box);
 
@@ -5173,9 +5213,9 @@ void MainWindow::sectionDialog(const TopoDS_Face* face, int refPlane) {
         *range = {lo - margin, hi + margin};
         // Départ : la coupe passe par le milieu des pièces (plan de référence : sur le plan).
         st.d = onRefPlane ? 0.0 : gp_Vec(st.origin, c).Dot(gp_Vec(st.measure));
-        valueLabel->setText(onRefPlane ? QStringLiteral("Décalage depuis le plan")
-                            : mode >= 6 ? QStringLiteral("Distance depuis la face")
-                                      : QStringLiteral("Position (%1)").arg(mode <= 1 ? QStringLiteral("Y") : mode <= 3 ? QStringLiteral("Z") : QStringLiteral("X")));
+        valueLabel->setText(onRefPlane ? vt("Décalage depuis le plan")
+                            : mode >= 6 ? vt("Distance depuis la face")
+                                      : vt("Position (%1)").arg(mode <= 1 ? QStringLiteral("Y") : mode <= 3 ? QStringLiteral("Z") : QStringLiteral("X")));
         const QSignalBlocker b1(slider), b2(value);
         value->setRange(range->first, range->second);
         value->setValue(st.d);
@@ -5215,7 +5255,7 @@ void MainWindow::sectionDialog(const TopoDS_Face* face, int refPlane) {
     dlg->adjustSize();
     dlg->move(m_viewport->mapToGlobal(QPoint(std::max(0, m_viewport->width() - dlg->width() - 12), 12)));
     dlg->show();
-    log(QStringLiteral("Vue en coupe : glissez le curseur pour déplacer le plan ; Fermer pour revenir à la vue complète."));
+    log(vt("Vue en coupe : glissez le curseur pour déplacer le plan ; Fermer pour revenir à la vue complète."));
 }
 
 void MainWindow::sectionPropsDialog() {
@@ -5239,17 +5279,17 @@ void MainWindow::sectionPropsDialog() {
     QApplication::restoreOverrideCursor();
 
     QDialog dlg(this);
-    dlg.setWindowTitle(QStringLiteral("Propriétés de la section"));
+    dlg.setWindowTitle(vt("Propriétés de la section"));
     auto* lay = new QVBoxLayout(&dlg);
     const gp_Pnt o = pln.Location();
-    lay->addWidget(new QLabel(QStringLiteral("Plan de coupe : %1, passant par (%2 ; %3 ; %4) mm.")
-                                  .arg(m_section.mode < 6 ? QStringList{QStringLiteral("Face"), QStringLiteral("Arrière"), QStringLiteral("Dessus"),
-                                                                        QStringLiteral("Dessous"), QStringLiteral("Gauche"), QStringLiteral("Droite")}[m_section.mode]
+    lay->addWidget(new QLabel(vt("Plan de coupe : %1, passant par (%2 ; %3 ; %4) mm.")
+                                  .arg(m_section.mode < 6 ? QStringList{vt("Face"), vt("Arrière"), vt("Dessus"),
+                                                                        vt("Dessous"), vt("Gauche"), vt("Droite")}[m_section.mode]
                                                           : m_section.planeLabel,
                                        num(o.X()), num(o.Y()), num(o.Z())), &dlg));
     auto* table = new QTreeWidget(&dlg);
     table->setRootIsDecorated(false);
-    table->setHeaderLabels({QStringLiteral("Pièce"), QStringLiteral("Aire (mm²)"), QStringLiteral("Zones")});
+    table->setHeaderLabels({vt("Pièce"), vt("Aire (mm²)"), vt("Zones")});
     for (const Row& r : *rows) {
         auto* it = new QTreeWidgetItem(table, {QString::fromStdString(m_doc.part(r.part).name), num(r.s.area), QString::number(r.s.faceCount)});
         it->setCheckState(0, Qt::Checked);
@@ -5262,11 +5302,11 @@ void MainWindow::sectionPropsDialog() {
     total->setTextInteractionFlags(Qt::TextSelectableByMouse);
     lay->addWidget(total);
     if (rows->empty()) {
-        total->setText(meshes ? QStringLiteral("Le plan ne coupe aucune pièce volumique (les maillages STL / OBJ / 3MF n'ont pas de matière définie).")
-                              : QStringLiteral("Le plan ne coupe aucune pièce visible."));
+        total->setText(meshes ? vt("Le plan ne coupe aucune pièce volumique (les maillages STL / OBJ / 3MF n'ont pas de matière définie).")
+                              : vt("Le plan ne coupe aucune pièce visible."));
     }
     auto* box = new QDialogButtonBox(QDialogButtonBox::Close, &dlg);
-    QPushButton* copy = box->addButton(QStringLiteral("Copier"), QDialogButtonBox::ActionRole);
+    QPushButton* copy = box->addButton(vt("Copier"), QDialogButtonBox::ActionRole);
     lay->addWidget(box);
     auto text = std::make_shared<QString>();
     const QString u = m_section.uName, v = m_section.vName;
@@ -5277,16 +5317,16 @@ void MainWindow::sectionPropsDialog() {
         if (rows->empty()) return;
         const geom::SectionProps t = geom::combineSections(sel.data(), int(sel.size()), pln);
         if (!t.ok) {
-            *text = QStringLiteral("Aucune pièce cochée.");
+            *text = vt("Aucune pièce cochée.");
         } else {
-            *text = QStringLiteral("Pièces cochées : %1 — aire totale %2 mm²\n"
+            *text = vt("Pièces cochées : %1 — aire totale %2 mm²\n"
                                    "Centre de gravité : X %3 ; Y %4 ; Z %5 mm\n"
                                    "Moments quadratiques au centre de gravité : I%6 = %7 mm⁴ ; I%8 = %9 mm⁴ ; polaire = %10 mm⁴")
                         .arg(sel.size()).arg(num(t.area))
                         .arg(num(t.centroid.X()), num(t.centroid.Y()), num(t.centroid.Z()))
                         .arg(u, num(t.iu, 2), v, num(t.iv, 2), num(t.ip, 2));
         }
-        if (meshes) *text += QStringLiteral("\n%1 maillage(s) ignoré(s) (pas de matière définie).").arg(meshes);
+        if (meshes) *text += vt("\n%1 maillage(s) ignoré(s) (pas de matière définie).").arg(meshes);
         total->setText(*text);
     };
     connect(table, &QTreeWidget::itemChanged, &dlg, update);
@@ -5302,7 +5342,7 @@ void MainWindow::sectionPropsDialog() {
     update();
     if (!rows->empty()) {
         // Journal : le total, pour garder une trace.
-        log(QStringLiteral("Section : ") + QString(*text).replace(QLatin1Char('\n'), QStringLiteral(" | ")));
+        log(vt("Section : ") + QString(*text).replace(QLatin1Char('\n'), QStringLiteral(" | ")));
     }
     dlg.exec();
 }
@@ -5376,12 +5416,12 @@ void MainWindow::showMiniBar(const QPoint& globalPos) {
     const std::vector<TopoDS_Edge> ctrlEdges = m_viewport->ctrlEdgePart() == part ? m_viewport->ctrlEdges() : std::vector<TopoDS_Edge>{};
     if (!ctrlEdges.empty()) {
         const int n = int(ctrlEdges.size());
-        add("f-conge", QStringLiteral("Congé sur les %1 arêtes sélectionnées (Ctrl+clic pour en ajouter ou retirer)").arg(n),
+        add("f-conge", vt("Congé sur les %1 arêtes sélectionnées (Ctrl+clic pour en ajouter ou retirer)").arg(n),
             [this, part, ctrlEdges] { edgeFeatureDialog(part, false, nullptr, nullptr, ctrlEdges); });
-        add("f-chanfrein", QStringLiteral("Chanfrein sur les %1 arêtes sélectionnées").arg(n),
+        add("f-chanfrein", vt("Chanfrein sur les %1 arêtes sélectionnées").arg(n),
             [this, part, ctrlEdges] { edgeFeatureDialog(part, true, nullptr, nullptr, ctrlEdges); });
-        auto* cnt = new QLabel(QStringLiteral("%1 arête%2").arg(n).arg(n > 1 ? QStringLiteral("s") : QString()), bar);
-        cnt->setToolTip(QStringLiteral("Arêtes choisies au Ctrl+clic. Clic simple ou Échap : abandonner."));
+        auto* cnt = new QLabel((n > 1 ? vt("%1 arêtes") : vt("%1 arête")).arg(n), bar);
+        cnt->setToolTip(vt("Arêtes choisies au Ctrl+clic. Clic simple ou Échap : abandonner."));
         lay->addWidget(cnt);
         sep();
     }
@@ -5390,11 +5430,11 @@ void MainWindow::showMiniBar(const QPoint& globalPos) {
     double f0 = 0, f1 = 0;
     if (ctrlEdges.empty() && !cp.edge.IsNull() && !BRep_Tool::Curve(cp.edge, eloc, f0, f1).IsNull()) {
         const TopoDS_Edge edge = cp.edge;
-        add("f-conge", QStringLiteral("Congé sur cette arête"), [this, part, edge] { edgeFeatureDialog(part, false, nullptr, &edge); });
-        add("f-chanfrein", QStringLiteral("Chanfrein sur cette arête"), [this, part, edge] { edgeFeatureDialog(part, true, nullptr, &edge); });
-        add("mesurer", QStringLiteral("Mesurer cette arête"), [this, edge, part] { showMeasure(geom::measureOne(edge), edge, part); });
+        add("f-conge", vt("Congé sur cette arête"), [this, part, edge] { edgeFeatureDialog(part, false, nullptr, &edge); });
+        add("f-chanfrein", vt("Chanfrein sur cette arête"), [this, part, edge] { edgeFeatureDialog(part, true, nullptr, &edge); });
+        add("mesurer", vt("Mesurer cette arête"), [this, edge, part] { showMeasure(geom::measureOne(edge), edge, part); });
         const gp_Pnt at = cp.point;
-        add("plan-perpendiculaire", QStringLiteral("Plan perpendiculaire à cette arête"), [this, edge, part, at] {
+        add("plan-perpendiculaire", vt("Plan perpendiculaire à cette arête"), [this, edge, part, at] {
             OcctViewport::RefPick p;
             p.kind = OcctViewport::RefKind::Edge;
             p.edge = edge;
@@ -5405,32 +5445,32 @@ void MainWindow::showMiniBar(const QPoint& globalPos) {
         sep();
     }
     if (!isMesh && isPlane)
-        add("esquisse-face", QStringLiteral("Nouvelle esquisse sur cette face"), [this, face, part] {
+        add("esquisse-face", vt("Nouvelle esquisse sur cette face"), [this, face, part] {
             m_ctxFace = face; m_ctxFacePart = part;
             startSketchOnFace(false);
             m_ctxFace.Nullify(); m_ctxFacePart = -1;
         });
-    if (isPlane) add("vue-face", QStringLiteral("Regarder cette face (vue normale)"), [this, normal] { m_viewport->lookAlong(normal); });
+    if (isPlane) add("vue-face", vt("Regarder cette face (vue normale)"), [this, normal] { m_viewport->lookAlong(normal); });
     if (!isMesh) {
         geom::StretchInfo si;
         geom::HoleInfo hi;
         try {
             if (geom::analyseStretch(shape, face, si, cp.hasPoint ? &cp.point : nullptr).ok)
-                add("longueur", si.alongAxis ? QStringLiteral("Longueur de l'axe (%1 mm)").arg(num(si.length()))
-                                             : QStringLiteral("Changer la longueur (%1 mm)").arg(num(si.length())),
+                add("longueur", si.alongAxis ? vt("Longueur de l'axe (%1 mm)").arg(num(si.length()))
+                                             : vt("Changer la longueur (%1 mm)").arg(num(si.length())),
                     onFace(&MainWindow::stretchDialog));
             if (geom::analyseHole(shape, face, hi).ok)
-                add("trou-diametre", QStringLiteral("Diamètre du trou (Ø %1)").arg(num(hi.diameter)), [this, face, part] {
+                add("trou-diametre", vt("Diamètre du trou (Ø %1)").arg(num(hi.diameter)), [this, face, part] {
                     m_ctxFace = face; m_ctxFacePart = part;
                     resizeHoleDialog();
                     m_ctxFace.Nullify(); m_ctxFacePart = -1;
                 });
         } catch (const Standard_Failure&) {}
-        add("f-conge", QStringLiteral("Congé sur les arêtes de cette face"), [this, part, face] { edgeFeatureDialog(part, false, &face); });
-        add("f-chanfrein", QStringLiteral("Chanfrein sur les arêtes de cette face"), [this, part, face] { edgeFeatureDialog(part, true, &face); });
+        add("f-conge", vt("Congé sur les arêtes de cette face"), [this, part, face] { edgeFeatureDialog(part, false, &face); });
+        add("f-chanfrein", vt("Chanfrein sur les arêtes de cette face"), [this, part, face] { edgeFeatureDialog(part, true, &face); });
         if (isPlane) {
-            add("coupe", QStringLiteral("Vue en coupe selon cette face"), [this, face] { sectionDialog(&face); });
-            add("plan-decale", QStringLiteral("Plan de référence décalé de cette face"), [this, face, part] {
+            add("coupe", vt("Vue en coupe selon cette face"), [this, face] { sectionDialog(&face); });
+            add("plan-decale", vt("Plan de référence décalé de cette face"), [this, face, part] {
                 OcctViewport::RefPick p;
                 p.kind = OcctViewport::RefKind::Plane;
                 p.part = part;
@@ -5438,13 +5478,13 @@ void MainWindow::showMiniBar(const QPoint& globalPos) {
             });
         }
     }
-    add("mesurer", QStringLiteral("Mesurer cette face"), [this, face, part, cp] {
+    add("mesurer", vt("Mesurer cette face"), [this, face, part, cp] {
         showMeasure(geom::measureOne(face, cp.hasPoint ? std::optional<gp_Pnt>(cp.point) : std::nullopt), face, part);
     });
     sep();
-    add("materiau", QStringLiteral("Matériau de la pièce"), [this, part] { materialDialog(part); });
-    add("deplacer", QStringLiteral("Déplacer la pièce (souris ou valeurs ΔX ΔY ΔZ)"), [this, part] { startDragMove(part); });
-    add("deplacer-distance", QStringLiteral("Déplacer d'une distance… (axe, jusqu'au contact)"),
+    add("materiau", vt("Matériau de la pièce"), [this, part] { materialDialog(part); });
+    add("deplacer", vt("Déplacer la pièce (souris ou valeurs ΔX ΔY ΔZ)"), [this, part] { startDragMove(part); });
+    add("deplacer-distance", vt("Déplacer d'une distance… (axe, jusqu'au contact)"),
         [this, part, isPlane, normal] { movePartDialog(part, isPlane ? &normal : nullptr); });
 
     bar->adjustSize();
@@ -5509,18 +5549,18 @@ void MainWindow::exportImage() {
     if (m_sketching) return;
     const QSize view = m_viewport->viewPixelSize();
     QDialog dlg(this);
-    dlg.setWindowTitle(QStringLiteral("Exporter l'image de la vue"));
+    dlg.setWindowTitle(vt("Exporter l'image de la vue"));
     auto* form = new QFormLayout(&dlg);
-    form->addRow(new QLabel(QStringLiteral("L'image reprend la vue actuelle : orientation, coupe, style d'affichage et fond.\n"
+    form->addRow(new QLabel(vt("L'image reprend la vue actuelle : orientation, coupe, style d'affichage et fond.\n"
                                            "Réglez la vue avant d'exporter (vue de face, en coupe…)."), &dlg));
     auto* size = new QComboBox(&dlg);
     const QList<QSize> sizes = {view, view * 2, QSize(1920, 1080), QSize(3840, 2160), QSize(2480, 3508)};
-    const QStringList names = {QStringLiteral("Taille de la vue (%1 × %2)").arg(view.width()).arg(view.height()),
-                               QStringLiteral("Double (%1 × %2)").arg(view.width() * 2).arg(view.height() * 2),
-                               QStringLiteral("Full HD (1920 × 1080)"), QStringLiteral("4K (3840 × 2160)"),
-                               QStringLiteral("A4 portrait 300 dpi (2480 × 3508)")};
+    const QStringList names = {vt("Taille de la vue (%1 × %2)").arg(view.width()).arg(view.height()),
+                               vt("Double (%1 × %2)").arg(view.width() * 2).arg(view.height() * 2),
+                               vt("Full HD (1920 × 1080)"), QStringLiteral("4K (3840 × 2160)"),
+                               vt("A4 portrait 300 dpi (2480 × 3508)")};
     size->addItems(names);
-    form->addRow(QStringLiteral("Taille"), size);
+    form->addRow(vt("Taille"), size);
     auto* bb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
     form->addRow(bb);
     connect(bb, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
@@ -5530,8 +5570,8 @@ void MainWindow::exportImage() {
 
     QString base = m_projectPath.isEmpty() ? QStringLiteral("vue") : QFileInfo(m_projectPath).completeBaseName();
     QString selected;
-    const QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Exporter l'image de la vue"), inLastDir(DirKind::Save, base + QStringLiteral(".png")),
-                                                      QStringLiteral("Image PNG (*.png);;Image JPEG (*.jpg *.jpeg)"), &selected);
+    const QString path = QFileDialog::getSaveFileName(this, vt("Exporter l'image de la vue"), inLastDir(DirKind::Save, base + QStringLiteral(".png")),
+                                                      vt("Image PNG (*.png);;Image JPEG (*.jpg *.jpeg)"), &selected);
     if (path.isEmpty()) return;
     QString file = path;
     const bool jpeg = file.endsWith(QStringLiteral(".jpg"), Qt::CaseInsensitive) || file.endsWith(QStringLiteral(".jpeg"), Qt::CaseInsensitive)
@@ -5540,14 +5580,14 @@ void MainWindow::exportImage() {
     QApplication::setOverrideCursor(Qt::WaitCursor);
     const QImage img = m_viewport->renderImage(wanted.width(), wanted.height());
     QApplication::restoreOverrideCursor();
-    if (img.isNull()) { showError(QStringLiteral("Image"), QStringLiteral("Le rendu de la vue a échoué.")); return; }
+    if (img.isNull()) { showError(vt("Image"), vt("Le rendu de la vue a échoué.")); return; }
     if (!img.save(file, jpeg ? "JPG" : "PNG", jpeg ? 92 : -1)) {
-        showError(QStringLiteral("Image"), QStringLiteral("Impossible d'enregistrer %1%2.")
-                                               .arg(QDir::toNativeSeparators(file), jpeg ? QStringLiteral(" (format JPEG indisponible ? essayez PNG)") : QString()));
+        showError(vt("Image"), vt("Impossible d'enregistrer %1%2.")
+                                               .arg(QDir::toNativeSeparators(file), jpeg ? vt(" (format JPEG indisponible ? essayez PNG)") : QString()));
         return;
     }
     rememberDir(DirKind::Save, file);
-    const QString msg = QStringLiteral("Image enregistrée : %1 (%2 × %3)").arg(QDir::toNativeSeparators(file)).arg(img.width()).arg(img.height());
+    const QString msg = vt("Image enregistrée : %1 (%2 × %3)").arg(QDir::toNativeSeparators(file)).arg(img.width()).arg(img.height());
     statusBar()->showMessage(msg, 8000);
     log(msg);
 }
@@ -5558,7 +5598,7 @@ double MainWindow::partDensity(int part, QString* label) const {
     if (part < 0 || part >= m_doc.count()) return 0;
     const std::string& name = m_doc.part(part).material;
     if (const geom::IndustrialMaterial* m = geom::findMaterial(name)) {
-        if (label) *label = QString::fromStdString(m->name);
+        if (label) *label = vt(m->name.c_str());   // nom traduit à l'affichage (le projet garde le nom français)
         return m->density;
     }
     const int mi = m_tariffs.materialIndex(QString::fromStdString(name));   // projets anciens : matière des tarifs
@@ -5584,7 +5624,7 @@ QIcon swatchIcon(int rgb) {
 
 void MainWindow::materialDialog(int part) {
     if (part < 0 || part >= m_doc.count()) {
-        QMessageBox::information(this, QStringLiteral("Matériau"), QStringLiteral("Sélectionnez d'abord une pièce (arbre ou clic droit sur la pièce)."));
+        QMessageBox::information(this, vt("Matériau"), vt("Sélectionnez d'abord une pièce (arbre ou clic droit sur la pièce)."));
         return;
     }
     const QString name = QString::fromStdString(m_doc.part(part).name);
@@ -5594,14 +5634,14 @@ void MainWindow::materialDialog(int part) {
     QApplication::restoreOverrideCursor();
 
     QDialog dlg(this);
-    dlg.setWindowTitle(QStringLiteral("Matériau de « %1 »").arg(name));
+    dlg.setWindowTitle(vt("Matériau de « %1 »").arg(name));
     auto* lay = new QVBoxLayout(&dlg);
     auto* search = new QLineEdit(&dlg);
-    search->setPlaceholderText(QStringLiteral("Rechercher : nom, désignation (ex. 316, 1.0038, POM, CW614N)…"));
+    search->setPlaceholderText(vt("Rechercher : nom, désignation (ex. 316, 1.0038, POM, CW614N)…"));
     search->setClearButtonEnabled(true);
     lay->addWidget(search);
     auto* list = new QTreeWidget(&dlg);
-    list->setHeaderLabels({QStringLiteral("Matériau"), QStringLiteral("Désignation"), QStringLiteral("ρ (g/cm³)")});
+    list->setHeaderLabels({vt("Matériau"), vt("Désignation"), vt("ρ (g/cm³)")});
     list->setMinimumSize(640, 380);
     list->setUniformRowHeights(true);
     const auto& lib = geom::materialLibrary();
@@ -5609,7 +5649,7 @@ void MainWindow::materialDialog(int part) {
     QTreeWidgetItem* current = nullptr;
     for (size_t i = 0; i < lib.size(); ++i) {
         const geom::IndustrialMaterial& m = lib[i];
-        const QString fam = QString::fromStdString(m.family);
+        const QString fam = vt(m.family.c_str());
         QTreeWidgetItem*& f = families[fam];
         if (!f) {
             f = new QTreeWidgetItem(list, {fam});
@@ -5618,7 +5658,7 @@ void MainWindow::materialDialog(int part) {
             b.setBold(true);
             f->setFont(0, b);
         }
-        auto* it = new QTreeWidgetItem(f, {QString::fromStdString(m.name), QString::fromStdString(m.designation), num(m.density, 2)});
+        auto* it = new QTreeWidgetItem(f, {vt(m.name.c_str()), vt(m.designation.c_str()), num(m.density, 2)});
         it->setIcon(0, swatchIcon(m.rgb));
         it->setData(0, Qt::UserRole, int(i));
         it->setTextAlignment(2, Qt::AlignRight | Qt::AlignVCenter);
@@ -5633,12 +5673,12 @@ void MainWindow::materialDialog(int part) {
     lay->addWidget(info);
     QCheckBox* sameBox = nullptr;
     if (!same.empty()) {
-        sameBox = new QCheckBox(QStringLiteral("Appliquer aussi aux %1 objet(s) identique(s)").arg(same.size()), &dlg);
+        sameBox = new QCheckBox(vt("Appliquer aussi aux %1 objet(s) identique(s)").arg(same.size()), &dlg);
         sameBox->setChecked(true);
         lay->addWidget(sameBox);
     }
     auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
-    QPushButton* none = box->addButton(QStringLiteral("Aucun matériau"), QDialogButtonBox::ResetRole);
+    QPushButton* none = box->addButton(vt("Aucun matériau"), QDialogButtonBox::ResetRole);
     lay->addWidget(box);
 
     auto selected = [list]() -> int {
@@ -5648,11 +5688,11 @@ void MainWindow::materialDialog(int part) {
     auto refresh = [&, selected] {
         const int i = selected();
         box->button(QDialogButtonBox::Ok)->setEnabled(i >= 0);
-        if (i < 0) { info->setText(QStringLiteral("Choisissez un matériau dans la liste.")); return; }
+        if (i < 0) { info->setText(vt("Choisissez un matériau dans la liste.")); return; }
         const geom::IndustrialMaterial& m = lib[size_t(i)];
-        QString t = QStringLiteral("%1 — %2 — %3 g/cm³").arg(QString::fromStdString(m.name), QString::fromStdString(m.designation), num(m.density, 2));
-        if (props.hasVolume) t += QStringLiteral("\nMasse de la pièce : %1 kg (volume %2 cm³)").arg(num(geom::massKg(props.volume, m.density), 4), num(props.volume / 1000.0, 3));
-        else t += QStringLiteral("\nMaillage sans volume défini : masse non calculable.");
+        QString t = vt("%1 — %2 — %3 g/cm³").arg(vt(m.name.c_str()), vt(m.designation.c_str()), num(m.density, 2));
+        if (props.hasVolume) t += vt("\nMasse de la pièce : %1 kg (volume %2 cm³)").arg(num(geom::massKg(props.volume, m.density), 4), num(props.volume / 1000.0, 3));
+        else t += vt("\nMaillage sans volume défini : masse non calculable.");
         info->setText(t);
     };
     connect(list, &QTreeWidget::currentItemChanged, &dlg, refresh);
@@ -5701,7 +5741,7 @@ void MainWindow::materialDialog(int part) {
             m_doc.setMaterial(i, std::string());
             m_viewport->setShapeLook(i, m_doc.part(i).color, -1);
         }
-        msg = QStringLiteral("« %1 » : matériau retiré").arg(name);
+        msg = vt("« %1 » : matériau retiré").arg(name);
     } else {
         const int sel = selected();
         if (sel < 0) return;
@@ -5711,12 +5751,12 @@ void MainWindow::materialDialog(int part) {
             m_doc.setColor(i, m.rgb);   // aspect du matériau (la couleur reste modifiable par Couleur…)
             m_viewport->setShapeLook(i, m.rgb, static_cast<int>(m.finish));
         }
-        msg = QStringLiteral("« %1 » : %2 (%3 g/cm³)").arg(name, QString::fromStdString(m.name), num(m.density, 2));
+        msg = vt("« %1 » : %2 (%3 g/cm³)").arg(name, QString::fromStdString(m.name), num(m.density, 2));
     }
-    if (targets.size() > 1) msg += QStringLiteral(", et %1 objet(s) identique(s)").arg(targets.size() - 1);
+    if (targets.size() > 1) msg += vt(", et %1 objet(s) identique(s)").arg(targets.size() - 1);
     rebuildTree(part);
     showProps(part);
-    statusBar()->showMessage(msg + QStringLiteral(" (Ctrl+Z pour annuler)"), 8000);
+    statusBar()->showMessage(msg + vt(" (Ctrl+Z pour annuler)"), 8000);
     log(msg);
 }
 
@@ -5725,7 +5765,7 @@ void MainWindow::massDialog() {
     for (int i = 0; i < m_doc.count(); ++i)
         if (m_doc.part(i).visible) idx.push_back(i);
     if (idx.empty()) {
-        QMessageBox::information(this, QStringLiteral("Masse"), QStringLiteral("Aucune pièce visible."));
+        QMessageBox::information(this, vt("Masse"), vt("Aucune pièce visible."));
         return;
     }
     std::vector<geom::ShapeProps> props(idx.size());
@@ -5734,11 +5774,11 @@ void MainWindow::massDialog() {
     QApplication::restoreOverrideCursor();
 
     QDialog dlg(this);
-    dlg.setWindowTitle(QStringLiteral("Masse des pièces"));
+    dlg.setWindowTitle(vt("Masse des pièces"));
     auto* lay = new QVBoxLayout(&dlg);
     auto* table = new QTreeWidget(&dlg);
     table->setRootIsDecorated(false);
-    table->setHeaderLabels({QStringLiteral("Pièce"), QStringLiteral("Matériau"), QStringLiteral("Volume (cm³)"), QStringLiteral("Masse (kg)")});
+    table->setHeaderLabels({vt("Pièce"), vt("Matériau"), vt("Volume (cm³)"), vt("Masse (kg)")});
     struct Row { double mass = 0; bool ok = false; gp_Pnt c; };
     auto rows = std::make_shared<std::vector<Row>>(idx.size());
     int noMat = 0;
@@ -5766,7 +5806,7 @@ void MainWindow::massDialog() {
     total->setTextInteractionFlags(Qt::TextSelectableByMouse);
     lay->addWidget(total);
     auto* box = new QDialogButtonBox(QDialogButtonBox::Close, &dlg);
-    QPushButton* copy = box->addButton(QStringLiteral("Copier"), QDialogButtonBox::ActionRole);
+    QPushButton* copy = box->addButton(vt("Copier"), QDialogButtonBox::ActionRole);
     lay->addWidget(box);
     auto text = std::make_shared<QString>();
     auto update = [rows, table, total, text, noMat] {
@@ -5780,9 +5820,9 @@ void MainWindow::massDialog() {
             m += r.mass;
             x += r.c.X() * r.mass; y += r.c.Y() * r.mass; z += r.c.Z() * r.mass;
         }
-        *text = QStringLiteral("Masse totale (%1 pièce(s)) : %2 kg").arg(n).arg(num(m, 4));
-        if (m > 0) *text += QStringLiteral("\nCentre de gravité : X %1 ; Y %2 ; Z %3 mm").arg(num(x / m), num(y / m), num(z / m));
-        if (missing) *text += QStringLiteral("\n%1 pièce(s) cochée(s) sans matériau ou sans volume, non comptée(s) : clic droit > Matériau…").arg(missing);
+        *text = vt("Masse totale (%1 pièce(s)) : %2 kg").arg(n).arg(num(m, 4));
+        if (m > 0) *text += vt("\nCentre de gravité : X %1 ; Y %2 ; Z %3 mm").arg(num(x / m), num(y / m), num(z / m));
+        if (missing) *text += vt("\n%1 pièce(s) cochée(s) sans matériau ou sans volume, non comptée(s) : clic droit > Matériau…").arg(missing);
         (void)noMat;
         total->setText(*text);
     };
@@ -5797,7 +5837,7 @@ void MainWindow::massDialog() {
     });
     connect(box, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
     update();
-    log(QStringLiteral("Masse : ") + QString(*text).replace(QLatin1Char('\n'), QStringLiteral(" | ")));
+    log(vt("Masse : ") + QString(*text).replace(QLatin1Char('\n'), QStringLiteral(" | ")));
     dlg.exec();
 }
 
@@ -5812,28 +5852,28 @@ void MainWindow::backgroundDialog() {
     const bool oldGrad = grad;
 
     QDialog dlg(this);
-    dlg.setWindowTitle(QStringLiteral("Fond de la vue 3D"));
+    dlg.setWindowTitle(vt("Fond de la vue 3D"));
     auto* form = new QFormLayout(&dlg);
     auto* presets = new QComboBox(&dlg);
     struct Preset { const char* name; int top, bottom; bool grad; };
     static const Preset kPresets[] = {
-        {"VLCAD (bleu-gris, dégradé)", 0xA2ADBF, 0x595961, true},
-        {"Clair (dégradé, confort des yeux)", 0xF2F4F7, 0xB8C2CF, true},
-        {"SolidWorks (blanc bleuté)", 0xFFFFFF, 0xC9D7E8, true},
-        {"CATIA (bleu nuit)", 0x6E86B8, 0x1C2440, true},
-        {"Gris uni", 0x8A9099, 0x8A9099, false},
-        {"Noir uni", 0x101012, 0x101012, false},
-        {"Blanc uni", 0xFFFFFF, 0xFFFFFF, false},
+        {VT_NOOP("VLCAD (bleu-gris, dégradé)"), 0xA2ADBF, 0x595961, true},
+        {VT_NOOP("Clair (dégradé, confort des yeux)"), 0xF2F4F7, 0xB8C2CF, true},
+        {VT_NOOP("SolidWorks (blanc bleuté)"), 0xFFFFFF, 0xC9D7E8, true},
+        {VT_NOOP("CATIA (bleu nuit)"), 0x6E86B8, 0x1C2440, true},
+        {VT_NOOP("Gris uni"), 0x8A9099, 0x8A9099, false},
+        {VT_NOOP("Noir uni"), 0x101012, 0x101012, false},
+        {VT_NOOP("Blanc uni"), 0xFFFFFF, 0xFFFFFF, false},
     };
-    presets->addItem(QStringLiteral("Personnalisé"));
-    for (const Preset& p : kPresets) presets->addItem(QString::fromUtf8(p.name));
-    form->addRow(QStringLiteral("Modèle"), presets);
-    auto* gradBox = new QCheckBox(QStringLiteral("Dégradé du haut vers le bas"), &dlg);
+    presets->addItem(vt("Personnalisé"));
+    for (const Preset& p : kPresets) presets->addItem(vt(p.name));
+    form->addRow(vt("Modèle"), presets);
+    auto* gradBox = new QCheckBox(vt("Dégradé du haut vers le bas"), &dlg);
     form->addRow(gradBox);
     auto* topBtn = new QPushButton(&dlg);
     auto* bottomBtn = new QPushButton(&dlg);
-    form->addRow(QStringLiteral("Couleur du haut"), topBtn);
-    form->addRow(QStringLiteral("Couleur du bas"), bottomBtn);
+    form->addRow(vt("Couleur du haut"), topBtn);
+    form->addRow(vt("Couleur du bas"), bottomBtn);
     auto* bb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
     form->addRow(bb);
     auto swatch = [](QPushButton* b, int rgb) {
@@ -5865,8 +5905,8 @@ void MainWindow::backgroundDialog() {
         presets->setCurrentIndex(0);
         apply();
     };
-    connect(topBtn, &QPushButton::clicked, &dlg, [&, pick] { pick(top, QStringLiteral("Couleur du haut")); });
-    connect(bottomBtn, &QPushButton::clicked, &dlg, [&, pick] { pick(bottom, QStringLiteral("Couleur du bas")); });
+    connect(topBtn, &QPushButton::clicked, &dlg, [&, pick] { pick(top, vt("Couleur du haut")); });
+    connect(bottomBtn, &QPushButton::clicked, &dlg, [&, pick] { pick(bottom, vt("Couleur du bas")); });
     connect(bb, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     connect(bb, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
     apply();
@@ -5886,14 +5926,14 @@ void MainWindow::showOrientationMenu() {
     auto add = [this, &menu](const char* icon, const QString& text, V v) {
         menu.addAction(icon ? ribbonIcon(QString::fromLatin1(icon)) : QIcon(), text, this, [this, v] { m_viewport->setStdView(v); });
     };
-    add("vue-iso", QStringLiteral("Isométrique"), V::Iso);
+    add("vue-iso", vt("Isométrique"), V::Iso);
     menu.addSeparator();
-    add("vue-face", QStringLiteral("Face"), V::Front);
-    add(nullptr, QStringLiteral("Arrière"), V::Back);
-    add("vue-dessus", QStringLiteral("Dessus"), V::Top);
-    add(nullptr, QStringLiteral("Dessous"), V::Bottom);
-    add(nullptr, QStringLiteral("Gauche"), V::Left);
-    add("vue-droite", QStringLiteral("Droite"), V::Right);
+    add("vue-face", vt("Face"), V::Front);
+    add(nullptr, vt("Arrière"), V::Back);
+    add("vue-dessus", vt("Dessus"), V::Top);
+    add(nullptr, vt("Dessous"), V::Bottom);
+    add(nullptr, vt("Gauche"), V::Left);
+    add("vue-droite", vt("Droite"), V::Right);
     TopoDS_Face f;
     int part = -1;
     if (selectedFace(f, part)) {
@@ -5903,7 +5943,7 @@ void MainWindow::showOrientationMenu() {
                 gp_Dir n = surf.Plane().Axis().Direction();
                 if (f.Orientation() == TopAbs_REVERSED) n.Reverse();
                 menu.addSeparator();
-                menu.addAction(ribbonIcon(QStringLiteral("sel-faces")), QStringLiteral("Normal à la face sélectionnée"), this,
+                menu.addAction(ribbonIcon(QStringLiteral("sel-faces")), vt("Normal à la face sélectionnée"), this,
                                [this, n] { m_viewport->lookAlong(n); });
             }
         } catch (const Standard_Failure&) {}

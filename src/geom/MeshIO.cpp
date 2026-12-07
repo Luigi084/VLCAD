@@ -1,4 +1,5 @@
 #include "MeshIO.h"
+#include "geom/Text.h"
 #include "NumParse.h"
 
 #include <algorithm>
@@ -282,28 +283,28 @@ IoResult parseModel(const std::string& xml, ModelFile& mf) {
         if (name == "vertex" && cur) {
             double x = 0, y = 0, z = 0;
             if (!parseDouble(attrOf(a, "x"), x) || !parseDouble(attrOf(a, "y"), y) || !parseDouble(attrOf(a, "z"), z)) {
-                error = "sommet illisible dans l'objet " + std::to_string(curId);
+                error = trf("sommet illisible dans l'objet %1", {std::to_string(curId)});
                 return;
             }
             cur->nodes.emplace_back(x, y, z);
         } else if (name == "triangle" && cur) {
             long v1 = 0, v2 = 0, v3 = 0;
             if (!parseLong(attrOf(a, "v1"), v1) || !parseLong(attrOf(a, "v2"), v2) || !parseLong(attrOf(a, "v3"), v3)) {
-                error = "triangle illisible dans l'objet " + std::to_string(curId);
+                error = trf("triangle illisible dans l'objet %1", {std::to_string(curId)});
                 return;
             }
             cur->triangles.push_back({int(v1), int(v2), int(v3)});
         } else if (name == "component" && cur) {
             Component c;
-            if (!parseLong(attrOf(a, "objectid"), c.objectId)) { error = "composant sans objet"; return; }
+            if (!parseLong(attrOf(a, "objectid"), c.objectId)) { error = tr("composant sans objet"); return; }
             c.path = normPath(decodeXml(attrOf(a, "path")));
             if (const auto t = attrOf(a, "transform"); !t.empty() && !parseXform(t, c.xform)) {
-                error = "transformation de composant illisible"; return;
+                error = tr("transformation de composant illisible"); return;
             }
             cur->components.push_back(std::move(c));
         } else if (name == "object") {
             long id = 0;
-            if (!parseLong(attrOf(a, "id"), id)) { error = "objet sans identifiant"; return; }
+            if (!parseLong(attrOf(a, "id"), id)) { error = tr("objet sans identifiant"); return; }
             curId = id;
             cur = &mf.objects[id];
             cur->name = decodeXml(attrOf(a, "name"));
@@ -314,10 +315,10 @@ IoResult parseModel(const std::string& xml, ModelFile& mf) {
             inBuild = !selfClosing;
         } else if (name == "item" && inBuild) {
             Item it;
-            if (!parseLong(attrOf(a, "objectid"), it.objectId)) { error = "élément de construction sans objet"; return; }
+            if (!parseLong(attrOf(a, "objectid"), it.objectId)) { error = tr("élément de construction sans objet"); return; }
             it.path = normPath(decodeXml(attrOf(a, "path")));
             if (const auto t = attrOf(a, "transform"); !t.empty() && !parseXform(t, it.xform)) {
-                error = "transformation illisible"; return;
+                error = tr("transformation illisible"); return;
             }
             mf.items.push_back(std::move(it));
         }
@@ -344,12 +345,12 @@ struct Package {
 
     // Ajoute l'objet (maillage + composants, récursivement) au maillage de sortie.
     bool flatten(const std::string& path, long id, const Xform& x, TriMesh& out, int depth) {
-        if (depth > 32) { error = "composants imbriqués trop profondément (boucle ?)"; return false; }
+        if (depth > 32) { error = tr("composants imbriqués trop profondément (boucle ?)"); return false; }
         ModelFile* mf = model(path);
         if (!mf) return false;
         auto it = mf->objects.find(id);
         if (it == mf->objects.end()) {
-            error = "objet " + std::to_string(id) + " introuvable dans " + path;
+            error = trf("objet %1 introuvable dans %2", {std::to_string(id), path});
             return false;
         }
         const Object3mf& o = it->second;
@@ -358,7 +359,7 @@ struct Package {
         for (const gp_Pnt& p : o.nodes) out.nodes.push_back(x.apply(p));
         for (const auto& t : o.triangles) {
             if (t[0] < 0 || t[1] < 0 || t[2] < 0 || t[0] >= nb || t[1] >= nb || t[2] >= nb) {
-                error = "indice de sommet hors limites dans l'objet " + std::to_string(id);
+                error = trf("indice de sommet hors limites dans l'objet %1", {std::to_string(id)});
                 return false;
             }
             out.triangles.push_back({base + t[0], base + t[1], base + t[2]});
@@ -470,7 +471,7 @@ TopoDS_Shape meshToShape(const TriMesh& mesh) {
 IoResult readObjMeshes(const std::string& path, std::vector<TriMesh>& out) {
     out.clear();
     std::string data;
-    if (!readWholeFile(path, data)) return fail("Impossible de lire le fichier : " + path);
+    if (!readWholeFile(path, data)) return fail(trf("Impossible de lire le fichier : %1", {path}));
 
     std::vector<gp_Pnt> nodes;
     // Faces (indices globaux) avec leur objet « o » et leur groupe « g ».
@@ -517,7 +518,7 @@ IoResult readObjMeshes(const std::string& path, std::vector<TriMesh>& out) {
             forEachToken(rest, [&](std::string_view t) {
                 if (n < 3) { if (parseDouble(t, c[n])) ++n; else good = false; }
             });
-            if (!good || n < 3) return fail("Sommet illisible dans le fichier OBJ : « " + std::string(line) + " ».");
+            if (!good || n < 3) return fail(trf("Sommet illisible dans le fichier OBJ : « %1 ».", {std::string(line)}));
             nodes.emplace_back(c[0], c[1], c[2]);
         } else if (key == "f") {
             poly.clear();
@@ -545,8 +546,8 @@ IoResult readObjMeshes(const std::string& path, std::vector<TriMesh>& out) {
         // vt, vn, usemtl, mtllib, s, l, p… : ignorés (texture, normales, matériaux, lignes).
     }
     if (tris.empty()) {
-        return fail(badFaces ? "Les faces du fichier OBJ sont invalides (indices de sommets hors limites)."
-                             : "Le fichier OBJ ne contient aucune face.");
+        return fail(badFaces ? tr("Les faces du fichier OBJ sont invalides (indices de sommets hors limites).")
+                             : tr("Le fichier OBJ ne contient aucune face."));
     }
 
     const std::vector<std::string>& names = hasObj ? objNames : grpNames;
@@ -583,7 +584,7 @@ IoResult readObjParts(const std::string& path, std::vector<NamedShape>& out) {
     IoResult r = readObjMeshes(path, meshes);
     if (!r.ok) return r;
     out = toParts(meshes);
-    if (out.empty()) return fail("Le fichier OBJ ne contient aucun triangle exploitable.");
+    if (out.empty()) return fail(tr("Le fichier OBJ ne contient aucun triangle exploitable."));
     return ok();
 }
 
@@ -591,7 +592,7 @@ IoResult readObjParts(const std::string& path, std::vector<NamedShape>& out) {
 
 IoResult ZipArchive::open(const std::string& path) {
     std::string data;
-    if (!readWholeFile(path, data)) return fail("Impossible de lire le fichier : " + path);
+    if (!readWholeFile(path, data)) return fail(trf("Impossible de lire le fichier : %1", {path}));
     return openData(std::move(data));
 }
 
@@ -599,28 +600,28 @@ IoResult ZipArchive::openData(std::string data) {
     m_data = std::move(data);
     m_entries.clear();
     const std::string& d = m_data;
-    if (d.size() < 22) return fail("Archive zip invalide (fichier trop court).");
+    if (d.size() < 22) return fail(tr("Archive zip invalide (fichier trop court)."));
     // Fin du répertoire central : cherchée depuis la fin (commentaire de 64 Ko au plus).
     size_t eocd = std::string::npos;
     const size_t lowest = d.size() > 22 + 65535 ? d.size() - 22 - 65535 : 0;
     for (size_t p = d.size() - 22 + 1; p-- > lowest;) {
         if (le32(d, p) == 0x06054b50) { eocd = p; break; }
     }
-    if (eocd == std::string::npos) return fail("Archive zip invalide (répertoire central introuvable).");
+    if (eocd == std::string::npos) return fail(tr("Archive zip invalide (répertoire central introuvable)."));
     const unsigned count = le16(d, eocd + 10);
     const uint32_t cdSize = le32(d, eocd + 12), cdOff = le32(d, eocd + 16);
-    if (count == 0xFFFF || cdOff == 0xFFFFFFFFu) return fail("Archive zip64 non prise en charge.");
-    if (uint64_t(cdOff) + cdSize > d.size()) return fail("Archive zip invalide (répertoire central hors du fichier).");
+    if (count == 0xFFFF || cdOff == 0xFFFFFFFFu) return fail(tr("Archive zip64 non prise en charge."));
+    if (uint64_t(cdOff) + cdSize > d.size()) return fail(tr("Archive zip invalide (répertoire central hors du fichier)."));
     size_t p = cdOff;
     for (unsigned i = 0; i < count; ++i) {
-        if (p + 46 > d.size() || le32(d, p) != 0x02014b50) return fail("Archive zip invalide (entrée corrompue).");
+        if (p + 46 > d.size() || le32(d, p) != 0x02014b50) return fail(tr("Archive zip invalide (entrée corrompue)."));
         Entry e;
         e.method = le16(d, p + 10);
         e.compSize = le32(d, p + 20);
         e.size = le32(d, p + 24);
         const unsigned nameLen = le16(d, p + 28), extraLen = le16(d, p + 30), commentLen = le16(d, p + 32);
         e.localOffset = le32(d, p + 42);
-        if (p + 46 + nameLen > d.size()) return fail("Archive zip invalide (nom tronqué).");
+        if (p + 46 + nameLen > d.size()) return fail(tr("Archive zip invalide (nom tronqué)."));
         e.name = d.substr(p + 46, nameLen);
         std::replace(e.name.begin(), e.name.end(), '\\', '/');
         m_entries.push_back(std::move(e));
@@ -654,21 +655,21 @@ std::vector<std::string> ZipArchive::names() const {
 
 IoResult ZipArchive::read(const std::string& name, std::string& out) const {
     const Entry* e = find(name);
-    if (!e) return fail("Élément « " + name + " » absent de l'archive.");
+    if (!e) return fail(trf("Élément « %1 » absent de l'archive.", {name}));
     const std::string& d = m_data;
     const size_t lh = e->localOffset;
-    if (lh + 30 > d.size() || le32(d, lh) != 0x04034b50) return fail("Archive zip invalide (en-tête local de « " + name + " »).");
+    if (lh + 30 > d.size() || le32(d, lh) != 0x04034b50) return fail(trf("Archive zip invalide (en-tête local de « %1 »).", {name}));
     const size_t start = lh + 30 + le16(d, lh + 26) + le16(d, lh + 28);
-    if (start + e->compSize > d.size()) return fail("Archive zip tronquée (« " + name + " »).");
-    if (e->size > (uint64_t(1) << 31)) return fail("Élément « " + name + " » trop volumineux.");
+    if (start + e->compSize > d.size()) return fail(trf("Archive zip tronquée (« %1 »).", {name}));
+    if (e->size > (uint64_t(1) << 31)) return fail(trf("Élément « %1 » trop volumineux.", {name}));
     if (e->method == 0) {
         out.assign(d, start, e->compSize);
         return ok();
     }
-    if (e->method != 8) return fail("Méthode de compression zip non prise en charge pour « " + name + " ».");
+    if (e->method != 8) return fail(trf("Méthode de compression zip non prise en charge pour « %1 ».", {name}));
     out.assign(static_cast<size_t>(e->size), '\0');
     z_stream zs{};
-    if (inflateInit2(&zs, -MAX_WBITS) != Z_OK) return fail("Décompression impossible (zlib).");
+    if (inflateInit2(&zs, -MAX_WBITS) != Z_OK) return fail(tr("Décompression impossible (zlib)."));
     zs.next_in = reinterpret_cast<Bytef*>(const_cast<char*>(d.data() + start));
     zs.avail_in = static_cast<uInt>(e->compSize);
     zs.next_out = reinterpret_cast<Bytef*>(out.data());
@@ -676,7 +677,7 @@ IoResult ZipArchive::read(const std::string& name, std::string& out) const {
     const int rc = inflate(&zs, Z_FINISH);
     const uLong produced = zs.total_out;
     inflateEnd(&zs);
-    if (rc != Z_STREAM_END || produced != e->size) return fail("Données compressées invalides dans « " + name + " ».");
+    if (rc != Z_STREAM_END || produced != e->size) return fail(trf("Données compressées invalides dans « %1 ».", {name}));
     return ok();
 }
 
@@ -685,7 +686,7 @@ IoResult ZipArchive::read(const std::string& name, std::string& out) const {
 IoResult read3mfMeshes(const std::string& path, std::vector<TriMesh>& out) {
     out.clear();
     ZipArchive zip;
-    if (IoResult r = zip.open(path); !r.ok) return fail(r.message + " Un fichier 3MF est une archive zip.");
+    if (IoResult r = zip.open(path); !r.ok) return fail(r.message + tr(" Un fichier 3MF est une archive zip."));
     // Partie principale : relation « 3dmodel » de _rels/.rels, sinon emplacement habituel.
     std::string root = "3D/3dmodel.model";
     std::string rels;
@@ -696,11 +697,11 @@ IoResult read3mfMeshes(const std::string& path, std::vector<TriMesh>& out) {
             if (type.size() >= 8 && type.substr(type.size() - 8) == "/3dmodel") root = normPath(decodeXml(attrOf(a, "Target")));
         });
     }
-    if (!zip.contains(root)) return fail("Fichier 3MF invalide : modèle principal « " + root + " » absent.");
+    if (!zip.contains(root)) return fail(trf("Fichier 3MF invalide : modèle principal « %1 » absent.", {root}));
 
     Package pkg{zip, root, {}, {}};
     ModelFile* main = pkg.model(root);
-    if (!main) return fail("Fichier 3MF invalide : " + pkg.error + ".");
+    if (!main) return fail(trf("Fichier 3MF invalide : %1.", {pkg.error}));
     const double unit = main->unit;
     std::vector<Item> items = main->items;
     if (items.empty()) {
@@ -711,19 +712,19 @@ IoResult read3mfMeshes(const std::string& path, std::vector<TriMesh>& out) {
     for (const Item& it : items) {
         const std::string file = it.path.empty() ? root : it.path;
         TriMesh m;
-        if (!pkg.flatten(file, it.objectId, it.xform, m, 0)) return fail("Fichier 3MF invalide : " + pkg.error + ".");
+        if (!pkg.flatten(file, it.objectId, it.xform, m, 0)) return fail(trf("Fichier 3MF invalide : %1.", {pkg.error}));
         if (ModelFile* mf = pkg.model(file)) {
             auto o = mf->objects.find(it.objectId);
             if (o != mf->objects.end()) m.name = o->second.name;
         }
-        if (m.name.empty()) m.name = "Objet " + std::to_string(out.size() + 1);   // nom provisoire
+        if (m.name.empty()) m.name = trf("Objet %1", {std::to_string(out.size() + 1)});   // nom provisoire
         if (unit != 1.0)
             for (gp_Pnt& p : m.nodes) p.SetXYZ(p.XYZ() * unit);
         if (!m.triangles.empty()) out.push_back(std::move(m));
     }
-    if (out.empty()) return fail("Le fichier 3MF ne contient aucun triangle (les treillis de poutres et les tranches seules ne sont pas pris en charge).");
+    if (out.empty()) return fail(tr("Le fichier 3MF ne contient aucun triangle (les treillis de poutres et les tranches seules ne sont pas pris en charge)."));
     // Une seule pièce sans nom dans le fichier : elle prendra le nom du fichier.
-    if (out.size() == 1 && out.front().name == "Objet 1") out.front().name.clear();
+    if (out.size() == 1 && out.front().name == trf("Objet %1", {"1"})) out.front().name.clear();
     return ok();
 }
 
@@ -732,7 +733,7 @@ IoResult read3mfParts(const std::string& path, std::vector<NamedShape>& out) {
     IoResult r = read3mfMeshes(path, meshes);
     if (!r.ok) return r;
     out = toParts(meshes);
-    if (out.empty()) return fail("Le fichier 3MF ne contient aucun triangle exploitable.");
+    if (out.empty()) return fail(tr("Le fichier 3MF ne contient aucun triangle exploitable."));
     return ok();
 }
 

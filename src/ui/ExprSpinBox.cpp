@@ -1,4 +1,5 @@
 #include "ExprSpinBox.h"
+#include "core/I18n.h"
 
 #include <algorithm>
 
@@ -12,7 +13,7 @@
 namespace cao::ui {
 
 ExprSpinBox::ExprSpinBox(QWidget* parent) : QDoubleSpinBox(parent) {
-    setToolTip(QStringLiteral("Valeur ou calcul : ex. « 200 mm - 50 mm », « 12,5 × 4 », « 3 cm + 2 » puis Entrée."));
+    setToolTip(vt("Valeur ou calcul : ex. « 200 mm - 50 mm », « 12,5 × 4 », « 3 cm + 2 » puis Entrée."));
 }
 
 bool ExprSpinBox::lengthField() const {
@@ -65,11 +66,11 @@ void ExprSpinBox::keyPressEvent(QKeyEvent* e) {
             QString err;
             const std::optional<double> v = core::evaluateExpression(c, lengthField(), &err);
             if (!v) {
-                QToolTip::showText(mapToGlobal(QPoint(0, height())), QStringLiteral("Calcul impossible : %1").arg(err), this);
+                QToolTip::showText(mapToGlobal(QPoint(0, height())), vt("Calcul impossible : %1").arg(err), this);
             } else {
                 if (*v < minimum() - 1e-9 || *v > maximum() + 1e-9)
                     QToolTip::showText(mapToGlobal(QPoint(0, height())),
-                                       QStringLiteral("%1 hors limites (%2 à %3) : valeur ramenée dans les limites.")
+                                       vt("%1 hors limites (%2 à %3) : valeur ramenée dans les limites.")
                                            .arg(locale().toString(*v, 'f', decimals()), locale().toString(minimum(), 'f', decimals()),
                                                 locale().toString(maximum(), 'f', decimals())), this);
                 setValue(std::clamp(*v, minimum(), maximum()));

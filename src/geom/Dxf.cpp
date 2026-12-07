@@ -1,4 +1,5 @@
 #include "Dxf.h"
+#include "geom/Text.h"
 #include "NumParse.h"
 
 #include <algorithm>
@@ -154,25 +155,25 @@ IoResult writeDxf(const std::string& path, const Drawing& d) {
     put(o, 0, std::string("EOF"));
 
     std::ofstream f(utf8Path(path), std::ios::binary);
-    if (!f) return fail("Impossible d'ecrire le fichier : " + path);
+    if (!f) return fail(trf("Impossible d'écrire le fichier : %1", {path}));
     const std::string s = o.str();
     f.write(s.data(), static_cast<std::streamsize>(s.size()));
-    if (!f) return fail("Erreur d'ecriture du fichier : " + path);
+    if (!f) return fail(trf("Erreur d'écriture du fichier : %1", {path}));
     return success();
 }
 
 IoResult readDxf(const std::string& path, Drawing& out, DxfReport& report) {
     std::ifstream f(utf8Path(path), std::ios::binary);
-    if (!f) return fail("Impossible d'ouvrir le fichier : " + path);
+    if (!f) return fail(trf("Impossible d'ouvrir le fichier : %1", {path}));
 
     std::vector<std::string> lines;
     for (std::string l; std::getline(f, l);) {
         if (!l.empty() && l.back() == '\r') l.pop_back();
         lines.push_back(std::move(l));
     }
-    if (!lines.empty() && lines[0].rfind("AutoCAD Binary DXF", 0) == 0)
-        return fail("DXF binaire non pris en charge : reexportez le fichier en DXF ASCII.");
-    if (lines.size() < 4) return fail("Fichier DXF vide ou invalide.");
+    if (!lines.empty() && lines[0].rfind(tr("AutoCAD Binary DXF"), 0) == 0)
+        return fail(tr("DXF binaire non pris en charge : reexportez le fichier en DXF ASCII."));
+    if (lines.size() < 4) return fail(tr("Fichier DXF vide ou invalide."));
 
     Drawing result;
     DxfReport rep;
@@ -238,7 +239,7 @@ IoResult readDxf(const std::string& path, Drawing& out, DxfReport& report) {
 
     for (size_t i = 0; i + 1 < lines.size(); i += 2) {
         int code = 0;
-        if (!parseInt(lines[i], code)) return fail("Fichier DXF invalide (code de groupe illisible, ligne " + std::to_string(i + 1) + ").");
+        if (!parseInt(lines[i], code)) return fail(trf("Fichier DXF invalide (code de groupe illisible, ligne %1).", {std::to_string(i + 1)}));
         const std::string value = trim(lines[i + 1]);
 
         if (code == 0) {
@@ -303,7 +304,7 @@ IoResult readDxf(const std::string& path, Drawing& out, DxfReport& report) {
     flush();
 
     if (result.entities.empty() && rep.skipped.empty())
-        return fail("Aucune entite exploitable dans le fichier DXF.");
+        return fail(tr("Aucune entite exploitable dans le fichier DXF."));
     out = std::move(result);
     report = std::move(rep);
     return success();

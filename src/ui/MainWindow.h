@@ -138,6 +138,7 @@ private:
     // Commandes grisées quand elles ne s'appliquent pas (rien de sélectionné, document vide, presse-papiers vide).
     void updateActionStates();
     void showMovePanel(int part);
+    void restartApplication();
     void edgeFeatureOnSelection(bool chamfer);
     void edgeFeatureDialog(int part, bool chamfer, const TopoDS_Face* initialFace = nullptr, const TopoDS_Edge* initialEdge = nullptr,
                            const std::vector<TopoDS_Edge>& initialEdges = {});                     // couleur d'une pièce (et de ses pièces identiques)

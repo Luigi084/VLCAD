@@ -1,4 +1,6 @@
 #include "Updater.h"
+#include "core/I18n.h"
+#include <QRegularExpression>
 
 #include <QApplication>
 #include <QDateTime>
@@ -57,6 +59,16 @@ QNetworkRequest request(const QUrl& url) {
 }
 
 QString shortNotes(QString notes) {
+    // Notes de version bilingues (publication automatique) : partie française, puis « <!-- english --> » et la
+    // partie anglaise. On garde la partie de la langue de l'interface (l'anglais pour les autres langues).
+    const QString mark = QStringLiteral("<!-- english -->");
+    const int at = notes.indexOf(mark);
+    if (at >= 0) {
+        const QString fr = notes.left(at);
+        QString en = notes.mid(at + mark.size());
+        en.replace(QRegularExpression(QStringLiteral("^\\s*---\\s*\\*\\*English\\*\\*\\s*")), QString());
+        notes = i18n::currentLanguage() == QLatin1String("fr") ? fr : en;
+    }
     notes = notes.trimmed();
     if (notes.size() > 1200) notes = notes.left(1200) + QStringLiteral("\n…");
     return notes;
@@ -64,7 +76,7 @@ QString shortNotes(QString notes) {
 
 // Libellé lisible : v0.0.14 -> alpha 0.14 (convention VLCAD tant que la version majeure et mineure valent 0).
 QString label(const core::Version& v) {
-    if (v.major == 0 && v.minor == 0) return QStringLiteral("alpha 0.%1").arg(v.patch, 2, 10, QLatin1Char('0'));
+    if (v.major == 0 && v.minor == 0) return vt("alpha 0.%1").arg(v.patch, 2, 10, QLatin1Char('0'));
     return v.toString();
 }
 
@@ -92,10 +104,10 @@ void Updater::check(bool silent) {
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (reply->error() != QNetworkReply::NoError || status != 200) {
             if (!silent) {
-                const QString why = status == 404 ? QStringLiteral("aucune version publiée pour l'instant.")
+                const QString why = status == 404 ? vt("aucune version publiée pour l'instant.")
                                                   : reply->errorString();
-                QMessageBox::warning(m_window, QStringLiteral("Mises à jour"),
-                                     QStringLiteral("Impossible de vérifier les mises à jour : %1").arg(why));
+                QMessageBox::warning(m_window, vt("Mises à jour"),
+                                     vt("Impossible de vérifier les mises à jour : %1").arg(why));
             }
             return;
         }
@@ -108,28 +120,28 @@ void Updater::onRelease(const QByteArray& data, bool silent) {
     core::ReleaseInfo r;
     QString err;
     if (!core::parseRelease(data, currentPlatform(), r, &err)) {
-        if (!silent) QMessageBox::warning(m_window, QStringLiteral("Mises à jour"), QStringLiteral("Réponse du serveur illisible : %1").arg(err));
+        if (!silent) QMessageBox::warning(m_window, vt("Mises à jour"), vt("Réponse du serveur illisible : %1").arg(err));
         return;
     }
     const core::Version local = core::parseVersion(QStringLiteral(VLCAD_VERSION_STRING));
     if (!core::isNewer(r.version, local)) {
         if (!silent)
-            QMessageBox::information(m_window, QStringLiteral("Mises à jour"),
-                                     QStringLiteral("VLCAD est à jour (version %1).").arg(QStringLiteral(VLCAD_VERSION_LABEL)));
+            QMessageBox::information(m_window, vt("Mises à jour"),
+                                     vt("VLCAD est à jour (version %1).").arg(QStringLiteral(VLCAD_VERSION_LABEL)));
         return;
     }
     if (silent && settings().value(QStringLiteral("update/skipped")).toString() == r.tag) return;
 
     const bool skipped = settings().value(QStringLiteral("update/skipped")).toString() == r.tag;
     QDialog dlg(m_window);
-    dlg.setWindowTitle(QStringLiteral("Mise à jour disponible"));
+    dlg.setWindowTitle(vt("Mise à jour disponible"));
     dlg.setMinimumWidth(520);
     auto* lay = new QVBoxLayout(&dlg);
-    auto* head = new QLabel(QStringLiteral("<b>VLCAD %1</b> est disponible.<br>Vous avez la version %2.")
+    auto* head = new QLabel(vt("<b>VLCAD %1</b> est disponible.<br>Vous avez la version %2.")
                                 .arg(label(r.version), QStringLiteral(VLCAD_VERSION_LABEL)));
     lay->addWidget(head);
     if (!r.notes.isEmpty()) {
-        lay->addWidget(new QLabel(QStringLiteral("Nouveautés :")));
+        lay->addWidget(new QLabel(vt("Nouveautés :")));
         auto* notes = new QTextBrowser;
         notes->setOpenExternalLinks(true);
         notes->setMarkdown(shortNotes(r.notes));
@@ -137,24 +149,24 @@ void Updater::onRelease(const QByteArray& data, bool silent) {
         lay->addWidget(notes, 1);
     }
     lay->addWidget(new QLabel(r.assetUrl.isEmpty()
-                                  ? QStringLiteral("Ouvrir la page de téléchargement ?")
-                                  : QStringLiteral("Installer maintenant ? VLCAD sera fermé puis relancé "
+                                  ? vt("Ouvrir la page de téléchargement ?")
+                                  : vt("Installer maintenant ? VLCAD sera fermé puis relancé "
                                                    "(enregistrement proposé si besoin).")));
-    auto* skip = new QCheckBox(QStringLiteral("Sauter cette version (ne plus la proposer au démarrage)"));
+    auto* skip = new QCheckBox(vt("Sauter cette version (ne plus la proposer au démarrage)"));
     skip->setChecked(skipped);
     lay->addWidget(skip);
     auto* buttons = new QDialogButtonBox;
-    QPushButton* yes = buttons->addButton(r.assetUrl.isEmpty() ? QStringLiteral("Ouvrir la page") : QStringLiteral("Installer"),
+    QPushButton* yes = buttons->addButton(r.assetUrl.isEmpty() ? vt("Ouvrir la page") : vt("Installer"),
                                           QDialogButtonBox::AcceptRole);
-    QPushButton* later = buttons->addButton(QStringLiteral("Plus tard"), QDialogButtonBox::RejectRole);
+    QPushButton* later = buttons->addButton(vt("Plus tard"), QDialogButtonBox::RejectRole);
     yes->setDefault(true);
     // Case cochée : « Installer » n'a plus de sens, seul « Fermer » reste.
     connect(skip, &QCheckBox::toggled, &dlg, [yes, later](bool on) {
         yes->setEnabled(!on);
-        later->setText(on ? QStringLiteral("Fermer") : QStringLiteral("Plus tard"));
+        later->setText(on ? vt("Fermer") : vt("Plus tard"));
     });
     yes->setEnabled(!skipped);
-    if (skipped) later->setText(QStringLiteral("Fermer"));
+    if (skipped) later->setText(vt("Fermer"));
     connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
     lay->addWidget(buttons);
@@ -177,8 +189,8 @@ void Updater::install(const core::ReleaseInfo& r) {
         const QFileInfo cur(QString::fromLocal8Bit(qgetenv("APPIMAGE")));
         target = cur.dir().filePath(r.assetName);
         if (!QFileInfo(cur.absolutePath()).isWritable()) {
-            QMessageBox::warning(m_window, QStringLiteral("Mise à jour"),
-                QStringLiteral("Le dossier de VLCAD (%1) n'est pas modifiable : téléchargez la nouvelle version depuis la page qui va s'ouvrir.")
+            QMessageBox::warning(m_window, vt("Mise à jour"),
+                vt("Le dossier de VLCAD (%1) n'est pas modifiable : téléchargez la nouvelle version depuis la page qui va s'ouvrir.")
                     .arg(QDir::toNativeSeparators(cur.absolutePath())));
             QDesktopServices::openUrl(QUrl(r.pageUrl));
             return;
@@ -192,16 +204,16 @@ void Updater::install(const core::ReleaseInfo& r) {
         target = QDir(QStandardPaths::writableLocation(QStandardPaths::TempLocation)).filePath(r.assetName);
     }
 
-    auto* progress = new QProgressDialog(QStringLiteral("Téléchargement de VLCAD %1…").arg(label(r.version)),
-                                         QStringLiteral("Annuler"), 0, 100, m_window);
-    progress->setWindowTitle(QStringLiteral("Mise à jour"));
+    auto* progress = new QProgressDialog(vt("Téléchargement de VLCAD %1…").arg(label(r.version)),
+                                         vt("Annuler"), 0, 100, m_window);
+    progress->setWindowTitle(vt("Mise à jour"));
     progress->setWindowModality(Qt::WindowModal);
     progress->setMinimumDuration(0);
     progress->setValue(0);
     auto* file = new QSaveFile(target + QStringLiteral(".part"), progress);
     if (!file->open(QIODevice::WriteOnly)) {
-        QMessageBox::warning(m_window, QStringLiteral("Mise à jour"),
-                             QStringLiteral("Impossible d'écrire %1 : %2").arg(QDir::toNativeSeparators(target), file->errorString()));
+        QMessageBox::warning(m_window, vt("Mise à jour"),
+                             vt("Impossible d'écrire %1 : %2").arg(QDir::toNativeSeparators(target), file->errorString()));
         progress->deleteLater();
         return;
     }
@@ -226,22 +238,22 @@ void Updater::install(const core::ReleaseInfo& r) {
             const bool canceled = reply->error() == QNetworkReply::OperationCanceledError;
             progress->deleteLater();
             if (!canceled)
-                QMessageBox::warning(m_window, QStringLiteral("Mise à jour"),
-                    QStringLiteral("Téléchargement incomplet (%1). Rien n'a été modifié.")
-                        .arg(ok ? QStringLiteral("%1 octets reçus sur %2").arg(size).arg(r.assetSize) : reply->errorString()));
+                QMessageBox::warning(m_window, vt("Mise à jour"),
+                    vt("Téléchargement incomplet (%1). Rien n'a été modifié.")
+                        .arg(ok ? vt("%1 octets reçus sur %2").arg(size).arg(r.assetSize) : reply->errorString()));
             return;
         }
         // QSaveFile écrit dans un fichier temporaire puis le renomme : le fichier final n'existe qu'une fois complet.
         if (!file->commit()) {
             progress->deleteLater();
-            QMessageBox::warning(m_window, QStringLiteral("Mise à jour"), QStringLiteral("Enregistrement du téléchargement impossible."));
+            QMessageBox::warning(m_window, vt("Mise à jour"), vt("Enregistrement du téléchargement impossible."));
             return;
         }
         progress->deleteLater();
         QFile::remove(target);
         if (!QFile::rename(target + QStringLiteral(".part"), target)) {
-            QMessageBox::warning(m_window, QStringLiteral("Mise à jour"),
-                                 QStringLiteral("Impossible de renommer le fichier téléchargé en %1.").arg(QDir::toNativeSeparators(target)));
+            QMessageBox::warning(m_window, vt("Mise à jour"),
+                                 vt("Impossible de renommer le fichier téléchargé en %1.").arg(QDir::toNativeSeparators(target)));
             return;
         }
         finishDownload(r, target);
@@ -250,19 +262,19 @@ void Updater::install(const core::ReleaseInfo& r) {
 
 void Updater::finishDownload(const core::ReleaseInfo& r, const QString& file) {
     if (m_beforeQuit && !m_beforeQuit()) {
-        QMessageBox::information(m_window, QStringLiteral("Mise à jour"),
-            QStringLiteral("Installation reportée. Le fichier est prêt : %1").arg(QDir::toNativeSeparators(file)));
+        QMessageBox::information(m_window, vt("Mise à jour"),
+            vt("Installation reportée. Le fichier est prêt : %1").arg(QDir::toNativeSeparators(file)));
         return;
     }
     if (currentPlatform() == core::Platform::MacOS) {
         // Le Finder monte l'image disque et l'affiche ; l'utilisateur glisse VLCAD dans Applications (remplacer).
         if (!QDesktopServices::openUrl(QUrl::fromLocalFile(file))) {
-            QMessageBox::warning(m_window, QStringLiteral("Mise à jour"),
-                QStringLiteral("Nouvelle version téléchargée : %1\nOuvrez-la depuis le Finder.").arg(file));
+            QMessageBox::warning(m_window, vt("Mise à jour"),
+                vt("Nouvelle version téléchargée : %1\nOuvrez-la depuis le Finder.").arg(file));
             return;
         }
-        QMessageBox::information(m_window, QStringLiteral("Mise à jour"),
-            QStringLiteral("L'image disque de VLCAD %1 est ouverte dans le Finder.\n\n"
+        QMessageBox::information(m_window, vt("Mise à jour"),
+            vt("L'image disque de VLCAD %1 est ouverte dans le Finder.\n\n"
                            "VLCAD va se fermer : glissez la nouvelle application VLCAD sur le dossier Applications "
                            "(choisissez « Remplacer »), puis relancez-la.").arg(label(r.version)));
         QApplication::quit();
@@ -271,8 +283,8 @@ void Updater::finishDownload(const core::ReleaseInfo& r, const QString& file) {
     if (currentPlatform() == core::Platform::Windows) {
         // ShellExecute (via openUrl) : Windows affiche la demande d'autorisation de l'installateur.
         if (!QDesktopServices::openUrl(QUrl::fromLocalFile(file))) {
-            QMessageBox::warning(m_window, QStringLiteral("Mise à jour"),
-                QStringLiteral("Impossible de lancer l'installateur : %1").arg(QDir::toNativeSeparators(file)));
+            QMessageBox::warning(m_window, vt("Mise à jour"),
+                vt("Impossible de lancer l'installateur : %1").arg(QDir::toNativeSeparators(file)));
             return;
         }
     } else {
@@ -280,8 +292,8 @@ void Updater::finishDownload(const core::ReleaseInfo& r, const QString& file) {
                                         QFileDevice::ReadGroup | QFileDevice::ExeGroup | QFileDevice::ReadOther | QFileDevice::ExeOther);
         const QString old = QString::fromLocal8Bit(qgetenv("APPIMAGE"));
         if (!QProcess::startDetached(file, {})) {
-            QMessageBox::warning(m_window, QStringLiteral("Mise à jour"),
-                QStringLiteral("Nouvelle version téléchargée mais impossible de la lancer : %1").arg(file));
+            QMessageBox::warning(m_window, vt("Mise à jour"),
+                vt("Nouvelle version téléchargée mais impossible de la lancer : %1").arg(file));
             return;
         }
         if (!old.isEmpty() && QFileInfo(old).absoluteFilePath() != QFileInfo(file).absoluteFilePath()) QFile::remove(old);

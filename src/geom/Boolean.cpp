@@ -1,4 +1,5 @@
 #include "Boolean.h"
+#include "geom/Text.h"
 
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
@@ -16,19 +17,19 @@ bool hasSolid(const TopoDS_Shape& s) { return TopExp_Explorer(s, TopAbs_SOLID).M
 
 IoResult combine(const TopoDS_Shape& base, const TopoDS_Shape& tool, BoolOp op, TopoDS_Shape& out) {
     try {
-        if (base.IsNull() || tool.IsNull()) return fail("Operation impossible : forme manquante.");
+        if (base.IsNull() || tool.IsNull()) return fail(tr("Operation impossible : forme manquante."));
         TopoDS_Shape result;
         if (op == BoolOp::Fuse) {
             BRepAlgoAPI_Fuse fuse(base, tool);
-            if (!fuse.IsDone() || fuse.HasErrors()) return fail("L'ajout de matiere a echoue (formes incompatibles).");
+            if (!fuse.IsDone() || fuse.HasErrors()) return fail(tr("L'ajout de matiere a echoue (formes incompatibles)."));
             result = fuse.Shape();
         } else {
             BRepAlgoAPI_Cut cut(base, tool);
-            if (!cut.IsDone() || cut.HasErrors()) return fail("La coupe a echoue (formes incompatibles).");
+            if (!cut.IsDone() || cut.HasErrors()) return fail(tr("La coupe a echoue (formes incompatibles)."));
             result = cut.Shape();
         }
         if (result.IsNull() || !hasSolid(result))
-            return fail("L'operation n'a produit aucun solide : le profil est peut-etre hors de la piece.");
+            return fail(tr("L'operation n'a produit aucun solide : le profil est peut-etre hors de la piece."));
         try {
             ShapeUpgrade_UnifySameDomain unify(result, true, true, true);
             unify.Build();
@@ -40,7 +41,7 @@ IoResult combine(const TopoDS_Shape& base, const TopoDS_Shape& tool, BoolOp op, 
         return {true, {}};
     } catch (const Standard_Failure& e) {
         const char* m = e.GetMessageString();
-        return fail(std::string("Erreur OpenCASCADE : ") + (m ? m : "inconnue"));
+        return fail(trf("Erreur OpenCASCADE : %1", {m ? std::string(m) : tr("inconnue")}));
     }
 }
 

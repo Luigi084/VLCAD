@@ -1,5 +1,6 @@
 #pragma once
 #include <optional>
+#include <string>
 #include <vector>
 #include <QWidget>
 #include <QImage>
@@ -40,7 +41,15 @@ public:
     enum class PickMode {
         Part,      // pièce entière
         Face,      // une face (esquisse sur face, contour DXF, trou)
-        Measure    // sommets, arêtes et faces, jusqu'à deux éléments (mesure)
+        Measure,   // sommets, arêtes et faces, jusqu'à deux éléments (mesure)
+        Points     // distance entre deux points : sommets ou points cliqués sur faces et arêtes
+    };
+
+    // Point choisi en mode « distance entre 2 points ».
+    struct PointPick {
+        gp_Pnt point;          // coordonnées réelles (mm)
+        std::string kind;      // « sommet », « point sur une arête », « point sur une face »
+        int part = -1;
     };
 
     // Élément choisi en mode mesure.
@@ -137,6 +146,8 @@ public:
     void endRefPick();
     bool isRefPicking() const { return !m_refSteps.empty(); }
     const std::vector<Picked>& measureSelection() const { return m_measureSel; }
+    const std::vector<PointPick>& pointPicks() const { return m_points; }
+    void clearPointPicks();
     void clearMeasureSelection();
 
     // Vue éclatée : chaque pièce s'écarte du centre de l'ensemble proportionnellement à sa position
@@ -170,13 +181,19 @@ public:
     void endEdgePick();
     bool isEdgePicking() const { return m_edgePickPart >= 0; }
     const std::vector<TopoDS_Edge>& pickedEdges() const { return m_pickedEdges; }
+    // Arêtes ajoutées par Ctrl+clic hors dialogue (même pièce), proposées ensuite par la barre d'outils contextuelle.
+    const std::vector<TopoDS_Edge>& ctrlEdges() const { return m_ctrlEdges; }
+    int ctrlEdgePart() const { return m_ctrlEdgePart; }
+    void clearCtrlEdges();
 
 signals:
     void edgePickChanged(int count);   // nombre d'arêtes choisies
+    void ctrlEdgesChanged(int count);  // sélection d'arêtes au Ctrl+clic
     void edgePickCancelled();          // Échap, ou pièces rechargées (annuler, ouverture…)
     void dragMoveAxisGrabbed(int part, const gp_Dir& dir);       // une flèche vient d'être attrapée
     void dragMoveFinished(int part, const gp_Dir& dir, double t);  // flèche relâchée après une course t (mm)
     void dragMovePartClicked(int part);                            // clic sur une autre pièce pendant le mode
+    void dragMoveStopped();   // le mode s'arrête, pour quelque raison que ce soit (peut reprendre aussitôt : recalcul)
     void dragMoveEnded();                                          // le mode est quitté (Échap, clic droit)
     void shapePicked(int index);               // -1 si le clic ne touche aucune forme
     void contextMenuRequested(const QPoint& globalPos);   // clic droit sans glisser
@@ -191,6 +208,7 @@ signals:
     void refPickCancelled();
     void sketchSupportPickCancelled();
     void measureSelectionChanged();
+    void pointPicksChanged();
     void errorOccurred(const QString& message);
 
 protected:
@@ -208,6 +226,7 @@ protected:
 private:
     bool initViewer();
     QPoint toPixels(const QPointF& p) const;
+    int clickSlop() const;   // tolérance de mouvement d'un clic (pixels physiques)
     int indexOf(const Handle(AIS_InteractiveObject)& obj) const;
     void activateModes(const Handle(AIS_Shape)& ais);
     void displayShape(const Handle(AIS_Shape)& ais, bool visible);
@@ -274,6 +293,10 @@ private:
     Handle(AIS_InteractiveObject) m_cornerAxes;    // repère X / Y / Z en bas à gauche de la vue
     std::vector<Picked> m_measureSel;
     Handle(PrsDim_Dimension) m_tempDim;
+    std::vector<PointPick> m_points;                       // distance entre 2 points
+    std::vector<Handle(AIS_InteractiveObject)> m_pointMarkers;
+    void handlePointsClick(const QPoint& pixel);
+    void showPointMarkers();
     Handle(AIS_Shape) m_overlay;
     double m_explode = 0;
     std::vector<gp_Pnt> m_centers;      // centre de chaque pièce (boîte englobante), calculé à la demande
@@ -286,6 +309,9 @@ private:
     bool m_altRotate = false;      // rotation par Alt (Option) + clic gauche glissé
     int m_edgePickPart = -1;
     std::vector<TopoDS_Edge> m_pickedEdges;
+    int m_ctrlEdgePart = -1;
+    std::vector<TopoDS_Edge> m_ctrlEdges;
+    bool toggleCtrlEdge(int part, const TopoDS_Edge& e);
     Handle(AIS_Shape) m_edgeOverlay;
     void updateEdgeOverlay();
     void cancelEdgePickFromView();

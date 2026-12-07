@@ -281,6 +281,26 @@ const MeasureItem* MeasureResult::find(MeasureKind kind) const {
     return nullptr;
 }
 
+MeasureResult measurePoints(const gp_Pnt& a, const gp_Pnt& b, const std::string& kindA, const std::string& kindB) {
+    MeasureResult r;
+    r.title = "Distance entre 2 points";
+    const double d = a.Distance(b);
+    add(r, "Distance", d, MeasureKind::Distance);
+    info(r, "Distance en cm", fmt(d / 10.0, 4) + " cm");
+    add(r, "ΔX", std::abs(b.X() - a.X()), MeasureKind::Distance);
+    add(r, "ΔY", std::abs(b.Y() - a.Y()), MeasureKind::Distance);
+    add(r, "ΔZ", std::abs(b.Z() - a.Z()), MeasureKind::Distance);
+    info(r, "Point A (" + kindA + ")", vecText(a.XYZ()));
+    info(r, "Point B (" + kindB + ")", vecText(b.XYZ()));
+    if (d > 1e-9) {
+        r.annotation.type = MeasureAnnotation::Type::Length;
+        r.annotation.p1 = a;
+        r.annotation.p2 = b;
+        r.annotation.value = d;
+    }
+    return r;
+}
+
 std::string formatValue(const MeasureItem& i) {
     switch (i.kind) {
     case MeasureKind::Info: return i.text;

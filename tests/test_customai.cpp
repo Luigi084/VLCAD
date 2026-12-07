@@ -1,5 +1,8 @@
 // IA personnalisée : adresses, déclarations d'outils, validation, client WebSocket et protocole complet face à un faux
 // serveur conforme au document « Protocole de connexion VLCAD ↔ IA locale personnalisée — version 1 » (en processus).
+#include <cstdio>
+
+#include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QJsonDocument>
 #include <QPointer>
@@ -50,12 +53,16 @@ public:
             while (QTcpSocket* s = srv.nextPendingConnection()) {
                 conns[s] = Conn{};
                 connect(s, &QTcpSocket::readyRead, this, [this, s] { onRead(s); });
-                connect(s, &QTcpSocket::disconnected, this, [this, s] { conns.erase(s); s->deleteLater(); });
+                // Effacé seulement à la destruction (différée) : sous Windows, flush() + disconnectFromHost() émettent
+                // disconnected tout de suite, pendant que onRead / wsFrames utilisent encore conns[s].
+                connect(s, &QTcpSocket::disconnected, s, &QObject::deleteLater);
+                connect(s, &QObject::destroyed, this, [this, s] { conns.erase(s); });
             }
         });
     }
     ~FakeServer() override {
         for (auto& kv : conns) kv.first->disconnect(this);   // les sockets meurent avec srv, après conns
+        conns.clear();
     }
     QString base() const { return QStringLiteral("http://127.0.0.1:%1").arg(srv.serverPort()); }
 
@@ -564,5 +571,10 @@ private slots:
     }
 };
 
-QTEST_MAIN(TestCustomAi)
+int main(int argc, char** argv) {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);   // sortie visible même si le test plante (journal CI)
+    QCoreApplication app(argc, argv);
+    TestCustomAi t;
+    return QTest::qExec(&t, argc, argv);
+}
 #include "test_customai.moc"

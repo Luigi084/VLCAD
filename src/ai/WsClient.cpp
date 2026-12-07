@@ -134,6 +134,7 @@ void WsClient::onConnected() {
 }
 
 void WsClient::onReadyRead() {
+    if (!m_sock) return;
     m_buf += m_sock->readAll();
     if (m_state == State::Handshake) {
         const qsizetype end = m_buf.indexOf("\r\n\r\n");
@@ -227,8 +228,9 @@ void WsClient::handleFrame(int opcode, bool fin, const QByteArray& payload) {
             echo.append(char((code >> 8) & 0xFF));
             echo.append(char(code & 0xFF));
             if (code != 1005) sendFrame(kClose, echo);
-            m_sock->flush();
+            if (m_sock) m_sock->flush();   // l'écriture peut avoir échoué et déjà tout fermé (m_sock nul)
         }
+        if (m_state == State::Done) return;
         m_closeCode = code;
         m_closeReason = reason;
         finish(code, reason);
@@ -292,6 +294,7 @@ void WsClient::close(int code, const QString& reason) {
         p.append(char(code & 0xFF));
         p.append(reason.toUtf8().left(120));
         sendFrame(kClose, p);
+        if (m_state == State::Done) return;   // écriture impossible : connexion déjà terminée (closed émis une fois)
         m_state = State::Closing;
         m_closeCode = code;
         m_closeReason = reason;

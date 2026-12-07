@@ -1,3 +1,4 @@
+#include "ExprSpinBox.h"
 #include "QuoteDialogs.h"
 #include "ui/RecentDirs.h"
 
@@ -52,7 +53,7 @@ QString money(double v) { return QLocale(QLocale::French).toString(v, 'f', 2) + 
 QString dec(double v, int d) { return QLocale(QLocale::French).toString(v, 'f', d); }
 
 QDoubleSpinBox* makeSpin(QWidget* parent, double lo, double hi, int decimals, const QString& suffix) {
-    auto* s = new QDoubleSpinBox(parent);
+    auto* s = new ExprSpinBox(parent);
     s->setRange(lo, hi);
     s->setDecimals(decimals);
     s->setSuffix(suffix);

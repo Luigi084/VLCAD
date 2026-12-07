@@ -1,5 +1,7 @@
 #include "OcctViewport.h"
 
+#include <QApplication>
+
 #include <cmath>
 #include <cstddef>
 
@@ -163,6 +165,13 @@ bool OcctViewport::initViewer() {
     }
 }
 
+// Tolérance d'un clic, en pixels physiques : la main bouge un peu pendant le clic. Avant l'alpha 0.32 : 4 pixels
+// physiques, soit 2 pixels réels sur un écran à 200 % ; le clic devenait un « glisser » (ni sélection, ni barre
+// d'outils contextuelle, « je la vois parfois »).
+int OcctViewport::clickSlop() const {
+    return int(std::lround(std::max(8, QApplication::startDragDistance()) * devicePixelRatioF()));
+}
+
 QPoint OcctViewport::toPixels(const QPointF& p) const {
     const qreal r = devicePixelRatioF();
     return QPoint(qRound(p.x() * r), qRound(p.y() * r));
@@ -188,6 +197,7 @@ void OcctViewport::activateModes(const Handle(AIS_Shape)& ais) {
     case PickMode::Part: m_ctx->Activate(ais, 0); break;
     case PickMode::Face: m_ctx->Activate(ais, AIS_Shape::SelectionMode(TopAbs_FACE)); break;
     case PickMode::Measure:
+    case PickMode::Points:
         m_ctx->Activate(ais, AIS_Shape::SelectionMode(TopAbs_VERTEX));
         m_ctx->Activate(ais, AIS_Shape::SelectionMode(TopAbs_EDGE));
         m_ctx->Activate(ais, AIS_Shape::SelectionMode(TopAbs_FACE));
@@ -230,6 +240,7 @@ void OcctViewport::setParts(const std::vector<geom::Part>& parts) {
     MoveSnapFn keepSnap = m_moveSnap;
     endDragMove();
     cancelEdgePickFromView();
+    clearCtrlEdges();
     for (const auto& s : m_shapes) m_ctx->Remove(s, false);
     m_shapes.clear();
     m_visible.clear();
@@ -342,6 +353,11 @@ void OcctViewport::clear() {
     m_colors.clear();
     m_finish.clear();
     m_measureSel.clear();
+    m_points.clear();
+    m_pointMarkers.clear();
+    m_ctrlEdges.clear();
+    m_ctrlEdgePart = -1;
+    m_edgeOverlay.Nullify();
     m_centersValid = false;
     m_dims.clear();
     m_tempDim.Nullify();
@@ -361,7 +377,7 @@ void OcctViewport::clear() {
 }
 
 void OcctViewport::select(int index) {
-    if (!m_ready || m_mode == PickMode::Measure) return;
+    if (!m_ready || m_mode == PickMode::Measure || m_mode == PickMode::Points) return;
     if (m_mode == PickMode::Face && !m_pickedFace.IsNull() && index == m_pickedIndex) return;   // on garde la face choisie
     m_ctx->ClearSelected(false);
     if (index >= 0 && index < static_cast<int>(m_shapes.size()) && m_visible[static_cast<size_t>(index)])
@@ -384,16 +400,99 @@ void OcctViewport::setPickMode(PickMode mode) {
     m_pickedIndex = -1;
     const bool hadMeasure = !m_measureSel.empty();
     m_measureSel.clear();
+    const bool hadPoints = !m_points.empty();
+    m_points.clear();
     if (!m_ready) return;
+    clearCtrlEdges();
+    showPointMarkers();
     m_ctx->ClearSelected(false);
     for (size_t i = 0; i < m_shapes.size(); ++i)
         if (m_visible[i]) activateModes(m_shapes[i]);
-    if (m_tempDim && mode != PickMode::Measure) {
+    if (m_tempDim && mode != PickMode::Measure && mode != PickMode::Points) {
         m_ctx->Remove(m_tempDim, false);
         m_tempDim.Nullify();
     }
     m_ctx->UpdateCurrentViewer();
     if (hadMeasure) emit measureSelectionChanged();
+    if (hadPoints) emit pointPicksChanged();
+}
+
+void OcctViewport::clearPointPicks() {
+    m_points.clear();
+    if (m_ready) {
+        showPointMarkers();
+        if (m_tempDim) {
+            m_ctx->Remove(m_tempDim, false);
+            m_tempDim.Nullify();
+        }
+        m_ctx->UpdateCurrentViewer();
+    }
+    emit pointPicksChanged();
+}
+
+void OcctViewport::showPointMarkers() {
+    for (const auto& m : m_pointMarkers) m_ctx->Remove(m, false);
+    m_pointMarkers.clear();
+    const Quantity_Color yellow(1.0, 0.85, 0.1, Quantity_TOC_RGB);
+    for (size_t i = 0; i < m_points.size(); ++i) {
+        Handle(AIS_Shape) s = new AIS_Shape(BRepBuilderAPI_MakeVertex(m_points[i].point).Vertex());
+        s->Attributes()->SetPointAspect(new Prs3d_PointAspect(i == 0 ? Aspect_TOM_O_PLUS : Aspect_TOM_O_X, yellow, 3.0));
+        s->SetColor(yellow);
+        m_ctx->Display(s, AIS_WireFrame, -1, false);
+        m_ctx->SetZLayer(s, Graphic3d_ZLayerId_Topmost);   // visible même derrière la pièce
+        m_pointMarkers.push_back(s);
+    }
+}
+
+// Point A puis point B : un sommet donne ses coordonnées exactes ; ailleurs, le point cliqué sur la face ou l'arête,
+// attiré par un sommet de l'élément touché s'il est à moins de ~1,5 fois la tolérance de clic à l'écran.
+// Clic dans le vide : on recommence ; 3e clic : nouvelle mesure.
+void OcctViewport::handlePointsClick(const QPoint& pixel) {
+    if (!m_ctx->HasDetected()) {
+        clearPointPicks();
+        return;
+    }
+    const Handle(StdSelect_BRepOwner) brep = Handle(StdSelect_BRepOwner)::DownCast(m_ctx->DetectedOwner());
+    if (brep.IsNull() || !brep->HasShape()) return;
+    const Handle(AIS_InteractiveObject) obj = m_ctx->DetectedInteractive();
+    const gp_Trsf toWorld = obj->LocalTransformation();
+    const TopoDS_Shape sub = brep->Shape();
+    PointPick pk;
+    pk.part = indexOf(obj);
+    try {
+        if (sub.ShapeType() == TopAbs_VERTEX) {
+            pk.point = BRep_Tool::Pnt(TopoDS::Vertex(sub)).Transformed(toWorld);
+            pk.kind = "sommet";
+        } else {
+            if (m_ctx->MainSelector()->NbPicked() <= 0) return;
+            pk.point = m_ctx->MainSelector()->PickedPoint(1);
+            pk.kind = sub.ShapeType() == TopAbs_EDGE ? "point sur une arête" : "point sur une face";
+            const double snap = 1.5 * clickSlop();
+            double best = snap;
+            for (TopExp_Explorer ex(sub, TopAbs_VERTEX); ex.More(); ex.Next()) {
+                const gp_Pnt v = BRep_Tool::Pnt(TopoDS::Vertex(ex.Current())).Transformed(toWorld);
+                Standard_Integer px = 0, py = 0;
+                m_view->Convert(v.X(), v.Y(), v.Z(), px, py);
+                const double d = std::hypot(double(px - pixel.x()), double(py - pixel.y()));
+                if (d < best) {
+                    best = d;
+                    pk.point = v;
+                    pk.kind = "sommet";
+                }
+            }
+        }
+    } catch (const Standard_Failure&) {
+        return;
+    }
+    if (m_points.size() >= 2) m_points.clear();
+    m_points.push_back(pk);
+    if (m_tempDim && m_points.size() == 1) {
+        m_ctx->Remove(m_tempDim, false);
+        m_tempDim.Nullify();
+    }
+    showPointMarkers();
+    m_ctx->UpdateCurrentViewer();
+    emit pointPicksChanged();
 }
 
 void OcctViewport::clearMeasureSelection() {
@@ -412,6 +511,7 @@ void OcctViewport::clearMeasureSelection() {
 void OcctViewport::replaceShape(int index, const TopoDS_Shape& shape) {
     if (!m_ready || index < 0 || index >= static_cast<int>(m_shapes.size())) return;
     if (index == m_edgePickPart) cancelEdgePickFromView();   // arêtes de l'ancienne forme
+    if (index == m_ctrlEdgePart) clearCtrlEdges();
     const bool manipHere = index == m_dragMovePart && !m_manip.IsNull();
     if (manipHere) {
         cancelMoveDrag();
@@ -738,7 +838,7 @@ void OcctViewport::mouseMoveEvent(QMouseEvent* e) {
         }
         m_dragged = true;
         m_view->Redraw();
-    } else if ((e->buttons() & Qt::RightButton) && (m_dragged || (p - m_press).manhattanLength() > 4)) {
+    } else if ((e->buttons() & Qt::RightButton) && (m_dragged || (p - m_press).manhattanLength() > clickSlop())) {
         // Clic droit glissé : translation de la vue (un clic droit sans glisser ouvre le menu).
         m_view->Pan(p.x() - m_last.x(), m_last.y() - p.y());
         m_dragged = true;
@@ -746,7 +846,7 @@ void OcctViewport::mouseMoveEvent(QMouseEvent* e) {
     } else if (e->buttons() == Qt::NoButton) {
         m_ctx->MoveTo(p.x(), p.y(), m_view, true);   // survol
         if (m_mode == PickMode::Measure && m_hoverMeasure && !isEdgePicking()) updateHoverInfo(e->globalPosition().toPoint());
-    } else if ((p - m_press).manhattanLength() > 4) {
+    } else if ((p - m_press).manhattanLength() > clickSlop()) {
         m_dragged = true;
     }
     m_last = p;
@@ -899,7 +999,7 @@ void OcctViewport::mouseReleaseEvent(QMouseEvent* e) {
         const QPoint p = toPixels(e->position());
         m_ctx->MoveTo(p.x(), p.y(), m_view, false);
         computeContextPick();
-        if (m_mode != PickMode::Measure) pickDetected();
+        if (m_mode != PickMode::Measure && m_mode != PickMode::Points) pickDetected();
         emit contextMenuRequested(e->globalPosition().toPoint());
         return;
     }
@@ -911,13 +1011,66 @@ void OcctViewport::mouseReleaseEvent(QMouseEvent* e) {
         handleMeasureClick();
         return;
     }
+    if (m_mode == PickMode::Points) {
+        handlePointsClick(p);
+        return;
+    }
+    // Ctrl+clic près d'une arête : l'arête est ajoutée (ou retirée) de la sélection d'arêtes, pour un congé ou un
+    // chanfrein sur toutes en une fois ; la barre d'outils contextuelle les propose. Ailleurs, Ctrl+clic garde son rôle.
+    if ((e->modifiers() & Qt::ControlModifier) && m_ctx->HasDetected()) {
+        computeContextPick();
+        if (m_ctxPick.part >= 0 && !m_ctxPick.edge.IsNull()) {
+            toggleCtrlEdge(m_ctxPick.part, m_ctxPick.edge);
+            m_ctx->UpdateCurrentViewer();
+            emit ctrlEdgesChanged(int(m_ctrlEdges.size()));
+            if (!m_ctxPick.face.IsNull()) emit faceClicked(e->globalPosition().toPoint());
+            return;
+        }
+        // Arêtes déjà choisies sur cette pièce et Ctrl+clic à côté d'une arête : on garde le choix (pas de
+        // sélection de pièce qui ferait disparaître la barre d'outils).
+        if (!m_ctrlEdges.empty() && m_ctxPick.part == m_ctrlEdgePart) {
+            if (!m_ctxPick.face.IsNull()) emit faceClicked(e->globalPosition().toPoint());
+            return;
+        }
+    }
     pickDetected();
     // Clic simple sur une pièce : face et arête touchées, pour la barre d'outils contextuelle (sauf Ctrl / Maj :
-    // ajout à la sélection).
-    if (!(e->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier)) && m_ctx->HasDetected()) {
-        computeContextPick();
-        if (m_ctxPick.part >= 0 && !m_ctxPick.face.IsNull()) emit faceClicked(e->globalPosition().toPoint());
+    // ajout à la sélection). Un clic simple abandonne la sélection d'arêtes faite au Ctrl+clic.
+    if (!(e->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier))) {
+        if (!m_ctrlEdges.empty()) {
+            clearCtrlEdges();
+            m_ctx->UpdateCurrentViewer();
+        }
+        if (m_ctx->HasDetected()) {
+            computeContextPick();
+            if (m_ctxPick.part >= 0 && !m_ctxPick.face.IsNull()) emit faceClicked(e->globalPosition().toPoint());
+        }
     }
+}
+
+bool OcctViewport::toggleCtrlEdge(int part, const TopoDS_Edge& e) {
+    if (part != m_ctrlEdgePart) {   // autre pièce : nouvelle sélection
+        m_ctrlEdges.clear();
+        m_ctrlEdgePart = part;
+    }
+    for (size_t i = 0; i < m_ctrlEdges.size(); ++i)
+        if (m_ctrlEdges[i].IsSame(e)) {
+            m_ctrlEdges.erase(m_ctrlEdges.begin() + long(i));
+            if (m_ctrlEdges.empty()) m_ctrlEdgePart = -1;
+            updateEdgeOverlay();
+            return false;
+        }
+    m_ctrlEdges.push_back(e);
+    updateEdgeOverlay();
+    return true;
+}
+
+void OcctViewport::clearCtrlEdges() {
+    const bool had = !m_ctrlEdges.empty();
+    m_ctrlEdges.clear();
+    m_ctrlEdgePart = -1;
+    if (m_ready && m_edgePickPart < 0) updateEdgeOverlay();
+    if (had) emit ctrlEdgesChanged(0);
 }
 
 void OcctViewport::pickDetected() {
@@ -1089,6 +1242,11 @@ void OcctViewport::keyPressEvent(QKeyEvent* e) {
         emit refPickCancelled();
         return;
     }
+    if (e->key() == Qt::Key_Escape && !m_ctrlEdges.empty()) {
+        clearCtrlEdges();
+        m_ctx->UpdateCurrentViewer();
+        return;
+    }
     if (e->key() == Qt::Key_Escape && m_supportPick) {
         endSketchSupportPick();
         emit sketchSupportPickCancelled();
@@ -1104,6 +1262,8 @@ void OcctViewport::beginEdgePick(int part, const std::vector<TopoDS_Edge>& initi
     endDragMove();
     if (m_supportPick) endSketchSupportPick();
     m_ctx->ClearSelected(false);
+    m_ctrlEdges.clear();
+    m_ctrlEdgePart = -1;
     m_edgePickPart = part;
     m_pickedEdges = initial;
     for (size_t i = 0; i < m_shapes.size(); ++i)
@@ -1135,14 +1295,17 @@ void OcctViewport::updateEdgeOverlay() {
         m_ctx->Remove(m_edgeOverlay, false);
         m_edgeOverlay.Nullify();
     }
-    if (m_pickedEdges.empty()) return;
+    const bool dialog = m_edgePickPart >= 0;
+    const std::vector<TopoDS_Edge>& edges = dialog ? m_pickedEdges : m_ctrlEdges;
+    const int part = dialog ? m_edgePickPart : m_ctrlEdgePart;
+    if (edges.empty() || part < 0 || part >= static_cast<int>(m_shapes.size())) return;
     BRep_Builder b;
     TopoDS_Compound c;
     b.MakeCompound(c);
-    for (const auto& e : m_pickedEdges) b.Add(c, e);
+    for (const auto& e : edges) b.Add(c, e);
     TopoDS_Shape shown = c;
     // La pièce peut être déplacée à l'affichage (vue éclatée) : même placement pour la surbrillance.
-    const Handle(AIS_Shape)& ais = m_shapes[static_cast<size_t>(m_edgePickPart)];
+    const Handle(AIS_Shape)& ais = m_shapes[static_cast<size_t>(part)];
     if (ais->HasTransformation()) shown = c.Moved(TopLoc_Location(ais->LocalTransformation()));
     m_edgeOverlay = new AIS_Shape(shown);
     m_edgeOverlay->SetColor(Quantity_Color(1.0, 0.55, 0.0, Quantity_TOC_sRGB));   // orange vif
@@ -1209,6 +1372,7 @@ void OcctViewport::endDragMove() {
     m_moveSnap = nullptr;
     setDragMoveInfo(QString());
     if (m_ready) m_ctx->UpdateCurrentViewer();
+    emit dragMoveStopped();
 }
 
 void OcctViewport::setDragMoveInfo(const QString& text) {

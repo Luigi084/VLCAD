@@ -89,7 +89,8 @@ concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, d
 - Fonctions de chaque pièce dans l'arbre (boîte, cylindre, extrusion, enlèvement, révolution, congé, chanfrein,
   déplacement) avec leur esquisse ; double-clic pour modifier, la pièce se recalcule ; suppression d'une fonction.
 - Congés et chanfreins sur arêtes : clic sur les arêtes ou sur une face ; les arêtes sont retrouvées quand la pièce
-  change en amont (allongée, trou agrandi…). Sur une pièce STEP, modification directe.
+  change en amont (allongée, trou agrandi…). Sur une pièce STEP, modification directe. Ctrl+clic pour choisir
+  plusieurs arêtes puis un seul congé ; la dernière valeur est reprise.
 - Pièces importées : le corps de départ et les modifications directes apparaissent comme formes figées.
 
 **Assemblage**
@@ -98,7 +99,8 @@ concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, d
 - Clic droit > Couleur… : changer la couleur d'une pièce, avec option « appliquer aux objets identiques » ;
   couleurs enregistrées dans le projet.
 - Déplacer une pièce à la souris (touche G, flèches X, Y, Z) avec accroches : contact, appui face contre face, faces alignées,
-  axes alignés, centres ; pas d'arrondi selon le zoom, Maj pour un déplacement libre.
+  axes alignés, centres ; pas d'arrondi selon le zoom, Maj pour un déplacement libre ; ou ΔX, ΔY, ΔZ tapés dans
+  le panneau du déplacement.
 - Déplacer d'une distance selon X, Y, Z ou la normale d'une face, avec arrêt au contact de la pièce rencontrée (jeu réglable).
 
 **Fichiers**
@@ -120,6 +122,8 @@ concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, d
 - Souris : molette = zoom, molette enfoncée (ou Alt / Option + clic gauche glissé, pratique sur trackpad) = rotation,
   clic droit glissé (ou Ctrl / Maj + molette) = translation.
 - Mesures (touche M) : distances, diamètres, rayons, angles, entraxes, courbures ; cotes conservées à l'écran.
+- Distance entre 2 points (Maj+M) : point A, point B, accroche aux sommets, résultat en mm et en cm.
+- Calculs dans toutes les cases de valeur : « 200 mm - 50 mm » puis Entrée donne 150 mm (mm, cm, m, °).
 - Matériaux de l'industrie (72, désignations normalisées) par pièce, avec leur aspect ; masse de chaque pièce dans les
   propriétés, fenêtre Masse (total et centre de gravité des pièces cochées).
 - Copier / coller (Ctrl+C / Ctrl+V : copie décalée à côté, historique conservé), Ctrl+A, sélection multiple

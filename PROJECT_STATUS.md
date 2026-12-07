@@ -60,6 +60,7 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Barre d'outils au clic sur face / arête, menu clic droit d'arête, mesure au survol, commandes grisées selon la sélection | **alpha 0.26** | essai GUI (M200) |
 | Assistant IA (Claude, ChatGPT, Ollama) : 17 outils sur le document (axes, points et fin jusqu'à une face en 0.30), notice, coffre des clés, plan d'abord, un Ctrl+Z par demande | **alpha 0.29** | 8 tests (`test_ai`) + essai GUI avec un faux serveur Ollama |
 | Axes de référence (arête, cercle, cylindre / cône, 2 points, 2 plans) et points (sommet, point cliqué, centre de cercle / face, milieu d'arête, coordonnées) ; plan perpendiculaire à un axe ; extrusion jusqu'à une face courbe prolongée | **alpha 0.30** | 4 tests (`test_refplanes`, `test_ai`) + essai GUI (tube Ø 40) |
+| Distance entre 2 points (accroche aux sommets, mm et cm) ; calculs dans les cases de valeur ; congé / chanfrein sur plusieurs arêtes au Ctrl+clic avec valeur mémorisée ; déplacement de pièce par ΔX ΔY ΔZ | **alpha 0.32** | 7 tests (`test_expression`, `test_editing`) + essai GUI (bloc 60 × 40 × 30) |
 | IA personnalisée : protocole « VLCAD ↔ IA locale » v1 (connexion par identifiant, jeton d'appareil, WebSocket, 22 outils, fichiers, accord, reprise, Ctrl+Z par tour) | **alpha 0.31** | 12 tests (`test_customai`, faux serveur) + essai GUI (http, https, wss) |
 | Plans de référence (décalé, 3 points, milieu, perpendiculaire à une arête, incliné sur arête ou, en 0.28, autour d'un axe de l'origine), esquisse et coupe sur un plan ; extrusion plan milieu, jusqu'à un plan / une face plane (décalage), 2 directions | **alpha 0.27** | 14 tests (`test_refplanes`) + essai GUI (bloc 60 × 40 × 30) |
 | Contraintes d'esquisse (11 relations) et cotes pilotantes, solveur, degrés de liberté, refus des conflits | **alpha 0.16** | 11 tests + essai GUI Linux (rectangle, tangente, cotes, extrusion) |
@@ -72,7 +73,21 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 - Essai GUI face au serveur Python (révisions 4 et 5, `user.message` avec `request_id`) :
   - question affichée une seule fois en direct ;
   - questions et réponses rejouées par Historique….
-- 23 suites sur 23 (C et fr_FR).
+- `test_expression` (6 cas, nouveau) : « 200 mm - 50 mm » = 150, « 20 cm + 5 » = 205, « 1,5 cm » = 15, priorités
+  et parenthèses, unités d'angle, erreurs (division par zéro, parenthèse manquante, unité inconnue), détection
+  d'un calcul.
+- `test_editing` : distance entre 2 points (13 mm, 1,3000 cm, ΔX ΔY ΔZ, libellés, cote).
+- `test_customai` : plus de plantage sous Windows quand le serveur ferme la connexion (sortie non tamponnée pour
+  voir l'éventuel cas fautif dans la CI).
+- Essai GUI (bloc 60 × 40 × 30) :
+  - **Ctrl+clic** sur 3 puis 2 arêtes : surlignage, barre d'outils « N arêtes », congé appliqué en une fois ;
+    Ctrl+clic à côté d'une arête : sélection gardée ;
+  - **valeur mémorisée** : R 6 proposé au congé suivant ;
+  - **calculs** : « 10 mm - 4 » + Entrée → 6,000 mm, dialogue resté ouvert ; ΔZ « 20 + 5 » → 25 puis Entrée →
+    pièce déplacée de Z +25 mm, panneau et flèches toujours actifs ; Terminer ferme le mode ;
+  - **distance entre 2 points** : 2 sommets → 68,964 mm (60 / 34 / 0), 6,8964 cm ; clic dans le vide efface ;
+  - **barre d'outils au clic** affichée après un clic simple.
+- 24 suites sur 24 (C et fr_FR).
 
 ## Vérifié pour l'alpha 0.31
 - `test_customai` (12 cas, faux serveur HTTP + WebSocket en processus) :

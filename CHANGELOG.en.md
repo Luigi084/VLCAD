@@ -3,7 +3,7 @@
 The complete history, since the first version, is in French in [CHANGELOG.md](CHANGELOG.md). This file holds the
 English release notes from alpha 0.33 onwards.
 
-## alpha 0.34 — in preparation
+## alpha 0.33 — 7 December 2026
 
 ### VLCAD becomes free software
 - Licence **GNU GPL version 3 or later** (official text in `LICENSE`), instead of “all rights reserved”: anyone may
@@ -16,8 +16,6 @@ English release notes from alpha 0.33 onwards.
 - Call to contribute and fork in the READMEs, `CONTRIBUTING.md` / `CONTRIBUTING.fr.md` guide (building,
   translations, rules), GitHub issue templates (bug, feature, translation) and pull request template.
 - `THIRD_PARTY.md`: OpenSSL added (https connections on macOS and Linux).
-
-## alpha 0.33 — 7 December 2026
 
 ### VLCAD in 5 languages
 - Interface in **English, French, German, Spanish and Italian**: menus, ribbon, dialogs, messages, tooltips,
@@ -42,3 +40,9 @@ English release notes from alpha 0.33 onwards.
 
 ### GitHub in English and French
 - `README.md` in English, `README.fr.md` in French, linked to each other at the top of the page.
+
+### Fixes
+- Custom AI: lost-connection detection uses a monotonic clock (changing the system time no longer drops the
+  connection by mistake).
+- Windows build (GitHub): the full trace of a failing test is saved and shown in the log; wider time margins for
+  the custom AI test on slow machines.

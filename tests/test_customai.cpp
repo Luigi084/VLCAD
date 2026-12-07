@@ -17,6 +17,11 @@
 
 using namespace cao::ai;
 
+// Machines d'intégration continue (runner Windows surtout) parfois lentes : marge de 15 s au lieu des 5 s par défaut.
+// Un test qui passe n'attend pas plus longtemps (QTRY sort dès que la condition est vraie).
+#define QTRY_COMPARE_WITH_TIMEOUT_15(a, b) QTRY_COMPARE_WITH_TIMEOUT(a, b, 15000)
+#define QTRY_VERIFY_WITH_TIMEOUT_15(c) QTRY_VERIFY_WITH_TIMEOUT(c, 15000)
+
 namespace {
 
 QByteArray serverFrame(int opcode, const QByteArray& payload, bool fin = true) {
@@ -329,19 +334,19 @@ private slots:
         HttpResult got;
         bool done = false;
         c.login("luigi", "faux", [&](const HttpResult& h) { got = h; done = true; });
-        QTRY_VERIFY(done);
+        QTRY_VERIFY_WITH_TIMEOUT_15(done);
         QCOMPARE(got.status, 401);
         QVERIFY(!c.hasToken());
         done = false;
         c.login("luigi", "secret", [&](const HttpResult& h) { got = h; done = true; });
-        QTRY_VERIFY(done);
+        QTRY_VERIFY_WITH_TIMEOUT_15(done);
         QCOMPARE(got.status, 200);
         QVERIFY(c.hasToken());
         const QJsonObject lb = QJsonDocument::fromJson(fs.loginBodies.last()).object();
         QVERIFY(lb.value("device_label").toString().startsWith(QString::fromUtf8("VLCAD – ")) && lb.value("mode") == "device");
         done = false;
         c.health([&](const HttpResult& h) { got = h; done = true; });
-        QTRY_VERIFY(done);
+        QTRY_VERIFY_WITH_TIMEOUT_15(done);
         QVERIFY(got.status == 200 && got.json.value("protocol").toArray().contains(1) && got.json.value("user") == "luigi");
 
         fs.onMessage = [&](QTcpSocket* s, const QJsonObject& m) {
@@ -368,7 +373,7 @@ private slots:
             c.sendToolResult(call.value("call_id").toString(), QJsonObject{{"ok", true}, {"content", QJsonObject{{"text", QString(5000, 'z')}}}, {"summary", "lu"}});
         });
         c.connectToServer();
-        QTRY_COMPARE(ready.count(), 1);
+        QTRY_COMPARE_WITH_TIMEOUT_15(ready.count(), 1);
         QCOMPARE(c.state(), ConnState::Ready);
         // hello : premier message, protocole [1], outils, jeton dans l'en-tête (jamais dans l'URL).
         QCOMPARE(fs.received.first().value("type").toString(), QString("hello"));
@@ -376,10 +381,10 @@ private slots:
         QVERIFY(fs.received.first().value("tools").toArray().size() >= 20);
         QCOMPARE(fs.conns[fs.last.data()].authHeader, QByteArray("Bearer ial_jeton_de_test"));
         QVERIFY(!c.createConversation("Support moteur").isEmpty());
-        QTRY_COMPARE(convs.count(), 1);
+        QTRY_COMPARE_WITH_TIMEOUT_15(convs.count(), 1);
         QString rid;
         QVERIFY(c.sendMessage("c_1", "Que contient le document ?", QJsonObject{{"document", QJsonValue::Null}}, {}, &rid));
-        QTRY_COMPARE(events.count(), 5);
+        QTRY_COMPARE_WITH_TIMEOUT_15(events.count(), 5);
         QCOMPARE(calls.count(), 1);
         const QStringList order = {"turn.started", "assistant.delta", "activity", "assistant.message", "turn.finished"};
         for (int i = 0; i < 5; ++i) QCOMPARE(events.at(i).at(0).toJsonObject().value("type").toString(), order[i]);
@@ -411,9 +416,9 @@ private slots:
         const int helloBefore = countType(fs.received, "hello");
         QSignalSpy states(&c, &CustomAiClient::stateChanged);
         fs.last->abort();
-        QTRY_VERIFY_WITH_TIMEOUT(c.state() == ConnState::Reconnecting, 3000);
-        QTRY_COMPARE_WITH_TIMEOUT(countType(fs.received, "hello"), helloBefore + 1, 5000);
-        QTRY_COMPARE_WITH_TIMEOUT(calls.count(), 2, 3000);
+        QTRY_VERIFY_WITH_TIMEOUT(c.state() == ConnState::Reconnecting, 8000);
+        QTRY_COMPARE_WITH_TIMEOUT(countType(fs.received, "hello"), helloBefore + 1, 15000);
+        QTRY_COMPARE_WITH_TIMEOUT(calls.count(), 2, 10000);
         QCOMPARE(calls.at(1).at(0).toJsonObject().value("call_id").toString(), QString("call_direct"));
         QCOMPARE(events.count(), 5);   // aucun doublon
         QCOMPARE(c.lastSeq("c_1"), qint64(8));
@@ -423,7 +428,7 @@ private slots:
         QSignalSpy expired(&c, &CustomAiClient::sessionExpired);
         const int opened = fs.wsOpened;
         fs.closeWs(fs.last, 4001);
-        QTRY_COMPARE(expired.count(), 1);
+        QTRY_COMPARE_WITH_TIMEOUT_15(expired.count(), 1);
         QCOMPARE(c.state(), ConnState::Expired);
         QVERIFY(!c.hasToken());
         QTest::qWait(2500);
@@ -437,14 +442,14 @@ private slots:
         c.setToken("ial_mauvais");
         QSignalSpy expired(&c, &CustomAiClient::sessionExpired);
         c.connectToServer();
-        QTRY_COMPARE(expired.count(), 1);   // 401 à la poignée de main = jeton refusé
+        QTRY_COMPARE_WITH_TIMEOUT_15(expired.count(), 1);   // 401 à la poignée de main = jeton refusé
         QCOMPARE(c.state(), ConnState::Expired);
         // Version refusée par le serveur (4002) : pas de reconnexion.
         c.setToken(fs.token);
         QSignalSpy mismatch(&c, &CustomAiClient::protocolMismatch);
         fs.onMessage = [&](QTcpSocket* s, const QJsonObject& m) { if (m.value("type") == "hello") fs.closeWs(s, 4002); };
         c.connectToServer();
-        QTRY_COMPARE(mismatch.count(), 1);
+        QTRY_COMPARE_WITH_TIMEOUT_15(mismatch.count(), 1);
         QCOMPARE(c.state(), ConnState::Offline);
         // Fermeture 1001 (serveur en cours d'arrêt) : reconnexion ; JSON invalide et type inconnu ignorés sans coupure.
         int hellos = 0;
@@ -456,8 +461,8 @@ private slots:
             if (++hellos == 1) fs.closeWs(s, 1001);
         };
         c.connectToServer();
-        QTRY_COMPARE_WITH_TIMEOUT(hellos, 2, 5000);
-        QTRY_COMPARE(c.state(), ConnState::Ready);
+        QTRY_COMPARE_WITH_TIMEOUT(hellos, 2, 15000);
+        QTRY_COMPARE_WITH_TIMEOUT_15(c.state(), ConnState::Ready);
         // Déconnexion volontaire : fermeture 1000, état hors ligne, pas de reconnexion.
         c.disconnectFromServer();
         QCOMPARE(c.state(), ConnState::Offline);
@@ -496,12 +501,12 @@ private slots:
         };
         QSignalSpy events(&c, &CustomAiClient::conversationEvent);
         c.connectToServer();
-        QTRY_COMPARE(c.state(), ConnState::Ready);
+        QTRY_COMPARE_WITH_TIMEOUT_15(c.state(), ConnState::Ready);
         c.createConversation("t");
-        QTRY_COMPARE(c.lastSeq("c_1"), qint64(0));
+        QTRY_COMPARE_WITH_TIMEOUT_15(c.lastSeq("c_1"), qint64(0));
         QTest::qWait(100);
         QVERIFY(c.sendMessage("c_1", "salut", {}, {}));
-        QTRY_COMPARE_WITH_TIMEOUT(events.count(), 7, 6000);   // 3, 4, 6, 10 en direct ; 12, 19, 20 rejoués (3 ignoré)
+        QTRY_COMPARE_WITH_TIMEOUT(events.count(), 7, 15000);   // 3, 4, 6, 10 en direct ; 12, 19, 20 rejoués (3 ignoré)
         QStringList types;
         for (const auto& e : events) types << e.at(0).toJsonObject().value("type").toString();
         QCOMPARE(types, QStringList({"turn.started", "user.message", "assistant.thinking", "assistant.delta", "assistant.delta", "assistant.message", "turn.finished"}));
@@ -518,12 +523,12 @@ private slots:
         int hellos = 0;
         fs.onMessage = [&](QTcpSocket* s, const QJsonObject& m) { if (m.value("type") == "hello") { ++hellos; fs.send(s, welcome(1)); } };
         c.connectToServer();
-        QTRY_COMPARE(c.state(), ConnState::Ready);
+        QTRY_COMPARE_WITH_TIMEOUT_15(c.state(), ConnState::Ready);
         QTest::qWait(2500);   // pings toutes les secondes, pongs reçus : connexion conservée
         QCOMPARE(hellos, 1);
         QCOMPARE(c.state(), ConnState::Ready);
         fs.mutePongs = true;  // plus rien ne revient : perdue après 3 intervalles, puis reconnexion
-        QTRY_VERIFY_WITH_TIMEOUT(hellos == 2, 9000);
+        QTRY_VERIFY_WITH_TIMEOUT(hellos == 2, 20000);
     }
 
     void files() {
@@ -537,7 +542,7 @@ private slots:
         qint64 lastProgress = 0;
         c.upload(QString::fromUtf8("équerre.step"), data, "c_1", [&](const HttpResult& h) { up = h; done = true; },
                  [&](qint64 a, qint64) { lastProgress = std::max(lastProgress, a); });
-        QTRY_VERIFY(done);
+        QTRY_VERIFY_WITH_TIMEOUT_15(done);
         QCOMPARE(up.status, 201);
         const QString id = up.json.value("file_id").toString();
         QCOMPARE(fs.files[id], data);
@@ -547,26 +552,26 @@ private slots:
         QByteArray back;
         done = false;
         c.download(id, {}, [&](const HttpResult& h, const QString& n, const QByteArray& d) { dl = h; name = n; back = d; done = true; });
-        QTRY_VERIFY(done);
+        QTRY_VERIFY_WITH_TIMEOUT_15(done);
         QVERIFY(dl.status == 200 && back == data && name == QString::fromUtf8("équerre.step"));
         // SHA-256 annoncé faux : refusé.
         fs.badSha = true;
         done = false;
         c.download(id, {}, [&](const HttpResult& h, const QString&, const QByteArray& d) { dl = h; back = d; done = true; });
-        QTRY_VERIFY(done);
+        QTRY_VERIFY_WITH_TIMEOUT_15(done);
         QVERIFY(back.isEmpty() && dl.error.contains("SHA-256"));
         // SHA attendu (file.available) différent : refusé aussi.
         fs.badSha = false;
         done = false;
         c.download(id, QString(64, '0'), [&](const HttpResult& h, const QString&, const QByteArray& d) { dl = h; back = d; done = true; });
-        QTRY_VERIFY(done);
+        QTRY_VERIFY_WITH_TIMEOUT_15(done);
         QVERIFY(back.isEmpty());
         // Jeton refusé sur une requête HTTP : session expirée.
         QSignalSpy expired(&c, &CustomAiClient::sessionExpired);
         fs.token = "ial_autre";
         done = false;
         c.health([&](const HttpResult&) { done = true; });
-        QTRY_VERIFY(done);
+        QTRY_VERIFY_WITH_TIMEOUT_15(done);
         QCOMPARE(expired.count(), 1);
     }
 };

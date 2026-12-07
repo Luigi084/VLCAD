@@ -145,7 +145,7 @@ private:
     bool m_welcomedFlag = false;
     int m_httpTimeout = 10000;
     QTimer m_reconnect, m_ping;
-    qint64 m_lastRx = 0;        // horodatage (ms) du dernier message ou pong reçu
+    qint64 m_lastRx = 0;        // instant (ms, horloge monotone) du dernier message ou pong reçu
     std::map<QString, qint64> m_seq;          // dernier seq traité par conversation
     std::map<QString, qint64> m_replayUpTo;   // seq <= cette valeur : rejoué (tool.call ignorés)
     std::set<QString> m_open;                 // conversations à reprendre après reconnexion

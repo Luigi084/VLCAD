@@ -17,8 +17,13 @@ if errorlevel 1 (
     for %%F in (build\windows\Testing\Temporary\LastTestsFailed*.log) do (
         for /f "usebackq tokens=2 delims=:" %%T in ("%%F") do (
             echo ===== %%T relance seul
-            build\windows\Release\%%T.exe -v1 2>&1
+            rem Trace QtTest ecrite dans un fichier (-o) : sur le runner Windows, la sortie console du test arrive vide.
+            build\windows\Release\%%T.exe -v2 -o build\windows\%%T-trace.txt,txt > build\windows\%%T-console.txt 2>&1
             echo [INFO] %%T : code de sortie !ERRORLEVEL!
+            echo ----- trace QtTest
+            if exist build\windows\%%T-trace.txt (type build\windows\%%T-trace.txt) else (echo [INFO] aucune trace ecrite)
+            echo ----- sortie console
+            type build\windows\%%T-console.txt
         )
     )
     echo [ERREUR] Des tests ont echoue.

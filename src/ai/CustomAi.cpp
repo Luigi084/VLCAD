@@ -5,7 +5,7 @@
 #include <cmath>
 
 #include <QCryptographicHash>
-#include <QDateTime>
+#include <QElapsedTimer>
 #include <QHostAddress>
 #include <QHttpMultiPart>
 #include <QJsonDocument>
@@ -240,7 +240,11 @@ QString validateArguments(const QJsonObject& schema, const QJsonValue& v, const 
 // Client
 
 namespace {
-qint64 nowMs() { return QDateTime::currentMSecsSinceEpoch(); }
+// Horloge monotone : un réglage de l'heure système (synchronisation NTP) ne doit pas faire croire à une connexion perdue.
+qint64 nowMs() {
+    static QElapsedTimer t = [] { QElapsedTimer e; e.start(); return e; }();
+    return t.elapsed();
+}
 QString newRequestId() { return QUuid::createUuid().toString(QUuid::WithoutBraces); }
 QString compact(const QJsonObject& o) { return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact)); }
 } // namespace

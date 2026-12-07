@@ -1,6 +1,6 @@
 # Historique des versions de VLCAD
 
-## alpha 0.34 — en préparation
+## alpha 0.33 — 7 décembre 2026
 
 ### VLCAD devient un logiciel libre
 - Licence **GNU GPL version 3 ou ultérieure** (texte officiel dans `LICENSE`), à la place de « tous droits
@@ -14,8 +14,6 @@
 - Appel à contribuer et à forker dans les README, guide `CONTRIBUTING.md` / `CONTRIBUTING.fr.md` (compilation,
   traductions, règles), modèles de tickets GitHub (bogue, fonction, traduction) et de demande de fusion.
 - `THIRD_PARTY.md` : OpenSSL ajouté (connexions https sur macOS et Linux).
-
-## alpha 0.33 — 7 décembre 2026
 
 ### VLCAD en 5 langues
 - Interface en **français, anglais, allemand, espagnol et italien** : menus, ruban, dialogues, messages, infobulles,
@@ -37,6 +35,12 @@
 - Textes écrits en français dans les sources, catalogues `src/resources/i18n/<langue>.json`.
 - `tools/i18n/i18n.py check` : texte manquant, espace réservé %1… ou balise différents, raccourci « & » perdu ;
   lancé par CTest. `tools/i18n/i18n.py missing <langue>` : ce qui reste à traduire.
+
+### Corrections
+- IA personnalisée : la détection de connexion perdue utilise une horloge monotone (un changement de l'heure
+  système ne coupe plus la connexion à tort).
+- Compilation Windows (GitHub) : la trace complète d'un test en échec est enregistrée puis affichée dans le
+  journal ; marges de temps élargies pour le test de l'IA personnalisée sur les machines lentes.
 
 ## alpha 0.32 — 7 décembre 2026
 

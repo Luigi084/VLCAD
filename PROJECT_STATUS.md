@@ -16,7 +16,7 @@ Version actuelle : **alpha 0.33** (CMake : 0.0.33). Historique détaillé : `CHA
 - Annuler / rétablir 3D : `Document::checkpoint()` AVANT chaque modification (instantanés ; les formes OpenCASCADE sont partagées, donc peu coûteux).
 
 ## Technologies
-C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg sous Windows, avec Qt 6.11.3), CMake. Windows : Visual Studio 2022 + vcpkg. Linux : paquets système (Fedora KDE visé, Ubuntu 24.04 vérifié). Licence cible : GPLv3.
+C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg sous Windows, avec Qt 6.11.3), CMake. Windows : Visual Studio 2022 + vcpkg. Linux : paquets système (Fedora KDE visé, Ubuntu 24.04 vérifié). Licence : GNU GPL v3 ou ultérieure (`LICENSE`, `NOTICE.md`).
 
 ## État par module
 
@@ -70,9 +70,6 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Import SVG dans l'esquisse (logos), courbes en segments + arcs | **alpha 0.11** | 12 tests + 1 500 SVG réels + essai GUI Linux (import puis extrusion) |
 
 ## En préparation pour l'alpha 0.34
-- Licence GNU GPL v3 ou ultérieure, Luigi Laplace et Vincent Belloy co-titulaires, nom et logo réservés,
-  accord de contribution (`docs/CLA.md`) ; `CONTRIBUTING.md` / `.fr.md`, modèles de tickets et de demande de
-  fusion ; licences fournies avec les trois paquets (Windows, AppImage, application Mac).
 - Fonctions prévues : coque, répétitions (linéaire, circulaire), symétrie.
 
 ## Vérifié pour l'alpha 0.33
@@ -89,6 +86,14 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 - Installateur Windows (Inno Setup) : 5 langues, choix à la première installation, langue écrite dans les réglages
   de VLCAD ; à essayer sur la compilation Windows (non compilable sous Linux).
 - 26 suites sur 26 (C et fr_FR).
+- Licence GNU GPL v3 ou ultérieure (Luigi Laplace et Vincent Belloy co-titulaires, nom et logo réservés, accord de
+  contribution `docs/CLA.md`), `CONTRIBUTING.md` / `.fr.md`, modèles de tickets ; licences fournies avec les trois
+  paquets. Texte `LICENSE` identique au texte officiel de la FSF.
+- Première compilation Windows de la 0.33 : `test_customai` en échec sur le runner GitHub, sans trace (sortie
+  console vide). Corrigé dans la 0.33 republiée : trace QtTest écrite dans un fichier et affichée
+  (`build_windows.bat`), marges de temps de 5 s portées à 15 s (20 s pour le maintien de connexion), horloge
+  monotone pour la détection de connexion perdue. Non reproduit sous Linux, y compris sur un seul cœur chargé
+  par 6 processus : 12 cas sur 12.
 
 ## Vérifié pour l'alpha 0.32
 - `test_customai` (12 cas) : `user.message` transmis en direct (révision 4), avec les cas de la 0.31.

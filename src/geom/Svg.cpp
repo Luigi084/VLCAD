@@ -1,4 +1,5 @@
 #include "Svg.h"
+#include "geom/Text.h"
 #include "NumParse.h"
 
 #include <algorithm>
@@ -692,7 +693,7 @@ IoResult readSvgString(const std::string& text, const SvgOptions& opt, Drawing& 
     for (const auto& c : doc->children)
         if (c->name == "svg") { root = c.get(); break; }
     if (!root) {
-        res.message = "Ce fichier n'est pas un SVG (élément <svg> introuvable).";
+        res.message = tr("Ce fichier n'est pas un SVG (élément <svg> introuvable).");
         return res;
     }
 
@@ -719,9 +720,9 @@ IoResult readSvgString(const std::string& text, const SvgOptions& opt, Drawing& 
     walker.children(*root, base * parseTransform(root->attr("transform")));
 
     if (col.paths.empty() && col.circles.empty()) {
-        res.message = "Aucune forme trouvée dans ce SVG.";
+        res.message = tr("Aucune forme trouvée dans ce SVG.");
         if (col.info.skippedText > 0)
-            res.message += " Il contient du texte : convertissez-le d'abord en tracés (Inkscape : Chemin > Objet en chemin ; Illustrator : Vectoriser).";
+            res.message += tr(" Il contient du texte : convertissez-le d'abord en tracés (Inkscape : Chemin > Objet en chemin ; Illustrator : Vectoriser).");
         return res;
     }
 
@@ -763,7 +764,7 @@ IoResult readSvgString(const std::string& text, const SvgOptions& opt, Drawing& 
     xmin = ymin = 1e300; xmax = ymax = -1e300;
     for (const auto& pl : polys) for (const Pt& p : pl.first) grow(p);
     for (const auto& c : col.circles) { grow({c.c.x - c.r, c.c.y - c.r}); grow({c.c.x + c.r, c.c.y + c.r}); }
-    if (xmax < xmin) { res.message = "Formes du SVG dégénérées (taille nulle)."; return res; }
+    if (xmax < xmin) { res.message = tr("Formes du SVG dégénérées (taille nulle)."); return res; }
     const double natW = xmax - xmin, natH = ymax - ymin;
     const double k = (opt.targetWidth > 0 && natW > 1e-12) ? opt.targetWidth / natW : 1.0;
     // SVG : y vers le bas -> CAO : y vers le haut.

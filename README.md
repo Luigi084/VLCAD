@@ -1,212 +1,218 @@
+<p align="center"><b>English</b> · <a href="README.fr.md">Français</a></p>
+
 <p align="center">
   <img src="docs/images/logo.png" alt="VLCAD" width="640">
 </p>
 
 <p align="center">
-  <b>Logiciel de CAO / DAO mécanique — Windows et Linux</b><br>
-  Concevoir · Modéliser · Produire<br>
-  Un logiciel de <b>Luigi Laplace</b> et <b>Vincent Belloy</b>
+  <b>Mechanical CAD / drafting software — Windows, Linux and macOS</b><br>
+  Design · Model · Make<br>
+  Software by <b>Luigi Laplace</b> and <b>Vincent Belloy</b>
 </p>
 
 <p align="center">
-  <a href="https://vlcad.crea-dictive.fr"><b>⬇ Télécharger VLCAD</b></a> ·
-  <a href="https://github.com/Luigi084/VLCAD/releases/latest">Dernière version</a> ·
-  <a href="CHANGELOG.md">Nouveautés</a>
+  <a href="https://vlcad.crea-dictive.fr"><b>⬇ Download VLCAD</b></a> ·
+  <a href="https://github.com/Luigi084/VLCAD/releases/latest">Latest release</a> ·
+  <a href="CHANGELOG.en.md">What's new</a>
 </p>
 
 ---
 
-VLCAD ouvre vos fichiers STEP et STL, permet de les mesurer, de les modifier directement, d'en tirer des plans 2D
-et des devis de fabrication, et de créer des pièces à partir d'esquisses (dessin, import DXF ou SVG).
+VLCAD opens your STEP and STL files, lets you measure them, edit them directly, derive 2D drawings and manufacturing
+quotes from them, and create parts from sketches (drawing, DXF or SVG import).
 
-> **Version alpha** : VLCAD est en développement actif. Vérifiez toujours les cotes, plans et devis produits.
+> **Alpha version**: VLCAD is under active development. Always check the dimensions, drawings and quotes it produces.
 
-## Téléchargement et installation
+**Languages**: English, French, German, Spanish and Italian. On Windows, the language is chosen during installation;
+on Linux and macOS, VLCAD follows the system language. You can change it at any time: **Help > Language** menu.
 
-Les versions sont disponibles sur **[vlcad.crea-dictive.fr](https://vlcad.crea-dictive.fr)** et dans les
-[versions GitHub](https://github.com/Luigi084/VLCAD/releases/latest).
+## Download and installation
 
-- **Windows 10 / 11 (64 bits)** : `VLCAD-Setup-….exe`. Double-clic, choix du dossier (Program Files par défaut),
-  c'est tout. Pour mettre à jour, il suffit de lancer le nouvel installateur : réglages, tarifs et devis sont conservés.
-- **Linux (64 bits)** : `VLCAD-…-x86_64.AppImage`. Rendez le fichier exécutable (clic droit > Propriétés >
-  « Exécutable », ou `chmod +x`), puis double-clic. Rien à installer.
-- **macOS 14.4 (Sonoma) ou plus récent, Mac Intel et Apple Silicon** : `VLCAD-…-macos-universal.dmg`
-  (application universelle, une seule pour tous les Mac). Ouvrez l'image disque et glissez VLCAD sur le
-  dossier Applications.
-- **Mises à jour automatiques** : à chaque lancement, si une nouvelle version est publiée, une fenêtre présente
-  ses nouveautés et propose de l'installer en un clic, ou de sauter cette version (menu Aide pour vérifier à la main
-  ou désactiver).
+Releases are available at **[vlcad.crea-dictive.fr](https://vlcad.crea-dictive.fr)** and in the
+[GitHub releases](https://github.com/Luigi084/VLCAD/releases/latest).
 
-L'installateur n'est pas signé : Windows peut afficher « Windows a protégé votre ordinateur » ; cliquez sur
-« Informations complémentaires » puis « Exécuter quand même ».
+- **Windows 10 / 11 (64-bit)**: `VLCAD-Setup-….exe`. Double-click, choose your language and the folder (Program
+  Files by default), that's all. To update, just run the new installer: settings, rates and quotes are kept.
+- **Linux (64-bit)**: `VLCAD-…-x86_64.AppImage`. Make the file executable (right-click > Properties >
+  “Executable”, or `chmod +x`), then double-click. Nothing to install.
+- **macOS 14.4 (Sonoma) or later, Intel and Apple Silicon Macs**: `VLCAD-…-macos-universal.dmg`
+  (universal application, one for all Macs). Open the disk image and drag VLCAD onto the Applications folder.
+- **Automatic updates**: at each start, if a new version has been published, a window shows what's new and offers
+  to install it in one click, or to skip that version (Help menu to check manually or turn this off).
 
-Sur Mac, l'application n'est pas encore signée par un compte développeur Apple : à la première ouverture, macOS
-refuse de la lancer. Ouvrez **Réglages Système > Confidentialité et sécurité**, descendez jusqu'au message
-concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, dans le Terminal :
-`xattr -dr com.apple.quarantine /Applications/VLCAD.app`
+The installer is not signed: Windows may show “Windows protected your PC”; click “More info”, then “Run anyway”.
 
-## Aperçu
+On Mac, the application is not yet signed with an Apple developer account: the first time, macOS refuses to open
+it. Open **System Settings > Privacy & Security**, scroll down to the message about VLCAD and click
+**“Open Anyway”** (only once). Or, in the Terminal: `xattr -dr com.apple.quarantine /Applications/VLCAD.app`
+
+## Overview
+
+The screenshots show the French interface; every label also exists in English, German, Spanish and Italian.
 
 | | |
 |---|---|
-| ![Vue 3D d'un assemblage STEP](docs/images/vue-3d.png) | ![Vue éclatée](docs/images/vue-eclatee.png) |
-| **Assemblage STEP** ouvert en quelques secondes, une pièce par élément, propriétés et masse. | **Vue éclatée** animée, à activer à tout moment pour découvrir un assemblage inconnu. |
-| ![Mise en plan 3 vues](docs/images/mise-en-plan.png) | ![Édition directe](docs/images/edition-directe.png) |
-| **Mise en plan** automatique (1, 3 ou 6 vues, méthode européenne, arêtes cachées) vers une esquisse modifiable ou un DXF. | **Clic droit sur une face** : mesures, vue normale, esquisse, édition directe (longueur, alésage, rayon…), pièce. |
-| ![Devis](docs/images/devis.png) | ![Logo SVG extrudé](docs/images/import-svg.png) |
-| **Devis** calculé depuis la géométrie (matière, procédé, quantités), export PDF et CSV. | **Import SVG** d'un logo dans l'esquisse, puis extrusion en solide. |
-| ![Contraintes d'esquisse](docs/images/contraintes.png) | ![Thème clair](docs/images/theme-clair.png) |
-| **Contraintes et cotes pilotantes** : horizontale, verticale, tangente… et cotes qui redessinent l'esquisse. | **Thème clair** ou sombre (commande `theme clair`), icônes adaptées. |
-| ![Arbre de construction](docs/images/historique.png) | ![Déplacer à la souris jusqu'au contact](docs/images/deplacer.png) |
-| **Arbre de construction** : double-clic sur une fonction ou une esquisse pour la modifier, la pièce se recalcule. | **Déplacer à la souris** : on glisse une flèche, la pièce s'accroche au contact, aux faces et aux axes des autres pièces (STEP ou STL). |
-| ![Couleurs automatiques d'un 3MF](docs/images/couleurs.png) | ![Changer la couleur d'une pièce](docs/images/couleur-dialogue.png) |
-| **Une couleur par objet** à l'ouverture (STEP, OBJ, 3MF, STL) : les objets identiques ont la même couleur. | **Clic droit > Couleur…** : la couleur d'une pièce, et d'un coup celle de tous les objets identiques. |
-| ![Choix des arêtes d'un congé](docs/images/conge-aretes.png) | ![Congé suivi après modification](docs/images/conge.png) |
-| **Congés et chanfreins** : clic sur les arêtes ou sur une face (toutes ses arêtes), surlignées en orange. | Le congé est une **fonction de l'arbre** : rayon modifiable, suivi quand la pièce change (ici boîte passée de 50 à 80 mm). |
-| ![Vue en coupe](docs/images/coupe.png) | ![Lignes cachées supprimées](docs/images/lignes-cachees.png) |
-| **Vue en coupe** : un plan (Face, Arrière, Dessus, Dessous, Gauche, Droite ou une face plane) déplacé au curseur, coupe remplie en bleu ; **propriétés de la section** (aire en mm², centre de gravité, moments quadratiques) par pièce et au total. | **Styles d'affichage** comme SolidWorks : ombré avec ou sans arêtes, lignes cachées supprimées (ici) ou en pointillés, filaire ; perspective, fond réglable. |
-| ![Choix du matériau](docs/images/materiau.png) | ![Copier-coller d'un assemblage](docs/images/copier-coller.png) |
-| **Matériaux de l'industrie** (72, désignations EN / AISI) : recherche, masse de la pièce, aspect métal ou plastique ; masse totale et centre de gravité de l'ensemble. | **Ctrl+C / Ctrl+V** : la copie arrive décalée à côté (ici le M200 complet collé deux fois), historique et matériau conservés ; aussi dans l'esquisse, avec les contraintes. |
-| ![Barre d'outils au clic](docs/images/barre-contextuelle.png) | ![Mesure au survol](docs/images/mesure-survol.png) |
-| **Barre d'outils au clic** sur une face ou une arête (comme SolidWorks) : esquisse, longueur, congé, chanfrein, coupe, mesure… ; elle s'efface quand la souris s'éloigne. | **Mesure au survol** en mode Mesure : diamètre, rayon, aire, longueur, courbure de l'élément sous le curseur. |
-| ![Plans de référence](docs/images/plans-reference.png) | ![Extrusion jusqu'à un plan](docs/images/extrusion-jusqua.png) |
-| **Plans de référence** : décalé, par 3 points, milieu, perpendiculaire à une arête, incliné ; esquisse et coupe sur un plan. Ici un cylindre ajouté depuis « Plan 1 » jusqu'à la face du dessus. | **Conditions de fin d'extrusion** : borgne, à travers tout, plan milieu, jusqu'à un plan ou une face plane (avec décalage), 2e direction. |
-| ![Assistant IA](docs/images/assistant-ia.png) | ![Axes et points de référence](docs/images/axes-points.png) |
-| **Assistant IA** (Claude, ChatGPT ou un serveur Ollama) : la demande en français, l'IA lit les pièces (faces, arêtes, historique) et construit dans VLCAD ; un Ctrl+Z annule toute la demande. | **Axes et points de référence** : axe d'un cylindre, d'une arête, de 2 points ou de 2 plans ; points sur sommet, centre, coordonnées ; ici un plan perpendiculaire à l'axe du tube. |
-| ![Extrusion jusqu'à une face courbe](docs/images/extrusion-face-courbe.png) | ![IA personnalisée](docs/images/ia-personnalisee.png) |
-| **Extrusion jusqu'à une face courbe** (cylindre, cône, sphère…) : ici un pied qui monte du plan Dessus jusqu'au tube, la face est prolongée au besoin. | **IA personnalisée** : votre propre serveur d'IA, joignable depuis Internet (https), avec identifiant et mot de passe ; il construit dans VLCAD par ses outils (voir `docs/IA_PERSONNALISEE.md`). |
+| ![3D view of a STEP assembly](docs/images/vue-3d.png) | ![Exploded view](docs/images/vue-eclatee.png) |
+| **STEP assembly** opened in seconds, one part per item, properties and mass. | Animated **exploded view**, available at any time to discover an unknown assembly. |
+| ![3-view drawing](docs/images/mise-en-plan.png) | ![Direct editing](docs/images/edition-directe.png) |
+| Automatic **drawings** (1, 3 or 6 views, first-angle projection, hidden edges) to an editable sketch or a DXF. | **Right-click a face**: measurements, normal view, sketch, direct editing (length, bore, radius…), part. |
+| ![Quote](docs/images/devis.png) | ![Extruded SVG logo](docs/images/import-svg.png) |
+| **Quote** computed from the geometry (material, process, quantities), PDF and CSV export. | **SVG import** of a logo into the sketch, then extrusion into a solid. |
+| ![Sketch relations](docs/images/contraintes.png) | ![Light theme](docs/images/theme-clair.png) |
+| **Relations and driving dimensions**: horizontal, vertical, tangent… and dimensions that redraw the sketch. | **Light** or dark **theme** (`theme clair` command), matching icons. |
+| ![Feature tree](docs/images/historique.png) | ![Move with the mouse up to contact](docs/images/deplacer.png) |
+| **Feature tree**: double-click a feature or a sketch to edit it, the part is recomputed. | **Move with the mouse**: drag an arrow, the part snaps to contact, to the faces and axes of other parts (STEP or STL). |
+| ![Automatic colours of a 3MF](docs/images/couleurs.png) | ![Changing the colour of a part](docs/images/couleur-dialogue.png) |
+| **One colour per object** when opening (STEP, OBJ, 3MF, STL): identical objects get the same colour. | **Right-click > Colour…**: the colour of a part, and at once that of all identical objects. |
+| ![Choosing the edges of a fillet](docs/images/conge-aretes.png) | ![Fillet followed after a change](docs/images/conge.png) |
+| **Fillets and chamfers**: click the edges or a face (all its edges), highlighted in orange. | The fillet is a **feature of the tree**: editable radius, kept when the part changes (here a box going from 50 to 80 mm). |
+| ![Section view](docs/images/coupe.png) | ![Hidden lines removed](docs/images/lignes-cachees.png) |
+| **Section view**: a plane (Front, Back, Top, Bottom, Left, Right or a planar face) moved with a slider, section filled in blue; **section properties** (area in mm², centre of gravity, second moments of area) per part and in total. | **Display styles** like SolidWorks: shaded with or without edges, hidden lines removed (here) or dashed, wireframe; perspective, adjustable background. |
+| ![Choosing the material](docs/images/materiau.png) | ![Copy and paste of an assembly](docs/images/copier-coller.png) |
+| **Industry materials** (72, EN / AISI designations): search, part mass, metal or plastic look; total mass and centre of gravity of the assembly. | **Ctrl+C / Ctrl+V**: the copy lands offset next to the original (here the full M200 pasted twice), history and material kept; also in the sketch, with the relations. |
+| ![Toolbar on click](docs/images/barre-contextuelle.png) | ![Measure on hover](docs/images/mesure-survol.png) |
+| **Toolbar on click** on a face or an edge (like SolidWorks): sketch, length, fillet, chamfer, section, measure…; it fades when the mouse moves away. | **Measure on hover** in Measure mode: diameter, radius, area, length, curvature of the item under the cursor. |
+| ![Reference planes](docs/images/plans-reference.png) | ![Extrusion up to a plane](docs/images/extrusion-jusqua.png) |
+| **Reference planes**: offset, through 3 points, midplane, perpendicular to an edge, inclined; sketch and section on a plane. Here a cylinder added from “Plane 1” up to the top face. | **Extrusion end conditions**: blind, through all, midplane, up to a plane or a planar face (with offset), 2nd direction. |
+| ![AI assistant](docs/images/assistant-ia.png) | ![Reference axes and points](docs/images/axes-points.png) |
+| **AI assistant** (Claude, ChatGPT or an Ollama server): ask in your own words, the AI reads the parts (faces, edges, history) and builds in VLCAD; one Ctrl+Z undoes the whole request. | **Reference axes and points**: axis of a cylinder, an edge, 2 points or 2 planes; points on a vertex, a centre, coordinates; here a plane perpendicular to the tube axis. |
+| ![Extrusion up to a curved face](docs/images/extrusion-face-courbe.png) | ![Custom AI](docs/images/ia-personnalisee.png) |
+| **Extrusion up to a curved face** (cylinder, cone, sphere…): here a leg rising from the Top plane up to the tube, the face is extended if needed. | **Custom AI**: your own AI server, reachable from the Internet (https), with user name and password; it builds in VLCAD with its tools (see `docs/IA_PERSONNALISEE.md`, in French). |
 
-## Fonctions disponibles
+## Available features
 
 **Interface**
-- Ruban à icônes par métier (Accueil, Esquisse, Fonctions, Édition directe, Évaluer, Mise en plan, Devis),
-  menus complets, raccourcis clavier, ligne de commande, thèmes sombre et clair.
-- Clic droit sur une face (même en sélection de pièces) : mesurer, regarder la face, esquisse sur la face, contour DXF,
-  édition directe ; sur la pièce : propriétés et masse, masquer, isoler, éclater, supprimer.
-- Mises à jour automatiques : chaque nouvelle version publiée est proposée au lancement (version sautable).
+- Icon ribbon by trade (Home, Sketch, Features, Direct editing, Evaluate, Drawing, Quote), complete menus,
+  keyboard shortcuts, command line, dark and light themes.
+- Interface in English, French, German, Spanish or Italian (Help > Language).
+- Right-click a face (even in part selection): measure, look at the face, sketch on the face, DXF outline, direct
+  editing; on the part: properties and mass, hide, isolate, explode, delete.
+- Automatic updates: each newly published version is offered at startup (version can be skipped).
 
-**Arbre de construction**
-- Fonctions de chaque pièce dans l'arbre (boîte, cylindre, extrusion, enlèvement, révolution, congé, chanfrein,
-  déplacement) avec leur esquisse ; double-clic pour modifier, la pièce se recalcule ; suppression d'une fonction.
-- Congés et chanfreins sur arêtes : clic sur les arêtes ou sur une face ; les arêtes sont retrouvées quand la pièce
-  change en amont (allongée, trou agrandi…). Sur une pièce STEP, modification directe. Ctrl+clic pour choisir
-  plusieurs arêtes puis un seul congé ; la dernière valeur est reprise.
-- Pièces importées : le corps de départ et les modifications directes apparaissent comme formes figées.
+**Feature tree**
+- Features of each part in the tree (box, cylinder, extrusion, cut, revolve, fillet, chamfer, move) with their
+  sketch; double-click to edit, the part is recomputed; a feature can be deleted.
+- Fillets and chamfers on edges: click the edges or a face; the edges are found again when the part changes
+  upstream (lengthened, hole enlarged…). On a STEP part, direct editing. Ctrl+click to pick several edges, then one
+  fillet; the last value is offered again.
+- Imported parts: the base body and the direct edits appear as frozen shapes.
 
-**Assemblage**
-- Une couleur par objet à l'ouverture d'un fichier à plusieurs objets (STEP, OBJ, 3MF…) ; les objets identiques
-  (vis, roulements, copies) partagent la même couleur ; un châssis nettement plus gros que le reste reste en gris neutre.
-- Clic droit > Couleur… : changer la couleur d'une pièce, avec option « appliquer aux objets identiques » ;
-  couleurs enregistrées dans le projet.
-- Déplacer une pièce à la souris (touche G, flèches X, Y, Z) avec accroches : contact, appui face contre face, faces alignées,
-  axes alignés, centres ; pas d'arrondi selon le zoom, Maj pour un déplacement libre ; ou ΔX, ΔY, ΔZ tapés dans
-  le panneau du déplacement.
-- Déplacer d'une distance selon X, Y, Z ou la normale d'une face, avec arrêt au contact de la pièce rencontrée (jeu réglable).
+**Assembly**
+- One colour per object when opening a multi-object file (STEP, OBJ, 3MF…); identical objects (screws, bearings,
+  copies) share the same colour; a frame clearly larger than the rest stays neutral grey.
+- Right-click > Colour…: change the colour of a part, with an “apply to identical objects” option; colours saved
+  in the project.
+- Move a part with the mouse (G key, X, Y, Z arrows) with snaps: contact, face-to-face, aligned faces, aligned
+  axes, centres; zoom-dependent rounding, Shift for free movement; or ΔX, ΔY, ΔZ typed in the move panel.
+- Move by a distance along X, Y, Z or a face normal, stopping on contact with the part met (adjustable clearance).
 
-**Fichiers**
-- Projet natif `.vlcad` (pièces, positions, matières, historique, esquisse et contraintes) : enregistrement et
-  réouverture instantanés. Format ouvert et documenté : [docs/FORMAT_VLCAD.md](docs/FORMAT_VLCAD.md).
-- Import STEP (assemblages séparés en pièces, noms et positions conservés), STL, OBJ (une pièce par objet)
-  et 3MF (une pièce par objet du plateau, fichiers de Bambu Studio / Orca / PrusaSlicer compris) ; export STEP et STL.
-- Import DXF et SVG dans l'esquisse, export DXF (calques, traits cachés en pointillés).
+**Files**
+- Native `.vlcad` project (parts, positions, materials, history, sketch and relations): instant saving and
+  reopening. Open, documented format: [docs/FORMAT_VLCAD.md](docs/FORMAT_VLCAD.md) (in French).
+- STEP import (assemblies split into parts, names and positions kept), STL, OBJ (one part per object) and 3MF
+  (one part per plate object, Bambu Studio / Orca / PrusaSlicer files included); STEP and STL export.
+- DXF and SVG import into the sketch, DXF export (layers, hidden lines dashed).
 
 **3D**
-- Affichage rapide et multithread, vue éclatée animée, sélection de pièces ou de faces, plans Face / Arrière,
-  Dessus / Dessous, Gauche / Droite et origine en pointillés, repère X / Y / Z en bas à gauche.
-- Vue en coupe : plan Face, Arrière, Dessus, Dessous, Gauche, Droite ou parallèle à une face plane (clic droit),
-  déplacé au curseur, côté coupé inversable, coupe remplie en bleu. Propriétés de la section : aire (mm²), centre de gravité, moments quadratiques,
-  par pièce et au total des pièces cochées, copiables.
-- Styles d'affichage : ombré avec arêtes, ombré, lignes cachées supprimées, lignes cachées en pointillés, filaire ;
-  perspective ou projection parallèle ; fond en dégradé ou uni, couleurs au choix (modèles VLCAD, clair, SolidWorks,
-  CATIA…) ; touche **Espace** : choix de l'orientation (6 vues, isométrique, normale à la face sélectionnée).
-- Souris : molette = zoom, molette enfoncée (ou Alt / Option + clic gauche glissé, pratique sur trackpad) = rotation,
-  clic droit glissé (ou Ctrl / Maj + molette) = translation.
-- Mesures (touche M) : distances, diamètres, rayons, angles, entraxes, courbures ; cotes conservées à l'écran.
-- Distance entre 2 points (Maj+M) : point A, point B, accroche aux sommets, résultat en mm et en cm.
-- Calculs dans toutes les cases de valeur : « 200 mm - 50 mm » puis Entrée donne 150 mm (mm, cm, m, °).
-- Matériaux de l'industrie (72, désignations normalisées) par pièce, avec leur aspect ; masse de chaque pièce dans les
-  propriétés, fenêtre Masse (total et centre de gravité des pièces cochées).
-- Copier / coller (Ctrl+C / Ctrl+V : copie décalée à côté, historique conservé), Ctrl+A, sélection multiple
-  (Ctrl / Maj + clic), suppression de plusieurs pièces ; dans l'esquisse, copier-coller avec les contraintes.
-- Export d'image de la vue (PNG, JPEG, jusqu'à 4K).
-- Barre d'outils au clic sur une face ou une arête (fonctions possibles à côté du curseur), menu clic droit d'arête
-  (congé, chanfrein, mesure), mesure au survol en mode Mesure, commandes grisées quand elles ne s'appliquent pas.
-- Assistant IA : Claude (API Anthropic), ChatGPT (API OpenAI), serveur Ollama ou **IA personnalisée** (votre
-  serveur, protocole « VLCAD ↔ IA locale » v1 : connexion par identifiant, fichiers, capture de la vue, historique) ;
-  clés et jetons dans le coffre du système ; l'IA lit le modèle et construit (esquisses, extrusions, révolutions,
-  congés, plans, axes, points, matériaux, mesures) ; un Ctrl+Z annule toute une demande.
-- Primitives (boîte, cylindre), éclatement d'une pièce en solides séparés.
+- Fast multithreaded display, animated exploded view, part or face selection, Front / Back, Top / Bottom,
+  Left / Right planes and dotted origin, X / Y / Z triad in the bottom left corner.
+- Section view: Front, Back, Top, Bottom, Left, Right plane or parallel to a planar face (right-click), moved with a
+  slider, cut side can be flipped, section filled in blue. Section properties: area (mm²), centre of gravity, second
+  moments of area, per part and in total for the checked parts, copyable.
+- Display styles: shaded with edges, shaded, hidden lines removed, hidden lines dashed, wireframe; perspective or
+  parallel projection; gradient or plain background, colours of your choice (VLCAD, light, SolidWorks, CATIA…
+  presets); **Space** key: choice of orientation (6 views, isometric, normal to the selected face).
+- Mouse: wheel = zoom, wheel pressed (or Alt / Option + left-drag, handy on a trackpad) = rotate, right-drag (or
+  Ctrl / Shift + wheel) = pan.
+- Measurements (M key): distances, diameters, radii, angles, centre distances, curvatures; dimensions kept on screen.
+- Distance between 2 points (Shift+M): point A, point B, snapping to vertices, result in mm and cm.
+- Calculations in every value box: “200 mm - 50 mm” then Enter gives 150 mm (mm, cm, m, °).
+- Industry materials (72, standard designations) per part, with their look; mass of each part in the properties,
+  Mass window (total and centre of gravity of the checked parts).
+- Copy / paste (Ctrl+C / Ctrl+V: offset copy next to the original, history kept), Ctrl+A, multiple selection
+  (Ctrl / Shift + click), deleting several parts; in the sketch, copy-paste with the relations.
+- View image export (PNG, JPEG, up to 4K).
+- Toolbar on click on a face or an edge (possible features next to the cursor), edge right-click menu (fillet,
+  chamfer, measure), measure on hover in Measure mode, commands greyed out when they do not apply.
+- AI assistant: Claude (Anthropic API), ChatGPT (OpenAI API), Ollama server or **custom AI** (your own server,
+  “VLCAD ↔ local AI” protocol v1: sign-in with user name, files, view capture, history); keys and tokens in the
+  system's secret store; the AI reads the model and builds (sketches, extrusions, revolves, fillets, planes, axes,
+  points, materials, measurements); one Ctrl+Z undoes a whole request.
+- Primitives (box, cylinder), exploding a part into separate solids.
 
-**Édition directe des pièces importées** (sans historique de construction)
-- Changer une longueur (étirer / raccourcir une paroi ; trous et découpes suivent sans se déformer), y compris un axe
-  ou un arbre directement depuis sa face cylindrique.
-- Diamètre d'un trou / alésage, déplacement d'un trou (débouchant ou borgne).
-- Rayon d'un congé ou d'un angle arrondi.
-- Tout s'annule avec Ctrl+Z.
+**Direct editing of imported parts** (without construction history)
+- Change a length (stretch / shorten a wall; holes and cut-outs follow without distortion), including a shaft
+  directly from its cylindrical face.
+- Diameter of a hole / bore, moving a hole (through or blind).
+- Radius of a fillet or of a rounded corner.
+- Everything can be undone with Ctrl+Z.
 
-**Esquisse 2D → 3D**
-- Lignes, rectangles, cercles, arcs, congés et chanfreins entre deux lignes, grille et saisie au clavier.
-- Modification des longueurs, angles, rayons ; affichage de toutes les cotes.
-- **Contraintes** : horizontale, verticale, coïncidente, parallèle, perpendiculaire, égale, tangente, concentrique,
-  fixe, milieu, point sur ; **cotes pilotantes** (longueur, Ø, R, angle, distance) modifiables par double-clic ;
-  degrés de liberté restants affichés, contraintes incompatibles refusées avec la contrainte en cause.
-- Esquisse sur un plan, un plan de référence ou une face ; extrusion (nouvelle pièce, ajout, enlèvement) borgne,
-  à travers tout, plan milieu, jusqu'à un plan ou une face plane (avec décalage) ou une face courbe (prolongée), en
-  1 ou 2 directions ; révolution.
-- Plans de référence : décalé d'un plan ou d'une face, par 3 points, milieu de deux plans, perpendiculaire à une
-  arête, incliné autour d'un axe X / Y / Z de l'origine (sans pièce) ou d'une arête ; dans l'arbre, avec esquisse et
-  vue en coupe sur le plan (pièces inclinées : esquisse sur un plan incliné, puis extrusion).
-- Axes de référence (arête, cercle, cylindre ou cône, 2 points, intersection de 2 plans) et points (sommet, point
-  cliqué, centre de cercle ou de face, milieu d'arête, coordonnées) ; plan perpendiculaire à un axe par un point.
-- Passage esquisse ↔ 3D (F3), l'esquisse restant affichée en 3D à sa place.
+**2D sketch → 3D**
+- Lines, rectangles, circles, arcs, fillets and chamfers between two lines, grid and keyboard input.
+- Editing lengths, angles, radii; display of all dimensions.
+- **Relations**: horizontal, vertical, coincident, parallel, perpendicular, equal, tangent, concentric, fixed,
+  midpoint, point on; **driving dimensions** (length, Ø, R, angle, distance) editable by double-click; remaining
+  degrees of freedom shown, incompatible relations refused with the relation involved.
+- Sketch on a plane, a reference plane or a face; extrusion (new part, add, cut) blind, through all, midplane, up to
+  a plane or a planar face (with offset) or a curved face (extended), in 1 or 2 directions; revolve.
+- Reference planes: offset from a plane or a face, through 3 points, midplane of two planes, perpendicular to an
+  edge, inclined around an X / Y / Z axis of the origin (without a part) or an edge; in the tree, with sketch and
+  section view on the plane (inclined parts: sketch on an inclined plane, then extrusion).
+- Reference axes (edge, circle, cylinder or cone, 2 points, intersection of 2 planes) and points (vertex, clicked
+  point, centre of a circle or face, midpoint of an edge, coordinates); plane perpendicular to an axis through a point.
+- Switching sketch ↔ 3D (F3), the sketch staying displayed in 3D in its place.
 
-**Plans et fabrication**
-- Projection 2D des pièces (rapide ou exacte, multithread) en 1, 3 ou 6 vues.
-- Devis : 19 matières et tarifs modifiables (usinage CNC, impression 3D, découpe laser / plasma, tôlerie),
-  marge, TVA, numérotation, logo et conditions de l'entreprise, export PDF et CSV, historique.
+**Drawings and manufacturing**
+- 2D projection of the parts (fast or exact, multithreaded) in 1, 3 or 6 views.
+- Quotes: 19 materials and editable rates (CNC machining, 3D printing, laser / plasma cutting, sheet metal), margin,
+  VAT, numbering, company logo and terms, PDF and CSV export, history.
 
-## Fonctions prévues
+## Planned features
 
-Feuille de route vers un modeleur paramétrique complet (ordre prévu) :
+Roadmap towards a complete parametric modeller (planned order):
 
-1. ~~Contraintes d'esquisse et cotes pilotantes~~ : **disponibles depuis l'alpha 0.16**. Restent à venir : symétrie,
-   relations posées automatiquement pendant le tracé, déplacement à la souris d'une esquisse contrainte.
-2. ~~Historique paramétrique~~ : **premier niveau disponible depuis l'alpha 0.17** (arbre des fonctions modifiable).
-   Reste : esquisses liées aux faces (suivi quand la pièce change), fonctions 3D dans l'arbre. : arbre de construction (esquisse → extrusion / enlèvement / révolution) modifiable
-   après coup, tout se recalcule.
-3. **Fonctions 3D** : ~~congés et chanfreins sur arêtes~~ (**disponibles depuis l'alpha 0.19**) ; à venir : coque,
-   perçages normalisés (taraudages, lamages), répétitions linéaires et circulaires, symétrie.
-Après la réunion du 3 décembre 2026 avec Vincent (démonstration SolidWorks / CATIA), l'ordre détaillé des
-versions 0.21 à 0.27 est dans [docs/REUNION_2026-12-03.md](docs/REUNION_2026-12-03.md) : copier-coller, matériaux
-et masse par pièce, plans de référence, coque, répétitions, symétrie, balayage, zébrures, interférences, puis
-assemblages contraints.
+1. ~~Sketch relations and driving dimensions~~: **available since alpha 0.16**. Still to come: symmetry,
+   relations added automatically while drawing, dragging a constrained sketch with the mouse.
+2. ~~Parametric history~~: **first level available since alpha 0.17** (editable feature tree). Still to come:
+   sketches linked to faces (followed when the part changes).
+3. **3D features**: ~~fillets and chamfers on edges~~ (**available since alpha 0.19**); coming: shell (next
+   version), linear and circular patterns, mirror, standard holes (tapping, counterbores).
 
-4. **Mise en plan complète** : cartouche, cotation, impression et PDF ; **nomenclature** (BOM) reliée aux devis.
-5. **Assemblages** avec contraintes entre pièces (coaxial, plan sur plan, distance…).
-6. Plus tard : tôlerie (plis, mise à plat), import `.blend`.
+After the meeting of 3 December 2026 with Vincent (SolidWorks / CATIA demonstration), the detailed order is in
+[docs/REUNION_2026-12-03.md](docs/REUNION_2026-12-03.md) (in French): shell, patterns, mirror, sweep, zebra stripes,
+interference detection, then constrained assemblies.
 
-## Compiler depuis les sources
+4. **Complete drawings**: title block, dimensioning, printing and PDF; **bill of materials** linked to quotes.
+5. **Assemblies** with mates between parts (coaxial, face to face, distance…).
+6. Later: sheet metal (bends, flat pattern), `.blend` import.
 
-- **Linux** : `./build_linux.sh` (indique les paquets à installer), puis `./package_linux.sh` pour l'AppImage.
-- **Windows** : Visual Studio 2022, CMake et vcpkg (`VCPKG_ROOT`), puis `build_windows.bat` et
-  `package_windows.bat` (Inno Setup 6.3+ pour l'installateur).
-- **macOS** : Xcode, CMake, Ninja et vcpkg (`VCPKG_ROOT`), puis `./build_macos.sh` ; `./package_macos.sh` pour
-  une application autonome (une architecture). L'application universelle est assemblée par la publication
-  automatique (compilations Intel et Apple Silicon fusionnées, `package_macos_universal.sh`).
-- Détails : [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md), [docs/INSTALLATEUR.md](docs/INSTALLATEUR.md),
-  [docs/APPIMAGE.md](docs/APPIMAGE.md). Publication d'une version : [docs/PUBLIER.md](docs/PUBLIER.md).
+## Building from source
 
-C++20, Qt 6, Open CASCADE Technology. 10 suites de tests automatiques (`ctest`).
+- **Linux**: `./build_linux.sh` (lists the packages to install), then `./package_linux.sh` for the AppImage.
+- **Windows**: Visual Studio 2022, CMake and vcpkg (`VCPKG_ROOT`), then `build_windows.bat` and
+  `package_windows.bat` (Inno Setup 6.3+ for the installer).
+- **macOS**: Xcode, CMake, Ninja and vcpkg (`VCPKG_ROOT`), then `./build_macos.sh`; `./package_macos.sh` for a
+  standalone application (one architecture). The universal application is assembled by the automatic release
+  (Intel and Apple Silicon builds merged, `package_macos_universal.sh`).
+- Details (in French): [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md), [docs/INSTALLATEUR.md](docs/INSTALLATEUR.md),
+  [docs/APPIMAGE.md](docs/APPIMAGE.md). Publishing a version: [docs/PUBLIER.md](docs/PUBLIER.md).
 
-## Auteurs
+C++20, Qt 6, Open CASCADE Technology. 26 automatic test suites (`ctest`).
 
-VLCAD est un projet de logiciel de **Luigi Laplace** et **Vincent Belloy**.
+**Translations**: texts are written in French in the source code (`vt("…")`); the catalogues
+`src/resources/i18n/<language>.json` hold their translations. `python3 tools/i18n/i18n.py check` verifies that no
+text is missing (also run by `ctest`); `python3 tools/i18n/i18n.py missing de` lists what remains to translate.
+Corrections from native speakers are welcome.
 
-- **Luigi Laplace** — conception, développement et maintenance.
-- **Vincent Belloy** — ingénieur en modélisation (SolidWorks, ZWCAD) : besoins métier, retours d'utilisation
-  et orientation du logiciel vers un usage professionnel.
+## Authors
+
+VLCAD is a software project by **Luigi Laplace** and **Vincent Belloy**.
+
+- **Luigi Laplace** — design, development and maintenance.
+- **Vincent Belloy** — modelling engineer (SolidWorks, ZWCAD): trade requirements, user feedback and steering the
+  software towards professional use.
 
 ## Licence
 
-© 2026 Luigi Laplace — tous droits réservés, voir [LICENSE](LICENSE). Les versions compilées sont gratuites.
-Bibliothèques tierces : [THIRD_PARTY.md](THIRD_PARTY.md).
+© 2026 Luigi Laplace — all rights reserved, see [LICENSE](LICENSE). Compiled versions are free of charge.
+Third-party libraries: [THIRD_PARTY.md](THIRD_PARTY.md).

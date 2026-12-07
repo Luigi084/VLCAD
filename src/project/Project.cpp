@@ -1,4 +1,5 @@
 #include "Project.h"
+#include "core/I18n.h"
 #include "geom/SketchSolver.h"
 
 #include <BRep_Builder.hxx>
@@ -513,23 +514,23 @@ ProjectResult projectFromJson(const QByteArray& json, ProjectData& out) {
     QJsonParseError perr;
     const QJsonDocument doc = QJsonDocument::fromJson(json, &perr);
     if (doc.isNull() || !doc.isObject())
-        return fail(QStringLiteral("Ce fichier n'est pas un projet VLCAD (contenu illisible : %1).").arg(perr.errorString()));
+        return fail(vt("Ce fichier n'est pas un projet VLCAD (contenu illisible : %1).").arg(perr.errorString()));
     const QJsonObject root = doc.object();
     if (root.value("format").toString() != QLatin1String("VLCAD"))
-        return fail(QStringLiteral("Ce fichier n'est pas un projet VLCAD."));
+        return fail(vt("Ce fichier n'est pas un projet VLCAD."));
     const int version = root.value("formatVersion").toInt(0);
     if (version < 1)
-        return fail(QStringLiteral("Projet VLCAD sans numéro de version : fichier abîmé."));
+        return fail(vt("Projet VLCAD sans numéro de version : fichier abîmé."));
     if (version > kFormatVersion)
-        return fail(QStringLiteral("Ce projet a été créé par une version plus récente de VLCAD (format %1, cette version lit "
+        return fail(vt("Ce projet a été créé par une version plus récente de VLCAD (format %1, cette version lit "
                                    "jusqu'au format %2). Mettez VLCAD à jour.").arg(version).arg(kFormatVersion));
 
     const QJsonArray parts = root.value("parts").toArray();
     const QJsonObject geo = root.value("geometry").toObject();
     if (geo.value("encoding").toString() != QLatin1String(kGeometryEncoding))
-        return fail(QStringLiteral("Encodage de la géométrie inconnu : %1.").arg(geo.value("encoding").toString()));
+        return fail(vt("Encodage de la géométrie inconnu : %1.").arg(geo.value("encoding").toString()));
     if (geo.value("count").toInt(-1) != parts.size())
-        return fail(QStringLiteral("Projet abîmé : nombre de pièces incohérent."));
+        return fail(vt("Projet abîmé : nombre de pièces incohérent."));
 
     ProjectData data;
     // Formes de l'historique (facultatives).
@@ -550,15 +551,15 @@ ProjectResult projectFromJson(const QByteArray& json, ProjectData& out) {
     if (!parts.isEmpty()) {
         const QByteArray zipped = QByteArray::fromBase64(geo.value("data").toString().toLatin1());
         const QByteArray raw = qUncompress(zipped);
-        if (raw.isEmpty()) return fail(QStringLiteral("Projet abîmé : géométrie illisible (décompression)."));
+        if (raw.isEmpty()) return fail(vt("Projet abîmé : géométrie illisible (décompression)."));
         TopoDS_Shape all;
         std::string err;
         if (!geom::shapeFromBytes(std::string(raw.constData(), static_cast<size_t>(raw.size())), all, &err))
-            return fail(QStringLiteral("Projet abîmé : %1.").arg(QString::fromStdString(err)));
+            return fail(vt("Projet abîmé : %1.").arg(QString::fromStdString(err)));
         std::vector<TopoDS_Shape> shapes;
         for (TopoDS_Iterator it(all, Standard_False, Standard_False); it.More(); it.Next()) shapes.push_back(it.Value());
         if (static_cast<int>(shapes.size()) != parts.size())
-            return fail(QStringLiteral("Projet abîmé : %1 géométries pour %2 pièces.").arg(shapes.size()).arg(parts.size()));
+            return fail(vt("Projet abîmé : %1 géométries pour %2 pièces.").arg(shapes.size()).arg(parts.size()));
         for (int i = 0; i < parts.size(); ++i) {
             const QJsonObject o = parts[i].toObject();
             geom::Part p;
@@ -637,7 +638,7 @@ ProjectResult projectFromJson(const QByteArray& json, ProjectData& out) {
         if (s.target >= static_cast<int>(data.parts.size())) s.target = -1;
         if (!frameFromJson(sk.value("frame").toObject(), s.frame)) s.placed = false;
         const int bad = drawingFromJson(sk.value("entities"), s.drawing) + drawingFromJson(sk.value("reference"), s.reference);
-        if (bad > 0) return fail(QStringLiteral("Projet abîmé : %1 entité(s) d'esquisse illisible(s).").arg(bad));
+        if (bad > 0) return fail(vt("Projet abîmé : %1 entité(s) d'esquisse illisible(s).").arg(bad));
         // Contraintes (alpha 0.16) : facultatives ; celles d'un type inconnu (version plus récente) sont ignorées,
         // celles qui désignent des entités absentes sont retirées à l'ouverture de l'esquisse.
         constraintsFromJson(sk.value("constraints"), s.drawing);
@@ -651,10 +652,10 @@ ProjectResult projectFromJson(const QByteArray& json, ProjectData& out) {
 ProjectResult saveProject(const QString& path, const ProjectData& data, const QString& createdBy) {
     QSaveFile f(path);   // écriture atomique : l'ancien fichier reste intact en cas d'erreur
     if (!f.open(QIODevice::WriteOnly))
-        return fail(QStringLiteral("Impossible d'écrire « %1 » : %2").arg(path, f.errorString()));
+        return fail(vt("Impossible d'écrire « %1 » : %2").arg(path, f.errorString()));
     const QByteArray json = projectToJson(data, createdBy);
     if (f.write(json) != json.size() || !f.commit())
-        return fail(QStringLiteral("Écriture de « %1 » incomplète : %2").arg(path, f.errorString()));
+        return fail(vt("Écriture de « %1 » incomplète : %2").arg(path, f.errorString()));
     ProjectResult r;
     r.ok = true;
     return r;
@@ -663,7 +664,7 @@ ProjectResult saveProject(const QString& path, const ProjectData& data, const QS
 ProjectResult loadProject(const QString& path, ProjectData& out) {
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly))
-        return fail(QStringLiteral("Impossible de lire « %1 » : %2").arg(path, f.errorString()));
+        return fail(vt("Impossible de lire « %1 » : %2").arg(path, f.errorString()));
     return projectFromJson(f.readAll(), out);
 }
 

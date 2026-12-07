@@ -1,4 +1,5 @@
 #include "AiPanel.h"
+#include "core/I18n.h"
 
 #include <algorithm>
 #include <cmath>
@@ -137,23 +138,23 @@ ai::HttpResult waitFor(F start) {
 QString healthMessage(const ai::HttpResult& h, bool* expired = nullptr) {
     if (expired) *expired = false;
     if (h.status == 200) {
-        if (!h.json.value(QStringLiteral("protocol")).toArray().contains(1)) return QStringLiteral("Version de protocole incompatible : mettez VLCAD à jour");
-        QString t = QStringLiteral("Connecté en tant que %1 — modèle %2").arg(h.json.value(QStringLiteral("user")).toString(), h.json.value(QStringLiteral("model")).toString());
-        if (h.json.value(QStringLiteral("llm")).toString() != QStringLiteral("ok")) t += QStringLiteral(" — Modèle en cours de chargement");
+        if (!h.json.value(QStringLiteral("protocol")).toArray().contains(1)) return vt("Version de protocole incompatible : mettez VLCAD à jour");
+        QString t = vt("Connecté en tant que %1 — modèle %2").arg(h.json.value(QStringLiteral("user")).toString(), h.json.value(QStringLiteral("model")).toString());
+        if (h.json.value(QStringLiteral("llm")).toString() != QStringLiteral("ok")) t += vt(" — Modèle en cours de chargement");
         return t;
     }
     if (h.status == 401) {
         if (expired) *expired = true;
-        return QStringLiteral("Session expirée, reconnectez-vous");
+        return vt("Session expirée, reconnectez-vous");
     }
-    if (h.status == 0) return h.tls ? h.error : QStringLiteral("Serveur injoignable à cette adresse");
-    return QStringLiteral("Réponse inattendue du serveur (HTTP %1)").arg(h.status);
+    if (h.status == 0) return h.tls ? h.error : vt("Serveur injoignable à cette adresse");
+    return vt("Réponse inattendue du serveur (HTTP %1)").arg(h.status);
 }
 
 QString humanSize(double bytes) {
     if (bytes < 1024) return QStringLiteral("%1 o").arg(qint64(bytes));
-    if (bytes < 1048576) return QStringLiteral("%1 Kio").arg(bytes / 1024.0, 0, 'f', 0);
-    return QStringLiteral("%1 Mio").arg(bytes / 1048576.0, 0, 'f', 1);
+    if (bytes < 1048576) return vt("%1 Kio").arg(bytes / 1024.0, 0, 'f', 0);
+    return vt("%1 Mio").arg(bytes / 1048576.0, 0, 'f', 1);
 }
 
 } // namespace
@@ -177,36 +178,36 @@ bool aiSettingsDialog(QWidget* parent, const QString& notice) {
         vals[i] = v;
     }
     QDialog dlg(parent);
-    dlg.setWindowTitle(QStringLiteral("Réglages de l'assistant IA"));
+    dlg.setWindowTitle(vt("Réglages de l'assistant IA"));
     dlg.setMinimumWidth(580);
     auto* form = new QFormLayout(&dlg);
     auto* provider = new QComboBox(&dlg);
     for (int i = 0; i < ai::kProviderCount; ++i) provider->addItem(ai::providerName(Provider(i)));
-    form->addRow(QStringLiteral("Fournisseur"), provider);
+    form->addRow(vt("Fournisseur"), provider);
     auto* help = new QLabel(&dlg);
     help->setWordWrap(true);
     help->setOpenExternalLinks(true);
     help->setStyleSheet(QStringLiteral("color: gray;"));
     form->addRow(help);
     auto* url = new QLineEdit(&dlg);
-    form->addRow(QStringLiteral("Adresse du serveur"), url);
+    form->addRow(vt("Adresse du serveur"), url);
     auto* key = new QLineEdit(&dlg);
     key->setEchoMode(QLineEdit::Password);
-    form->addRow(QStringLiteral("Clé API"), key);
+    form->addRow(vt("Clé API"), key);
     auto* user = new QLineEdit(&dlg);
-    form->addRow(QStringLiteral("Identifiant (facultatif)"), user);
+    form->addRow(vt("Identifiant (facultatif)"), user);
     auto* password = new QLineEdit(&dlg);
     password->setEchoMode(QLineEdit::Password);
-    form->addRow(QStringLiteral("Mot de passe (facultatif)"), password);
+    form->addRow(vt("Mot de passe (facultatif)"), password);
     // IA personnalisée : connexion par identifiant et mot de passe (§ 5), test de connexion (§ 4.4). Un seul bloc
     // (boutons, état, journal) affiché ou masqué d'une pièce.
     auto* customBox = new QWidget(&dlg);
     auto* customLay = new QVBoxLayout(customBox);
     customLay->setContentsMargins(0, 0, 0, 0);
     auto* loginLay = new QHBoxLayout;
-    auto* loginBtn = new QPushButton(QStringLiteral("Se connecter"), customBox);
-    auto* logoutBtn = new QPushButton(QStringLiteral("Se déconnecter"), customBox);
-    auto* testBtn = new QPushButton(QStringLiteral("Tester la connexion"), customBox);
+    auto* loginBtn = new QPushButton(vt("Se connecter"), customBox);
+    auto* logoutBtn = new QPushButton(vt("Se déconnecter"), customBox);
+    auto* testBtn = new QPushButton(vt("Tester la connexion"), customBox);
     loginLay->addWidget(loginBtn);
     loginLay->addWidget(logoutBtn);
     loginLay->addWidget(testBtn);
@@ -217,7 +218,7 @@ bool aiSettingsDialog(QWidget* parent, const QString& notice) {
     loginState->setTextInteractionFlags(Qt::TextSelectableByMouse);
     loginState->setMinimumHeight(loginState->fontMetrics().height() * 2 + 4);   // deux lignes, même avant le premier message
     customLay->addWidget(loginState);
-    auto* logBox = new QCheckBox(QStringLiteral("Journal de l'assistant (diagnostic : messages échangés, sans jeton ni contenu des fichiers)"), customBox);
+    auto* logBox = new QCheckBox(vt("Journal de l'assistant (diagnostic : messages échangés, sans jeton ni contenu des fichiers)"), customBox);
     logBox->setChecked(st.value(QStringLiteral("ai/custom/log"), false).toBool());
     customLay->addWidget(logBox);
     form->addRow(QString(), customBox);
@@ -228,23 +229,23 @@ bool aiSettingsDialog(QWidget* parent, const QString& notice) {
     auto* model = new QComboBox(modelRow);
     model->setEditable(true);
     model->setMinimumWidth(300);
-    auto* list = new QPushButton(QStringLiteral("Lister les modèles"), modelRow);
+    auto* list = new QPushButton(vt("Lister les modèles"), modelRow);
     modelLay->addWidget(model, 1);
     modelLay->addWidget(list);
-    form->addRow(QStringLiteral("Modèle"), modelRow);
+    form->addRow(vt("Modèle"), modelRow);
     auto* ctx = new QSpinBox(&dlg);
     ctx->setRange(4096, 262144);
     ctx->setSingleStep(4096);
     ctx->setValue(st.value(QStringLiteral("ai/contextTokens"), 16384).toInt());
-    ctx->setSuffix(QStringLiteral(" tokens"));
-    ctx->setToolTip(QStringLiteral("Taille du contexte demandée à Ollama (num_ctx). Trop petite : la notice et les échanges sont tronqués."));
-    form->addRow(QStringLiteral("Contexte (Ollama)"), ctx);
+    ctx->setSuffix(vt(" tokens"));
+    ctx->setToolTip(vt("Taille du contexte demandée à Ollama (num_ctx). Trop petite : la notice et les échanges sont tronqués."));
+    form->addRow(vt("Contexte (Ollama)"), ctx);
     auto* steps = new QSpinBox(&dlg);
     steps->setRange(5, 200);
     steps->setValue(st.value(QStringLiteral("ai/maxSteps"), 40).toInt());
-    steps->setToolTip(QStringLiteral("Nombre maximal d'échanges avec l'IA pour une demande (garde-fou contre une boucle)."));
-    form->addRow(QStringLiteral("Étapes au plus par demande"), steps);
-    auto* plan = new QCheckBox(QStringLiteral("Proposer un plan avant de construire (bouton « Construire ce plan »)"), &dlg);
+    steps->setToolTip(vt("Nombre maximal d'échanges avec l'IA pour une demande (garde-fou contre une boucle)."));
+    form->addRow(vt("Étapes au plus par demande"), steps);
+    auto* plan = new QCheckBox(vt("Proposer un plan avant de construire (bouton « Construire ce plan »)"), &dlg);
     plan->setChecked(st.value(QStringLiteral("ai/planFirst"), false).toBool());
     form->addRow(QString(), plan);
     auto* store = new QLabel(&dlg);
@@ -265,8 +266,8 @@ bool aiSettingsDialog(QWidget* parent, const QString& notice) {
         logoutBtn->setEnabled(has);
         testBtn->setEnabled(has);
         if (loginState->text().isEmpty() || !has)
-            setLoginState(has ? QStringLiteral("Connecté (jeton d'appareil enregistré). « Tester la connexion » pour vérifier.")
-                              : QStringLiteral("Non connecté : identifiant et mot de passe, puis « Se connecter »."), !has);
+            setLoginState(has ? vt("Connecté (jeton d'appareil enregistré). « Tester la connexion » pour vérifier.")
+                              : vt("Non connecté : identifiant et mot de passe, puis « Se connecter »."), !has);
     };
 
     int shown = -1;
@@ -294,9 +295,9 @@ bool aiSettingsDialog(QWidget* parent, const QString& notice) {
         form->setRowVisible(steps, !custom);
         form->setRowVisible(plan, !custom);
         form->setRowVisible(customBox, custom);
-        form->labelForField(key)->setProperty("text", ollama ? QStringLiteral("Jeton (facultatif)") : QStringLiteral("Clé API"));
-        form->labelForField(user)->setProperty("text", custom ? QStringLiteral("Identifiant") : QStringLiteral("Identifiant (facultatif)"));
-        form->labelForField(password)->setProperty("text", custom ? QStringLiteral("Mot de passe") : QStringLiteral("Mot de passe (facultatif)"));
+        form->labelForField(key)->setProperty("text", ollama ? vt("Jeton (facultatif)") : vt("Clé API"));
+        form->labelForField(user)->setProperty("text", custom ? vt("Identifiant") : vt("Identifiant (facultatif)"));
+        form->labelForField(password)->setProperty("text", custom ? vt("Mot de passe") : vt("Mot de passe (facultatif)"));
         url->setText(v.url);
         url->setPlaceholderText(custom ? QStringLiteral("https://ia.mondomaine.fr   (ou http://192.168.1.106:8000 en réseau local)")
                                        : QStringLiteral("http://192.168.1.20:11434"));
@@ -306,25 +307,25 @@ bool aiSettingsDialog(QWidget* parent, const QString& notice) {
         model->clear();
         if (!v.model.isEmpty()) model->addItem(v.model);
         model->setCurrentText(v.model);
-        if (auto* le = model->lineEdit()) le->setPlaceholderText(ollama ? QStringLiteral("ex. qwen3:8b — « Lister les modèles »") : QStringLiteral("« Lister les modèles »"));
-        store->setText(custom ? QStringLiteral("Le mot de passe n'est jamais conservé : le serveur délivre un jeton propre à ce poste, rangé dans : %1.").arg(ai::secretBackendName())
-                              : QStringLiteral("Clés et mots de passe rangés dans : %1.").arg(ai::secretBackendName()));
+        if (auto* le = model->lineEdit()) le->setPlaceholderText(ollama ? vt("ex. qwen3:8b — « Lister les modèles »") : vt("« Lister les modèles »"));
+        store->setText(custom ? vt("Le mot de passe n'est jamais conservé : le serveur délivre un jeton propre à ce poste, rangé dans : %1.").arg(ai::secretBackendName())
+                              : vt("Clés et mots de passe rangés dans : %1.").arg(ai::secretBackendName()));
         switch (p) {
         case Provider::Anthropic:
-            help->setText(QStringLiteral("Clé API à créer sur <a href=\"https://console.anthropic.com/settings/keys\">console.anthropic.com</a> "
+            help->setText(vt("Clé API à créer sur <a href=\"https://console.anthropic.com/settings/keys\">console.anthropic.com</a> "
                                          "(facturée à l'usage, distincte d'un abonnement Claude.ai)."));
             break;
         case Provider::OpenAI:
-            help->setText(QStringLiteral("Clé API à créer sur <a href=\"https://platform.openai.com/api-keys\">platform.openai.com</a> "
+            help->setText(vt("Clé API à créer sur <a href=\"https://platform.openai.com/api-keys\">platform.openai.com</a> "
                                          "(facturée à l'usage, distincte d'un abonnement ChatGPT)."));
             break;
         case Provider::Ollama:
-            help->setText(QStringLiteral("Adresse IP et port du serveur Ollama (11434 par défaut). Ollama n'a pas d'identifiant : jeton ou "
+            help->setText(vt("Adresse IP et port du serveur Ollama (11434 par défaut). Ollama n'a pas d'identifiant : jeton ou "
                                          "identifiant seulement s'il est derrière un proxy. Sur le serveur, OLLAMA_HOST=0.0.0.0 pour accepter "
                                          "les autres machines du réseau. Choisissez un modèle qui appelle des outils (Qwen3, Qwen3.6, gpt-oss…)."));
             break;
         case Provider::Custom:
-            help->setText(QStringLiteral("Votre serveur d'IA personnel (protocole « VLCAD ↔ IA locale » v1), utilisable depuis Internet. "
+            help->setText(vt("Votre serveur d'IA personnel (protocole « VLCAD ↔ IA locale » v1), utilisable depuis Internet. "
                                          "https:// obligatoire hors réseau local ; http:// seulement vers une adresse privée (192.168…, 10…). "
                                          "Le modèle, la recherche web et les fichiers sont gérés par le serveur ; VLCAD exécute ses propres outils."));
             refreshLogin();
@@ -348,7 +349,7 @@ bool aiSettingsDialog(QWidget* parent, const QString& notice) {
         cfg.user = v.user;
         cfg.password = v.password;
         if (cfg.provider != Provider::Ollama && cfg.apiKey.isEmpty()) {
-            QMessageBox::information(&dlg, dlg.windowTitle(), QStringLiteral("Saisissez d'abord la clé API."));
+            QMessageBox::information(&dlg, dlg.windowTitle(), vt("Saisissez d'abord la clé API."));
             return;
         }
         QApplication::setOverrideCursor(Qt::WaitCursor);
@@ -357,7 +358,7 @@ bool aiSettingsDialog(QWidget* parent, const QString& notice) {
         const QByteArray body = syncRequest(ai::buildModelsRequest(cfg), status, netErr);
         QApplication::restoreOverrideCursor();
         if (status == 0) {
-            QMessageBox::warning(&dlg, dlg.windowTitle(), QStringLiteral("Serveur injoignable : %1").arg(netErr));
+            QMessageBox::warning(&dlg, dlg.windowTitle(), vt("Serveur injoignable : %1").arg(netErr));
             return;
         }
         const QStringList models = ai::parseModels(cfg.provider, status, body, &err);
@@ -375,7 +376,7 @@ bool aiSettingsDialog(QWidget* parent, const QString& notice) {
         const ai::ServerAddress addr = ai::parseServerAddress(url->text());
         if (!addr.ok) { setLoginState(addr.error, true); return; }
         if (user->text().trimmed().isEmpty() || password->text().isEmpty()) {
-            setLoginState(QStringLiteral("Saisissez l'identifiant et le mot de passe."), true);
+            setLoginState(vt("Saisissez l'identifiant et le mot de passe."), true);
             return;
         }
         ai::CustomAiClient cli;
@@ -388,7 +389,7 @@ bool aiSettingsDialog(QWidget* parent, const QString& notice) {
         if (h.status == 200 && h.json.value(QStringLiteral("token")).isString()) {
             QString e;
             if (!ai::storeSecret(QString::fromLatin1(kTokenKey), h.json.value(QStringLiteral("token")).toString(), &e)) {
-                setLoginState(QStringLiteral("Connecté, mais jeton impossible à enregistrer : %1").arg(e), true);
+                setLoginState(vt("Connecté, mais jeton impossible à enregistrer : %1").arg(e), true);
                 return;
             }
             QSettings s2;
@@ -396,19 +397,19 @@ bool aiSettingsDialog(QWidget* parent, const QString& notice) {
             s2.setValue(QStringLiteral("ai/user/custom"), u);
             s2.setValue(QStringLiteral("ai/custom/tokenServer"), addr.base.toString());
             url->setText(addr.base.toString());
-            setLoginState(QStringLiteral("Connecté en tant que %1%2.").arg(h.json.value(QStringLiteral("user")).toString(u),
-                                                                       addr.unencryptedLocal ? QStringLiteral(" (connexion non chiffrée, réseau local)") : QString()), false);
+            setLoginState(vt("Connecté en tant que %1%2.").arg(h.json.value(QStringLiteral("user")).toString(u),
+                                                                       addr.unencryptedLocal ? vt(" (connexion non chiffrée, réseau local)") : QString()), false);
         } else if (h.status == 401) {
-            setLoginState(QStringLiteral("Identifiant ou mot de passe incorrect"), true);
+            setLoginState(vt("Identifiant ou mot de passe incorrect"), true);
         } else if (h.status == 429) {
             const int minutes = std::max(1, int(std::ceil(h.json.value(QStringLiteral("retry_after_s")).toDouble(60) / 60.0)));
-            setLoginState(QStringLiteral("Trop d'essais, réessayez dans %1 minute%2").arg(minutes).arg(minutes > 1 ? QStringLiteral("s") : QString()), true);
+            setLoginState((minutes > 1 ? vt("Trop d'essais, réessayez dans %1 minutes") : vt("Trop d'essais, réessayez dans %1 minute")).arg(minutes), true);
         } else if (h.status == 400) {
-            setLoginState(QStringLiteral("Requête refusée par le serveur (HTTP 400) : erreur de VLCAD à signaler."), true);
+            setLoginState(vt("Requête refusée par le serveur (HTTP 400) : erreur de VLCAD à signaler."), true);
         } else if (h.status == 0) {
-            setLoginState(h.tls ? h.error : QStringLiteral("Serveur injoignable à cette adresse"), true);
+            setLoginState(h.tls ? h.error : vt("Serveur injoignable à cette adresse"), true);
         } else {
-            setLoginState(QStringLiteral("Réponse inattendue du serveur (HTTP %1)").arg(h.status), true);
+            setLoginState(vt("Réponse inattendue du serveur (HTTP %1)").arg(h.status), true);
         }
         logoutBtn->setEnabled(!customToken().isEmpty());
         testBtn->setEnabled(!customToken().isEmpty());
@@ -426,7 +427,7 @@ bool aiSettingsDialog(QWidget* parent, const QString& notice) {
             QApplication::restoreOverrideCursor();
         }
         forgetCustomToken();
-        setLoginState(QStringLiteral("Déconnecté : ce poste n'a plus de jeton."), true);
+        setLoginState(vt("Déconnecté : ce poste n'a plus de jeton."), true);
         logoutBtn->setEnabled(false);
         testBtn->setEnabled(false);
     });
@@ -477,7 +478,7 @@ bool aiSettingsDialog(QWidget* parent, const QString& notice) {
         if (!ai::storeSecret(QStringLiteral("ai_key_") + provKey(p), v.key, &e)) errors += e + '\n';
         if (!ai::storeSecret(QStringLiteral("ai_password_") + provKey(p), v.password, &e)) errors += e + '\n';
     }
-    if (!errors.isEmpty()) QMessageBox::warning(parent, dlg.windowTitle(), QStringLiteral("Enregistrement des secrets impossible :\n%1").arg(errors));
+    if (!errors.isEmpty()) QMessageBox::warning(parent, dlg.windowTitle(), vt("Enregistrement des secrets impossible :\n%1").arg(errors));
     return true;
 }
 
@@ -494,14 +495,14 @@ AiPanel::AiPanel(geom::Document& doc, QWidget* parent) : QWidget(parent), m_doc(
     m_status->setWordWrap(true);
     m_status->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);   // ne pas élargir le panneau
     auto* settings = new QToolButton(this);
-    settings->setText(QStringLiteral("Réglages…"));
+    settings->setText(vt("Réglages…"));
     connect(settings, &QToolButton::clicked, this, [this] { openSettings(); });
     auto* clear = new QToolButton(this);
-    clear->setText(QStringLiteral("Nouvelle conversation"));
+    clear->setText(vt("Nouvelle conversation"));
     connect(clear, &QToolButton::clicked, this, [this] { clearConversation(); });
     m_historyBtn = new QToolButton(this);
-    m_historyBtn->setText(QStringLiteral("Historique…"));
-    m_historyBtn->setToolTip(QStringLiteral("Conversations enregistrées sur le serveur"));
+    m_historyBtn->setText(vt("Historique…"));
+    m_historyBtn->setToolTip(vt("Conversations enregistrées sur le serveur"));
     connect(m_historyBtn, &QToolButton::clicked, this, [this] { showHistory(); });
     top->addStretch(1);
     top->addWidget(m_historyBtn);
@@ -509,7 +510,7 @@ AiPanel::AiPanel(geom::Document& doc, QWidget* parent) : QWidget(parent), m_doc(
     top->addWidget(settings);
     lay->addLayout(top);
     lay->addWidget(m_status);   // fournisseur, modèle, tokens : sur toute la largeur
-    m_banner = new QLabel(QStringLiteral("⚠ Connexion non chiffrée (réseau local)"), this);
+    m_banner = new QLabel(vt("⚠ Connexion non chiffrée (réseau local)"), this);
     m_banner->setStyleSheet(QStringLiteral("background: #6b4e16; color: #ffe0a0; padding: 3px;"));
     m_banner->setVisible(false);
     lay->addWidget(m_banner);
@@ -532,11 +533,11 @@ AiPanel::AiPanel(geom::Document& doc, QWidget* parent) : QWidget(parent), m_doc(
     m_confirmText->setWordWrap(true);
     m_confirmText->setStyleSheet(QStringLiteral("border: none;"));
     m_confirmText->setMinimumWidth(1);   // texte replié à la largeur du panneau, hauteur suivant le texte
-    m_confirmAlways = new QCheckBox(QStringLiteral("Toujours autoriser cet outil pendant cette session"), m_confirm);
+    m_confirmAlways = new QCheckBox(vt("Toujours autoriser cet outil pendant cette session"), m_confirm);
     m_confirmAlways->setStyleSheet(QStringLiteral("border: none;"));
     auto* cbRow = new QHBoxLayout;
-    auto* allow = new QPushButton(QStringLiteral("Autoriser"), m_confirm);
-    auto* deny = new QPushButton(QStringLiteral("Refuser"), m_confirm);
+    auto* allow = new QPushButton(vt("Autoriser"), m_confirm);
+    auto* deny = new QPushButton(vt("Refuser"), m_confirm);
     cbRow->addStretch(1);
     cbRow->addWidget(deny);
     cbRow->addWidget(allow);
@@ -557,20 +558,20 @@ AiPanel::AiPanel(geom::Document& doc, QWidget* parent) : QWidget(parent), m_doc(
         const QJsonObject call = m_confirmCall;
         closeConfirmation();
         finishTool(call.value(QStringLiteral("call_id")).toString(), call.value(QStringLiteral("name")).toString(),
-                   toolError(QStringLiteral("user_denied"), QStringLiteral("L'utilisateur a refusé l'action.")));
+                   toolError(QStringLiteral("user_denied"), vt("L'utilisateur a refusé l'action.")));
     });
     connect(m_confirmTimer, &QTimer::timeout, this, [this] {
         const QJsonObject call = m_confirmCall;
         closeConfirmation();
         finishTool(call.value(QStringLiteral("call_id")).toString(), call.value(QStringLiteral("name")).toString(),
-                   toolError(QStringLiteral("timeout"), QStringLiteral("L'utilisateur n'a pas répondu dans le délai.")));
+                   toolError(QStringLiteral("timeout"), vt("L'utilisateur n'a pas répondu dans le délai.")));
     });
-    m_build = new QPushButton(QStringLiteral("Construire ce plan"), this);
+    m_build = new QPushButton(vt("Construire ce plan"), this);
     m_build->setVisible(false);
     connect(m_build, &QPushButton::clicked, this, [this] { buildPlan(); });
     lay->addWidget(m_build);
     m_input = new QPlainTextEdit(this);
-    m_input->setPlaceholderText(QStringLiteral("Votre demande… (Ctrl+Entrée pour envoyer)\nex. « Platine 120 × 80 × 8 avec 4 trous Ø 6,5 à 10 mm des bords et congés R5 »"));
+    m_input->setPlaceholderText(vt("Votre demande… (Ctrl+Entrée pour envoyer)\nex. « Platine 120 × 80 × 8 avec 4 trous Ø 6,5 à 10 mm des bords et congés R5 »"));
     m_input->setMaximumHeight(110);
     m_input->installEventFilter(this);
     lay->addWidget(m_input);
@@ -580,7 +581,7 @@ AiPanel::AiPanel(geom::Document& doc, QWidget* parent) : QWidget(parent), m_doc(
     m_attachLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     m_clearAttach = new QToolButton(this);
     m_clearAttach->setText(QStringLiteral("×"));
-    m_clearAttach->setToolTip(QStringLiteral("Retirer les pièces jointes"));
+    m_clearAttach->setToolTip(vt("Retirer les pièces jointes"));
     connect(m_clearAttach, &QToolButton::clicked, this, [this] {
         m_attachments = {};
         m_attachNames.clear();
@@ -591,20 +592,20 @@ AiPanel::AiPanel(geom::Document& doc, QWidget* parent) : QWidget(parent), m_doc(
     lay->addLayout(attachRow);
     auto* row = new QHBoxLayout;
     m_attach = new QToolButton(this);
-    m_attach->setText(QStringLiteral("Joindre…"));
-    m_attach->setToolTip(QStringLiteral("Envoyer un fichier au serveur avec la prochaine demande (STEP, image, PDF…)"));
+    m_attach->setText(vt("Joindre…"));
+    m_attach->setToolTip(vt("Envoyer un fichier au serveur avec la prochaine demande (STEP, image, PDF…)"));
     connect(m_attach, &QToolButton::clicked, this, [this] { attachFile(); });
-    m_send = new QPushButton(QStringLiteral("Envoyer"), this);
-    m_stop = new QPushButton(QStringLiteral("Arrêter"), this);
+    m_send = new QPushButton(vt("Envoyer"), this);
+    m_stop = new QPushButton(vt("Arrêter"), this);
     m_stop->setEnabled(false);
     connect(m_send, &QPushButton::clicked, this, [this] { send(); });
-    connect(m_stop, &QPushButton::clicked, this, [this] { stop(QStringLiteral("Arrêté.")); });
+    connect(m_stop, &QPushButton::clicked, this, [this] { stop(vt("Arrêté.")); });
     row->addWidget(m_attach);
     row->addStretch(1);
     row->addWidget(m_stop);
     row->addWidget(m_send);
     lay->addLayout(row);
-    appendInfo(QStringLiteral("Décrivez la pièce ou la modification voulue. L'assistant voit les pièces du document (dimensions, faces, "
+    appendInfo(vt("Décrivez la pièce ou la modification voulue. L'assistant voit les pièces du document (dimensions, faces, "
                               "arêtes, historique) et construit dans VLCAD ; Ctrl+Z annule toute sa dernière demande."));
     setupCustomClient();
     updateAttachments();
@@ -663,41 +664,41 @@ ai::ProviderConfig AiPanel::currentConfig(QString* missing) const {
     }
     if (missing) {
         missing->clear();
-        if (c.model.isEmpty()) *missing = QStringLiteral("aucun modèle choisi");
-        else if (c.provider != Provider::Ollama && c.apiKey.isEmpty()) *missing = QStringLiteral("clé API manquante");
+        if (c.model.isEmpty()) *missing = vt("aucun modèle choisi");
+        else if (c.provider != Provider::Ollama && c.apiKey.isEmpty()) *missing = vt("clé API manquante");
     }
     return c;
 }
 
 void AiPanel::updateStatus() {
     if (isCustom()) {
-        QString t = QStringLiteral("IA personnalisée — ");
+        QString t = vt("IA personnalisée — ");
         switch (m_custom->state()) {
         case ai::ConnState::Ready: {
             const QJsonObject w = m_custom->welcomeInfo();
-            t += QStringLiteral("Connecté (%1, modèle %2)").arg(w.value(QStringLiteral("user")).toString(),
+            t += vt("Connecté (%1, modèle %2)").arg(w.value(QStringLiteral("user")).toString(),
                                                               w.value(QStringLiteral("server")).toObject().value(QStringLiteral("model")).toString());
             break;
         }
-        case ai::ConnState::Connecting: t += QStringLiteral("Connexion…"); break;
-        case ai::ConnState::Reconnecting: t += QStringLiteral("Reconnexion… (tentative %1)").arg(std::max(1, m_custom->attempt())); break;
-        case ai::ConnState::Offline: t += QStringLiteral("Hors ligne"); break;
+        case ai::ConnState::Connecting: t += vt("Connexion…"); break;
+        case ai::ConnState::Reconnecting: t += vt("Reconnexion… (tentative %1)").arg(std::max(1, m_custom->attempt())); break;
+        case ai::ConnState::Offline: t += vt("Hors ligne"); break;
         case ai::ConnState::Expired:
-            t += m_sessionExpired ? QStringLiteral("Session expirée (Réglages… > Se connecter)") : QStringLiteral("Non connecté (Réglages… > Se connecter)");
+            t += m_sessionExpired ? vt("Session expirée (Réglages… > Se connecter)") : vt("Non connecté (Réglages… > Se connecter)");
             break;
         }
         if (m_promptTokens + m_completionTokens > 0)
-            t += QStringLiteral("\nTokens : %1 lus, %2 écrits").arg(m_promptTokens).arg(m_completionTokens);
+            t += vt("\nTokens : %1 lus, %2 écrits").arg(m_promptTokens).arg(m_completionTokens);
         m_status->setText(t);
         return;
     }
     QString missing;
     const ai::ProviderConfig c = currentConfig(&missing);
     QString t = QStringLiteral("%1 — %2").arg(ai::providerName(c.provider), c.model.isEmpty() ? QStringLiteral("?") : c.model);
-    if (!missing.isEmpty()) t += QStringLiteral(" (%1 : Réglages…)").arg(missing);
+    if (!missing.isEmpty()) t += vt(" (%1 : Réglages…)").arg(missing);
     if (m_inTokens + m_outTokens > 0)
-        t += m_cachedTokens > 0 ? QStringLiteral("\nTokens : %1 lus (dont %2 en cache), %3 écrits").arg(m_inTokens).arg(m_cachedTokens).arg(m_outTokens)
-                                : QStringLiteral("\nTokens : %1 lus, %2 écrits").arg(m_inTokens).arg(m_outTokens);
+        t += m_cachedTokens > 0 ? vt("\nTokens : %1 lus (dont %2 en cache), %3 écrits").arg(m_inTokens).arg(m_cachedTokens).arg(m_outTokens)
+                                : vt("\nTokens : %1 lus, %2 écrits").arg(m_inTokens).arg(m_outTokens);
     m_status->setText(t);
 }
 
@@ -723,12 +724,12 @@ void AiPanel::appendHtml(const QString& html) {
 }
 
 void AiPanel::appendUser(const QString& t) {
-    appendHtml(QStringLiteral("<p style=\"margin-top:10px\"><b style=\"color:#4a9eff\">Vous :</b> %1</p>").arg(esc(t)));
+    appendHtml(vt("<p style=\"margin-top:10px\"><b style=\"color:#4a9eff\">Vous :</b> %1</p>").arg(esc(t)));
 }
 
 void AiPanel::appendAssistant(const QString& t) {
     if (t.trimmed().isEmpty()) return;
-    m_view->append(QStringLiteral("<b style=\"color:#e8a33d\">Assistant :</b>"));
+    m_view->append(vt("<b style=\"color:#e8a33d\">Assistant :</b>"));
     QTextCursor c = m_view->textCursor();
     c.movePosition(QTextCursor::End);
     c.insertBlock();
@@ -751,7 +752,7 @@ void AiPanel::setBusy(bool on) {
 void AiPanel::clearConversation() {
     if (isCustom()) {
         if (m_busy) {
-            appendInfo(QStringLiteral("Un tour est en cours : « Arrêter » d'abord."), QStringLiteral("#e06060"));
+            appendInfo(vt("Un tour est en cours : « Arrêter » d'abord."), QStringLiteral("#e06060"));
             return;
         }
         if (!m_convId.isEmpty()) m_custom->forgetConversation(m_convId);
@@ -759,7 +760,7 @@ void AiPanel::clearConversation() {
         m_bubbleStart = -1;
         m_turnNotes.clear();
         m_view->clear();
-        appendInfo(QStringLiteral("Nouvelle conversation (créée sur le serveur au premier message)."));
+        appendInfo(vt("Nouvelle conversation (créée sur le serveur au premier message)."));
         return;
     }
     if (m_busy) stop();
@@ -767,7 +768,7 @@ void AiPanel::clearConversation() {
     m_view->clear();
     m_build->setVisible(false);
     m_inTokens = m_outTokens = m_cachedTokens = 0;
-    appendInfo(QStringLiteral("Nouvelle conversation."));
+    appendInfo(vt("Nouvelle conversation."));
     updateStatus();
 }
 
@@ -777,8 +778,8 @@ void AiPanel::send() {
     if (text.isEmpty()) return;
     if (isCustom()) {
         if (m_custom->state() != ai::ConnState::Ready) {
-            appendInfo(QStringLiteral("Pas connecté au serveur : la demande n'est pas envoyée (elle reste dans la zone de saisie)."), QStringLiteral("#e06060"));
-            if (m_custom->state() == ai::ConnState::Expired) openSettings(customToken().isEmpty() ? QString() : QStringLiteral("Session expirée, reconnectez-vous"));
+            appendInfo(vt("Pas connecté au serveur : la demande n'est pas envoyée (elle reste dans la zone de saisie)."), QStringLiteral("#e06060"));
+            if (m_custom->state() == ai::ConnState::Expired) openSettings(customToken().isEmpty() ? QString() : vt("Session expirée, reconnectez-vous"));
             else ensureCustomConnected();
             return;
         }
@@ -796,7 +797,7 @@ void AiPanel::send() {
     QString missing;
     m_cfg = currentConfig(&missing);
     if (!missing.isEmpty()) {
-        appendInfo(QStringLiteral("Impossible d'envoyer : %1. Ouvrez les réglages.").arg(missing), QStringLiteral("#e06060"));
+        appendInfo(vt("Impossible d'envoyer : %1. Ouvrez les réglages.").arg(missing), QStringLiteral("#e06060"));
         openSettings();
         return;
     }
@@ -811,8 +812,8 @@ void AiPanel::buildPlan() {
     QString missing;
     m_cfg = currentConfig(&missing);
     if (!missing.isEmpty()) return;
-    appendUser(QStringLiteral("Construis ce plan."));
-    startRequest(QStringLiteral("Le plan me convient : construis-le maintenant avec les outils."), false);
+    appendUser(vt("Construis ce plan."));
+    startRequest(vt("Le plan me convient : construis-le maintenant avec les outils."), false);
 }
 
 void AiPanel::startRequest(const QString& userText, bool planMode) {
@@ -821,9 +822,9 @@ void AiPanel::startRequest(const QString& userText, bool planMode) {
     m_steps = 0;
     // L'IA voit toujours l'état actuel du document, même modifié à la main entre deux demandes.
     ai::ChatMessage m;
-    m.text = QStringLiteral("État actuel du document :\n%1\n\nDemande :\n%2").arg(m_tools.documentSummary(), userText);
+    m.text = vt("État actuel du document :\n%1\n\nDemande :\n%2").arg(m_tools.documentSummary(), userText);
     if (planMode)
-        m.text += QStringLiteral("\n\n(Mode plan : tu peux lire le modèle (describe_part, plane_info, measure…) mais ne construis rien. Réponds par "
+        m.text += vt("\n\n(Mode plan : tu peux lire le modèle (describe_part, plane_info, measure…) mais ne construis rien. Réponds par "
                                  "un plan numéroté — pièces, plans, esquisses avec cotes, opérations ; l'utilisateur le validera.)");
     m_history.push_back(m);
     setBusy(true);
@@ -837,7 +838,7 @@ void AiPanel::request() {
     req.setTransferTimeout(m_cfg.provider == Provider::Ollama ? 600000 : 300000);   // modèle local : peut être lent
     m_reply = m_net->post(req, hr.body);
     connect(m_reply, &QNetworkReply::finished, this, &AiPanel::onReply);
-    if (m_steps == 0) appendInfo(QStringLiteral("… l'assistant réfléchit"));
+    if (m_steps == 0) appendInfo(vt("… l'assistant réfléchit"));
 }
 
 void AiPanel::onReply() {
@@ -849,12 +850,12 @@ void AiPanel::onReply() {
     const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     const QByteArray body = reply->readAll();
     if (status == 0) {
-        stop(QStringLiteral("Serveur injoignable : %1").arg(reply->errorString()));
+        stop(vt("Serveur injoignable : %1").arg(reply->errorString()));
         return;
     }
     const ai::ChatReply r = ai::parseChatReply(m_cfg.provider, status, body);
     if (!r.ok) {
-        stop(QStringLiteral("Erreur : %1").arg(r.error));
+        stop(vt("Erreur : %1").arg(r.error));
         return;
     }
     m_inTokens += r.inputTokens;
@@ -875,7 +876,7 @@ void AiPanel::onReply() {
     bool changed = false;
     for (const ai::ToolCall& c : r.calls) {
         const ai::AiTools::Result res = m_planMode && !ai::AiTools::isReadOnly(c.name)
-            ? ai::AiTools::Result{QStringLiteral("ERREUR : mode plan, rien n'est construit avant la validation de l'utilisateur. Propose le plan."), false, false}
+            ? ai::AiTools::Result{vt("ERREUR : mode plan, rien n'est construit avant la validation de l'utilisateur. Propose le plan."), false, false}
             : m_tools.run(c.name, c.args);
         changed = changed || res.changed;
         ai::ChatMessage t;
@@ -883,7 +884,7 @@ void AiPanel::onReply() {
         t.toolCallId = c.id;
         t.toolName = c.name;
         // Résultat très long (grosse pièce importée) : tronqué pour ménager le contexte.
-        t.text = res.text.size() > 16000 ? res.text.left(16000) + QStringLiteral("\n… (tronqué : utilisez max ou detail pour cibler)") : res.text;
+        t.text = res.text.size() > 16000 ? res.text.left(16000) + vt("\n… (tronqué : utilisez max ou detail pour cibler)") : res.text;
         t.toolError = !res.ok;
         m_history.push_back(t);
         appendInfo(QStringLiteral("⚙ %1 — %2").arg(c.name, res.text.section('\n', 0, 0).left(160)), res.ok ? QStringLiteral("gray") : QStringLiteral("#e06060"));
@@ -891,7 +892,7 @@ void AiPanel::onReply() {
     if (changed) emit documentChanged();
     const int maxSteps = QSettings().value(QStringLiteral("ai/maxSteps"), 40).toInt();
     if (++m_steps >= maxSteps) {
-        stop(QStringLiteral("Arrêt : %1 étapes atteintes (réglable dans Réglages…).").arg(maxSteps));
+        stop(vt("Arrêt : %1 étapes atteintes (réglable dans Réglages…).").arg(maxSteps));
         return;
     }
     request();
@@ -901,12 +902,12 @@ void AiPanel::stop(const QString& why) {
     if (isCustom()) {
         if (!m_turnId.isEmpty() && !m_convId.isEmpty() && m_custom->state() == ai::ConnState::Ready) {
             m_custom->cancelTurn(m_convId, m_turnId);   // le serveur répond par turn.finished « cancelled »
-            m_activity->setText(QStringLiteral("Arrêt demandé…"));
+            m_activity->setText(vt("Arrêt demandé…"));
             m_activity->setVisible(true);
             const QString turn = m_turnId;
             QTimer::singleShot(15000, this, [this, turn] {
                 if (m_busy && m_turnId == turn) {
-                    appendInfo(QStringLiteral("Le serveur n'a pas confirmé l'arrêt."), QStringLiteral("#e06060"));
+                    appendInfo(vt("Le serveur n'a pas confirmé l'arrêt."), QStringLiteral("#e06060"));
                     setBusy(false);
                 }
             });
@@ -942,14 +943,14 @@ void AiPanel::setupCustomClient() {
             if (s == ai::ConnState::Ready) m_sessionExpired = false;
             updateStatus();
             if (s == ai::ConnState::Reconnecting && m_busy) {
-                m_activity->setText(QStringLiteral("Connexion perdue : reconnexion (le tour continue sur le serveur)…"));
+                m_activity->setText(vt("Connexion perdue : reconnexion (le tour continue sur le serveur)…"));
                 m_activity->setVisible(true);
             }
-            if (s == ai::ConnState::Offline && !detail.isEmpty()) appendInfo(QStringLiteral("Hors ligne : %1").arg(detail), QStringLiteral("#e06060"));
+            if (s == ai::ConnState::Offline && !detail.isEmpty()) appendInfo(vt("Hors ligne : %1").arg(detail), QStringLiteral("#e06060"));
         });
         connect(m_custom, &ai::CustomAiClient::welcomed, this, [this](const QJsonObject& w) {
             for (const QJsonValue& r : w.value(QStringLiteral("tools_rejected")).toArray())
-                appendInfo(QStringLiteral("Outil refusé par le serveur : %1 (%2)").arg(r.toObject().value(QStringLiteral("name")).toString(),
+                appendInfo(vt("Outil refusé par le serveur : %1 (%2)").arg(r.toObject().value(QStringLiteral("name")).toString(),
                                                                                     r.toObject().value(QStringLiteral("reason")).toString()), QStringLiteral("#e06060"));
             updateStatus();
         });
@@ -969,12 +970,12 @@ void AiPanel::setupCustomClient() {
             if (!m_listWanted) return;
             m_listWanted = false;
             QMenu menu(this);
-            if (list.isEmpty()) menu.addAction(QStringLiteral("(aucune conversation)"))->setEnabled(false);
+            if (list.isEmpty()) menu.addAction(vt("(aucune conversation)"))->setEnabled(false);
             for (const QJsonValue& v : list) {
                 const QJsonObject c = v.toObject();
                 const QDateTime when = QDateTime::fromString(c.value(QStringLiteral("updated_at")).toString(), Qt::ISODate).toLocalTime();
                 QString label = c.value(QStringLiteral("title")).toString();
-                if (label.isEmpty()) label = QStringLiteral("(sans titre)");
+                if (label.isEmpty()) label = vt("(sans titre)");
                 if (when.isValid()) label += QStringLiteral("  —  ") + QLocale().toString(when, QLocale::ShortFormat);
                 const QString client = c.value(QStringLiteral("client")).toString();
                 if (!client.isEmpty() && client != QStringLiteral("VLCAD")) label += QStringLiteral("  (%1)").arg(client);
@@ -983,7 +984,7 @@ void AiPanel::setupCustomClient() {
                 const QString title = c.value(QStringLiteral("title")).toString();
                 connect(a, &QAction::triggered, this, [this, id, title] {
                     if (m_busy) {
-                        appendInfo(QStringLiteral("Un tour est en cours : « Arrêter » d'abord."), QStringLiteral("#e06060"));
+                        appendInfo(vt("Un tour est en cours : « Arrêter » d'abord."), QStringLiteral("#e06060"));
                         return;
                     }
                     if (!m_convId.isEmpty() && m_convId != id) m_custom->forgetConversation(m_convId);
@@ -991,7 +992,7 @@ void AiPanel::setupCustomClient() {
                     m_bubbleStart = -1;
                     m_turnNotes.clear();
                     m_view->clear();
-                    appendInfo(QStringLiteral("Conversation « %1 » reprise depuis le serveur.").arg(title));
+                    appendInfo(vt("Conversation « %1 » reprise depuis le serveur.").arg(title));
                     m_custom->resumeConversation(id, 0);   // tout l'historique est rejoué
                 });
             }
@@ -1002,15 +1003,15 @@ void AiPanel::setupCustomClient() {
         connect(m_custom, &ai::CustomAiClient::serverError, this, [this](const QJsonObject& e) {
             const QString code = e.value(QStringLiteral("code")).toString();
             QString msg = e.value(QStringLiteral("message")).toString();
-            if (code == QStringLiteral("turn_in_progress")) msg = QStringLiteral("Un tour est déjà en cours dans cette conversation.");
+            if (code == QStringLiteral("turn_in_progress")) msg = vt("Un tour est déjà en cours dans cette conversation.");
             else if (code == QStringLiteral("unknown_conversation")) {
                 if (!m_convId.isEmpty()) m_custom->forgetConversation(m_convId);
                 m_convId.clear();
-                msg = QStringLiteral("Conversation inconnue du serveur : renvoyez la demande (une nouvelle conversation sera créée).");
+                msg = vt("Conversation inconnue du serveur : renvoyez la demande (une nouvelle conversation sera créée).");
             } else if (e.contains(QStringLiteral("retry_after_s"))) {
-                msg += QStringLiteral(" (réessayez dans %1 s)").arg(e.value(QStringLiteral("retry_after_s")).toInt());
+                msg += vt(" (réessayez dans %1 s)").arg(e.value(QStringLiteral("retry_after_s")).toInt());
             }
-            appendInfo(QStringLiteral("Serveur : %1").arg(msg.isEmpty() ? code : msg), QStringLiteral("#e06060"));
+            appendInfo(vt("Serveur : %1").arg(msg.isEmpty() ? code : msg), QStringLiteral("#e06060"));
             const QString rid = e.value(QStringLiteral("request_id")).toString();
             if (m_busy && m_turnId.isEmpty() && (rid.isEmpty() || rid == m_pendingRequest || code != QStringLiteral("turn_in_progress"))) {
                 m_pendingRequest.clear();
@@ -1022,16 +1023,16 @@ void AiPanel::setupCustomClient() {
             m_sessionExpired = true;
             forgetCustomToken();
             updateStatus();
-            appendInfo(QStringLiteral("Session expirée, reconnectez-vous."), QStringLiteral("#e06060"));
+            appendInfo(vt("Session expirée, reconnectez-vous."), QStringLiteral("#e06060"));
             if (m_busy) setBusy(false);
             closeConfirmation();
-            QTimer::singleShot(0, this, [this] { openSettings(QStringLiteral("Session expirée, reconnectez-vous")); });
+            QTimer::singleShot(0, this, [this] { openSettings(vt("Session expirée, reconnectez-vous")); });
         });
         connect(m_custom, &ai::CustomAiClient::protocolMismatch, this, [this] {
-            appendInfo(QStringLiteral("Version de protocole incompatible : mettez VLCAD à jour."), QStringLiteral("#e06060"));
+            appendInfo(vt("Version de protocole incompatible : mettez VLCAD à jour."), QStringLiteral("#e06060"));
         });
         connect(m_custom, &ai::CustomAiClient::tlsFailure, this, [this](const QString& err) {
-            appendInfo(QStringLiteral("Certificat du serveur refusé, connexion annulée : %1").arg(err), QStringLiteral("#e06060"));
+            appendInfo(vt("Certificat du serveur refusé, connexion annulée : %1").arg(err), QStringLiteral("#e06060"));
         });
         connect(m_custom, &ai::CustomAiClient::logLine, this, &AiPanel::writeLog);
         const QJsonArray decls = ai::customToolDeclarations();
@@ -1082,7 +1083,7 @@ void AiPanel::sendCustom(const QString& text) {
     const bool sent = m_custom->sendMessage(m_convId, text, documentContext(), m_attachments, &rid);
     if (sent) m_lastSendRequest = rid;
     if (!sent) {
-        appendInfo(QStringLiteral("Envoi impossible (connexion fermée) : renvoyez la demande une fois reconnecté."), QStringLiteral("#e06060"));
+        appendInfo(vt("Envoi impossible (connexion fermée) : renvoyez la demande une fois reconnecté."), QStringLiteral("#e06060"));
         setBusy(false);
         return;
     }
@@ -1090,12 +1091,12 @@ void AiPanel::sendCustom(const QString& text) {
     m_attachNames.clear();
     updateAttachments();
     setBusy(true);
-    m_activity->setText(QStringLiteral("Demande envoyée…"));
+    m_activity->setText(vt("Demande envoyée…"));
     m_activity->setVisible(true);
 }
 
 void AiPanel::startBubble() {
-    m_view->append(QStringLiteral("<b style=\"color:#e8a33d\">Assistant :</b>"));
+    m_view->append(vt("<b style=\"color:#e8a33d\">Assistant :</b>"));
     QTextCursor c = m_view->textCursor();
     c.movePosition(QTextCursor::End);
     c.insertBlock(QTextBlockFormat(), QTextCharFormat());
@@ -1122,7 +1123,7 @@ void AiPanel::onCustomEvent(const QJsonObject& m, bool replay) {
         m_bubbleStart = -1;
         m_turnNotes.clear();
         setBusy(true);
-        activity(QStringLiteral("L'assistant réfléchit…"));
+        activity(vt("L'assistant réfléchit…"));
         // Tour lancé par ce panneau (request_id de notre message.send) : son user.message est déjà affiché.
         m_ownTurnId = (!replay && m.value(QStringLiteral("request_id")).toString() == m_lastSendRequest) ? m_turnId : QString();
         if (!replay) {
@@ -1140,8 +1141,8 @@ void AiPanel::onCustomEvent(const QJsonObject& m, bool replay) {
         if (!text.trimmed().isEmpty() && !ours) appendUser(text);
     } else if (type == QStringLiteral("assistant.thinking")) {
         const int tokens = m.value(QStringLiteral("tokens")).toInt();
-        if (m.value(QStringLiteral("state")).toString() == QStringLiteral("cut")) activity(QStringLiteral("Réflexion trop longue : le serveur relance le modèle…"));
-        else activity(QStringLiteral("Réflexion… (%1 tokens)").arg(QLocale().toString(tokens)));
+        if (m.value(QStringLiteral("state")).toString() == QStringLiteral("cut")) activity(vt("Réflexion trop longue : le serveur relance le modèle…"));
+        else activity(vt("Réflexion… (%1 tokens)").arg(QLocale().toString(tokens)));
     } else if (type == QStringLiteral("assistant.delta")) {
         if (m_bubbleStart < 0) startBubble();
         QTextCursor c = m_view->textCursor();
@@ -1150,15 +1151,15 @@ void AiPanel::onCustomEvent(const QJsonObject& m, bool replay) {
         c.insertText(t, QTextCharFormat());   // texte normal (pas le gras orange de l'en-tête « Assistant : »)
         m_bubbleText += t;
         m_view->verticalScrollBar()->setValue(m_view->verticalScrollBar()->maximum());
-        activity(QStringLiteral("Réponse en cours…"));
+        activity(vt("Réponse en cours…"));
     } else if (type == QStringLiteral("activity")) {
         const QString st = m.value(QStringLiteral("state")).toString();
         QString label = m.value(QStringLiteral("label")).toString();
         if (label.isEmpty()) label = m.value(QStringLiteral("tool")).toString();
         if (st == QStringLiteral("started")) activity(label + QStringLiteral("…"));
         else if (st == QStringLiteral("failed")) {
-            activity(label + QStringLiteral(" : échec"));
-            appendInfo(QStringLiteral("✗ %1 : échec").arg(label), QStringLiteral("#e06060"));
+            activity(label + vt(" : échec"));
+            appendInfo(vt("✗ %1 : échec").arg(label), QStringLiteral("#e06060"));
         } else activity(label + QStringLiteral(" ✓"));
     } else if (type == QStringLiteral("assistant.message")) {
         if (m_bubbleStart < 0) startBubble();
@@ -1182,23 +1183,23 @@ void AiPanel::onCustomEvent(const QJsonObject& m, bool replay) {
         }
         flushTurnNotes();
         QString warn;
-        if (reason == QStringLiteral("cancelled")) warn = QStringLiteral("Interrompu");
-        else if (reason == QStringLiteral("max_steps")) warn = QStringLiteral("L'assistant s'est arrêté : trop d'étapes");
-        else if (reason == QStringLiteral("loop_detected")) warn = QStringLiteral("L'assistant tournait en boucle et a été arrêté");
-        else if (reason == QStringLiteral("reasoning_limit")) warn = QStringLiteral("L'assistant n'a pas abouti : reformulez");
+        if (reason == QStringLiteral("cancelled")) warn = vt("Interrompu");
+        else if (reason == QStringLiteral("max_steps")) warn = vt("L'assistant s'est arrêté : trop d'étapes");
+        else if (reason == QStringLiteral("loop_detected")) warn = vt("L'assistant tournait en boucle et a été arrêté");
+        else if (reason == QStringLiteral("reasoning_limit")) warn = vt("L'assistant n'a pas abouti : reformulez");
         else if (reason == QStringLiteral("error")) {
-            warn = QStringLiteral("Erreur du serveur");
+            warn = vt("Erreur du serveur");
             const QJsonValue e = m.value(QStringLiteral("error"));
             const QString em = e.isObject() ? e.toObject().value(QStringLiteral("message")).toString() : e.toString();
             if (!em.isEmpty()) warn += QStringLiteral(" : ") + em;
-        } else if (reason != QStringLiteral("completed") && !reason.isEmpty()) warn = QStringLiteral("Tour terminé : %1").arg(reason);
+        } else if (reason != QStringLiteral("completed") && !reason.isEmpty()) warn = vt("Tour terminé : %1").arg(reason);
         if (!warn.isEmpty()) appendInfo(warn, QStringLiteral("#e06060"));
         m_turnId.clear();
         activity({});
         setBusy(false);
         updateStatus();
     } else {
-        writeLog(QStringLiteral("événement ignoré : %1").arg(type));
+        writeLog(vt("événement ignoré : %1").arg(type));
     }
 }
 
@@ -1236,7 +1237,7 @@ void AiPanel::onToolCall(const QJsonObject& call) {
         QStringList names;
         for (const auto& kv : m_decl) names << kv.first;
         finishTool(callId, name, toolError(QStringLiteral("unknown_tool"),
-                                           QStringLiteral("Outil « %1 » inconnu de cette version de VLCAD. Outils disponibles : %2.").arg(name, names.join(QStringLiteral(", ")))));
+                                           vt("Outil « %1 » inconnu de cette version de VLCAD. Outils disponibles : %2.").arg(name, names.join(QStringLiteral(", ")))));
         return;
     }
     const QJsonValue args = call.contains(QStringLiteral("arguments")) ? call.value(QStringLiteral("arguments")) : QJsonValue(QJsonObject{});
@@ -1264,8 +1265,8 @@ void AiPanel::askConfirmation(const QJsonObject& call) {
     if (name == QStringLiteral("export_file")) {
         QStringList parts;
         for (const QJsonValue& p : args.value(QStringLiteral("parts")).toArray()) parts << QString::number(p.toInt());
-        what = QStringLiteral("<b>Envoyer au serveur un export %1</b> %2").arg(args.value(QStringLiteral("format")).toString().toUpper(),
-                                                                            parts.isEmpty() ? QStringLiteral("des pièces visibles") : QStringLiteral("des pièces %1").arg(parts.join(QStringLiteral(", "))));
+        what = vt("<b>Envoyer au serveur un export %1</b> %2").arg(args.value(QStringLiteral("format")).toString().toUpper(),
+                                                                            parts.isEmpty() ? vt("des pièces visibles") : vt("des pièces %1").arg(parts.join(QStringLiteral(", "))));
     } else {
         what = QStringLiteral("<b>%1</b>").arg(name.toHtmlEscaped());
     }
@@ -1275,7 +1276,7 @@ void AiPanel::askConfirmation(const QJsonObject& call) {
                                                : QString::fromUtf8(QJsonDocument(QJsonArray{a.value()}).toJson(QJsonDocument::Compact)).mid(1).chopped(1);
         detail += QStringLiteral("<br>&nbsp;&nbsp;%1 : %2").arg(a.key().toHtmlEscaped(), v.toHtmlEscaped().left(200));
     }
-    m_confirmText->setText(QStringLiteral("L'assistant demande votre accord :<br>%1%2").arg(what, detail));
+    m_confirmText->setText(vt("L'assistant demande votre accord :<br>%1%2").arg(what, detail));
     m_confirmAlways->setChecked(false);
     // Hauteur selon le texte replié à la largeur du panneau (la mise en page ne la calcule pas seule).
     const int textWidth = std::max(120, width() - 40);
@@ -1283,7 +1284,7 @@ void AiPanel::askConfirmation(const QJsonObject& call) {
     m_confirm->setVisible(true);
     const int deadline = call.value(QStringLiteral("deadline_s")).toInt(m_decl[name].value(QStringLiteral("timeout_s")).toInt(120));
     m_confirmTimer->start(std::max(5, deadline - 2) * 1000);   // réponse avant l'échéance du serveur
-    m_activity->setText(QStringLiteral("En attente de votre accord…"));
+    m_activity->setText(vt("En attente de votre accord…"));
     m_activity->setVisible(true);
 }
 
@@ -1299,7 +1300,7 @@ void AiPanel::closeConfirmation() {
 }
 
 void AiPanel::cancelTool(const QString& callId) {
-    const QJsonObject cancelled = toolError(QStringLiteral("cancelled"), QStringLiteral("Appel annulé."));
+    const QJsonObject cancelled = toolError(QStringLiteral("cancelled"), vt("Appel annulé."));
     if (m_confirmCall.value(QStringLiteral("call_id")).toString() == callId) {
         const QString name = m_confirmCall.value(QStringLiteral("name")).toString();
         closeConfirmation();
@@ -1318,7 +1319,7 @@ void AiPanel::cancelTool(const QString& callId) {
         QPointer<QNetworkReply> r = a->second;
         m_asyncCalls.erase(a);
         if (r) r->abort();
-        finishTool(callId, QStringLiteral("(transfert)"), cancelled);
+        finishTool(callId, vt("(transfert)"), cancelled);
         m_activity->setText({});
         m_activity->setVisible(false);
     }
@@ -1330,20 +1331,20 @@ void AiPanel::runTool(const QJsonObject& call) {
     const QJsonObject args = call.value(QStringLiteral("arguments")).toObject();
     try {
         if (name == QStringLiteral("vlcad_notice")) {
-            finishTool(callId, name, QJsonObject{{"ok", true}, {"content", QJsonObject{{"text", ai::aiNotice()}}}, {"summary", "Notice de VLCAD lue"}});
+            finishTool(callId, name, QJsonObject{{"ok", true}, {"content", QJsonObject{{"text", ai::aiNotice()}}}, {"summary", vt("Notice de VLCAD lue")}});
             return;
         }
         if (name == QStringLiteral("get_selection")) {
             const QJsonArray sel = selectionJson();
             finishTool(callId, name, QJsonObject{{"ok", true}, {"content", QJsonObject{{"selection", sel}}},
-                                                 {"summary", QStringLiteral("%1 élément(s) sélectionné(s)").arg(sel.size())}});
+                                                 {"summary", vt("%1 élément(s) sélectionné(s)").arg(sel.size())}});
             return;
         }
         if (name == QStringLiteral("capture_view")) {
             const int width = std::clamp(args.value(QStringLiteral("width")).toInt(1024), 256, 1024);
             QImage img = m_host.capture ? m_host.capture(width) : QImage();
             if (img.isNull()) {
-                finishTool(callId, name, toolError(QStringLiteral("not_supported"), QStringLiteral("Vue 3D indisponible (esquisse ouverte ou vue non prête). Utilise describe_part.")));
+                finishTool(callId, name, toolError(QStringLiteral("not_supported"), vt("Vue 3D indisponible (esquisse ouverte ou vue non prête). Utilise describe_part.")));
                 return;
             }
             if (std::max(img.width(), img.height()) > 1024) img = img.scaled(1024, 1024, Qt::KeepAspectRatio, Qt::SmoothTransformation);
@@ -1352,22 +1353,22 @@ void AiPanel::runTool(const QJsonObject& call) {
             buf.open(QIODevice::WriteOnly);
             img.save(&buf, "PNG");
             const int w = img.width(), h = img.height();
-            m_activity->setText(QStringLiteral("Envoi de la capture de la vue…"));
+            m_activity->setText(vt("Envoi de la capture de la vue…"));
             m_activity->setVisible(true);
             QNetworkReply* r = m_custom->upload(QStringLiteral("vue-vlcad.png"), png, m_convId, [this, callId, name, w, h](const ai::HttpResult& res) {
                 if (!m_asyncCalls.erase(callId)) return;   // annulé entre-temps
                 m_activity->setVisible(false);
                 if (res.status == 201)
                     finishTool(callId, name, QJsonObject{{"ok", true}, {"content", QJsonObject{{"file_id", res.json.value(QStringLiteral("file_id"))}, {"width", w}, {"height", h}, {"format", "png"}}},
-                                                         {"summary", QStringLiteral("Capture de la vue envoyée (%1 × %2)").arg(w).arg(h)}});
-                else finishTool(callId, name, toolError(QStringLiteral("io_error"), QStringLiteral("Envoi de la capture impossible : %1").arg(res.error.isEmpty() ? QStringLiteral("HTTP %1").arg(res.status) : res.error)));
+                                                         {"summary", vt("Capture de la vue envoyée (%1 × %2)").arg(w).arg(h)}});
+                else finishTool(callId, name, toolError(QStringLiteral("io_error"), vt("Envoi de la capture impossible : %1").arg(res.error.isEmpty() ? vt("HTTP %1").arg(res.status) : res.error)));
             });
             m_asyncCalls[callId] = r;
             return;
         }
         if (name == QStringLiteral("import_file")) {
             const QString fileId = args.value(QStringLiteral("file_id")).toString();
-            m_activity->setText(QStringLiteral("Téléchargement du fichier…"));
+            m_activity->setText(vt("Téléchargement du fichier…"));
             m_activity->setVisible(true);
             QNetworkReply* r = m_custom->download(fileId, m_fileSha[fileId],
                 [this, callId, name, fileId](const ai::HttpResult& res, const QString& fname, const QByteArray& data) {
@@ -1375,8 +1376,8 @@ void AiPanel::runTool(const QJsonObject& call) {
                     m_activity->setVisible(false);
                     if (data.isEmpty() && res.status != 200) {
                         finishTool(callId, name, toolError(res.status == 404 ? QStringLiteral("invalid_reference") : QStringLiteral("io_error"),
-                                                           res.status == 404 ? QStringLiteral("Aucun fichier « %1 » sur le serveur.").arg(fileId)
-                                                                             : QStringLiteral("Téléchargement impossible : %1").arg(res.error)));
+                                                           res.status == 404 ? vt("Aucun fichier « %1 » sur le serveur.").arg(fileId)
+                                                                             : vt("Téléchargement impossible : %1").arg(res.error)));
                         return;
                     }
                     const QString n = fname.isEmpty() ? m_fileName[fileId] : fname;
@@ -1398,7 +1399,7 @@ void AiPanel::runTool(const QJsonObject& call) {
                     finishTool(callId, name, result);
                 },
                 [this](qint64 a, qint64 b) {
-                    if (b > 0) m_activity->setText(QStringLiteral("Téléchargement du fichier : %1 % (%2)").arg(int(100.0 * double(a) / double(b))).arg(humanSize(double(b))));
+                    if (b > 0) m_activity->setText(vt("Téléchargement du fichier : %1 % (%2)").arg(int(100.0 * double(a) / double(b))).arg(humanSize(double(b))));
                 });
             m_asyncCalls[callId] = r;
             return;
@@ -1410,7 +1411,7 @@ void AiPanel::runTool(const QJsonObject& call) {
                 const int i = p.toInt() - 1;
                 if (i < 0 || i >= m_doc.count()) {
                     finishTool(callId, name, toolError(QStringLiteral("invalid_reference"),
-                                                       QStringLiteral("Pièce %1 inexistante : le document contient %2 pièce(s).").arg(p.toInt()).arg(m_doc.count())));
+                                                       vt("Pièce %1 inexistante : le document contient %2 pièce(s).").arg(p.toInt()).arg(m_doc.count())));
                     return;
                 }
                 parts.push_back(i);
@@ -1419,7 +1420,7 @@ void AiPanel::runTool(const QJsonObject& call) {
                 for (int i = 0; i < m_doc.count(); ++i)
                     if (m_doc.part(i).visible) parts.push_back(i);
             if (parts.empty()) {
-                finishTool(callId, name, toolError(QStringLiteral("no_document"), QStringLiteral("Aucune pièce à exporter : le document est vide.")));
+                finishTool(callId, name, toolError(QStringLiteral("no_document"), vt("Aucune pièce à exporter : le document est vide.")));
                 return;
             }
             QTemporaryDir tmp;
@@ -1428,7 +1429,7 @@ void AiPanel::runTool(const QJsonObject& call) {
             const QString fileName = base + (format == QStringLiteral("stl") ? QStringLiteral(".stl") : QStringLiteral(".step"));
             const QString path = tmp.filePath(fileName);
             geom::IoResult w;
-            m_activity->setText(QStringLiteral("Export %1…").arg(format.toUpper()));
+            m_activity->setText(vt("Export %1…").arg(format.toUpper()));
             m_activity->setVisible(true);
             QApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
             if (format == QStringLiteral("stl")) {
@@ -1445,14 +1446,14 @@ void AiPanel::runTool(const QJsonObject& call) {
             QFile f(path);
             if (!w.ok || !f.open(QIODevice::ReadOnly)) {
                 m_activity->setVisible(false);
-                finishTool(callId, name, toolError(QStringLiteral("io_error"), QStringLiteral("Export impossible : %1").arg(QString::fromStdString(w.message))));
+                finishTool(callId, name, toolError(QStringLiteral("io_error"), vt("Export impossible : %1").arg(QString::fromStdString(w.message))));
                 return;
             }
             const QByteArray data = f.readAll();
             const double maxUp = m_custom->limits().value(QStringLiteral("max_upload_bytes")).toDouble(524288000);
             if (double(data.size()) > maxUp) {
                 m_activity->setVisible(false);
-                finishTool(callId, name, toolError(QStringLiteral("io_error"), QStringLiteral("Fichier de %1, au-delà de la limite du serveur (%2).").arg(humanSize(double(data.size())), humanSize(maxUp))));
+                finishTool(callId, name, toolError(QStringLiteral("io_error"), vt("Fichier de %1, au-delà de la limite du serveur (%2).").arg(humanSize(double(data.size())), humanSize(maxUp))));
                 return;
             }
             const int count = int(parts.size());
@@ -1464,11 +1465,11 @@ void AiPanel::runTool(const QJsonObject& call) {
                         finishTool(callId, name, QJsonObject{{"ok", true},
                                                              {"content", QJsonObject{{"file_id", res.json.value(QStringLiteral("file_id"))}, {"name", fileName},
                                                                                      {"size", res.json.value(QStringLiteral("size"))}, {"parts", count}}},
-                                                             {"summary", QStringLiteral("%1 envoyé au serveur (%2 pièce(s))").arg(fileName).arg(count)}});
-                    else finishTool(callId, name, toolError(QStringLiteral("io_error"), QStringLiteral("Envoi impossible : %1").arg(res.error.isEmpty() ? QStringLiteral("HTTP %1").arg(res.status) : res.error)));
+                                                             {"summary", vt("%1 envoyé au serveur (%2 pièce(s))").arg(fileName).arg(count)}});
+                    else finishTool(callId, name, toolError(QStringLiteral("io_error"), vt("Envoi impossible : %1").arg(res.error.isEmpty() ? vt("HTTP %1").arg(res.status) : res.error)));
                 },
                 [this](qint64 a, qint64 b) {
-                    if (b > 0) m_activity->setText(QStringLiteral("Envoi de l'export : %1 %").arg(int(100.0 * double(a) / double(b))));
+                    if (b > 0) m_activity->setText(vt("Envoi de l'export : %1 %").arg(int(100.0 * double(a) / double(b))));
                 });
             m_asyncCalls[callId] = r;
             return;
@@ -1477,16 +1478,16 @@ void AiPanel::runTool(const QJsonObject& call) {
         // d'annulation au prochain outil qui modifie (§ 8.4).
         const bool modifies = !ai::AiTools::isReadOnly(name);
         if (modifies && m_doc.revision() != m_lastAiRev) m_tools.beginRequest();
-        m_activity->setText(QStringLiteral("Exécution de %1…").arg(name));
+        m_activity->setText(vt("Exécution de %1…").arg(name));
         m_activity->setVisible(true);
         const ai::AiTools::Result res = m_tools.run(name, args);
         if (modifies) m_lastAiRev = m_doc.revision();
         if (res.changed) emit documentChanged();
         finishTool(callId, name, textResult(res));
     } catch (const std::exception& e) {
-        finishTool(callId, name, toolError(QStringLiteral("internal_error"), QStringLiteral("Erreur interne de VLCAD : %1").arg(QString::fromUtf8(e.what()))));
+        finishTool(callId, name, toolError(QStringLiteral("internal_error"), vt("Erreur interne de VLCAD : %1").arg(QString::fromUtf8(e.what()))));
     } catch (...) {
-        finishTool(callId, name, toolError(QStringLiteral("internal_error"), QStringLiteral("Erreur interne de VLCAD.")));
+        finishTool(callId, name, toolError(QStringLiteral("internal_error"), vt("Erreur interne de VLCAD.")));
     }
 }
 
@@ -1496,18 +1497,18 @@ ai::AiTools::Result AiPanel::importBytes(const QString& nameIn, const QByteArray
     const QString ext = QFileInfo(name).suffix().toLower();
     static const QStringList ok = {QStringLiteral("step"), QStringLiteral("stp"), QStringLiteral("stl"), QStringLiteral("obj"), QStringLiteral("3mf")};
     if (!ok.contains(ext))
-        return {QStringLiteral("ERREUR : format « .%1 » non importable (STEP, STP, STL, OBJ, 3MF).").arg(ext), false, false};
+        return {vt("ERREUR : format « .%1 » non importable (STEP, STP, STL, OBJ, 3MF).").arg(ext), false, false};
     QTemporaryDir tmp;
     const QString path = tmp.filePath(QStringLiteral("import.") + ext);
     QFile f(path);
-    if (!f.open(QIODevice::WriteOnly) || f.write(data) != data.size()) return {QStringLiteral("ERREUR : écriture du fichier temporaire impossible."), false, false};
+    if (!f.open(QIODevice::WriteOnly) || f.write(data) != data.size()) return {vt("ERREUR : écriture du fichier temporaire impossible."), false, false};
     f.close();
     std::vector<geom::NamedShape> parts;
     geom::IoResult r;
     if (ext == QStringLiteral("obj")) r = geom::readObjParts(path.toStdString(), parts);
     else if (ext == QStringLiteral("3mf")) r = geom::read3mfParts(path.toStdString(), parts);
     else r = geom::readFileParts(path.toStdString(), parts);
-    if (!r.ok) return {QStringLiteral("ERREUR : lecture de « %1 » impossible : %2").arg(name, QString::fromStdString(r.message)), false, false};
+    if (!r.ok) return {vt("ERREUR : lecture de « %1 » impossible : %2").arg(name, QString::fromStdString(r.message)), false, false};
     for (geom::NamedShape& p : parts)
         if (p.name.empty() || p.name == "import") p.name = QFileInfo(name).completeBaseName().toStdString();
     return m_tools.importParts(parts, name);
@@ -1519,7 +1520,7 @@ QJsonArray AiPanel::selectionJson() const {
 
 QJsonObject AiPanel::documentContext() const {
     QJsonObject doc;
-    doc.insert(QStringLiteral("name"), m_host.documentName ? m_host.documentName() : QStringLiteral("sans titre"));
+    doc.insert(QStringLiteral("name"), m_host.documentName ? m_host.documentName() : vt("sans titre"));
     doc.insert(QStringLiteral("modified"), m_host.documentModified ? m_host.documentModified() : false);
     doc.insert(QStringLiteral("units"), QStringLiteral("mm"));
     doc.insert(QStringLiteral("kind"), m_doc.count() > 1 ? QStringLiteral("assembly") : QStringLiteral("part"));
@@ -1559,7 +1560,7 @@ QJsonObject AiPanel::documentContext() const {
         QJsonObject c = ctx;
         c.insert(QStringLiteral("summary"), summary);
         if (QJsonDocument(c).toJson(QJsonDocument::Compact).size() <= 8192) return c;
-        summary = summary.left(summary.size() * 3 / 4) + QStringLiteral("\n… (suite : describe_document)");
+        summary = summary.left(summary.size() * 3 / 4) + vt("\n… (suite : describe_document)");
     }
     return ctx;
 }
@@ -1571,24 +1572,24 @@ void AiPanel::showFileAvailable(const QJsonObject& m) {
     m_fileName[id] = name;
     const QString ext = QFileInfo(name).suffix().toLower();
     const bool importable = QStringList{QStringLiteral("step"), QStringLiteral("stp"), QStringLiteral("stl"), QStringLiteral("obj"), QStringLiteral("3mf")}.contains(ext);
-    QString html = QStringLiteral("<span style=\"font-size:small\">📄 <b>%1</b> (%2) — <a href=\"vlcadfile:save:%3\">Enregistrer sous…</a>")
+    QString html = vt("<span style=\"font-size:small\">📄 <b>%1</b> (%2) — <a href=\"vlcadfile:save:%3\">Enregistrer sous…</a>")
                        .arg(name.toHtmlEscaped(), humanSize(m.value(QStringLiteral("size")).toDouble()), QString::fromUtf8(QUrl::toPercentEncoding(id)));
-    if (importable) html += QStringLiteral(" · <a href=\"vlcadfile:import:%1\">Importer dans le document</a>").arg(QString::fromUtf8(QUrl::toPercentEncoding(id)));
+    if (importable) html += vt(" · <a href=\"vlcadfile:import:%1\">Importer dans le document</a>").arg(QString::fromUtf8(QUrl::toPercentEncoding(id)));
     html += QStringLiteral("</span>");
     appendHtml(html);
 }
 
 void AiPanel::downloadFile(const QString& fileId, std::function<void(const QString&, const QByteArray&, const QString&)> done) {
-    m_activity->setText(QStringLiteral("Téléchargement…"));
+    m_activity->setText(vt("Téléchargement…"));
     m_activity->setVisible(true);
     m_custom->download(fileId, m_fileSha[fileId],
         [this, fileId, done](const ai::HttpResult& res, const QString& name, const QByteArray& data) {
             m_activity->setVisible(false);
-            if (data.isEmpty() && res.status != 200) done({}, {}, res.error.isEmpty() ? QStringLiteral("HTTP %1").arg(res.status) : res.error);
+            if (data.isEmpty() && res.status != 200) done({}, {}, res.error.isEmpty() ? vt("HTTP %1").arg(res.status) : res.error);
             else done(name.isEmpty() ? m_fileName[fileId] : name, data, {});
         },
         [this](qint64 a, qint64 b) {
-            if (b > 0) m_activity->setText(QStringLiteral("Téléchargement : %1 % (%2)").arg(int(100.0 * double(a) / double(b))).arg(humanSize(double(b))));
+            if (b > 0) m_activity->setText(vt("Téléchargement : %1 % (%2)").arg(int(100.0 * double(a) / double(b))).arg(humanSize(double(b))));
         });
 }
 
@@ -1600,24 +1601,24 @@ void AiPanel::onAnchor(const QUrl& url) {
     const QString action = url.path().section(':', 0, 0);
     const QString id = QUrl::fromPercentEncoding(url.path().section(':', 1).toUtf8());
     if (m_custom->state() != ai::ConnState::Ready && !m_custom->hasToken()) {
-        appendInfo(QStringLiteral("Non connecté au serveur."), QStringLiteral("#e06060"));
+        appendInfo(vt("Non connecté au serveur."), QStringLiteral("#e06060"));
         return;
     }
     downloadFile(id, [this, action](const QString& name, const QByteArray& data, const QString& err) {
         if (!err.isEmpty()) {
-            appendInfo(QStringLiteral("Téléchargement impossible : %1").arg(err), QStringLiteral("#e06060"));
+            appendInfo(vt("Téléchargement impossible : %1").arg(err), QStringLiteral("#e06060"));
             return;
         }
         if (action == QStringLiteral("save")) {
             const QString dir = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
-            const QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Enregistrer le fichier de l'assistant"), QDir(dir).filePath(name));
+            const QString path = QFileDialog::getSaveFileName(this, vt("Enregistrer le fichier de l'assistant"), QDir(dir).filePath(name));
             if (path.isEmpty()) return;
             QFile f(path);
             if (!f.open(QIODevice::WriteOnly) || f.write(data) != data.size()) {
-                appendInfo(QStringLiteral("Écriture impossible : %1").arg(f.errorString()), QStringLiteral("#e06060"));
+                appendInfo(vt("Écriture impossible : %1").arg(f.errorString()), QStringLiteral("#e06060"));
                 return;
             }
-            appendInfo(QStringLiteral("Enregistré : %1 (SHA-256 vérifié)").arg(QFileInfo(path).fileName()));
+            appendInfo(vt("Enregistré : %1 (SHA-256 vérifié)").arg(QFileInfo(path).fileName()));
         } else {
             m_tools.beginRequest();   // import décidé par l'utilisateur : son propre Ctrl+Z
             const ai::AiTools::Result r = importBytes(name, data);
@@ -1629,26 +1630,26 @@ void AiPanel::onAnchor(const QUrl& url) {
 
 void AiPanel::attachFile() {
     if (m_custom->state() != ai::ConnState::Ready) {
-        appendInfo(QStringLiteral("Pas connecté au serveur : pièce jointe impossible."), QStringLiteral("#e06060"));
+        appendInfo(vt("Pas connecté au serveur : pièce jointe impossible."), QStringLiteral("#e06060"));
         return;
     }
-    const QString path = QFileDialog::getOpenFileName(this, QStringLiteral("Joindre un fichier pour l'assistant"));
+    const QString path = QFileDialog::getOpenFileName(this, vt("Joindre un fichier pour l'assistant"));
     if (path.isEmpty()) return;
     QFile f(path);
     const double maxUp = m_custom->limits().value(QStringLiteral("max_upload_bytes")).toDouble(524288000);
     if (double(f.size()) > maxUp) {
-        appendInfo(QStringLiteral("Fichier trop volumineux (%1, limite %2).").arg(humanSize(double(f.size())), humanSize(maxUp)), QStringLiteral("#e06060"));
+        appendInfo(vt("Fichier trop volumineux (%1, limite %2).").arg(humanSize(double(f.size())), humanSize(maxUp)), QStringLiteral("#e06060"));
         return;
     }
     if (!f.open(QIODevice::ReadOnly)) {
-        appendInfo(QStringLiteral("Lecture impossible : %1").arg(f.errorString()), QStringLiteral("#e06060"));
+        appendInfo(vt("Lecture impossible : %1").arg(f.errorString()), QStringLiteral("#e06060"));
         return;
     }
     const QByteArray data = f.readAll();
     const QString name = QFileInfo(path).fileName();   // seul le nom part, jamais le chemin
     m_send->setEnabled(false);
     m_attach->setEnabled(false);
-    m_activity->setText(QStringLiteral("Envoi de %1…").arg(name));
+    m_activity->setText(vt("Envoi de %1…").arg(name));
     m_activity->setVisible(true);
     m_custom->upload(name, data, m_convId,
         [this, name](const ai::HttpResult& res) {
@@ -1656,7 +1657,7 @@ void AiPanel::attachFile() {
             m_send->setEnabled(!m_busy);
             m_activity->setVisible(false);
             if (res.status != 201) {
-                appendInfo(QStringLiteral("Envoi de %1 impossible : %2").arg(name, res.error.isEmpty() ? QStringLiteral("HTTP %1").arg(res.status) : res.error), QStringLiteral("#e06060"));
+                appendInfo(vt("Envoi de %1 impossible : %2").arg(name, res.error.isEmpty() ? vt("HTTP %1").arg(res.status) : res.error), QStringLiteral("#e06060"));
                 return;
             }
             m_attachments.append(QJsonObject{{"file_id", res.json.value(QStringLiteral("file_id"))}});
@@ -1664,7 +1665,7 @@ void AiPanel::attachFile() {
             updateAttachments();
         },
         [this, name](qint64 a, qint64 b) {
-            if (b > 0) m_activity->setText(QStringLiteral("Envoi de %1 : %2 % (%3)").arg(name).arg(int(100.0 * double(a) / double(b))).arg(humanSize(double(b))));
+            if (b > 0) m_activity->setText(vt("Envoi de %1 : %2 % (%3)").arg(name).arg(int(100.0 * double(a) / double(b))).arg(humanSize(double(b))));
         });
 }
 
@@ -1677,7 +1678,7 @@ void AiPanel::updateAttachments() {
 
 void AiPanel::showHistory() {
     if (m_custom->state() != ai::ConnState::Ready) {
-        appendInfo(QStringLiteral("Pas connecté au serveur."), QStringLiteral("#e06060"));
+        appendInfo(vt("Pas connecté au serveur."), QStringLiteral("#e06060"));
         return;
     }
     m_listWanted = true;

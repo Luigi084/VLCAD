@@ -262,7 +262,13 @@ jobs:
         run: |
           # Notes : section correspondante du CHANGELOG (de « ## <label> » à la section suivante).
           awk -v l="## $LABEL" 'index($0,l)==1{f=1;next} /^## /{if(f)exit} f' CHANGELOG.md > notes.md
-          printf '\n---\nTéléchargements aussi sur https://vlcad.crea-dictive.fr\n' >> notes.md
+          # Partie anglaise (CHANGELOG.en.md) après le séparateur que VLCAD reconnaît pour n'afficher que sa langue.
+          awk -v l="## $LABEL" 'index($0,l)==1{f=1;next} /^## /{if(f)exit} f' CHANGELOG.en.md > notes-en.md || true
+          if [ -s notes-en.md ]; then
+            printf '\n<!-- english -->\n---\n**English**\n\n' >> notes.md
+            cat notes-en.md >> notes.md
+          fi
+          printf '\n---\nTéléchargements aussi sur / Downloads also at https://vlcad.crea-dictive.fr\n' >> notes.md
           if gh release view "$TAG" >/dev/null 2>&1; then
             # Version déjà publiée (relance de la compilation) : fichiers et texte remplacés.
             gh release upload "$TAG" artefacts/* --clobber

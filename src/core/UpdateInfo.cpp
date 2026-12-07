@@ -1,4 +1,5 @@
 #include "UpdateInfo.h"
+#include "core/I18n.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -34,13 +35,13 @@ bool parseRelease(const QByteArray& json, Platform platform, ReleaseInfo& out, Q
     };
     QJsonParseError pe;
     const QJsonDocument doc = QJsonDocument::fromJson(json, &pe);
-    if (!doc.isObject()) return fail(QStringLiteral("réponse illisible (%1)").arg(pe.errorString()));
+    if (!doc.isObject()) return fail(vt("réponse illisible (%1)").arg(pe.errorString()));
     const QJsonObject o = doc.object();
-    if (o.value(QStringLiteral("draft")).toBool()) return fail(QStringLiteral("version en brouillon"));
+    if (o.value(QStringLiteral("draft")).toBool()) return fail(vt("version en brouillon"));
     ReleaseInfo r;
     r.tag = o.value(QStringLiteral("tag_name")).toString();
     r.version = parseVersion(r.tag);
-    if (!r.version.valid()) return fail(QStringLiteral("numéro de version illisible : « %1 »").arg(r.tag));
+    if (!r.version.valid()) return fail(vt("numéro de version illisible : « %1 »").arg(r.tag));
     r.title = o.value(QStringLiteral("name")).toString(r.tag);
     r.notes = o.value(QStringLiteral("body")).toString();
     r.pageUrl = o.value(QStringLiteral("html_url")).toString();

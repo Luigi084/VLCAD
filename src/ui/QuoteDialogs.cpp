@@ -1,5 +1,6 @@
-#include "ExprSpinBox.h"
 #include "QuoteDialogs.h"
+#include "core/I18n.h"
+#include "ExprSpinBox.h"
 #include "ui/RecentDirs.h"
 
 #include <algorithm>
@@ -77,10 +78,10 @@ enum QCol { QName, QMaterial, QProcess, QQty, QExtras, QLabour, QMass, QUnit, QT
 // =====================================================================================
 
 TariffsDialog::TariffsDialog(const quote::Tariffs& tariffs, QWidget* parent) : QDialog(parent), m_t(tariffs) {
-    setWindowTitle(QStringLiteral("Tarifs et matériaux"));
+    setWindowTitle(vt("Tarifs et matériaux"));
     resize(920, 620);
     auto* lay = new QVBoxLayout(this);
-    auto* note = new QLabel(QStringLiteral("Valeurs de base indicatives (ordres de grandeur) : remplacez-les par vos prix d'achat et vos taux "
+    auto* note = new QLabel(vt("Valeurs de base indicatives (ordres de grandeur) : remplacez-les par vos prix d'achat et vos taux "
                                            "réels. Elles sont enregistrées sur ce poste et servent à tous les devis."), this);
     note->setWordWrap(true);
     lay->addWidget(note);
@@ -91,23 +92,23 @@ TariffsDialog::TariffsDialog(const quote::Tariffs& tariffs, QWidget* parent) : Q
     auto* matPage = new QWidget(tabs);
     auto* ml = new QVBoxLayout(matPage);
     m_materials = new QTableWidget(0, MCount, matPage);
-    m_materials->setHorizontalHeaderLabels({QStringLiteral("Nom"), QStringLiteral("Catégorie"), QStringLiteral("Densité (g/cm³)"),
-                                            QStringLiteral("Prix (€/kg)"), QStringLiteral("Débit usinage (cm³/min)"),
-                                            QStringLiteral("Coef. découpe"), QStringLiteral("Filament 3D")});
+    m_materials->setHorizontalHeaderLabels({vt("Nom"), vt("Catégorie"), vt("Densité (g/cm³)"),
+                                            vt("Prix (€/kg)"), vt("Débit usinage (cm³/min)"),
+                                            vt("Coef. découpe"), vt("Filament 3D")});
     m_materials->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
     m_materials->horizontalHeader()->setSectionResizeMode(MName, QHeaderView::Stretch);
-    m_materials->setToolTip(QStringLiteral("Débit d'usinage 0 = matière non usinable ; coefficient de découpe 0 = non découpable "
+    m_materials->setToolTip(vt("Débit d'usinage 0 = matière non usinable ; coefficient de découpe 0 = non découpable "
                                            "(acier = 1, inox ≈ 1,6, aluminium ≈ 1,4)."));
     ml->addWidget(m_materials);
     auto* mb = new QHBoxLayout;
-    auto* addBtn = new QPushButton(QStringLiteral("Ajouter une matière"), matPage);
-    auto* delBtn = new QPushButton(QStringLiteral("Supprimer la ligne"), matPage);
+    auto* addBtn = new QPushButton(vt("Ajouter une matière"), matPage);
+    auto* delBtn = new QPushButton(vt("Supprimer la ligne"), matPage);
     mb->addWidget(addBtn);
     mb->addWidget(delBtn);
     mb->addStretch();
     ml->addLayout(mb);
     connect(addBtn, &QPushButton::clicked, this, [this] {
-        addMaterialRow({QStringLiteral("Nouvelle matière"), QStringLiteral("Métal"), 7.85, 2.0, 8.0, 1.0, false});
+        addMaterialRow({vt("Nouvelle matière"), vt("Métal"), 7.85, 2.0, 8.0, 1.0, false});
         m_materials->scrollToBottom();
         m_materials->editItem(m_materials->item(m_materials->rowCount() - 1, MName));
     });
@@ -115,34 +116,34 @@ TariffsDialog::TariffsDialog(const quote::Tariffs& tariffs, QWidget* parent) : Q
         const int r = m_materials->currentRow();
         if (r >= 0) m_materials->removeRow(r);
     });
-    tabs->addTab(matPage, QStringLiteral("Matières"));
+    tabs->addTab(matPage, vt("Matières"));
 
     // --- Procédés ---
     struct RateField { const char* group; const char* label; double ProcessRates::* ptr; const char* suffix; int decimals; double max; };
     const RateField fields[] = {
-        {"Usinage CNC", "Taux horaire", &ProcessRates::cncHourly, " €/h", 2, 10000},
-        {"Usinage CNC", "Frais de série (programmation, réglage)", &ProcessRates::cncSetup, " €", 2, 100000},
-        {"Usinage CNC", "Surépaisseur du brut (par face)", &ProcessRates::cncStock, " mm", 1, 1000},
-        {"Usinage CNC", "Finition", &ProcessRates::cncFinishMinPerDm2, " min/dm²", 2, 1000},
-        {"Usinage CNC", "Temps minimum par pièce", &ProcessRates::cncMinMinutes, " min", 1, 10000},
-        {"Impression 3D", "Taux horaire machine", &ProcessRates::printHourly, " €/h", 2, 10000},
-        {"Impression 3D", "Débit effectif", &ProcessRates::printRate, " cm³/h", 1, 10000},
-        {"Impression 3D", "Part du volume imprimée (parois + remplissage)", &ProcessRates::printFill, "", 2, 1},
-        {"Impression 3D", "Frais de série (préparation, tranchage)", &ProcessRates::printSetup, " €", 2, 100000},
-        {"Impression 3D", "Post-traitement par pièce", &ProcessRates::printPostMinutes, " min", 1, 10000},
-        {"Découpe laser", "Prix de coupe de base (acier)", &ProcessRates::laserPerMeterBase, " €/m", 2, 1000},
-        {"Découpe laser", "Supplément par mm d'épaisseur", &ProcessRates::laserPerMeterPerMm, " €/m/mm", 2, 1000},
-        {"Découpe laser", "Amorçage", &ProcessRates::laserPierce, " €", 2, 100},
-        {"Découpe laser", "Frais de série", &ProcessRates::laserSetup, " €", 2, 100000},
-        {"Découpe laser", "Épaisseur maximale", &ProcessRates::laserMaxThickness, " mm", 1, 1000},
-        {"Découpe plasma", "Prix de coupe de base (acier)", &ProcessRates::plasmaPerMeterBase, " €/m", 2, 1000},
-        {"Découpe plasma", "Supplément par mm d'épaisseur", &ProcessRates::plasmaPerMeterPerMm, " €/m/mm", 2, 1000},
-        {"Découpe plasma", "Amorçage", &ProcessRates::plasmaPierce, " €", 2, 100},
-        {"Découpe plasma", "Frais de série", &ProcessRates::plasmaSetup, " €", 2, 100000},
-        {"Découpe plasma", "Épaisseur maximale", &ProcessRates::plasmaMaxThickness, " mm", 1, 1000},
-        {"Tôle (laser et plasma)", "Marge autour de la pièce", &ProcessRates::sheetMargin, " mm", 1, 1000},
-        {"Tôle (laser et plasma)", "Chute", &ProcessRates::sheetScrap, " %", 1, 1000},
-        {"Main-d'œuvre", "Taux horaire (assemblage, finitions, ébavurage)", &ProcessRates::labourHourly, " €/h", 2, 10000},
+        {VT_NOOP("Usinage CNC"), VT_NOOP("Taux horaire"), &ProcessRates::cncHourly, " €/h", 2, 10000},
+        {VT_NOOP("Usinage CNC"), VT_NOOP("Frais de série (programmation, réglage)"), &ProcessRates::cncSetup, " €", 2, 100000},
+        {VT_NOOP("Usinage CNC"), VT_NOOP("Surépaisseur du brut (par face)"), &ProcessRates::cncStock, " mm", 1, 1000},
+        {VT_NOOP("Usinage CNC"), VT_NOOP("Finition"), &ProcessRates::cncFinishMinPerDm2, " min/dm²", 2, 1000},
+        {VT_NOOP("Usinage CNC"), VT_NOOP("Temps minimum par pièce"), &ProcessRates::cncMinMinutes, " min", 1, 10000},
+        {VT_NOOP("Impression 3D"), VT_NOOP("Taux horaire machine"), &ProcessRates::printHourly, " €/h", 2, 10000},
+        {VT_NOOP("Impression 3D"), VT_NOOP("Débit effectif"), &ProcessRates::printRate, " cm³/h", 1, 10000},
+        {VT_NOOP("Impression 3D"), VT_NOOP("Part du volume imprimée (parois + remplissage)"), &ProcessRates::printFill, "", 2, 1},
+        {VT_NOOP("Impression 3D"), VT_NOOP("Frais de série (préparation, tranchage)"), &ProcessRates::printSetup, " €", 2, 100000},
+        {VT_NOOP("Impression 3D"), VT_NOOP("Post-traitement par pièce"), &ProcessRates::printPostMinutes, " min", 1, 10000},
+        {VT_NOOP("Découpe laser"), VT_NOOP("Prix de coupe de base (acier)"), &ProcessRates::laserPerMeterBase, " €/m", 2, 1000},
+        {VT_NOOP("Découpe laser"), VT_NOOP("Supplément par mm d'épaisseur"), &ProcessRates::laserPerMeterPerMm, " €/m/mm", 2, 1000},
+        {VT_NOOP("Découpe laser"), VT_NOOP("Amorçage"), &ProcessRates::laserPierce, " €", 2, 100},
+        {VT_NOOP("Découpe laser"), VT_NOOP("Frais de série"), &ProcessRates::laserSetup, " €", 2, 100000},
+        {VT_NOOP("Découpe laser"), VT_NOOP("Épaisseur maximale"), &ProcessRates::laserMaxThickness, " mm", 1, 1000},
+        {VT_NOOP("Découpe plasma"), VT_NOOP("Prix de coupe de base (acier)"), &ProcessRates::plasmaPerMeterBase, " €/m", 2, 1000},
+        {VT_NOOP("Découpe plasma"), VT_NOOP("Supplément par mm d'épaisseur"), &ProcessRates::plasmaPerMeterPerMm, " €/m/mm", 2, 1000},
+        {VT_NOOP("Découpe plasma"), VT_NOOP("Amorçage"), &ProcessRates::plasmaPierce, " €", 2, 100},
+        {VT_NOOP("Découpe plasma"), VT_NOOP("Frais de série"), &ProcessRates::plasmaSetup, " €", 2, 100000},
+        {VT_NOOP("Découpe plasma"), VT_NOOP("Épaisseur maximale"), &ProcessRates::plasmaMaxThickness, " mm", 1, 1000},
+        {VT_NOOP("Tôle (laser et plasma)"), VT_NOOP("Marge autour de la pièce"), &ProcessRates::sheetMargin, " mm", 1, 1000},
+        {VT_NOOP("Tôle (laser et plasma)"), VT_NOOP("Chute"), &ProcessRates::sheetScrap, " %", 1, 1000},
+        {VT_NOOP("Main-d'œuvre"), VT_NOOP("Taux horaire (assemblage, finitions, ébavurage)"), &ProcessRates::labourHourly, " €/h", 2, 10000},
     };
     auto* scroll = new QScrollArea(tabs);
     scroll->setWidgetResizable(true);
@@ -151,19 +152,19 @@ TariffsDialog::TariffsDialog(const quote::Tariffs& tariffs, QWidget* parent) : Q
     QString currentGroup;
     QFormLayout* form = nullptr;
     for (const RateField& f : fields) {
-        if (currentGroup != QString::fromUtf8(f.group)) {
-            currentGroup = QString::fromUtf8(f.group);
+        if (currentGroup != vt(f.group)) {
+            currentGroup = vt(f.group);
             auto* box = new QGroupBox(currentGroup, procPage);
             form = new QFormLayout(box);
             pl->addWidget(box);
         }
         auto* s = makeSpin(procPage, 0, f.max, f.decimals, QString::fromUtf8(f.suffix));
-        form->addRow(QString::fromUtf8(f.label), s);
+        form->addRow(vt(f.label), s);
         m_rateFields.append({s, f.ptr});
     }
     pl->addStretch();
     scroll->setWidget(procPage);
-    tabs->addTab(scroll, QStringLiteral("Procédés"));
+    tabs->addTab(scroll, vt("Procédés"));
 
     // --- Entreprise ---
     auto* compPage = new QWidget(tabs);
@@ -176,22 +177,22 @@ TariffsDialog::TariffsDialog(const quote::Tariffs& tariffs, QWidget* parent) : Q
     m_siret = new QLineEdit(compPage);
     m_logo = new QLineEdit(compPage);
     auto* logoRow = new QHBoxLayout;
-    auto* browse = new QPushButton(QStringLiteral("Parcourir…"), compPage);
+    auto* browse = new QPushButton(vt("Parcourir…"), compPage);
     logoRow->addWidget(m_logo);
     logoRow->addWidget(browse);
     connect(browse, &QPushButton::clicked, this, [this] {
-        const QString p = QFileDialog::getOpenFileName(this, QStringLiteral("Logo du devis"),
+        const QString p = QFileDialog::getOpenFileName(this, vt("Logo du devis"),
                                                        m_logo->text().isEmpty() ? lastDir(DirKind::Open) : m_logo->text(),
-                                                       QStringLiteral("Images (*.png *.jpg *.jpeg *.bmp)"));
+                                                       vt("Images (*.png *.jpg *.jpeg *.bmp)"));
         if (!p.isEmpty()) { m_logo->setText(p); rememberDir(DirKind::Open, p); }
     });
-    cf->addRow(QStringLiteral("Raison sociale"), m_company);
-    cf->addRow(QStringLiteral("Adresse"), m_address);
-    cf->addRow(QStringLiteral("Téléphone"), m_phone);
-    cf->addRow(QStringLiteral("E-mail"), m_email);
-    cf->addRow(QStringLiteral("SIRET / RCS"), m_siret);
-    cf->addRow(QStringLiteral("Logo"), logoRow);
-    tabs->addTab(compPage, QStringLiteral("Entreprise"));
+    cf->addRow(vt("Raison sociale"), m_company);
+    cf->addRow(vt("Adresse"), m_address);
+    cf->addRow(vt("Téléphone"), m_phone);
+    cf->addRow(vt("E-mail"), m_email);
+    cf->addRow(vt("SIRET / RCS"), m_siret);
+    cf->addRow(vt("Logo"), logoRow);
+    tabs->addTab(compPage, vt("Entreprise"));
 
     // --- Conditions ---
     auto* condPage = new QWidget(tabs);
@@ -203,22 +204,22 @@ TariffsDialog::TariffsDialog(const quote::Tariffs& tariffs, QWidget* parent) : Q
     m_nextNumber->setRange(1, 999999);
     m_validity = new QSpinBox(condPage);
     m_validity->setRange(1, 3650);
-    m_validity->setSuffix(QStringLiteral(" jours"));
+    m_validity->setSuffix(vt(" jours"));
     m_conditions = new QPlainTextEdit(condPage);
-    kf->addRow(QStringLiteral("Marge sur le coût de revient"), m_margin);
-    kf->addRow(QStringLiteral("TVA"), m_vat);
-    kf->addRow(QStringLiteral("Préfixe des numéros de devis"), m_prefix);
-    kf->addRow(QStringLiteral("Prochain numéro"), m_nextNumber);
-    kf->addRow(QStringLiteral("Validité du devis"), m_validity);
-    kf->addRow(QStringLiteral("Conditions commerciales"), m_conditions);
-    tabs->addTab(condPage, QStringLiteral("Conditions"));
+    kf->addRow(vt("Marge sur le coût de revient"), m_margin);
+    kf->addRow(vt("TVA"), m_vat);
+    kf->addRow(vt("Préfixe des numéros de devis"), m_prefix);
+    kf->addRow(vt("Prochain numéro"), m_nextNumber);
+    kf->addRow(vt("Validité du devis"), m_validity);
+    kf->addRow(vt("Conditions commerciales"), m_conditions);
+    tabs->addTab(condPage, vt("Conditions"));
 
     auto* bb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
-    auto* reset = bb->addButton(QStringLiteral("Valeurs de base"), QDialogButtonBox::ResetRole);
+    auto* reset = bb->addButton(vt("Valeurs de base"), QDialogButtonBox::ResetRole);
     lay->addWidget(bb);
     connect(reset, &QPushButton::clicked, this, [this] {
-        if (QMessageBox::question(this, QStringLiteral("Valeurs de base"),
-                QStringLiteral("Remettre les matières et les procédés aux valeurs de base ?\n"
+        if (QMessageBox::question(this, vt("Valeurs de base"),
+                vt("Remettre les matières et les procédés aux valeurs de base ?\n"
                                "L'entreprise, les conditions et la numérotation sont conservées.")) != QMessageBox::Yes)
             return;
         const quote::Tariffs d = quote::Tariffs::defaults();
@@ -229,7 +230,7 @@ TariffsDialog::TariffsDialog(const quote::Tariffs& tariffs, QWidget* parent) : Q
     connect(bb, &QDialogButtonBox::accepted, this, [this] {
         QString err;
         if (!collect(err)) {
-            QMessageBox::warning(this, QStringLiteral("Tarifs"), err);
+            QMessageBox::warning(this, vt("Tarifs"), err);
             return;
         }
         accept();
@@ -279,8 +280,8 @@ bool TariffsDialog::collect(QString& error) {
     for (int r = 0; r < m_materials->rowCount(); ++r) {
         Material m;
         m.name = m_materials->item(r, MName) ? m_materials->item(r, MName)->text().trimmed() : QString();
-        if (m.name.isEmpty()) { error = QStringLiteral("Ligne %1 : la matière n'a pas de nom.").arg(r + 1); return false; }
-        if (names.contains(m.name)) { error = QStringLiteral("La matière « %1 » apparaît deux fois.").arg(m.name); return false; }
+        if (m.name.isEmpty()) { error = vt("Ligne %1 : la matière n'a pas de nom.").arg(r + 1); return false; }
+        if (names.contains(m.name)) { error = vt("La matière « %1 » apparaît deux fois.").arg(m.name); return false; }
         names << m.name;
         m.category = m_materials->item(r, MCategory) ? m_materials->item(r, MCategory)->text().trimmed() : QString();
         bool ok1, ok2, ok3, ok4;
@@ -289,13 +290,13 @@ bool TariffsDialog::collect(QString& error) {
         m.millingRate = cellNumber(m_materials, r, MMill, &ok3);
         m.cutFactor = cellNumber(m_materials, r, MCut, &ok4);
         if (!ok1 || !ok2 || !ok3 || !ok4 || m.density <= 0 || m.pricePerKg < 0 || m.millingRate < 0 || m.cutFactor < 0) {
-            error = QStringLiteral("« %1 » : densité (> 0), prix, débit et coefficient doivent être des nombres positifs.").arg(m.name);
+            error = vt("« %1 » : densité (> 0), prix, débit et coefficient doivent être des nombres positifs.").arg(m.name);
             return false;
         }
         m.printable = m_materials->item(r, MPrint) && m_materials->item(r, MPrint)->checkState() == Qt::Checked;
         mats.push_back(m);
     }
-    if (mats.isEmpty()) { error = QStringLiteral("La bibliothèque doit contenir au moins une matière."); return false; }
+    if (mats.isEmpty()) { error = vt("La bibliothèque doit contenir au moins une matière."); return false; }
     m_t.materials = mats;
     for (auto& f : m_rateFields) m_t.rates.*(f.second) = f.first->value();
     quote::Commercial& c = m_t.commercial;
@@ -320,7 +321,7 @@ bool TariffsDialog::collect(QString& error) {
 
 QuoteDialog::QuoteDialog(quote::Tariffs& tariffs, const QList<QuoteSource>& parts, QWidget* parent)
     : QDialog(parent), m_t(tariffs), m_parts(parts) {
-    setWindowTitle(QStringLiteral("Devis"));
+    setWindowTitle(vt("Devis"));
     resize(1250, 640);
     auto* lay = new QVBoxLayout(this);
 
@@ -329,22 +330,22 @@ QuoteDialog::QuoteDialog(quote::Tariffs& tariffs, const QList<QuoteSource>& part
     m_client = new QLineEdit(this);
     m_clientAddress = new QPlainTextEdit(this);
     m_clientAddress->setMaximumHeight(60);
-    left->addRow(QStringLiteral("Client"), m_client);
-    left->addRow(QStringLiteral("Coordonnées"), m_clientAddress);
+    left->addRow(vt("Client"), m_client);
+    left->addRow(vt("Coordonnées"), m_clientAddress);
     auto* right = new QFormLayout;
     m_project = new QLineEdit(this);
     m_subject = new QLineEdit(this);
-    right->addRow(QStringLiteral("Référence projet"), m_project);
-    right->addRow(QStringLiteral("Objet"), m_subject);
+    right->addRow(vt("Référence projet"), m_project);
+    right->addRow(vt("Objet"), m_subject);
     head->addLayout(left, 1);
     head->addLayout(right, 1);
     lay->addLayout(head);
 
     m_table = new QTableWidget(0, QCount, this);
-    m_table->setHorizontalHeaderLabels({QStringLiteral("Pièce"), QStringLiteral("Matière"), QStringLiteral("Procédé"),
-                                        QStringLiteral("Qté"), QStringLiteral("Finitions / traitements (€/pc)"),
-                                        QStringLiteral("Main-d'œuvre (min/pc)"), QStringLiteral("Masse (kg)"),
-                                        QStringLiteral("PU HT"), QStringLiteral("Total HT"), QStringLiteral("Remarque")});
+    m_table->setHorizontalHeaderLabels({vt("Pièce"), vt("Matière"), vt("Procédé"),
+                                        vt("Qté"), vt("Finitions / traitements (€/pc)"),
+                                        vt("Main-d'œuvre (min/pc)"), vt("Masse (kg)"),
+                                        vt("PU HT"), vt("Total HT"), vt("Remarque")});
     m_table->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
     m_table->horizontalHeader()->setSectionResizeMode(QNote, QHeaderView::Stretch);
     m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -364,15 +365,15 @@ QuoteDialog::QuoteDialog(quote::Tariffs& tariffs, const QList<QuoteSource>& part
     m_totals->setFont(tf);
     lay->addWidget(m_totals);
 
-    auto* note = new QLabel(QStringLiteral("Estimation à partir de la géométrie et des tarifs : à vérifier avant envoi au client."), this);
+    auto* note = new QLabel(vt("Estimation à partir de la géométrie et des tarifs : à vérifier avant envoi au client."), this);
     note->setEnabled(false);
     lay->addWidget(note);
 
     auto* bb = new QDialogButtonBox(this);
-    auto* tariffsBtn = bb->addButton(QStringLiteral("Tarifs…"), QDialogButtonBox::ActionRole);
-    auto* csvBtn = bb->addButton(QStringLiteral("Exporter CSV…"), QDialogButtonBox::ActionRole);
-    auto* pdfBtn = bb->addButton(QStringLiteral("Exporter le devis PDF…"), QDialogButtonBox::AcceptRole);
-    bb->addButton(QStringLiteral("Fermer"), QDialogButtonBox::RejectRole);
+    auto* tariffsBtn = bb->addButton(vt("Tarifs…"), QDialogButtonBox::ActionRole);
+    auto* csvBtn = bb->addButton(vt("Exporter CSV…"), QDialogButtonBox::ActionRole);
+    auto* pdfBtn = bb->addButton(vt("Exporter le devis PDF…"), QDialogButtonBox::AcceptRole);
+    bb->addButton(vt("Fermer"), QDialogButtonBox::RejectRole);
     lay->addWidget(bb);
     connect(tariffsBtn, &QPushButton::clicked, this, [this] { editTariffs(); });
     connect(csvBtn, &QPushButton::clicked, this, [this] { exportCsv(); });
@@ -402,7 +403,7 @@ void QuoteDialog::buildTable() {
         for (Process p : quote::allProcesses()) proc->addItem(quote::processName(p), static_cast<int>(p));
         // Procédé proposé : tôle -> laser ; sinon usinage (ou impression si la matière est un filament)
         Process guess = src.metrics.flat && src.metrics.thickness <= m_t.rates.laserMaxThickness ? Process::Laser : Process::Cnc;
-        if (mi < 0) mi = std::max(0, m_t.materialIndex(QStringLiteral("Acier S235")));
+        if (mi < 0) mi = std::max(0, m_t.materialIndex(vt("Acier S235")));
         if (mi < m_t.materials.size() && m_t.materials[mi].printable) guess = Process::Print3D;
         mat->setCurrentIndex(mi);
         proc->setCurrentIndex(proc->findData(static_cast<int>(guess)));
@@ -461,7 +462,7 @@ void QuoteDialog::recompute() {
         note->setForeground(!res.ok ? errColor : warnColor);
     }
     const quote::Totals t = quote::computeTotals(m_t, m_results);
-    m_totals->setText(QStringLiteral("Total HT %1    TVA %2 % : %3    Total TTC %4")
+    m_totals->setText(vt("Total HT %1    TVA %2 % : %3    Total TTC %4")
                           .arg(money(t.ht), dec(m_t.commercial.vatPercent, 1), money(t.vat), money(t.ttc)));
     showDetail(m_table->currentRow());
 }
@@ -470,7 +471,7 @@ void QuoteDialog::showDetail(int row) {
     if (row < 0 || row >= m_results.size()) { m_detail->clear(); return; }
     const quote::LineResult& r = m_results[row];
     if (!r.ok) { m_detail->setText(QStringLiteral("<b>%1</b> : %2").arg(m_parts[row].name.toHtmlEscaped(), r.error.toHtmlEscaped())); return; }
-    m_detail->setText(QStringLiteral("<b>%1</b> — %2<br>Par pièce : matière %3 + machine / coupe %4 + série %5 + main-d'œuvre %6 "
+    m_detail->setText(vt("<b>%1</b> — %2<br>Par pièce : matière %3 + machine / coupe %4 + série %5 + main-d'œuvre %6 "
                                      "+ finitions %7 = <b>revient %8</b> → PU HT %9 (marge %10 %)")
                           .arg(m_parts[row].name.toHtmlEscaped(), r.detail.toHtmlEscaped(), money(r.materialCost), money(r.machineCost),
                                money(r.setupPerPiece), money(r.labourCost), money(r.extras), money(r.unitCost), money(r.unitPrice))
@@ -497,7 +498,7 @@ void QuoteDialog::editTariffs() {
     const QStringList keep = chosenMaterials();
     m_t = dlg.tariffs();
     QString err;
-    if (!m_t.save(quote::Tariffs::defaultPath(), &err)) QMessageBox::warning(this, QStringLiteral("Tarifs"), err);
+    if (!m_t.save(quote::Tariffs::defaultPath(), &err)) QMessageBox::warning(this, vt("Tarifs"), err);
     for (int r = 0; r < m_parts.size() && r < keep.size(); ++r) m_parts[r].material = keep[r];
     buildTable();
     m_building = true;
@@ -526,21 +527,21 @@ QString QuoteDialog::buildHtml(const QString& number) const {
     h += QStringLiteral("<table width='100%' cellspacing='0' cellpadding='0'><tr><td width='55%' valign='top'>");
     if (!c.logoPath.isEmpty() && QFileInfo::exists(c.logoPath)) h += QStringLiteral("<img src='logo' height='70'><br>");
     h += QStringLiteral("<b style='font-size:12pt;'>%1</b><br>%2").arg(esc(c.companyName), esc(c.companyAddress));
-    if (!c.companyPhone.isEmpty()) h += QStringLiteral("<br>Tél. %1").arg(esc(c.companyPhone));
+    if (!c.companyPhone.isEmpty()) h += vt("<br>Tél. %1").arg(esc(c.companyPhone));
     if (!c.companyEmail.isEmpty()) h += QStringLiteral("<br>%1").arg(esc(c.companyEmail));
     if (!c.companySiret.isEmpty()) h += QStringLiteral("<br>%1").arg(esc(c.companySiret));
-    h += QStringLiteral("</td><td width='45%' valign='top' align='right'>"
+    h += vt("</td><td width='45%' valign='top' align='right'>"
                         "<span style='font-size:18pt; color:#0283EB;'><b>DEVIS</b></span><br>"
                         "N° <b>%1</b><br>Date : %2<br>Valable jusqu'au : %3</td></tr></table><br>")
              .arg(esc(number), today.toString(QStringLiteral("dd/MM/yyyy")),
                   today.addDays(c.validityDays).toString(QStringLiteral("dd/MM/yyyy")));
     h += QStringLiteral("<table width='100%'><tr><td width='55%' valign='top'>");
-    if (!m_project->text().isEmpty()) h += QStringLiteral("Référence projet : <b>%1</b><br>").arg(esc(m_project->text()));
-    if (!m_subject->text().isEmpty()) h += QStringLiteral("Objet : %1").arg(esc(m_subject->text()));
+    if (!m_project->text().isEmpty()) h += vt("Référence projet : <b>%1</b><br>").arg(esc(m_project->text()));
+    if (!m_subject->text().isEmpty()) h += vt("Objet : %1").arg(esc(m_subject->text()));
     h += QStringLiteral("</td><td width='45%' valign='top' style='border:1px solid #888;'><b>%1</b><br>%2</td></tr></table><br>")
              .arg(esc(m_client->text()), esc(m_clientAddress->toPlainText()));
 
-    h += QStringLiteral("<table width='100%' border='1' cellspacing='0' cellpadding='4' style='border-collapse:collapse;'>"
+    h += vt("<table width='100%' border='1' cellspacing='0' cellpadding='4' style='border-collapse:collapse;'>"
                         "<tr style='background-color:#0283EB; color:white;'><th align='left'>Désignation</th><th>Matière</th>"
                         "<th>Procédé</th><th align='right'>Qté</th><th align='right'>Masse unit.</th>"
                         "<th align='right'>PU HT</th><th align='right'>Total HT</th></tr>");
@@ -548,20 +549,20 @@ QString QuoteDialog::buildHtml(const QString& number) const {
         const quote::LineResult& res = m_results[r];
         if (!res.ok) continue;
         const quote::LineInput in = inputFor(r);
-        h += QStringLiteral("<tr><td>%1</td><td>%2</td><td>%3</td><td align='right'>%4</td><td align='right'>%5 kg</td>"
+        h += vt("<tr><td>%1</td><td>%2</td><td>%3</td><td align='right'>%4</td><td align='right'>%5 kg</td>"
                             "<td align='right'>%6</td><td align='right'>%7</td></tr>")
                  .arg(esc(in.name), esc(m_t.materials[in.material].name), esc(quote::processName(in.process)))
                  .arg(in.quantity).arg(dec(res.partMassKg, 3), money(res.unitPrice), money(res.totalHT));
     }
     const quote::Totals t = quote::computeTotals(m_t, m_results);
-    h += QStringLiteral("</table><br><table width='100%'><tr><td width='60%'></td><td width='40%'>"
+    h += vt("</table><br><table width='100%'><tr><td width='60%'></td><td width='40%'>"
                         "<table width='100%' cellpadding='3'><tr><td>Total HT</td><td align='right'>%1</td></tr>"
                         "<tr><td>TVA %2 %</td><td align='right'>%3</td></tr>"
                         "<tr><td><b>Total TTC</b></td><td align='right'><b>%4</b></td></tr></table></td></tr></table><br>")
              .arg(money(t.ht), dec(c.vatPercent, 1), money(t.vat), money(t.ttc));
-    if (!c.conditions.isEmpty()) h += QStringLiteral("<p><b>Conditions</b><br>%1</p>").arg(esc(c.conditions));
-    h += QStringLiteral("<p>Bon pour accord (date, signature et cachet) :<br><br><br></p>");
-    h += QStringLiteral("<p style='color:#888; font-size:7pt;'>Devis établi avec VLCAD %1.</p></body></html>")
+    if (!c.conditions.isEmpty()) h += vt("<p><b>Conditions</b><br>%1</p>").arg(esc(c.conditions));
+    h += vt("<p>Bon pour accord (date, signature et cachet) :<br><br><br></p>");
+    h += vt("<p style='color:#888; font-size:7pt;'>Devis établi avec VLCAD %1.</p></body></html>")
              .arg(QStringLiteral(VLCAD_VERSION_LABEL));
     return h;
 }
@@ -570,15 +571,15 @@ void QuoteDialog::exportPdf() {
     bool any = false;
     for (const auto& r : m_results) any = any || r.ok;
     if (!any) {
-        QMessageBox::information(this, QStringLiteral("Devis"), QStringLiteral("Aucune ligne chiffrable : corrigez les remarques en rouge."));
+        QMessageBox::information(this, vt("Devis"), vt("Aucune ligne chiffrable : corrigez les remarques en rouge."));
         return;
     }
     if (m_client->text().trimmed().isEmpty() &&
-        QMessageBox::question(this, QStringLiteral("Devis"), QStringLiteral("Aucun client n'est indiqué. Exporter quand même ?")) != QMessageBox::Yes)
+        QMessageBox::question(this, vt("Devis"), vt("Aucun client n'est indiqué. Exporter quand même ?")) != QMessageBox::Yes)
         return;
     const QString number = nextNumber();
-    QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Exporter le devis"), inLastDir(DirKind::Save, number + QStringLiteral(".pdf")),
-                                                QStringLiteral("PDF (*.pdf)"));
+    QString path = QFileDialog::getSaveFileName(this, vt("Exporter le devis"), inLastDir(DirKind::Save, number + QStringLiteral(".pdf")),
+                                                vt("PDF (*.pdf)"));
     if (path.isEmpty()) return;
     rememberDir(DirKind::Save, path);
     if (!path.endsWith(QStringLiteral(".pdf"), Qt::CaseInsensitive)) path += QStringLiteral(".pdf");
@@ -586,8 +587,8 @@ void QuoteDialog::exportPdf() {
     QPdfWriter writer(path);
     writer.setPageSize(QPageSize(QPageSize::A4));
     writer.setPageMargins(QMarginsF(15, 15, 15, 15), QPageLayout::Millimeter);
-    writer.setTitle(QStringLiteral("Devis %1").arg(number));
-    writer.setCreator(QStringLiteral("VLCAD %1").arg(QStringLiteral(VLCAD_VERSION_LABEL)));
+    writer.setTitle(vt("Devis %1").arg(number));
+    writer.setCreator(vt("VLCAD %1").arg(QStringLiteral(VLCAD_VERSION_LABEL)));
     QTextDocument doc;
     if (!m_t.commercial.logoPath.isEmpty()) {
         const QImage logo(m_t.commercial.logoPath);
@@ -596,14 +597,14 @@ void QuoteDialog::exportPdf() {
     doc.setHtml(buildHtml(number));
     doc.print(&writer);
     if (!QFileInfo::exists(path)) {
-        QMessageBox::warning(this, QStringLiteral("Devis"), QStringLiteral("Le PDF n'a pas pu être écrit : %1").arg(path));
+        QMessageBox::warning(this, vt("Devis"), vt("Le PDF n'a pas pu être écrit : %1").arg(path));
         return;
     }
     saveHistory(number, path);
     ++m_t.commercial.nextQuoteNumber;   // numéro consommé
     QString err;
-    if (!m_t.save(quote::Tariffs::defaultPath(), &err)) QMessageBox::warning(this, QStringLiteral("Devis"), err);
-    QMessageBox::information(this, QStringLiteral("Devis"), QStringLiteral("Devis %1 enregistré :\n%2").arg(number, path));
+    if (!m_t.save(quote::Tariffs::defaultPath(), &err)) QMessageBox::warning(this, vt("Devis"), err);
+    QMessageBox::information(this, vt("Devis"), vt("Devis %1 enregistré :\n%2").arg(number, path));
 }
 
 void QuoteDialog::saveHistory(const QString& number, const QString& pdfPath) const {
@@ -632,8 +633,8 @@ void QuoteDialog::saveHistory(const QString& number, const QString& pdfPath) con
 }
 
 void QuoteDialog::exportCsv() {
-    QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Exporter en CSV"), inLastDir(DirKind::Save, QStringLiteral("devis.csv")),
-                                                QStringLiteral("CSV (*.csv)"));
+    QString path = QFileDialog::getSaveFileName(this, vt("Exporter en CSV"), inLastDir(DirKind::Save, QStringLiteral("devis.csv")),
+                                                vt("CSV (*.csv)"));
     if (path.isEmpty()) return;
     rememberDir(DirKind::Save, path);
     if (!path.endsWith(QStringLiteral(".csv"), Qt::CaseInsensitive)) path += QStringLiteral(".csv");
@@ -642,7 +643,7 @@ void QuoteDialog::exportCsv() {
         return QLatin1Char('"') + s + QLatin1Char('"');
     };
     QStringList rows;
-    rows << QStringLiteral("Pièce;Matière;Procédé;Quantité;Masse unitaire (kg);Coût de revient unitaire;PU HT;Total HT;Remarque");
+    rows << vt("Pièce;Matière;Procédé;Quantité;Masse unitaire (kg);Coût de revient unitaire;PU HT;Total HT;Remarque");
     for (int r = 0; r < m_results.size(); ++r) {
         const quote::LineResult& res = m_results[r];
         const quote::LineInput in = inputFor(r);
@@ -653,9 +654,9 @@ void QuoteDialog::exportCsv() {
                             cell(res.ok ? res.warning : res.error)}.join(QLatin1Char(';'));
     }
     const quote::Totals t = quote::computeTotals(m_t, m_results);
-    rows << QStringLiteral(";;;;;;Total HT;%1;").arg(dec(t.ht, 2));
-    rows << QStringLiteral(";;;;;;TVA;%1;").arg(dec(t.vat, 2));
-    rows << QStringLiteral(";;;;;;Total TTC;%1;").arg(dec(t.ttc, 2));
+    rows << vt(";;;;;;Total HT;%1;").arg(dec(t.ht, 2));
+    rows << vt(";;;;;;TVA;%1;").arg(dec(t.vat, 2));
+    rows << vt(";;;;;;Total TTC;%1;").arg(dec(t.ttc, 2));
     QSaveFile f(path);
     if (!f.open(QIODevice::WriteOnly)) {
         QMessageBox::warning(this, QStringLiteral("CSV"), f.errorString());

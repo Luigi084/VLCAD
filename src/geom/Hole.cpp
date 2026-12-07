@@ -1,4 +1,5 @@
 #include "Hole.h"
+#include "geom/Text.h"
 #include "MeshIO.h"
 #include "Boolean.h"
 #include "OcctAliases.h"
@@ -104,11 +105,11 @@ struct Analysis {
 
 IoResult analyse(const TopoDS_Shape& part, const TopoDS_Face& face, Analysis& a) {
     gp_Cylinder cyl;
-    if (isMeshFace(face)) return fail("Face de maillage (STL, OBJ, 3MF) : pas de géométrie exacte, opération impossible.");
+    if (isMeshFace(face)) return fail(tr("Face de maillage (STL, OBJ, 3MF) : pas de géométrie exacte, opération impossible."));
     if (face.IsNull() || !cylinderOf(face, cyl))
-        return fail("La face choisie n'est pas cylindrique : sélectionnez la paroi du trou.");
+        return fail(tr("La face choisie n'est pas cylindrique : sélectionnez la paroi du trou."));
     if (!findSolid(part, face, a.solid))
-        return fail("La face choisie n'appartient à aucun solide de la pièce (surface ou maillage).");
+        return fail(tr("La face choisie n'appartient à aucun solide de la pièce (surface ou maillage)."));
 
     a.O = cyl.Location();
     a.D = cyl.Axis().Direction();
@@ -119,14 +120,14 @@ IoResult analyse(const TopoDS_Shape& part, const TopoDS_Face& face, Analysis& a)
     BRepTools::UVBounds(face, u0, u1, v0, v1);
     BRepAdaptor_Surface surf(face, true);
     BRepLProp_SLProps props(surf, 0.5 * (u0 + u1), 0.5 * (v0 + v1), 1, 1e-7);
-    if (!props.IsNormalDefined()) return fail("Impossible de calculer la normale de la face.");
+    if (!props.IsNormalDefined()) return fail(tr("Impossible de calculer la normale de la face."));
     gp_Dir n = props.Normal();
     if (face.Orientation() == TopAbs_REVERSED) n.Reverse();
     const gp_Pnt P = props.Value();
     const gp_Vec along = gp_Vec(a.D) * gp_Vec(a.O, P).Dot(gp_Vec(a.D));
     const gp_Vec radial = gp_Vec(a.O, P) - along;
     if (radial.Magnitude() < 1e-9 || gp_Vec(n).Dot(radial) > 0)
-        return fail("Cette face est un cylindre extérieur (arbre, bossage), pas un trou.");
+        return fail(tr("Cette face est un cylindre extérieur (arbre, bossage), pas un trou."));
 
     // Faces coaxiales de même rayon, contiguës le long de l'axe : un trou est souvent découpé en 2 demi-cylindres.
     struct Cand { TopoDS_Face f; double t0, t1; bool used; };
@@ -234,7 +235,7 @@ IoResult analyseHole(const TopoDS_Shape& part, const TopoDS_Face& face, HoleInfo
         if (r.ok) out = a.info;
         return r;
     } catch (const Standard_Failure& e) {
-        return fail(std::string("Erreur OpenCASCADE : ") + (e.GetMessageString() ? e.GetMessageString() : "inconnue"));
+        return fail(trf("Erreur OpenCASCADE : %1", {e.GetMessageString() ? std::string(e.GetMessageString()) : tr("inconnue")}));
     }
 }
 
@@ -245,9 +246,9 @@ IoResult resizeHole(const TopoDS_Shape& part, const TopoDS_Face& face, double ne
         IoResult r = analyse(part, face, a);
         if (!r.ok) return r;
         if (before) *before = a.info;
-        if (newDiameter <= 10 * kLinTol) return fail("Le diamètre doit être strictement positif.");
+        if (newDiameter <= 10 * kLinTol) return fail(tr("Le diamètre doit être strictement positif."));
         const double newR = 0.5 * newDiameter;
-        if (std::abs(newR - a.r) < kLinTol) return fail("Le trou a déjà ce diamètre.");
+        if (std::abs(newR - a.r) < kLinTol) return fail(tr("Le trou a déjà ce diamètre."));
 
         TopoDS_Shape base = a.solid;
         if (newR < a.r) {
@@ -261,8 +262,8 @@ IoResult resizeHole(const TopoDS_Shape& part, const TopoDS_Face& face, double ne
             df.SetToFillHistory(false);
             df.Build();
             if (!df.IsDone() || df.Shape().IsNull())
-                return fail("Impossible de reboucher le trou avant de le réduire (forme de trou non prise en charge : "
-                            "lamage, chanfrein ou intersection avec un autre trou).");
+                return fail(tr("Impossible de reboucher le trou avant de le réduire (forme de trou non prise en charge : "
+                            "lamage, chanfrein ou intersection avec un autre trou)."));
             base = df.Shape();
         }
 
@@ -277,11 +278,11 @@ IoResult resizeHole(const TopoDS_Shape& part, const TopoDS_Face& face, double ne
         r = combine(base, tool, BoolOp::Cut, result);
         if (!r.ok) return r;
         if (!BRepCheck_Analyzer(result).IsValid())
-            return fail("La modification du trou a produit une géométrie invalide ; la pièce n'a pas été modifiée.");
+            return fail(tr("La modification du trou a produit une géométrie invalide ; la pièce n'a pas été modifiée."));
         out = rebuildPart(part, a.solid, result);
         return {true, {}};
     } catch (const Standard_Failure& e) {
-        return fail(std::string("Erreur OpenCASCADE : ") + (e.GetMessageString() ? e.GetMessageString() : "inconnue"));
+        return fail(trf("Erreur OpenCASCADE : %1", {e.GetMessageString() ? std::string(e.GetMessageString()) : tr("inconnue")}));
     }
 }
 
@@ -302,7 +303,7 @@ IoResult moveHole(const TopoDS_Shape& part, const TopoDS_Face& face, const gp_Ve
         if (before) *before = a.info;
         // Seule la composante perpendiculaire à l'axe déplace le trou.
         const gp_Vec move = delta - gp_Vec(a.D) * delta.Dot(gp_Vec(a.D));
-        if (move.Magnitude() < kLinTol) return fail("Déplacement nul (la composante le long de l'axe du trou est ignorée).");
+        if (move.Magnitude() < kLinTol) return fail(tr("Déplacement nul (la composante le long de l'axe du trou est ignorée)."));
 
         std::vector<TopoDS_Face> toRemove = a.info.faces;
         collectBottomFaces(a, toRemove);
@@ -313,8 +314,8 @@ IoResult moveHole(const TopoDS_Shape& part, const TopoDS_Face& face, const gp_Ve
         df.SetToFillHistory(false);
         df.Build();
         if (!df.IsDone() || df.Shape().IsNull())
-            return fail("Impossible de reboucher le trou avant de le déplacer (forme de trou non prise en charge : "
-                        "lamage, chanfrein ou intersection avec un autre trou).");
+            return fail(tr("Impossible de reboucher le trou avant de le déplacer (forme de trou non prise en charge : "
+                        "lamage, chanfrein ou intersection avec un autre trou)."));
         const TopoDS_Shape base = df.Shape();
 
         const double L = 2.0 * diagonalOf(a.solid) + 10.0;
@@ -327,13 +328,13 @@ IoResult moveHole(const TopoDS_Shape& part, const TopoDS_Face& face, const gp_Ve
         r = combine(base, tool, BoolOp::Cut, result);
         if (!r.ok) return r;
         if (volumeOf(base) - volumeOf(result) < 1e-6 * std::max(1.0, volumeOf(base)))
-            return fail("À cette position, le trou ne traverse aucune matière : la pièce n'a pas été modifiée.");
+            return fail(tr("À cette position, le trou ne traverse aucune matière : la pièce n'a pas été modifiée."));
         if (!BRepCheck_Analyzer(result).IsValid())
-            return fail("Le déplacement du trou a produit une géométrie invalide ; la pièce n'a pas été modifiée.");
+            return fail(tr("Le déplacement du trou a produit une géométrie invalide ; la pièce n'a pas été modifiée."));
         out = rebuildPart(part, a.solid, result);
         return {true, {}};
     } catch (const Standard_Failure& e) {
-        return fail(std::string("Erreur OpenCASCADE : ") + (e.GetMessageString() ? e.GetMessageString() : "inconnue"));
+        return fail(trf("Erreur OpenCASCADE : %1", {e.GetMessageString() ? std::string(e.GetMessageString()) : tr("inconnue")}));
     }
 }
 

@@ -1,4 +1,5 @@
 #include "MoveSnap.h"
+#include "geom/Text.h"
 #include "Contact.h"
 #include "MeshIO.h"
 
@@ -172,12 +173,12 @@ double niceStep(double minStep) {
 
 const char* snapKindLabel(MoveSnapKind k) {
     switch (k) {
-    case MoveSnapKind::Start: return "position de départ";
-    case MoveSnapKind::Contact: return "contact";
-    case MoveSnapKind::FaceOnFace: return "appui face contre face";
-    case MoveSnapKind::FaceAligned: return "faces alignées";
-    case MoveSnapKind::Axis: return "axes alignés";
-    case MoveSnapKind::Centre: return "centres alignés";
+    case MoveSnapKind::Start: return GT_NOOP("position de départ");
+    case MoveSnapKind::Contact: return GT_NOOP("contact");
+    case MoveSnapKind::FaceOnFace: return GT_NOOP("appui face contre face");
+    case MoveSnapKind::FaceAligned: return GT_NOOP("faces alignées");
+    case MoveSnapKind::Axis: return GT_NOOP("axes alignés");
+    case MoveSnapKind::Centre: return GT_NOOP("centres alignés");
     default: return "";
     }
 }

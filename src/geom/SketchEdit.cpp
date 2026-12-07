@@ -1,4 +1,5 @@
 #include "SketchEdit.h"
+#include "geom/Text.h"
 #include "NumFormat.h"
 
 #include <algorithm>
@@ -88,8 +89,8 @@ void moveConnected(Drawing& d, const Vec2& from, const Vec2& to, const std::vect
 }
 
 IoResult setLinePoints(Drawing& d, size_t i, const Vec2& a, const Vec2& b) {
-    if (!valid(d, i, EntityKind::Line)) return fail("L'entité n'est pas une ligne.");
-    if (near(a, b, 1e-9)) return fail("Les deux extrémités sont confondues.");
+    if (!valid(d, i, EntityKind::Line)) return fail(tr("L'entité n'est pas une ligne."));
+    if (near(a, b, 1e-9)) return fail(tr("Les deux extrémités sont confondues."));
     const Entity2D old = d.entities[i];
     moveConnected(d, old.a, a, {i});
     moveConnected(d, old.b, b, {i});
@@ -99,11 +100,11 @@ IoResult setLinePoints(Drawing& d, size_t i, const Vec2& a, const Vec2& b) {
 }
 
 IoResult setLineLength(Drawing& d, size_t i, double length, FixedEnd fixed) {
-    if (!valid(d, i, EntityKind::Line)) return fail("L'entité n'est pas une ligne.");
-    if (length <= 1e-9) return fail("La longueur doit être strictement positive.");
+    if (!valid(d, i, EntityKind::Line)) return fail(tr("L'entité n'est pas une ligne."));
+    if (length <= 1e-9) return fail(tr("La longueur doit être strictement positive."));
     const Entity2D& l = d.entities[i];
     const double cur = lineLength(l);
-    if (cur < 1e-12) return fail("Ligne de longueur nulle.");
+    if (cur < 1e-12) return fail(tr("Ligne de longueur nulle."));
     if (fixed == FixedEnd::Start) {
         const Vec2 nb = add(l.a, mul(sub(l.b, l.a), length / cur));
         return setLinePoints(d, i, l.a, nb);
@@ -113,7 +114,7 @@ IoResult setLineLength(Drawing& d, size_t i, double length, FixedEnd fixed) {
 }
 
 IoResult setLineAngle(Drawing& d, size_t i, double angleDeg, FixedEnd fixed) {
-    if (!valid(d, i, EntityKind::Line)) return fail("L'entité n'est pas une ligne.");
+    if (!valid(d, i, EntityKind::Line)) return fail(tr("L'entité n'est pas une ligne."));
     const Entity2D& l = d.entities[i];
     const double L = lineLength(l);
     const Vec2 u{std::cos(rad(angleDeg)), std::sin(rad(angleDeg))};
@@ -122,17 +123,17 @@ IoResult setLineAngle(Drawing& d, size_t i, double angleDeg, FixedEnd fixed) {
 }
 
 IoResult setCircle(Drawing& d, size_t i, const Vec2& center, double radius) {
-    if (!valid(d, i, EntityKind::Circle)) return fail("L'entité n'est pas un cercle.");
-    if (radius <= 1e-9) return fail("Le rayon doit être strictement positif.");
+    if (!valid(d, i, EntityKind::Circle)) return fail(tr("L'entité n'est pas un cercle."));
+    if (radius <= 1e-9) return fail(tr("Le rayon doit être strictement positif."));
     d.entities[i].center = center;
     d.entities[i].radius = radius;
     return ok();
 }
 
 IoResult setArc(Drawing& d, size_t i, const Vec2& center, double radius, double startDeg, double endDeg) {
-    if (!valid(d, i, EntityKind::Arc)) return fail("L'entité n'est pas un arc.");
-    if (radius <= 1e-9) return fail("Le rayon doit être strictement positif.");
-    if (std::abs(normalizeDeg(endDeg - startDeg)) < 1e-9) return fail("Les angles de début et de fin sont identiques.");
+    if (!valid(d, i, EntityKind::Arc)) return fail(tr("L'entité n'est pas un arc."));
+    if (radius <= 1e-9) return fail(tr("Le rayon doit être strictement positif."));
+    if (std::abs(normalizeDeg(endDeg - startDeg)) < 1e-9) return fail(tr("Les angles de début et de fin sont identiques."));
     const Vec2 s0 = arcStart(d.entities[i]), e0 = arcEnd(d.entities[i]);
     Entity2D& a = d.entities[i];
     a.center = center;
@@ -146,16 +147,16 @@ IoResult setArc(Drawing& d, size_t i, const Vec2& center, double radius, double 
 }
 
 IoResult setArcRadiusKeepEnds(Drawing& d, size_t i, double radius) {
-    if (!valid(d, i, EntityKind::Arc)) return fail("L'entité n'est pas un arc.");
+    if (!valid(d, i, EntityKind::Arc)) return fail(tr("L'entité n'est pas un arc."));
     const Entity2D a = d.entities[i];
     const Vec2 s = arcStart(a), e = arcEnd(a);
     const double c = len(sub(e, s));
     if (radius < c / 2.0 - 1e-9)
-        return fail("Rayon trop petit : il doit valoir au moins la moitié de la corde (" + fmt(3, c / 2.0) + " mm).");
+        return fail(trf("Rayon trop petit : il doit valoir au moins la moitié de la corde (%1 mm).", {fmt(3, c / 2.0)}));
     double sweep = deg(2.0 * std::asin(std::min(1.0, c / (2.0 * radius))));
     if (arcSweepDeg(a) > 180.0) sweep = 360.0 - sweep;   // on garde un grand arc s'il l'était
     std::optional<Entity2D> na = arcFromEndpointsSweep(s, e, sweep);
-    if (!na) return fail("Arc impossible avec ce rayon.");
+    if (!na) return fail(tr("Arc impossible avec ce rayon."));
     na->layer = a.layer;
     d.entities[i] = *na;
     return ok();
@@ -191,13 +192,13 @@ std::optional<double> angleBetweenLines(const Drawing& d, size_t i, size_t j, Ve
 }
 
 IoResult setAngleBetweenLines(Drawing& d, size_t i, size_t j, double angleDeg) {
-    if (angleDeg <= 1e-6 || angleDeg >= 180.0 - 1e-6) return fail("L'angle doit être compris entre 0 et 180°.");
+    if (angleDeg <= 1e-6 || angleDeg >= 180.0 - 1e-6) return fail(tr("L'angle doit être compris entre 0 et 180°."));
     if (i == j || !valid(d, i, EntityKind::Line) || !valid(d, j, EntityKind::Line))
-        return fail("Sélectionnez deux lignes.");
+        return fail(tr("Sélectionnez deux lignes."));
     Vec2 v, fi, fj;
     bool jFarIsB = false;
     if (!sharedVertex(d.entities[i], d.entities[j], v, fi, fj, jFarIsB))
-        return fail("Les deux lignes doivent avoir une extrémité commune.");
+        return fail(tr("Les deux lignes doivent avoir une extrémité commune."));
     const Vec2 u = sub(fi, v), w = sub(fj, v);
     const double phi = std::atan2(u.x * w.y - u.y * w.x, u.x * w.x + u.y * w.y);   // angle signé u -> w
     const double sign = phi >= 0 ? 1.0 : -1.0;
@@ -258,14 +259,14 @@ IoResult linesAtCorner(const Drawing& d, const Vec2& p, double tol, size_t& i, s
             if (dd <= bestD) { bestD = dd; corner = q; found = true; }
         }
     }
-    if (!found) return fail("Cliquez près d'un coin entre deux lignes.");
+    if (!found) return fail(tr("Cliquez près d'un coin entre deux lignes."));
     for (size_t k = 0; k < d.entities.size(); ++k) {
         const auto& e = d.entities[k];
         if (e.kind == EntityKind::Line && (near(e.a, corner, 1e-6) || near(e.b, corner, 1e-6))) lines.push_back(k);
         else if (e.kind == EntityKind::Arc && (near(arcStart(e), corner, 1e-6) || near(arcEnd(e), corner, 1e-6)))
-            return fail("Ce coin touche un arc : le congé ne se fait qu'entre deux lignes droites.");
+            return fail(tr("Ce coin touche un arc : le congé ne se fait qu'entre deux lignes droites."));
     }
-    if (lines.size() != 2) return fail("Ce coin doit relier exactement deux lignes (il en relie " + std::to_string(lines.size()) + ").");
+    if (lines.size() != 2) return fail(trf("Ce coin doit relier exactement deux lignes (il en relie %1).", {std::to_string(lines.size())}));
     i = lines[0];
     j = lines[1];
     return ok();
@@ -274,16 +275,16 @@ IoResult linesAtCorner(const Drawing& d, const Vec2& p, double tol, size_t& i, s
 } // namespace
 
 IoResult filletLines(Drawing& d, size_t i, size_t j, double radius, int* arcIndex) {
-    if (radius <= 1e-9) return fail("Le rayon du congé doit être strictement positif.");
+    if (radius <= 1e-9) return fail(tr("Le rayon du congé doit être strictement positif."));
     Corner c;
-    if (!cornerOf(d, i, j, c)) return fail("Sélectionnez deux lignes qui ont une extrémité commune.");
+    if (!cornerOf(d, i, j, c)) return fail(tr("Sélectionnez deux lignes qui ont une extrémité commune."));
     const double theta = std::acos(std::clamp(c.u.x * c.w.x + c.u.y * c.w.y, -1.0, 1.0));   // angle intérieur
-    if (theta < 1e-6 || theta > kPi - 1e-6) return fail("Les deux lignes sont alignées : pas de coin à arrondir.");
+    if (theta < 1e-6 || theta > kPi - 1e-6) return fail(tr("Les deux lignes sont alignées : pas de coin à arrondir."));
     const double t = radius / std::tan(theta / 2.0);   // distance du sommet aux points de tangence
     const double tmax = std::min(c.li, c.lj);
     if (t > tmax + 1e-9) {
         const double rmax = tmax * std::tan(theta / 2.0);
-        return fail("Rayon trop grand pour ces lignes : " + fmt(3, rmax) + " mm au maximum.");
+        return fail(trf("Rayon trop grand pour ces lignes : %1 mm au maximum.", {fmt(3, rmax)}));
     }
     const Vec2 ti = add(c.v, mul(c.u, t)), tj = add(c.v, mul(c.w, t));
     const Vec2 bis = mul(add(c.u, c.w), 1.0 / len(add(c.u, c.w)));
@@ -347,7 +348,7 @@ bool isFillet(const Drawing& d, size_t a, size_t* lineA, size_t* lineB) {
 
 IoResult setFilletRadius(Drawing& d, size_t a, double radius) {
     size_t i = 0, j = 0;
-    if (!isFillet(d, a, &i, &j)) return fail("Cet arc n'est pas un congé entre deux lignes tangentes.");
+    if (!isFillet(d, a, &i, &j)) return fail(tr("Cet arc n'est pas un congé entre deux lignes tangentes."));
     const Entity2D arc = d.entities[a];
     const Vec2 s = arcStart(arc), e = arcEnd(arc);
     // Coin d'origine : intersection des deux droites prolongées.
@@ -357,7 +358,7 @@ IoResult setFilletRadius(Drawing& d, size_t a, double radius) {
     const Vec2 pj0 = touching(lj, e) ? lj.a : lj.b, pj1 = touching(lj, e) ? lj.b : lj.a;
     const Vec2 r1 = sub(pi0, pi1), r2 = sub(pj0, pj1);
     const double den = r1.x * r2.y - r1.y * r2.x;
-    if (std::abs(den) < 1e-12) return fail("Les lignes du congé sont parallèles.");
+    if (std::abs(den) < 1e-12) return fail(tr("Les lignes du congé sont parallèles."));
     const double tpar = ((pj1.x - pi1.x) * r2.y - (pj1.y - pi1.y) * r2.x) / den;
     const Vec2 corner = add(pi1, mul(r1, tpar));
     // Coin vif rétabli, arc supprimé
@@ -379,14 +380,14 @@ IoResult setFilletRadius(Drawing& d, size_t a, double radius) {
 }
 
 IoResult chamferAtCorner(Drawing& d, const Vec2& p, double tol, double distance) {
-    if (distance <= 1e-9) return fail("La distance du chanfrein doit être strictement positive.");
+    if (distance <= 1e-9) return fail(tr("La distance du chanfrein doit être strictement positive."));
     size_t i = 0, j = 0;
     IoResult r = linesAtCorner(d, p, tol, i, j);
     if (!r.ok) return r;
     Corner c;
-    if (!cornerOf(d, i, j, c)) return fail("Coin introuvable.");
+    if (!cornerOf(d, i, j, c)) return fail(tr("Coin introuvable."));
     if (distance > std::min(c.li, c.lj) + 1e-9)
-        return fail("Chanfrein trop grand : " + fmt(3, std::min(c.li, c.lj)) + " mm au maximum.");
+        return fail(trf("Chanfrein trop grand : %1 mm au maximum.", {fmt(3, std::min(c.li, c.lj))}));
     const Vec2 pi = add(c.v, mul(c.u, distance)), pj = add(c.v, mul(c.w, distance));
     setNearEnd(d.entities[i], c.iFarIsB, pi);
     setNearEnd(d.entities[j], c.jFarIsB, pj);
@@ -402,10 +403,10 @@ IoResult chamferAtCorner(Drawing& d, const Vec2& p, double tol, double distance)
 }
 
 IoResult explodePolyline(Drawing& d, size_t i) {
-    if (!valid(d, i, EntityKind::Polyline)) return fail("L'entité n'est pas une polyligne.");
+    if (!valid(d, i, EntityKind::Polyline)) return fail(tr("L'entité n'est pas une polyligne."));
     const Entity2D pl = d.entities[i];
     const size_t n = pl.points.size();
-    if (n < 2) return fail("Polyligne vide.");
+    if (n < 2) return fail(tr("Polyligne vide."));
     std::vector<Entity2D> parts;
     const size_t segs = pl.closed ? n : n - 1;
     for (size_t k = 0; k < segs; ++k) {
@@ -427,7 +428,7 @@ IoResult explodePolyline(Drawing& d, size_t i) {
         a->layer = pl.layer;
         parts.push_back(*a);
     }
-    if (parts.empty()) return fail("Polyligne sans segment exploitable.");
+    if (parts.empty()) return fail(tr("Polyligne sans segment exploitable."));
     d.entities.erase(d.entities.begin() + static_cast<std::ptrdiff_t>(i));
     d.entities.insert(d.entities.begin() + static_cast<std::ptrdiff_t>(i), parts.begin(), parts.end());
     return ok();

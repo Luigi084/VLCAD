@@ -1,0 +1,9 @@
+<!DOCTYPE RCC>
+<RCC version="1.0">
+  <qresource prefix="/i18n">
+    <file alias="en.json">i18n/en.json</file>
+    <file alias="de.json">i18n/de.json</file>
+    <file alias="es.json">i18n/es.json</file>
+    <file alias="it.json">i18n/it.json</file>
+  </qresource>
+</RCC>

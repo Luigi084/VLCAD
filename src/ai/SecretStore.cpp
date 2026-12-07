@@ -1,4 +1,5 @@
 #include "SecretStore.h"
+#include "core/I18n.h"
 
 #include <QtGlobal>
 
@@ -43,7 +44,7 @@ bool storeSecret(const QString& key, const QString& value, QString* error) {
     c.CredentialBlob = reinterpret_cast<LPBYTE>(blob.data());
     c.Persist = CRED_PERSIST_LOCAL_MACHINE;
     if (!CredWriteW(&c, 0)) {
-        if (error) *error = QStringLiteral("Gestionnaire d'identification : erreur %1").arg(GetLastError());
+        if (error) *error = vt("Gestionnaire d'identification : erreur %1").arg(GetLastError());
         return false;
     }
     return true;
@@ -59,7 +60,7 @@ QString loadSecret(const QString& key) {
 
 void deleteSecret(const QString& key) { CredDeleteW(target(key).c_str(), CRED_TYPE_GENERIC, 0); }
 
-QString secretBackendName() { return QStringLiteral("Gestionnaire d'identification Windows"); }
+QString secretBackendName() { return vt("Gestionnaire d'identification Windows"); }
 
 #elif defined(Q_OS_MACOS)
 
@@ -89,7 +90,7 @@ bool storeSecret(const QString& key, const QString& value, QString* error) {
     CFRelease(data);
     CFRelease(q);
     if (s != errSecSuccess) {
-        if (error) *error = QStringLiteral("Trousseau : erreur %1").arg(int(s));
+        if (error) *error = vt("Trousseau : erreur %1").arg(int(s));
         return false;
     }
     return true;
@@ -118,7 +119,7 @@ void deleteSecret(const QString& key) {
     CFRelease(q);
 }
 
-QString secretBackendName() { return QStringLiteral("Trousseau macOS"); }
+QString secretBackendName() { return vt("Trousseau macOS"); }
 
 #else
 
@@ -147,7 +148,7 @@ bool storeSecret(const QString& key, const QString& value, QString* error) {
     s.sync();
     protect(path);
     if (s.status() != QSettings::NoError) {
-        if (error) *error = QStringLiteral("écriture impossible dans %1").arg(path);
+        if (error) *error = vt("écriture impossible dans %1").arg(path);
         return false;
     }
     return true;
@@ -160,7 +161,7 @@ QString loadSecret(const QString& key) {
 
 void deleteSecret(const QString& key) { storeSecret(key, QString()); }
 
-QString secretBackendName() { return QStringLiteral("fichier réservé à votre compte (%1), non chiffré").arg(secretsPath()); }
+QString secretBackendName() { return vt("fichier réservé à votre compte (%1), non chiffré").arg(secretsPath()); }
 
 #endif
 

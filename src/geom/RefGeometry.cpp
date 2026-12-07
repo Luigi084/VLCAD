@@ -1,4 +1,5 @@
 #include "RefGeometry.h"
+#include "geom/Text.h"
 
 #include <algorithm>
 #include <cmath>
@@ -89,7 +90,7 @@ bool planeOfFace(const TopoDS_Face& face, Frame3& out) {
 
 IoResult planeOffset(const Frame3& base, double distance, Frame3& out) {
     Frame3 b = base;
-    if (!normalizeFrame(b)) return fail("Plan de base invalide.");
+    if (!normalizeFrame(b)) return fail(tr("Plan de base invalide."));
     out = makeFrame(org(b).Translated(nrm(b) * distance), nrm(b), xax(b));
     return ok();
 }
@@ -97,10 +98,10 @@ IoResult planeOffset(const Frame3& base, double distance, Frame3& out) {
 IoResult planeThreePoints(const gp_Pnt& a, const gp_Pnt& b, const gp_Pnt& c, Frame3& out) {
     const gp_Vec ab(a, b), ac(a, c);
     if (ab.Magnitude() < 1e-6 || ac.Magnitude() < 1e-6 || gp_Vec(b, c).Magnitude() < 1e-6)
-        return fail("Deux des trois points sont confondus.");
+        return fail(tr("Deux des trois points sont confondus."));
     gp_Vec n = ab ^ ac;
     if (n.Magnitude() < 1e-9 * ab.Magnitude() * ac.Magnitude() || n.Magnitude() < 1e-9)
-        return fail("Les trois points sont alignés : ils ne définissent pas un plan.");
+        return fail(tr("Les trois points sont alignés : ils ne définissent pas un plan."));
     n.Normalize();
     // Sens : composante principale positive (plan horizontal -> normale vers le haut…).
     const double ax = std::abs(n.X()), ay = std::abs(n.Y()), az = std::abs(n.Z());
@@ -113,11 +114,11 @@ IoResult planeThreePoints(const gp_Pnt& a, const gp_Pnt& b, const gp_Pnt& c, Fra
 
 IoResult planeMid(const Frame3& pa, const Frame3& pb, Frame3& out) {
     Frame3 a = pa, b = pb;
-    if (!normalizeFrame(a) || !normalizeFrame(b)) return fail("Plan invalide.");
+    if (!normalizeFrame(a) || !normalizeFrame(b)) return fail(tr("Plan invalide."));
     const gp_Vec n1 = nrm(a), n2 = nrm(b);
     const gp_Pnt o1 = org(a), o2 = org(b);
     const bool parallel = std::abs(n1.Dot(n2)) > std::cos(1e-4);   // moins de 0,006°
-    if (parallel && std::abs(gp_Vec(o1, o2).Dot(n1)) < 1e-6) return fail("Les deux plans sont confondus.");
+    if (parallel && std::abs(gp_Vec(o1, o2).Dot(n1)) < 1e-6) return fail(tr("Les deux plans sont confondus."));
     // Plan de symétrie : il échange les deux plans (n1 . (p - o1) = n2 . (p - o2)), donc normale n1 - n2. Deux faces
     // en vis-à-vis -> plan à mi-distance ; deux faces inclinées d'un toit -> plan vertical du faîte. Normales de
     // même sens (plans parallèles orientés pareil) : n1 . (p - o1) = -n2 . (p - o2), plan à mi-distance aussi.
@@ -155,39 +156,39 @@ double edgeFractionAt(const TopoDS_Edge& edge, const gp_Pnt& p) {
 IoResult planeNormalToEdge(const TopoDS_Edge& edge, double fraction, Frame3& out) {
     try {
         BRepAdaptor_Curve c;
-        if (!edgeCurve(edge, c)) return fail("Arête sans courbe (dégénérée).");
+        if (!edgeCurve(edge, c)) return fail(tr("Arête sans courbe (dégénérée)."));
         fraction = std::clamp(fraction, 0.0, 1.0);
         const bool rev = edge.Orientation() == TopAbs_REVERSED;
         const double t = rev ? 1.0 - fraction : fraction;   // fraction comptée dans le sens de l'arête
         const double total = GCPnts_AbscissaPoint::Length(c);
-        if (total < 1e-9) return fail("Arête de longueur nulle.");
+        if (total < 1e-9) return fail(tr("Arête de longueur nulle."));
         double u = c.FirstParameter();
         if (t >= 1.0) u = c.LastParameter();
         else if (t > 0.0) {
             GCPnts_AbscissaPoint ap(c, t * total, c.FirstParameter());
-            if (!ap.IsDone()) return fail("Point de l'arête introuvable.");
+            if (!ap.IsDone()) return fail(tr("Point de l'arête introuvable."));
             u = ap.Parameter();
         }
         gp_Pnt p;
         gp_Vec d;
         c.D1(u, p, d);
-        if (d.Magnitude() < 1e-12) return fail("Tangente nulle en ce point de l'arête.");
+        if (d.Magnitude() < 1e-12) return fail(tr("Tangente nulle en ce point de l'arête."));
         d.Normalize();
         if (rev) d.Reverse();
         out = makeFrame(p, d, perpendicular(d));
         return ok();
     } catch (const Standard_Failure& e) {
-        return fail(std::string("Erreur OpenCASCADE : ") + (e.GetMessageString() ? e.GetMessageString() : "?"));
+        return fail(trf("Erreur OpenCASCADE : %1", {e.GetMessageString() ? std::string(e.GetMessageString()) : std::string("?")}));
     }
 }
 
 IoResult planeAngledAboutLine(const Frame3& base, const gp_Pnt& p, const gp_Vec& dir, double angleDeg, Frame3& out) {
     Frame3 b = base;
-    if (!normalizeFrame(b)) return fail("Plan de base invalide.");
-    if (dir.Magnitude() < 1e-12) return fail("Axe de rotation invalide.");
+    if (!normalizeFrame(b)) return fail(tr("Plan de base invalide."));
+    if (dir.Magnitude() < 1e-12) return fail(tr("Axe de rotation invalide."));
     const gp_Vec d = dir.Normalized();
     if (std::abs(d.Dot(nrm(b))) > 1e-3)
-        return fail("L'axe doit être parallèle au plan de base (il sert d'axe de rotation dans ce plan).");
+        return fail(tr("L'axe doit être parallèle au plan de base (il sert d'axe de rotation dans ce plan)."));
     const gp_Vec n = nrm(b).Rotated(gp_Ax1(gp::Origin(), gp_Dir(d)), angleDeg * 3.14159265358979323846 / 180.0);
     out = makeFrame(p, n, d);
     normalizeFrame(out);
@@ -196,10 +197,10 @@ IoResult planeAngledAboutLine(const Frame3& base, const gp_Pnt& p, const gp_Vec&
 
 IoResult planeAngled(const Frame3& base, const TopoDS_Edge& lineEdge, double angleDeg, Frame3& out) {
     BRepAdaptor_Curve c;
-    if (!edgeCurve(lineEdge, c) || c.GetType() != GeomAbs_Line) return fail("Choisissez une arête droite (axe de rotation).");
+    if (!edgeCurve(lineEdge, c) || c.GetType() != GeomAbs_Line) return fail(tr("Choisissez une arête droite (axe de rotation)."));
     const IoResult r = planeAngledAboutLine(base, c.Value(c.FirstParameter()), gp_Vec(c.Line().Direction()), angleDeg, out);
-    if (!r.ok && r.message.rfind("L'axe", 0) == 0)
-        return fail("L'arête doit être parallèle au plan de base (elle sert d'axe de rotation dans ce plan).");
+    if (!r.ok && r.message == tr("L'axe doit être parallèle au plan de base (il sert d'axe de rotation dans ce plan)."))
+        return fail(tr("L'arête doit être parallèle au plan de base (elle sert d'axe de rotation dans ce plan)."));
     return r;
 }
 
@@ -221,18 +222,18 @@ void setAxis(RefAxis& a, const gp_Pnt& p, gp_Vec d) {
 }
 } // namespace
 
-std::string nextAxisName(const std::vector<RefAxis>& axes) { return nextName(axes, "Axe"); }
-std::string nextPointName(const std::vector<RefPoint>& points) { return nextName(points, "Point"); }
+std::string nextAxisName(const std::vector<RefAxis>& axes) { return nextName(axes, tr("Axe")); }
+std::string nextPointName(const std::vector<RefPoint>& points) { return nextName(points, tr("Point")); }
 
 IoResult axisTwoPoints(const gp_Pnt& a, const gp_Pnt& b, RefAxis& out) {
-    if (a.Distance(b) < 1e-6) return fail("Les deux points sont confondus.");
+    if (a.Distance(b) < 1e-6) return fail(tr("Les deux points sont confondus."));
     setAxis(out, a, gp_Vec(a, b));
     return ok();
 }
 
 IoResult axisOfEdge(const TopoDS_Edge& edge, RefAxis& out) {
     BRepAdaptor_Curve c;
-    if (!edgeCurve(edge, c)) return fail("Arête sans courbe (dégénérée).");
+    if (!edgeCurve(edge, c)) return fail(tr("Arête sans courbe (dégénérée)."));
     switch (c.GetType()) {
     case GeomAbs_Line: {
         gp_Vec d(c.Line().Direction());
@@ -245,7 +246,7 @@ IoResult axisOfEdge(const TopoDS_Edge& edge, RefAxis& out) {
         setAxis(out, ci.Location(), gp_Vec(ci.Axis().Direction()));
         return ok();
     }
-    default: return fail("Arête ni droite ni circulaire : elle ne définit pas d'axe.");
+    default: return fail(tr("Arête ni droite ni circulaire : elle ne définit pas d'axe."));
     }
 }
 
@@ -258,7 +259,7 @@ IoResult axisOfFace(const TopoDS_Face& face, RefAxis& out) {
         case GeomAbs_Cone: ax = s.Cone().Axis(); break;
         case GeomAbs_Torus: ax = s.Torus().Axis(); break;
         case GeomAbs_SurfaceOfRevolution: ax = s.AxeOfRevolution(); break;
-        default: return fail("Face sans axe : choisissez une face cylindrique, conique ou torique.");
+        default: return fail(tr("Face sans axe : choisissez une face cylindrique, conique ou torique."));
         }
         // Point de l'axe : projection du centre de la face (axe affiché au droit de la face).
         GProp_GProps g;
@@ -269,16 +270,16 @@ IoResult axisOfFace(const TopoDS_Face& face, RefAxis& out) {
         setAxis(out, p, d);
         return ok();
     } catch (const Standard_Failure&) {
-        return fail("Axe de la face introuvable.");
+        return fail(tr("Axe de la face introuvable."));
     }
 }
 
 IoResult axisTwoPlanes(const Frame3& pa, const Frame3& pb, RefAxis& out) {
     Frame3 a = pa, b = pb;
-    if (!normalizeFrame(a) || !normalizeFrame(b)) return fail("Plan invalide.");
+    if (!normalizeFrame(a) || !normalizeFrame(b)) return fail(tr("Plan invalide."));
     const gp_Vec n1 = nrm(a), n2 = nrm(b);
     const gp_Vec d = n1 ^ n2;
-    if (d.Magnitude() < 1e-6) return fail("Les deux plans sont parallèles : pas de droite d'intersection.");
+    if (d.Magnitude() < 1e-6) return fail(tr("Les deux plans sont parallèles : pas de droite d'intersection."));
     // Point de la droite : p = (c1 (n2 x d) + c2 (d x n1)) / |d|²  avec ci = ni . oi.
     const double c1 = n1.Dot(gp_Vec(org(a).XYZ())), c2 = n2.Dot(gp_Vec(org(b).XYZ()));
     const gp_Vec p = ((n2 ^ d) * c1 + (d ^ n1) * c2) / d.SquareMagnitude();
@@ -296,7 +297,7 @@ TopoDS_Edge axisEdge(const RefAxis& axis, double half, const gp_Pnt& around) {
 
 IoResult pointCenterOfEdge(const TopoDS_Edge& edge, gp_Pnt& out) {
     BRepAdaptor_Curve c;
-    if (!edgeCurve(edge, c)) return fail("Arête sans courbe (dégénérée).");
+    if (!edgeCurve(edge, c)) return fail(tr("Arête sans courbe (dégénérée)."));
     if (c.GetType() == GeomAbs_Circle) {
         out = c.Circle().Location();
         return ok();
@@ -310,14 +311,14 @@ IoResult pointCenterOfEdge(const TopoDS_Edge& edge, gp_Pnt& out) {
 IoResult pointCenterOfFace(const TopoDS_Face& face, gp_Pnt& out) {
     GProp_GProps g;
     BRepGProp::SurfaceProperties(face, g);
-    if (g.Mass() < 1e-12) return fail("Face d'aire nulle.");
+    if (g.Mass() < 1e-12) return fail(tr("Face d'aire nulle."));
     out = g.CentreOfMass();
     return ok();
 }
 
 IoResult planeNormalToAxis(const RefAxis& axis, const gp_Pnt& through, Frame3& out) {
     gp_Vec d(axis.dx, axis.dy, axis.dz);
-    if (d.Magnitude() < 1e-12) return fail("Axe invalide.");
+    if (d.Magnitude() < 1e-12) return fail(tr("Axe invalide."));
     d.Normalize();
     out = makeFrame(through, d, perpendicular(d));
     return ok();
@@ -325,7 +326,7 @@ IoResult planeNormalToAxis(const RefAxis& axis, const gp_Pnt& through, Frame3& o
 
 std::string nextPlaneName(const std::vector<RefPlane>& planes) {
     for (int k = 1;; ++k) {
-        const std::string n = "Plan " + std::to_string(k);
+        const std::string n = trf("Plan %1", {std::to_string(k)});
         bool used = false;
         for (const RefPlane& p : planes) used = used || p.name == n;
         if (!used) return n;

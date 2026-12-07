@@ -1,4 +1,5 @@
 #include "Projection.h"
+#include "geom/Text.h"
 #include "CurveFit.h"
 #include "EdgeConvert.h"
 #include "Parallel.h"
@@ -93,12 +94,12 @@ Frame3 viewFrame(ProjView v) {
 
 const char* viewName(ProjView v) {
     switch (v) {
-    case ProjView::Top: return "dessus";
-    case ProjView::Bottom: return "dessous";
-    case ProjView::Front: return "face";
-    case ProjView::Back: return "arrière";
-    case ProjView::Left: return "gauche";
-    case ProjView::Right: return "droite";
+    case ProjView::Top: return GT_NOOP("vue de dessus");
+    case ProjView::Bottom: return GT_NOOP("vue de dessous");
+    case ProjView::Front: return GT_NOOP("vue de face");
+    case ProjView::Back: return GT_NOOP("vue arrière");
+    case ProjView::Left: return GT_NOOP("vue de gauche");
+    case ProjView::Right: return GT_NOOP("vue de droite");
     }
     return "";
 }
@@ -157,7 +158,7 @@ Rect2 projectedRect(const TopoDS_Shape& s, const gp_Ax2& ax) {
 }
 
 std::string occtMessage(const Standard_Failure& e) {
-    return e.GetMessageString() ? e.GetMessageString() : "inconnue";
+    return e.GetMessageString() ? std::string(e.GetMessageString()) : tr("inconnue");
 }
 
 // Arêtes de la pièce « self » (indice 1 de l'algorithme), masquée par elle-même et par ses voisines.
@@ -184,11 +185,11 @@ IoResult projectOne(const TopoDS_Shape& self, const std::vector<const TopoDS_Sha
         }
         return {true, {}};
     } catch (const Standard_Failure& e) {
-        return fail("Erreur OpenCASCADE pendant la projection : " + occtMessage(e));
+        return fail(trf("Erreur OpenCASCADE pendant la projection : %1", {occtMessage(e)}));
     } catch (const std::exception& e) {
-        return fail(std::string("Erreur pendant la projection : ") + e.what());
+        return fail(trf("Erreur pendant la projection : %1", {e.what()}));
     } catch (...) {
-        return fail("Erreur inconnue pendant la projection.");
+        return fail(tr("Erreur inconnue pendant la projection."));
     }
 }
 
@@ -219,11 +220,11 @@ IoResult projectGroup(const std::vector<const TopoDS_Shape*>& shapes, const std:
         }
         return {true, {}};
     } catch (const Standard_Failure& e) {
-        return fail("Erreur OpenCASCADE pendant la projection : " + occtMessage(e));
+        return fail(trf("Erreur OpenCASCADE pendant la projection : %1", {occtMessage(e)}));
     } catch (const std::exception& e) {
-        return fail(std::string("Erreur pendant la projection : ") + e.what());
+        return fail(trf("Erreur pendant la projection : %1", {e.what()}));
     } catch (...) {
-        return fail("Erreur inconnue pendant la projection.");
+        return fail(tr("Erreur inconnue pendant la projection."));
     }
 }
 
@@ -296,11 +297,11 @@ IoResult projectGroupPoly(const std::vector<const TopoDS_Shape*>& shapes, const 
         }
         return {true, {}};
     } catch (const Standard_Failure& e) {
-        return fail("Erreur OpenCASCADE pendant la projection : " + occtMessage(e));
+        return fail(trf("Erreur OpenCASCADE pendant la projection : %1", {occtMessage(e)}));
     } catch (const std::exception& e) {
-        return fail(std::string("Erreur pendant la projection : ") + e.what());
+        return fail(trf("Erreur pendant la projection : %1", {e.what()}));
     } catch (...) {
-        return fail("Erreur inconnue pendant la projection.");
+        return fail(tr("Erreur inconnue pendant la projection."));
     }
 }
 
@@ -331,9 +332,9 @@ std::vector<std::vector<int>> overlapGroups(const std::vector<std::vector<int>>&
 IoResult projectView(const TopoDS_Shape& shape, ProjView view, const ProjOptions& opt, Drawing& out,
                      const std::string& visibleLayer, ProjReport* report) {
     out.entities.clear();
-    if (shape.IsNull()) return fail("Aucune géométrie à projeter.");
+    if (shape.IsNull()) return fail(tr("Aucune géométrie à projeter."));
     if (!hasExactGeometry(shape))
-        return fail("Cette pièce est un maillage (STL) : elle n'a pas d'arêtes exactes à projeter.");
+        return fail(tr("Cette pièce est un maillage (STL) : elle n'a pas d'arêtes exactes à projeter."));
     int vis = 0, hid = 0;
     IoResult r;
     if (opt.exact) {
@@ -348,7 +349,7 @@ IoResult projectView(const TopoDS_Shape& shape, ProjView view, const ProjOptions
     }
     if (!r.ok) return r;
     if (report) { report->visible += vis; report->hidden += hid; }
-    if (out.entities.empty()) return fail("La projection n'a produit aucune arête.");
+    if (out.entities.empty()) return fail(tr("La projection n'a produit aucune arête."));
     return {true, {}};
 }
 
@@ -364,7 +365,7 @@ IoResult projectParts(const std::vector<NamedShape>& parts, ProjView view, ProjL
         }
         usable.push_back(p);
     }
-    if (usable.empty()) return fail("Aucune pièce projetable (les maillages STL n'ont pas d'arêtes exactes).");
+    if (usable.empty()) return fail(tr("Aucune pièce projetable (les maillages STL n'ont pas d'arêtes exactes)."));
     const int n = static_cast<int>(usable.size());
     if (!opt.exact) {
         // Mode rapide : maillage de COPIES (des pièces placées plusieurs fois partagent leur géométrie ;
@@ -377,7 +378,7 @@ IoResult projectParts(const std::vector<NamedShape>& parts, ProjView view, ProjL
             } catch (...) {
             }
         }, ctl ? ctl->threads : 0, ctl ? ctl->cancel : nullptr);
-        if (ctl && ctl->cancel && ctl->cancel->load()) return fail("Projection annulée.");
+        if (ctl && ctl->cancel && ctl->cancel->load()) return fail(tr("Projection annulée."));
     }
 
     std::vector<ProjView> views;
@@ -463,7 +464,7 @@ IoResult projectParts(const std::vector<NamedShape>& parts, ProjView view, ProjL
         if (ctl && ctl->progress) ctl->progress(d, total);
     }, threads, ctl ? ctl->cancel : nullptr);
 
-    if (ctl && ctl->cancel && ctl->cancel->load()) return fail("Projection annulée.");
+    if (ctl && ctl->cancel && ctl->cancel->load()) return fail(tr("Projection annulée."));
     for (const IoResult& st : status)
         if (!st.ok) return st;
     if (report)
@@ -477,7 +478,7 @@ IoResult projectParts(const std::vector<NamedShape>& parts, ProjView view, ProjL
 
     if (layout == ProjLayout::Together) {
         out = merged(0);
-        if (out.entities.empty()) return fail("La projection n'a produit aucune arête.");
+        if (out.entities.empty()) return fail(tr("La projection n'a produit aucune arête."));
         return {true, {}};
     }
 

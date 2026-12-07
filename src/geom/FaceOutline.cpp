@@ -1,4 +1,5 @@
 #include "FaceOutline.h"
+#include "geom/Text.h"
 #include "MeshIO.h"
 #include "EdgeConvert.h"
 
@@ -35,11 +36,11 @@ Vec2 local(const gp_Pnt& p, const gp_Trsf& t) {
 
 IoResult faceToDrawing(const TopoDS_Face& face, Drawing& out, bool normalizeOrigin, Frame3* frameOut) {
     try {
-        if (face.IsNull()) return fail("Aucune face selectionnee.");
-        if (isMeshFace(face)) return fail("Face de maillage (STL, OBJ, 3MF) : pas de géométrie exacte, opération impossible.");
+        if (face.IsNull()) return fail(tr("Aucune face selectionnee."));
+        if (isMeshFace(face)) return fail(tr("Face de maillage (STL, OBJ, 3MF) : pas de géométrie exacte, opération impossible."));
         BRepAdaptor_Surface surf(face);
         if (surf.GetType() != GeomAbs_Plane)
-            return fail("Seules les faces planes peuvent etre exportees en DXF. Selectionnez une face plane.");
+            return fail(tr("Seules les faces planes peuvent etre exportees en DXF. Selectionnez une face plane."));
 
         gp_Ax3 pos = surf.Plane().Position();
         if (face.Orientation() == TopAbs_REVERSED)   // vue depuis l'exterieur de la matiere
@@ -59,10 +60,10 @@ IoResult faceToDrawing(const TopoDS_Face& face, Drawing& out, bool normalizeOrig
             const TopoDS_Edge edge = TopoDS::Edge(ex.Current());
             if (BRep_Tool::Degenerated(edge)) continue;
             Entity2D e;
-            if (!edgeToEntity(edge, t, layer, e)) return fail("Courbe du contour impossible a discretiser.");
+            if (!edgeToEntity(edge, t, layer, e)) return fail(tr("Courbe du contour impossible a discretiser."));
             d.entities.push_back(std::move(e));
         }
-        if (d.entities.empty()) return fail("La face ne contient aucun contour exploitable.");
+        if (d.entities.empty()) return fail(tr("La face ne contient aucun contour exploitable."));
 
         if (normalizeOrigin) {
             const Bounds2D b = boundsOf(d);
@@ -72,7 +73,7 @@ IoResult faceToDrawing(const TopoDS_Face& face, Drawing& out, bool normalizeOrig
         return {true, {}};
     } catch (const Standard_Failure& e) {
         const char* m = e.GetMessageString();
-        return fail(std::string("Erreur OpenCASCADE : ") + (m ? m : "inconnue"));
+        return fail(trf("Erreur OpenCASCADE : %1", {m ? std::string(m) : tr("inconnue")}));
     }
 }
 

@@ -1,6 +1,6 @@
 # PROJECT_STATUS — VLCAD
 
-Version actuelle : **alpha 0.32** (CMake : 0.0.32). Historique détaillé : `CHANGELOG.md`.
+Version actuelle : **alpha 0.33** (CMake : 0.0.33). Historique détaillé : `CHANGELOG.md`.
 
 ## Architecture
 - `cao_core` : tâches en arrière-plan (`TaskScheduler`), registre des commandes texte, version générée (`core/Version.h`). Sans GUI, sans OpenCASCADE.
@@ -60,6 +60,7 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Barre d'outils au clic sur face / arête, menu clic droit d'arête, mesure au survol, commandes grisées selon la sélection | **alpha 0.26** | essai GUI (M200) |
 | Assistant IA (Claude, ChatGPT, Ollama) : 17 outils sur le document (axes, points et fin jusqu'à une face en 0.30), notice, coffre des clés, plan d'abord, un Ctrl+Z par demande | **alpha 0.29** | 8 tests (`test_ai`) + essai GUI avec un faux serveur Ollama |
 | Axes de référence (arête, cercle, cylindre / cône, 2 points, 2 plans) et points (sommet, point cliqué, centre de cercle / face, milieu d'arête, coordonnées) ; plan perpendiculaire à un axe ; extrusion jusqu'à une face courbe prolongée | **alpha 0.30** | 4 tests (`test_refplanes`, `test_ai`) + essai GUI (tube Ø 40) |
+| Interface en 5 langues (français, anglais, allemand, espagnol, italien) : 1 834 textes, catalogues JSON embarqués, langue choisie à l'installation Windows ou langue du système, menu Aide > Langue avec redémarrage ; README anglais / français | **alpha 0.33** | `test_i18n` (5 cas) + `test_i18n_catalogs` (vérification des 4 catalogues) + essai GUI dans les 5 langues |
 | Distance entre 2 points (accroche aux sommets, mm et cm) ; calculs dans les cases de valeur ; congé / chanfrein sur plusieurs arêtes au Ctrl+clic avec valeur mémorisée ; déplacement de pièce par ΔX ΔY ΔZ | **alpha 0.32** | 7 tests (`test_expression`, `test_editing`) + essai GUI (bloc 60 × 40 × 30) |
 | IA personnalisée : protocole « VLCAD ↔ IA locale » v1 (connexion par identifiant, jeton d'appareil, WebSocket, 22 outils, fichiers, accord, reprise, Ctrl+Z par tour) | **alpha 0.31** | 12 tests (`test_customai`, faux serveur) + essai GUI (http, https, wss) |
 | Plans de référence (décalé, 3 points, milieu, perpendiculaire à une arête, incliné sur arête ou, en 0.28, autour d'un axe de l'origine), esquisse et coupe sur un plan ; extrusion plan milieu, jusqu'à un plan / une face plane (décalage), 2 directions | **alpha 0.27** | 14 tests (`test_refplanes`) + essai GUI (bloc 60 × 40 × 30) |
@@ -67,6 +68,21 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Import OBJ et 3MF (objets, composants, fichiers séparés, unités) | **alpha 0.16** | 10 tests + 80 fichiers 3MF du consortium + 24 OBJ + essai GUI |
 | Clic droit sur face / pièce (mesures, vue normale, esquisse, édition directe, masquer / isoler) | **alpha 0.16** | essai GUI Linux (M200 et 3MF) |
 | Import SVG dans l'esquisse (logos), courbes en segments + arcs | **alpha 0.11** | 12 tests + 1 500 SVG réels + essai GUI Linux (import puis extrusion) |
+
+## Vérifié pour l'alpha 0.33
+- `test_i18n` (5 cas, nouveau) : catalogue lu (notes « @ » et traductions vides ignorées, JSON invalide refusé),
+  traducteur limité aux textes de VLCAD (ceux de Qt passent par leur propre table), texte absent = français,
+  messages de la géométrie (`trf` : %1 à %10, numéro absent laissé tel quel, ordre changé par la traduction),
+  catalogues en / de / es / it lus avec les mêmes espaces réservés que le français, 5 langues proposées.
+- `test_i18n_catalogs` (nouveau, Python) : 1 834 textes marqués dans les sources, 0 manquant, 0 inutilisé,
+  0 incohérent (%1…, balises HTML, liens, retours à la ligne, espaces, raccourci « & ») dans les 4 langues.
+- Essai GUI (bloc 60 × 40 × 30) : interface complète en anglais, allemand, espagnol et italien (menus, ruban,
+  propriétés, ligne de commande, barre au clic, sélection d'arêtes au Ctrl+clic, boîte Oui / Non de Qt traduite) ;
+  Aide > Langue > Italiano depuis l'allemand : question, redémarrage, projet rouvert en italien, choix conservé.
+- Projets et réglages inchangés : noms de matériaux, clés du coffre, nom des fichiers de mise à jour non traduits.
+- Installateur Windows (Inno Setup) : 5 langues, choix à la première installation, langue écrite dans les réglages
+  de VLCAD ; à essayer sur la compilation Windows (non compilable sous Linux).
+- 26 suites sur 26 (C et fr_FR).
 
 ## Vérifié pour l'alpha 0.32
 - `test_customai` (12 cas) : `user.message` transmis en direct (révision 4), avec les cas de la 0.31.

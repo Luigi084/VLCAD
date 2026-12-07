@@ -1,4 +1,5 @@
 #include "Feature.h"
+#include "geom/Text.h"
 
 #include <cmath>
 
@@ -64,7 +65,7 @@ IoResult profileOf(const Drawing& sketch, unsigned skipId, ProfileResult& profil
     Drawing d;
     for (const Entity2D& e : sketch.entities)
         if (e.layer != kHiddenLayer && (skipId == 0 || e.id != skipId)) d.entities.push_back(e);
-    if (d.entities.empty()) return fail("L'esquisse est vide.");
+    if (d.entities.empty()) return fail(tr("L'esquisse est vide."));
     return buildProfile(d, profile);
 }
 
@@ -170,67 +171,67 @@ TopoDS_Shape placeShifted(const TopoDS_Shape& s, const Frame3& f, double dz) {
 
 // Étendue d'une direction (mm, le long de dir) et, pour « jusqu'au plan », le plan qui la coupe.
 IoResult sideExtent(const ExtrudeSide& sd, bool cut, const TopoDS_Shape& current, const Frame3& frame, const gp_Vec& dir,
-                    const Bnd_Box& profileBox, const char* which, double& len, std::optional<CutPlane>& cp) {
+                    const Bnd_Box& profileBox, const std::string& which, double& len, std::optional<CutPlane>& cp) {
     switch (sd.end) {
     case ExtrudeEnd::Blind:
-        if (!(sd.distance > 0)) return fail(std::string("distance positive attendue (") + which + ").");
+        if (!(sd.distance > 0)) return fail(trf("distance positive attendue (%1).", {which}));
         len = sd.distance;
         return ok();
     case ExtrudeEnd::ThroughAll:
-        if (!cut) return fail("« à travers tout » ne sert qu'aux enlèvements de matière.");
-        if (current.IsNull()) return fail("rien à traverser.");
+        if (!cut) return fail(tr("« à travers tout » ne sert qu'aux enlèvements de matière."));
+        if (current.IsNull()) return fail(tr("rien à traverser."));
         len = throughLength(current, frame);
         return ok();
     case ExtrudeEnd::MidPlane:
-        return fail(std::string("« plan milieu » n'est possible que pour la 1re direction (") + which + ").");
+        return fail(trf("« plan milieu » n'est possible que pour la 1re direction (%1).", {which}));
     case ExtrudeEnd::UpToPlane: {
         Frame3 t = sd.upTo;
-        if (!normalizeFrame(t)) return fail("plan visé invalide.");
+        if (!normalizeFrame(t)) return fail(tr("plan visé invalide."));
         const gp_Vec np(t.nx, t.ny, t.nz);
         gp_Pnt p0(t.ox, t.oy, t.oz);
         double x0, y0, z0, x1, y1, z1;
         profileBox.Get(x0, y0, z0, x1, y1, z1);
         const gp_Pnt c(0.5 * (x0 + x1), 0.5 * (y0 + y1), 0.5 * (z0 + z1));
         const double h = gp_Vec(p0, c).Dot(np);
-        const std::string name = sd.upToLabel.empty() ? std::string("le plan visé") : sd.upToLabel;
-        if (std::abs(h) < 1e-6) return fail("l'esquisse est sur " + name + " : rien à extruder jusqu'à lui.");
+        const std::string name = sd.upToLabel.empty() ? tr("le plan visé") : sd.upToLabel;
+        if (std::abs(h) < 1e-6) return fail(trf("l'esquisse est sur %1 : rien à extruder jusqu'à lui.", {name}));
         const double sgn = h > 0 ? 1.0 : -1.0;
         const double k = dir.Dot(np);
-        if (std::abs(k) < 1e-9) return fail(name + " est parallèle à la direction d'extrusion (" + which + ") : il n'est jamais atteint.");
+        if (std::abs(k) < 1e-9) return fail(trf("%1 est parallèle à la direction d'extrusion (%2) : il n'est jamais atteint.", {name, which}));
         if (sgn * k > 0)
-            return fail(name + " n'est pas du côté de la " + which +
-                        " : cochez « Sens inverse » (ou choisissez un plan de l'autre côté).");
+            return fail(trf("%1 n'est pas du côté de la %2 : cochez « Sens inverse » (ou choisissez un plan de l'autre côté).",
+                            {name, which}));
         p0.Translate(np * (sgn * sd.upToOffset));
-        if (gp_Vec(p0, c).Dot(np) * sgn < 1e-6) return fail("le décalage dépasse la distance entre l'esquisse et " + name + ".");
+        if (gp_Vec(p0, c).Dot(np) * sgn < 1e-6) return fail(trf("le décalage dépasse la distance entre l'esquisse et %1.", {name}));
         // Assez long pour que tout le profil atteigne le plan (plan incliné : coins les plus éloignés).
         double reach = 0;
         for (double x : {x0, x1})
             for (double y : {y0, y1})
                 for (double z : {z0, z1}) reach = std::max(reach, -gp_Vec(p0, gp_Pnt(x, y, z)).Dot(np) / k);
-        if (!(reach > 1e-6)) return fail(name + " n'est pas devant l'esquisse (" + which + ").");
+        if (!(reach > 1e-6)) return fail(trf("%1 n'est pas devant l'esquisse (%2).", {name, which}));
         len = reach * 1.01 + 1.0;
         cp = CutPlane{p0, np * -sgn, {}, dir, name};
         return ok();
     }
     case ExtrudeEnd::UpToFace: {
-        if (sd.upToFace.IsNull() || sd.upToFace.ShapeType() != TopAbs_FACE) return fail("face visée absente.");
+        if (sd.upToFace.IsNull() || sd.upToFace.ShapeType() != TopAbs_FACE) return fail(tr("face visée absente."));
         // Longueur : assez pour traverser la face visée et le profil, quelle que soit leur position.
         Bnd_Box all = profileBox;
         BRepBndLib::Add(sd.upToFace, all);
         double x0, y0, z0, x1, y1, z1;
         all.Get(x0, y0, z0, x1, y1, z1);
         len = 2.0 * gp_Pnt(x0, y0, z0).Distance(gp_Pnt(x1, y1, z1)) + 10.0;
-        cp = CutPlane{{}, {}, TopoDS::Face(sd.upToFace), dir, sd.upToLabel.empty() ? std::string("la face visée") : sd.upToLabel};
+        cp = CutPlane{{}, {}, TopoDS::Face(sd.upToFace), dir, sd.upToLabel.empty() ? tr("la face visée") : sd.upToLabel};
         return ok();
     }
     }
-    return fail("condition de fin inconnue.");
+    return fail(tr("condition de fin inconnue."));
 }
 
 // Extrusion (outil placé dans l'espace) selon les conditions de fin des deux directions.
 IoResult extrudeFeature(const Feature& f, const TopoDS_Shape& current, const ProfileResult& profile, TopoDS_Shape& out) {
     Frame3 fr = f.frame;
-    if (!normalizeFrame(fr)) return fail("repère d'esquisse invalide.");
+    if (!normalizeFrame(fr)) return fail(tr("repère d'esquisse invalide."));
     const bool cut = f.op == FeatureOp::Cut;
     // Sens de la 1re direction le long de la normale : un enlèvement part vers l'intérieur de la matière.
     const double s1 = (cut ? -1.0 : 1.0) * (f.reverse ? -1.0 : 1.0);
@@ -243,16 +244,16 @@ IoResult extrudeFeature(const Feature& f, const TopoDS_Shape& current, const Pro
         for (const TopoDS_Face& face : profile.faces) bb.Add(faces, face);
         BRepBndLib::Add(placeOnFrame(faces, fr), pbox);
     }
-    if (pbox.IsVoid()) return fail("profil vide.");
+    if (pbox.IsVoid()) return fail(tr("profil vide."));
     double a = 0, b = 0;   // étendues de la 1re et de la 2e direction
     std::optional<CutPlane> c1, c2;
     if (f.end == ExtrudeEnd::MidPlane) {
-        if (!(f.distance > 0)) return fail("distance positive attendue.");
+        if (!(f.distance > 0)) return fail(tr("distance positive attendue."));
         a = b = 0.5 * f.distance;
     } else {
-        if (IoResult r = sideExtent(side1Of(f), cut, current, fr, n * s1, pbox, "1re direction", a, c1); !r.ok) return r;
+        if (IoResult r = sideExtent(side1Of(f), cut, current, fr, n * s1, pbox, tr("1re direction"), a, c1); !r.ok) return r;
         if (f.twoSided)
-            if (IoResult r = sideExtent(f.side2, cut, current, fr, n * -s1, pbox, "2e direction", b, c2); !r.ok) return r;
+            if (IoResult r = sideExtent(f.side2, cut, current, fr, n * -s1, pbox, tr("2e direction"), b, c2); !r.ok) return r;
     }
     // Prisme d'un seul tenant de zmin à zmax (repère local, z = normale du plan d'esquisse).
     const double zmin = s1 > 0 ? -b : -a, zmax = s1 > 0 ? a : b;
@@ -276,7 +277,7 @@ IoResult extrudeFeature(const Feature& f, const TopoDS_Shape& current, const Pro
             sp.SetArguments(args);
             sp.SetTools(tools);
             sp.Build();
-            if (!sp.IsDone()) return fail("découpe par " + cp->name + " impossible.");
+            if (!sp.IsDone()) return fail(trf("découpe par %1 impossible.", {cp->name}));
             const gp_Vec step = cp->dir.Normalized() * std::min(0.01, 1e-4 * diag);
             BRep_Builder bb;
             TopoDS_Compound kept;
@@ -303,7 +304,7 @@ IoResult extrudeFeature(const Feature& f, const TopoDS_Shape& current, const Pro
             }
             const double before = volumeOf(tool), after = keptCount ? volumeOf(kept) : 0.0;
             if (pieces < 2 || keptCount == 0 || !removedAhead || after > before * (1 - 1e-9))
-                return fail(cp->name + " n'est pas atteinte dans ce sens : cochez « Sens inverse » ou choisissez une autre face.");
+                return fail(trf("%1 n'est pas atteinte dans ce sens : cochez « Sens inverse » ou choisissez une autre face.", {cp->name}));
             tool = keptCount == 1 ? TopoDS_Shape(TopExp_Explorer(kept, TopAbs_SOLID).Current()) : TopoDS_Shape(kept);
             continue;
         }
@@ -319,7 +320,7 @@ IoResult extrudeFeature(const Feature& f, const TopoDS_Shape& current, const Pro
         const TopoDS_Face slabFace = BRepBuilderAPI_MakeFace(gp_Pln(gp_Ax3(o, gp_Dir(cp->away))), -S, S, -S, S).Face();
         const TopoDS_Shape slab = BRepPrimAPI_MakePrism(slabFace, cp->away * S).Shape();
         TopoDS_Shape trimmed;
-        if (IoResult r = combine(tool, slab, BoolOp::Cut, trimmed); !r.ok) return fail("arrêt sur le plan visé impossible (" + r.message + ").");
+        if (IoResult r = combine(tool, slab, BoolOp::Cut, trimmed); !r.ok) return fail(trf("arrêt sur le plan visé impossible (%1).", {r.message}));
         tool = trimmed;
     }
     out = tool;
@@ -342,31 +343,31 @@ TopoDS_Shape translated(const TopoDS_Shape& s, double dx, double dy, double dz) 
 std::string featureSummary(const Feature& f) {
     switch (f.kind) {
     case FeatureKind::Base: return f.name;
-    case FeatureKind::Frozen: return f.name + " (figée)";
+    case FeatureKind::Frozen: return trf("%1 (figée)", {f.name});
     case FeatureKind::Extrude: {
         auto sideText = [](const ExtrudeSide& sd) {
             switch (sd.end) {
             case ExtrudeEnd::Blind: return mm(sd.distance) + " mm";
-            case ExtrudeEnd::ThroughAll: return std::string("à travers tout");
-            case ExtrudeEnd::MidPlane: return "plan milieu " + mm(sd.distance) + " mm";
-            case ExtrudeEnd::UpToFace: return "jusqu'à " + (sd.upToLabel.empty() ? std::string("une face") : sd.upToLabel);
+            case ExtrudeEnd::ThroughAll: return tr("à travers tout");
+            case ExtrudeEnd::MidPlane: return trf("plan milieu %1 mm", {mm(sd.distance)});
+            case ExtrudeEnd::UpToFace: return trf("jusqu'à %1", {sd.upToLabel.empty() ? tr("une face") : sd.upToLabel});
             case ExtrudeEnd::UpToPlane:
-                return "jusqu'à " + (sd.upToLabel.empty() ? std::string("un plan") : sd.upToLabel) +
-                       (std::abs(sd.upToOffset) > 1e-12 ? " (décalage " + mm(sd.upToOffset) + " mm)" : std::string());
+                return trf("jusqu'à %1", {sd.upToLabel.empty() ? tr("un plan") : sd.upToLabel}) +
+                       (std::abs(sd.upToOffset) > 1e-12 ? trf(" (décalage %1 mm)", {mm(sd.upToOffset)}) : std::string());
             }
             return std::string();
         };
-        std::string t = f.name + " — " + sideText(side1Of(f)) + (f.reverse ? ", inversée" : "");
-        if (f.twoSided && f.end != ExtrudeEnd::MidPlane) t += " ; 2e direction : " + sideText(f.side2);
+        std::string t = f.name + " — " + sideText(side1Of(f)) + (f.reverse ? tr(", inversée") : "");
+        if (f.twoSided && f.end != ExtrudeEnd::MidPlane) t += trf(" ; 2e direction : %1", {sideText(f.side2)});
         return t;
     }
     case FeatureKind::Revolve: return f.name + " — " + mm(f.angle) + "°";
     case FeatureKind::Box: return f.name + " — " + mm(f.sx) + " x " + mm(f.sy) + " x " + mm(f.sz) + " mm";
     case FeatureKind::Cylinder: return f.name + " — R " + mm(f.radius) + " x " + mm(f.height) + " mm";
     case FeatureKind::Fillet:
-        return f.name + " — R " + mm(f.radius) + " mm, " + std::to_string(f.edges.size()) + (f.edges.size() > 1 ? " arêtes" : " arête");
+        return f.name + " — R " + mm(f.radius) + " mm, " + std::to_string(f.edges.size()) + (f.edges.size() > 1 ? tr(" arêtes") : tr(" arête"));
     case FeatureKind::Chamfer:
-        return f.name + " — " + mm(f.distance) + " mm, " + std::to_string(f.edges.size()) + (f.edges.size() > 1 ? " arêtes" : " arête");
+        return f.name + " — " + mm(f.distance) + " mm, " + std::to_string(f.edges.size()) + (f.edges.size() > 1 ? tr(" arêtes") : tr(" arête"));
     case FeatureKind::Move: {
         std::string t;
         auto add = [&](const char* axis, double v) {
@@ -447,57 +448,58 @@ IoResult featureSolidImpl(const Feature& f, const TopoDS_Shape& current, TopoDS_
     try {
         switch (f.kind) {
         case FeatureKind::Move:
-            if (current.IsNull()) return fail("« " + f.name + " » : rien à déplacer.");
+            if (current.IsNull()) return fail(trf("« %1 » : rien à déplacer.", {f.name}));
             out = translated(current, f.mx, f.my, f.mz);
             return ok();
         case FeatureKind::Fillet:
         case FeatureKind::Chamfer: {
-            if (current.IsNull()) return fail("« " + f.name + " » : pas de pièce à arrondir.");
+            if (current.IsNull()) return fail(trf("« %1 » : pas de pièce à arrondir.", {f.name}));
             int missing = 0;
             const std::vector<TopoDS_Edge> edges = findEdges(current, f.edges, &missing);
             if (missing > 0)
-                return fail("« " + f.name + " » : " + std::to_string(missing) + " arête(s) introuvable(s) après la modification en amont "
-                            "(l'arête a bougé ou changé de longueur). Supprimez la fonction ou refaites-la sur les nouvelles arêtes.");
+                return fail(trf("« %1 » : %2 arête(s) introuvable(s) après la modification en amont "
+                                "(l'arête a bougé ou changé de longueur). Supprimez la fonction ou refaites-la sur les nouvelles arêtes.",
+                                {f.name, std::to_string(missing)}));
             IoResult r = f.kind == FeatureKind::Fillet ? filletEdges(current, edges, f.radius, out) : chamferEdges(current, edges, f.distance, out);
-            if (!r.ok) r.message = "« " + f.name + " » : " + r.message;
+            if (!r.ok) r.message = trf("« %1 » : %2", {f.name, r.message});
             return r;
         }
         case FeatureKind::Base:
         case FeatureKind::Frozen:
-            if (f.shape.IsNull()) return fail("« " + f.name + " » : forme absente.");
+            if (f.shape.IsNull()) return fail(trf("« %1 » : forme absente.", {f.name}));
             out = f.shape;
             return ok();
         case FeatureKind::Box:
-            if (!(f.sx > 0 && f.sy > 0 && f.sz > 0)) return fail("« " + f.name + " » : dimensions positives attendues.");
+            if (!(f.sx > 0 && f.sy > 0 && f.sz > 0)) return fail(trf("« %1 » : dimensions positives attendues.", {f.name}));
             out = BRepPrimAPI_MakeBox(f.sx, f.sy, f.sz).Shape();
             return ok();
         case FeatureKind::Cylinder:
-            if (!(f.radius > 0 && f.height > 0)) return fail("« " + f.name + " » : rayon et hauteur positifs attendus.");
+            if (!(f.radius > 0 && f.height > 0)) return fail(trf("« %1 » : rayon et hauteur positifs attendus.", {f.name}));
             out = BRepPrimAPI_MakeCylinder(f.radius, f.height).Shape();
             return ok();
         case FeatureKind::Extrude: {
             ProfileResult profile;
-            if (IoResult r = profileOf(f.sketch, 0, profile); !r.ok) return fail("« " + f.name + " » : " + r.message);
+            if (IoResult r = profileOf(f.sketch, 0, profile); !r.ok) return fail(trf("« %1 » : %2", {f.name, r.message}));
             IoResult r = extrudeFeature(f, current, profile, out);
-            if (!r.ok) r.message = "« " + f.name + " » : " + r.message;
+            if (!r.ok) r.message = trf("« %1 » : %2", {f.name, r.message});
             return r;
         }
         case FeatureKind::Revolve: {
             const Entity2D* axis = entityById(f.sketch, f.axisId);
             if (!axis || axis->kind != EntityKind::Line)
-                return fail("« " + f.name + " » : la ligne d'axe a disparu de l'esquisse (choisissez de nouveau l'axe).");
+                return fail(trf("« %1 » : la ligne d'axe a disparu de l'esquisse (choisissez de nouveau l'axe).", {f.name}));
             ProfileResult profile;
-            if (IoResult r = profileOf(f.sketch, f.axisId, profile); !r.ok) return fail("« " + f.name + " » : " + r.message);
+            if (IoResult r = profileOf(f.sketch, f.axisId, profile); !r.ok) return fail(trf("« %1 » : %2", {f.name, r.message}));
             TopoDS_Shape solid;
-            if (IoResult r = revolve(profile, axis->a, axis->b, f.angle, solid); !r.ok) return fail("« " + f.name + " » : " + r.message);
+            if (IoResult r = revolve(profile, axis->a, axis->b, f.angle, solid); !r.ok) return fail(trf("« %1 » : %2", {f.name, r.message}));
             out = placeOnFrame(solid, f.frame);
             return ok();
         }
         }
     } catch (const Standard_Failure& e) {
-        return fail("« " + f.name + " » : erreur OpenCASCADE (" + std::string(e.GetMessageString() ? e.GetMessageString() : "?") + ").");
+        return fail(trf("« %1 » : erreur OpenCASCADE (%2).", {f.name, std::string(e.GetMessageString() ? e.GetMessageString() : "?")}));
     }
-    return fail("Fonction inconnue.");
+    return fail(tr("Fonction inconnue."));
 }
 } // namespace
 
@@ -516,7 +518,7 @@ IoResult rebuildPart(const std::vector<Feature>& history, TopoDS_Shape& out, siz
                 TopoDS_Shape combined;
                 r = combine(current, solid, f.op == FeatureOp::Cut ? BoolOp::Cut : BoolOp::Fuse, combined);
                 if (r.ok) current = combined;
-                else r.message = "« " + f.name + " » : " + r.message;
+                else r.message = trf("« %1 » : %2", {f.name, r.message});
             }
         }
         if (!r.ok) {
@@ -524,7 +526,7 @@ IoResult rebuildPart(const std::vector<Feature>& history, TopoDS_Shape& out, siz
             return r;
         }
     }
-    if (current.IsNull()) return fail("Historique vide.");
+    if (current.IsNull()) return fail(tr("Historique vide."));
     out = current;
     return ok();
 }

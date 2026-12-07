@@ -1,4 +1,5 @@
 #include "BinaryShape.h"
+#include "geom/Text.h"
 
 #include <sstream>
 
@@ -19,15 +20,15 @@ bool shapeFromBytes(const std::string& bytes, TopoDS_Shape& out, std::string* er
         TopoDS_Shape s;
         BinTools::Read(s, is);
         if (s.IsNull()) {
-            if (error) *error = "géométrie vide ou illisible";
+            if (error) *error = tr("géométrie vide ou illisible");
             return false;
         }
         out = s;
         return true;
     } catch (const Standard_Failure& e) {
-        if (error) *error = std::string("géométrie illisible : ") + (e.GetMessageString() ? e.GetMessageString() : "erreur OpenCASCADE");
+        if (error) *error = trf("géométrie illisible : %1", {e.GetMessageString() ? std::string(e.GetMessageString()) : tr("erreur OpenCASCADE")});
     } catch (const std::exception& e) {
-        if (error) *error = std::string("géométrie illisible : ") + e.what();
+        if (error) *error = trf("géométrie illisible : %1", {e.what()});
     }
     return false;
 }

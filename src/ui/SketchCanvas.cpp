@@ -1,5 +1,6 @@
-#include "ExprSpinBox.h"
 #include "SketchCanvas.h"
+#include "core/I18n.h"
+#include "ExprSpinBox.h"
 #include "geom/SketchClipboard.h"
 
 #include <algorithm>
@@ -167,27 +168,27 @@ void SketchCanvas::setTool(Tool tool) {
 void SketchCanvas::announceTool() {
     switch (m_tool) {
     case Tool::Select:
-        emit status(QStringLiteral("Sélection : clic = entité, Ctrl+clic = en ajouter, double-clic ou E = modifier (longueur, angle, rayon), "
+        emit status(vt("Sélection : clic = entité, Ctrl+clic = en ajouter, double-clic ou E = modifier (longueur, angle, rayon), "
                                    "Suppr = effacer. Clic sur un trait en pointillés = le convertir."));
         break;
     case Tool::Line:
-        emit status(QStringLiteral("Ligne : cliquez le départ (ou saisissez x;y), puis chaque point. Maj = horizontal/vertical. Clic droit ou Échap = terminer."));
+        emit status(vt("Ligne : cliquez le départ (ou saisissez x;y), puis chaque point. Maj = horizontal/vertical. Clic droit ou Échap = terminer."));
         break;
     case Tool::Rectangle:
-        emit status(QStringLiteral("Rectangle : cliquez un coin (ou x;y), puis le coin opposé (ou largeur;hauteur)."));
+        emit status(vt("Rectangle : cliquez un coin (ou x;y), puis le coin opposé (ou largeur;hauteur)."));
         break;
     case Tool::Circle:
-        emit status(QStringLiteral("Cercle : cliquez le centre (ou x;y), puis un point du cercle (ou le rayon)."));
+        emit status(vt("Cercle : cliquez le centre (ou x;y), puis un point du cercle (ou le rayon)."));
         break;
     case Tool::Arc:
-        emit status(QStringLiteral("Arc : cliquez le départ, un point intermédiaire, puis l'arrivée."));
+        emit status(vt("Arc : cliquez le départ, un point intermédiaire, puis l'arrivée."));
         break;
     case Tool::Fillet:
-        emit status(QStringLiteral("Congé R %1 mm : cliquez un coin entre deux lignes. Tapez un autre rayon dans la zone de saisie + Entrée. "
+        emit status(vt("Congé R %1 mm : cliquez un coin entre deux lignes. Tapez un autre rayon dans la zone de saisie + Entrée. "
                                    "Double-clic sur un congé (outil Sélection) pour changer son rayon.").arg(m_filletRadius, 0, 'f', 2));
         break;
     case Tool::Chamfer:
-        emit status(QStringLiteral("Chanfrein %1 mm : cliquez un coin entre deux lignes. Tapez une autre distance + Entrée.")
+        emit status(vt("Chanfrein %1 mm : cliquez un coin entre deux lignes. Tapez une autre distance + Entrée.")
                         .arg(m_chamferDistance, 0, 'f', 2));
         break;
     }
@@ -284,8 +285,8 @@ void SketchCanvas::handleClick(const Vec2& p) {
         m_selected = arc;
         if (arc >= 0) m_selection.push_back(arc);
         emit status(m_tool == Tool::Fillet
-            ? QStringLiteral("Congé R %1 mm ajouté (Ctrl+Z pour annuler). Coin suivant ?").arg(m_filletRadius, 0, 'f', 2)
-            : QStringLiteral("Chanfrein de %1 mm ajouté (Ctrl+Z pour annuler). Coin suivant ?").arg(m_chamferDistance, 0, 'f', 2));
+            ? vt("Congé R %1 mm ajouté (Ctrl+Z pour annuler). Coin suivant ?").arg(m_filletRadius, 0, 'f', 2)
+            : vt("Chanfrein de %1 mm ajouté (Ctrl+Z pour annuler). Coin suivant ?").arg(m_chamferDistance, 0, 'f', 2));
         emit changed();
         break;
     }
@@ -315,7 +316,7 @@ void SketchCanvas::handleClick(const Vec2& p) {
             if (geom::sameGeometry(mine[i], e)) {   // déjà converti : on le sélectionne simplement
                 m_selected = static_cast<int>(i);
                 m_selection = {m_selected};
-                emit status(QStringLiteral("Cette entité est déjà dans l'esquisse."));
+                emit status(vt("Cette entité est déjà dans l'esquisse."));
                 update();
                 return;
             }
@@ -323,7 +324,7 @@ void SketchCanvas::handleClick(const Vec2& p) {
         m_model.append({e});
         m_selected = static_cast<int>(m_model.drawing().entities.size()) - 1;
         m_selection = {m_selected};
-        emit status(QStringLiteral("Entité de référence convertie : elle fait maintenant partie de l'esquisse (Ctrl+Z pour annuler)."));
+        emit status(vt("Entité de référence convertie : elle fait maintenant partie de l'esquisse (Ctrl+Z pour annuler)."));
         emit changed();
         break;
     }
@@ -342,7 +343,7 @@ void SketchCanvas::handleClick(const Vec2& p) {
         if (m_chainSegments >= 2 && dist(p, m_chainStart) < 1e-6) {
             m_pts.clear();
             m_chainSegments = 0;
-            emit status(QStringLiteral("Contour fermé."));
+            emit status(vt("Contour fermé."));
         } else {
             m_pts.back() = p;
         }
@@ -355,7 +356,7 @@ void SketchCanvas::handleClick(const Vec2& p) {
             appendRectangle(a, p);
             emit changed();
         } else {
-            emit status(QStringLiteral("Rectangle ignoré : largeur ou hauteur nulle."));
+            emit status(vt("Rectangle ignoré : largeur ou hauteur nulle."));
         }
         m_pts.clear();
         break;
@@ -377,7 +378,7 @@ void SketchCanvas::handleClick(const Vec2& p) {
             m_model.append({*arc});
             emit changed();
         } else {
-            emit status(QStringLiteral("Arc impossible : les trois points sont alignés."));
+            emit status(vt("Arc impossible : les trois points sont alignés."));
         }
         m_pts.clear();
         break;
@@ -395,14 +396,14 @@ void SketchCanvas::enterValues(const QString& text) {
         bool ok = false;
         const double d = s.toDouble(&ok);
         if (!ok) {
-            emit status(QStringLiteral("Valeur invalide : « %1 »").arg(s));
+            emit status(vt("Valeur invalide : « %1 »").arg(s));
             return;
         }
         v << d;
     }
     if (v.isEmpty() || m_tool == Tool::Select) return;
     if (m_tool == Tool::Fillet || m_tool == Tool::Chamfer) {
-        if (v[0] <= 0) { emit status(QStringLiteral("La valeur doit être strictement positive.")); return; }
+        if (v[0] <= 0) { emit status(vt("La valeur doit être strictement positive.")); return; }
         (m_tool == Tool::Fillet ? m_filletRadius : m_chamferDistance) = v[0];
         announceTool();
         return;
@@ -410,7 +411,7 @@ void SketchCanvas::enterValues(const QString& text) {
 
     if (m_pts.empty()) {
         if (v.size() < 2) {
-            emit status(QStringLiteral("Saisissez d'abord le point de départ : x;y"));
+            emit status(vt("Saisissez d'abord le point de départ : x;y"));
             return;
         }
         handleClick({v[0], v[1]});
@@ -431,14 +432,14 @@ void SketchCanvas::enterValues(const QString& text) {
         break;
     }
     case Tool::Rectangle:
-        if (v.size() < 2) { emit status(QStringLiteral("Saisissez largeur;hauteur")); return; }
+        if (v.size() < 2) { emit status(vt("Saisissez largeur;hauteur")); return; }
         handleClick({m_pts[0].x + v[0], m_pts[0].y + v[1]});
         break;
     case Tool::Circle:
         handleClick({m_pts[0].x + std::fabs(v[0]), m_pts[0].y});
         break;
     case Tool::Arc:
-        if (v.size() < 2) { emit status(QStringLiteral("Saisissez x;y")); return; }
+        if (v.size() < 2) { emit status(vt("Saisissez x;y")); return; }
         handleClick({v[0], v[1]});
         break;
     case Tool::Select:
@@ -476,12 +477,12 @@ void SketchCanvas::updateCursor(const QPointF& pos, Qt::KeyboardModifiers mods) 
 
     QString kind;
     switch (m_snapKind) {
-    case SnapKind::Endpoint: kind = QStringLiteral("  — extrémité"); break;
-    case SnapKind::Midpoint: kind = QStringLiteral("  — milieu"); break;
-    case SnapKind::Center:   kind = QStringLiteral("  — centre"); break;
+    case SnapKind::Endpoint: kind = vt("  — extrémité"); break;
+    case SnapKind::Midpoint: kind = vt("  — milieu"); break;
+    case SnapKind::Center:   kind = vt("  — centre"); break;
     default: break;
     }
-    emit status(QStringLiteral("X %1   Y %2 mm%3").arg(m_cursor.x, 0, 'f', 3).arg(m_cursor.y, 0, 'f', 3).arg(kind));
+    emit status(vt("X %1   Y %2 mm%3").arg(m_cursor.x, 0, 'f', 3).arg(m_cursor.y, 0, 'f', 3).arg(kind));
 }
 
 // ---------- événements ----------
@@ -727,20 +728,20 @@ void SketchCanvas::drawPreview(QPainter& p) {
         p.drawLine(toScreen(a), toScreen(c));
         const double len = dist(a, c);
         const double ang = std::atan2(c.y - a.y, c.x - a.x) * 180.0 / kPi;
-        drawLabel(p, c, QStringLiteral("L %1 mm   ∠ %2°").arg(len, 0, 'f', 2).arg(ang, 0, 'f', 1));
+        drawLabel(p, c, vt("L %1 mm   ∠ %2°").arg(len, 0, 'f', 2).arg(ang, 0, 'f', 1));
         break;
     }
     case Tool::Rectangle: {
         const Vec2 a = m_pts[0];
         for (const Entity2D& l : geom::rectangleLines(a, c)) p.drawLine(toScreen(l.a), toScreen(l.b));
-        drawLabel(p, c, QStringLiteral("%1 × %2 mm").arg(std::fabs(c.x - a.x), 0, 'f', 2).arg(std::fabs(c.y - a.y), 0, 'f', 2));
+        drawLabel(p, c, vt("%1 × %2 mm").arg(std::fabs(c.x - a.x), 0, 'f', 2).arg(std::fabs(c.y - a.y), 0, 'f', 2));
         break;
     }
     case Tool::Circle: {
         const double r = dist(m_pts[0], c);
         p.drawEllipse(toScreen(m_pts[0]), r * m_scale, r * m_scale);
         p.drawLine(toScreen(m_pts[0]), toScreen(c));
-        drawLabel(p, c, QStringLiteral("R %1 mm   Ø %2 mm").arg(r, 0, 'f', 2).arg(2.0 * r, 0, 'f', 2));
+        drawLabel(p, c, vt("R %1 mm   Ø %2 mm").arg(r, 0, 'f', 2).arg(2.0 * r, 0, 'f', 2));
         break;
     }
     case Tool::Arc: {
@@ -748,7 +749,7 @@ void SketchCanvas::drawPreview(QPainter& p) {
             p.drawLine(toScreen(m_pts[0]), toScreen(c));
         } else if (const auto arc = geom::arcFromThreePoints(m_pts[0], m_pts[1], c)) {
             drawArcWorld(p, arc->center, arc->radius, arc->startDeg, arc->endDeg);
-            drawLabel(p, c, QStringLiteral("R %1 mm").arg(arc->radius, 0, 'f', 2));
+            drawLabel(p, c, vt("R %1 mm").arg(arc->radius, 0, 'f', 2));
         } else {
             p.drawLine(toScreen(m_pts[0]), toScreen(c));
         }
@@ -793,31 +794,31 @@ void SketchCanvas::announceSelection() {
     if (m_selection.size() == 2) {
         const auto ang = geom::angleBetweenLines(m_model.drawing(), size_t(m_selection[0]), size_t(m_selection[1]));
         if (ang) {
-            emit status(QStringLiteral("2 lignes : angle %1° — double-clic ou E pour le modifier.").arg(*ang, 0, 'f', 2));
+            emit status(vt("2 lignes : angle %1° — double-clic ou E pour le modifier.").arg(*ang, 0, 'f', 2));
             return;
         }
     }
     if (m_selection.size() > 1) {
-        emit status(QStringLiteral("%1 entités sélectionnées — Suppr pour les effacer.").arg(m_selection.size()));
+        emit status(vt("%1 entités sélectionnées — Suppr pour les effacer.").arg(m_selection.size()));
         return;
     }
     const Entity2D& e = ents[size_t(m_selected)];
     QString t;
     switch (e.kind) {
     case EntityKind::Line:
-        t = QStringLiteral("Ligne : L = %1 mm, angle %2°").arg(geom::lineLength(e), 0, 'f', 3).arg(geom::lineAngleDeg(e), 0, 'f', 2);
+        t = vt("Ligne : L = %1 mm, angle %2°").arg(geom::lineLength(e), 0, 'f', 3).arg(geom::lineAngleDeg(e), 0, 'f', 2);
         break;
     case EntityKind::Circle:
-        t = QStringLiteral("Cercle : Ø %1 mm, centre %2 ; %3").arg(2 * e.radius, 0, 'f', 3).arg(e.center.x, 0, 'f', 3).arg(e.center.y, 0, 'f', 3);
+        t = vt("Cercle : Ø %1 mm, centre %2 ; %3").arg(2 * e.radius, 0, 'f', 3).arg(e.center.x, 0, 'f', 3).arg(e.center.y, 0, 'f', 3);
         break;
     case EntityKind::Arc:
-        t = QStringLiteral("Arc : R %1 mm, ouverture %2°").arg(e.radius, 0, 'f', 3).arg(geom::arcSweepDeg(e), 0, 'f', 2);
+        t = vt("Arc : R %1 mm, ouverture %2°").arg(e.radius, 0, 'f', 3).arg(geom::arcSweepDeg(e), 0, 'f', 2);
         break;
     case EntityKind::Polyline:
-        t = QStringLiteral("Polyligne de %1 sommets").arg(e.points.size());
+        t = vt("Polyligne de %1 sommets").arg(e.points.size());
         break;
     }
-    emit status(t + QStringLiteral(" — double-clic ou E pour modifier ; Ctrl+clic sur une 2e ligne pour leur angle."));
+    emit status(t + vt(" — double-clic ou E pour modifier ; Ctrl+clic sur une 2e ligne pour leur angle."));
 }
 
 void SketchCanvas::drawDimensions(QPainter& p) {
@@ -897,22 +898,22 @@ void SketchCanvas::editSelection() {
         const size_t i = size_t(m_selection[0]), j = size_t(m_selection[1]);
         const auto ang = geom::angleBetweenLines(d, i, j);
         if (!ang) {
-            QMessageBox::information(this, QStringLiteral("Modifier"),
-                QStringLiteral("Pour modifier un angle, sélectionnez deux lignes qui ont une extrémité commune."));
+            QMessageBox::information(this, vt("Modifier"),
+                vt("Pour modifier un angle, sélectionnez deux lignes qui ont une extrémité commune."));
             return;
         }
         QDialog dlg(this);
-        dlg.setWindowTitle(QStringLiteral("Angle entre deux lignes"));
+        dlg.setWindowTitle(vt("Angle entre deux lignes"));
         auto* form = new QFormLayout(&dlg);
-        form->addRow(new QLabel(QStringLiteral("La seconde ligne sélectionnée tourne autour du sommet commun ;\n"
+        form->addRow(new QLabel(vt("La seconde ligne sélectionnée tourne autour du sommet commun ;\n"
                                                "sa longueur est conservée et les entités raccordées suivent."), &dlg));
         auto* a = spin(&dlg, *ang, 0.001, 179.999, QStringLiteral(" °"));
-        form->addRow(QStringLiteral("Angle"), a);
+        form->addRow(vt("Angle"), a);
         if (!runDialog(dlg, form)) return;
         r = geom::setAngleBetweenLines(d, i, j, a->value());
     } else if (m_selection.size() > 2) {
-        QMessageBox::information(this, QStringLiteral("Modifier"),
-            QStringLiteral("Sélectionnez une seule entité, ou deux lignes raccordées pour modifier leur angle."));
+        QMessageBox::information(this, vt("Modifier"),
+            vt("Sélectionnez une seule entité, ou deux lignes raccordées pour modifier leur angle."));
         return;
     } else {
         const size_t i = size_t(m_selected);
@@ -921,21 +922,21 @@ void SketchCanvas::editSelection() {
         auto* form = new QFormLayout(&dlg);
         switch (e.kind) {
         case EntityKind::Line: {
-            dlg.setWindowTitle(QStringLiteral("Modifier la ligne"));
+            dlg.setWindowTitle(vt("Modifier la ligne"));
             auto* fixed = new QComboBox(&dlg);
-            fixed->addItems({QStringLiteral("Départ"), QStringLiteral("Arrivée")});
+            fixed->addItems({vt("Départ"), vt("Arrivée")});
             auto* x = spin(&dlg, e.a.x, -1e7, 1e7, suffix);
             auto* y = spin(&dlg, e.a.y, -1e7, 1e7, suffix);
             auto* len = spin(&dlg, geom::lineLength(e), 0.001, 1e7, suffix);
             auto* ang = spin(&dlg, geom::lineAngleDeg(e), -360, 360, QStringLiteral(" °"));
-            auto* xl = new QLabel(QStringLiteral("Point fixe X"), &dlg);
-            auto* yl = new QLabel(QStringLiteral("Point fixe Y"), &dlg);
-            form->addRow(QStringLiteral("Point fixe"), fixed);
+            auto* xl = new QLabel(vt("Point fixe X"), &dlg);
+            auto* yl = new QLabel(vt("Point fixe Y"), &dlg);
+            form->addRow(vt("Point fixe"), fixed);
             form->addRow(xl, x);
             form->addRow(yl, y);
-            form->addRow(QStringLiteral("Longueur"), len);
-            form->addRow(QStringLiteral("Angle (départ → arrivée)"), ang);
-            form->addRow(new QLabel(QStringLiteral("Les entités raccordées suivent le point qui bouge."), &dlg));
+            form->addRow(vt("Longueur"), len);
+            form->addRow(vt("Angle (départ → arrivée)"), ang);
+            form->addRow(new QLabel(vt("Les entités raccordées suivent le point qui bouge."), &dlg));
             QObject::connect(fixed, &QComboBox::currentIndexChanged, &dlg, [=](int idx) {
                 const Vec2 p = idx == 0 ? e.a : e.b;
                 x->setValue(p.x);
@@ -951,14 +952,14 @@ void SketchCanvas::editSelection() {
             break;
         }
         case EntityKind::Circle: {
-            dlg.setWindowTitle(QStringLiteral("Modifier le cercle"));
+            dlg.setWindowTitle(vt("Modifier le cercle"));
             auto* x = spin(&dlg, e.center.x, -1e7, 1e7, suffix);
             auto* y = spin(&dlg, e.center.y, -1e7, 1e7, suffix);
             auto* dia = spin(&dlg, 2 * e.radius, 0.001, 1e7, suffix);
             dia->setPrefix(QStringLiteral("Ø "));
-            form->addRow(QStringLiteral("Centre X"), x);
-            form->addRow(QStringLiteral("Centre Y"), y);
-            form->addRow(QStringLiteral("Diamètre"), dia);
+            form->addRow(vt("Centre X"), x);
+            form->addRow(vt("Centre Y"), y);
+            form->addRow(vt("Diamètre"), dia);
             if (!runDialog(dlg, form)) return;
             r = geom::setCircle(d, i, {x->value(), y->value()}, dia->value() / 2.0);
             break;
@@ -966,20 +967,20 @@ void SketchCanvas::editSelection() {
         case EntityKind::Arc: {
             if (geom::isFillet(d, i)) {
                 // Congé : seul le rayon compte, la tangence avec les deux lignes est conservée.
-                dlg.setWindowTitle(QStringLiteral("Modifier le congé"));
+                dlg.setWindowTitle(vt("Modifier le congé"));
                 auto* rad = spin(&dlg, e.radius, 0.001, 1e7, suffix);
                 rad->setPrefix(QStringLiteral("R "));
-                auto* remove = new QCheckBox(QStringLiteral("Supprimer le congé (rétablir le coin vif)"), &dlg);
-                form->addRow(QStringLiteral("Rayon"), rad);
+                auto* remove = new QCheckBox(vt("Supprimer le congé (rétablir le coin vif)"), &dlg);
+                form->addRow(vt("Rayon"), rad);
                 form->addRow(remove);
-                form->addRow(new QLabel(QStringLiteral("Les deux lignes s'allongent ou raccourcissent pour rester tangentes."), &dlg));
+                form->addRow(new QLabel(vt("Les deux lignes s'allongent ou raccourcissent pour rester tangentes."), &dlg));
                 QObject::connect(remove, &QCheckBox::toggled, rad, [rad](bool on) { rad->setEnabled(!on); });
                 if (!runDialog(dlg, form)) return;
                 r = geom::setFilletRadius(d, i, remove->isChecked() ? 0.0 : rad->value());
                 break;
             }
-            dlg.setWindowTitle(QStringLiteral("Modifier l'arc"));
-            auto* keep = new QCheckBox(QStringLiteral("Garder les extrémités (seul le rayon change, le bombé s'adapte)"), &dlg);
+            dlg.setWindowTitle(vt("Modifier l'arc"));
+            auto* keep = new QCheckBox(vt("Garder les extrémités (seul le rayon change, le bombé s'adapte)"), &dlg);
             keep->setChecked(true);
             auto* rad = spin(&dlg, e.radius, 0.001, 1e7, suffix);
             rad->setPrefix(QStringLiteral("R "));
@@ -988,12 +989,12 @@ void SketchCanvas::editSelection() {
             auto* a0 = spin(&dlg, e.startDeg, -360, 360, QStringLiteral(" °"));
             auto* a1 = spin(&dlg, e.endDeg, -360, 360, QStringLiteral(" °"));
             form->addRow(keep);
-            form->addRow(QStringLiteral("Rayon"), rad);
-            form->addRow(QStringLiteral("Centre X"), x);
-            form->addRow(QStringLiteral("Centre Y"), y);
-            form->addRow(QStringLiteral("Angle de début"), a0);
-            form->addRow(QStringLiteral("Angle de fin"), a1);
-            form->addRow(new QLabel(QStringLiteral("Ouverture actuelle : %1° (sens anti-horaire)").arg(geom::arcSweepDeg(e), 0, 'f', 2), &dlg));
+            form->addRow(vt("Rayon"), rad);
+            form->addRow(vt("Centre X"), x);
+            form->addRow(vt("Centre Y"), y);
+            form->addRow(vt("Angle de début"), a0);
+            form->addRow(vt("Angle de fin"), a1);
+            form->addRow(new QLabel(vt("Ouverture actuelle : %1° (sens anti-horaire)").arg(geom::arcSweepDeg(e), 0, 'f', 2), &dlg));
             auto refresh = [=] { for (auto* w : {x, y, a0, a1}) w->setEnabled(!keep->isChecked()); };
             QObject::connect(keep, &QCheckBox::toggled, &dlg, refresh);
             refresh();
@@ -1003,8 +1004,8 @@ void SketchCanvas::editSelection() {
             break;
         }
         case EntityKind::Polyline: {
-            if (QMessageBox::question(this, QStringLiteral("Polyligne"),
-                    QStringLiteral("Une polyligne (%1 sommets) se modifie segment par segment.\n"
+            if (QMessageBox::question(this, vt("Polyligne"),
+                    vt("Une polyligne (%1 sommets) se modifie segment par segment.\n"
                                    "L'éclater en lignes et arcs indépendants ?").arg(e.points.size())) != QMessageBox::Yes)
                 return;
             r = geom::explodePolyline(d, i);
@@ -1013,7 +1014,7 @@ void SketchCanvas::editSelection() {
         }
     }
     if (!r.ok) {
-        QMessageBox::warning(this, QStringLiteral("Modification impossible"), QString::fromStdString(r.message));
+        QMessageBox::warning(this, vt("Modification impossible"), QString::fromStdString(r.message));
         return;
     }
     // Angle entre deux lignes : la cote d'angle éventuelle suit aussi (elle porte sur les deux lignes).
@@ -1041,7 +1042,7 @@ double hypot2(const Vec2& a) { return std::hypot(a.x, a.y); }
 void SketchCanvas::reportSolve(const QString& what, const geom::SolveResult& r) {
     QString msg = what;
     if (!r.message.empty()) msg += QStringLiteral(" — ") + qs(r.message);
-    if (r.redundant > 0) msg += QStringLiteral(" (%1 contrainte(s) redondante(s), compatibles)").arg(r.redundant);
+    if (r.redundant > 0) msg += vt(" (%1 contrainte(s) redondante(s), compatibles)").arg(r.redundant);
     emit status(msg);
 }
 
@@ -1061,16 +1062,16 @@ bool SketchCanvas::commit(geom::Drawing d, unsigned editedId, const geom::Drawin
                 QStringList names;
                 for (size_t k : r.conflicting)
                     if (k < d.constraints.size()) names << qs(geom::constraintName(d.constraints[k].type));
-                msg += QStringLiteral("\nContraintes en cause : %1.").arg(names.join(QStringLiteral(", ")));
+                msg += vt("\nContraintes en cause : %1.").arg(names.join(QStringLiteral(", ")));
             }
-            QMessageBox::warning(this, QStringLiteral("Modification refusée"),
-                                 QStringLiteral("Cette modification est incompatible avec les contraintes de l'esquisse.\n\n%1\n\n"
+            QMessageBox::warning(this, vt("Modification refusée"),
+                                 vt("Cette modification est incompatible avec les contraintes de l'esquisse.\n\n%1\n\n"
                                                 "Supprimez ou modifiez la contrainte en cause (Esquisse > Contraintes), puis recommencez.")
                                      .arg(msg));
             return false;
         }
         m_model.apply(std::move(d));
-        reportSolve(QStringLiteral("Esquisse mise à jour"), r);
+        reportSolve(vt("Esquisse mise à jour"), r);
         return true;
     }
     m_model.apply(std::move(d));
@@ -1098,18 +1099,18 @@ void SketchCanvas::applyConstraint(geom::ConstraintType type) {
         if (i >= 0) sel.push_back(size_t(i));
     const QString name = qs(geom::constraintName(type));
     if (sel.empty()) {
-        emit status(QStringLiteral("%1 : sélectionnez d'abord les entités (outil Sélection, Ctrl+clic pour en ajouter).").arg(name));
+        emit status(vt("%1 : sélectionnez d'abord les entités (outil Sélection, Ctrl+clic pour en ajouter).").arg(name));
         return;
     }
     geom::Drawing d = m_model.drawing();
     geom::SolveResult r;
     const geom::IoResult res = geom::addConstraint(d, type, sel, std::numeric_limits<double>::quiet_NaN(), &r);
     if (!res.ok) {
-        QMessageBox::information(this, QStringLiteral("Contrainte %1").arg(name.toLower()), qs(res.message));
+        QMessageBox::information(this, vt("Contrainte %1").arg(name.toLower()), qs(res.message));
         return;
     }
     m_model.apply(std::move(d));
-    reportSolve(QStringLiteral("Contrainte « %1 » ajoutée").arg(name), r);
+    reportSolve(vt("Contrainte « %1 » ajoutée").arg(name), r);
     emit changed();
     update();
 }
@@ -1121,7 +1122,7 @@ void SketchCanvas::dimensionSelection() {
         if (i >= 0) sel.push_back(size_t(i));
     const auto& ents = m_model.drawing().entities;
     if (sel.empty() || sel.size() > 2) {
-        emit status(QStringLiteral("Coter : sélectionnez une ligne (longueur), un cercle (Ø), un arc (R), deux lignes (angle "
+        emit status(vt("Coter : sélectionnez une ligne (longueur), un cercle (Ø), un arc (R), deux lignes (angle "
                                    "ou distance) ou deux entités (distance)."));
         return;
     }
@@ -1132,7 +1133,7 @@ void SketchCanvas::dimensionSelection() {
         else if (a.kind == EntityKind::Circle) type = ConstraintType::Diameter;
         else if (a.kind == EntityKind::Arc) type = ConstraintType::Radius;
         else {
-            emit status(QStringLiteral("Coter : éclatez d'abord la polyligne."));
+            emit status(vt("Coter : éclatez d'abord la polyligne."));
             return;
         }
     } else {
@@ -1153,7 +1154,7 @@ void SketchCanvas::dimensionSelection() {
     if (!geom::addConstraint(probe, type, sel, nan).ok) {
         // Type refusé (ex. polyligne) : message détaillé par la tentative réelle.
         geom::Drawing d2 = m_model.drawing();
-        QMessageBox::information(this, QStringLiteral("Coter"), qs(geom::addConstraint(d2, type, sel, nan).message));
+        QMessageBox::information(this, vt("Coter"), qs(geom::addConstraint(d2, type, sel, nan).message));
         return;
     }
     // Cote posée avec sa valeur actuelle, puis saisie en place de la valeur voulue (Entrée), comme SolidWorks.
@@ -1173,13 +1174,13 @@ void SketchCanvas::dimensionSelection() {
 void SketchCanvas::removeSelectionConstraints() {
     geom::Drawing d = m_model.drawing();
     if (d.constraints.empty()) {
-        emit status(QStringLiteral("L'esquisse n'a aucune contrainte."));
+        emit status(vt("L'esquisse n'a aucune contrainte."));
         return;
     }
     size_t removed = 0;
     if (m_selection.empty()) {
-        if (QMessageBox::question(this, QStringLiteral("Contraintes"),
-                QStringLiteral("Aucune entité sélectionnée : supprimer les %1 contraintes de l'esquisse ?").arg(d.constraints.size()))
+        if (QMessageBox::question(this, vt("Contraintes"),
+                vt("Aucune entité sélectionnée : supprimer les %1 contraintes de l'esquisse ?").arg(d.constraints.size()))
             != QMessageBox::Yes)
             return;
         removed = d.constraints.size();
@@ -1191,12 +1192,12 @@ void SketchCanvas::removeSelectionConstraints() {
         removed = geom::removeConstraintsOf(d, sel);
     }
     if (removed == 0) {
-        emit status(QStringLiteral("Les entités sélectionnées n'ont pas de contrainte."));
+        emit status(vt("Les entités sélectionnées n'ont pas de contrainte."));
         return;
     }
     m_model.apply(std::move(d));
     const geom::SolveResult r = [&] { geom::Drawing probe = m_model.drawing(); return geom::solveSketch(probe); }();
-    reportSolve(QStringLiteral("%1 contrainte(s) supprimée(s) (Ctrl+Z pour annuler)").arg(removed), r);
+    reportSolve(vt("%1 contrainte(s) supprimée(s) (Ctrl+Z pour annuler)").arg(removed), r);
     emit changed();
     update();
 }
@@ -1232,7 +1233,7 @@ void SketchCanvas::editDimension(int ci) {
             setFocus();
             geom::Drawing dd = m_model.drawing();
             if (!ok || idx < 0 || idx >= int(dd.constraints.size()) || !(v > 0)) {
-                emit status(QStringLiteral("Valeur de cote invalide : « %1 ».").arg(m_inlineEdit->text()));
+                emit status(vt("Valeur de cote invalide : « %1 ».").arg(m_inlineEdit->text()));
                 return;
             }
             dd.constraints[size_t(idx)].value = v;
@@ -1247,12 +1248,12 @@ void SketchCanvas::editDimension(int ci) {
     m_inlineEdit->setText(qs(geom::fixedNumber(c.value, c.type == geom::ConstraintType::Angle ? 3 : 4)));
     const double w = std::max(90.0, at.width() + 30);
     m_inlineEdit->setGeometry(QRectF(at.center().x() - w / 2, at.center().y() - 13, w, 26).toRect());
-    m_inlineEdit->setToolTip(QStringLiteral("%1 : tapez la valeur puis Entrée (Échap : annuler).").arg(qs(geom::constraintName(c.type))));
+    m_inlineEdit->setToolTip(vt("%1 : tapez la valeur puis Entrée (Échap : annuler).").arg(qs(geom::constraintName(c.type))));
     m_inlineEdit->show();
     m_inlineEdit->raise();
     m_inlineEdit->setFocus();
     m_inlineEdit->selectAll();
-    emit status(QStringLiteral("%1 : tapez la nouvelle valeur puis Entrée (Échap pour annuler).").arg(qs(geom::constraintName(c.type))));
+    emit status(vt("%1 : tapez la nouvelle valeur puis Entrée (Échap pour annuler).").arg(qs(geom::constraintName(c.type))));
 }
 
 bool SketchCanvas::eventFilter(QObject* obj, QEvent* ev) {
@@ -1273,13 +1274,13 @@ bool SketchCanvas::eventFilter(QObject* obj, QEvent* ev) {
 
 void SketchCanvas::dimensionMenu(int ci, const QPoint& globalPos) {
     QMenu menu(this);
-    menu.addAction(QStringLiteral("Modifier la valeur"), this, [this, ci] { editDimension(ci); });
-    menu.addAction(QStringLiteral("Supprimer la cote"), this, [this, ci] {
+    menu.addAction(vt("Modifier la valeur"), this, [this, ci] { editDimension(ci); });
+    menu.addAction(vt("Supprimer la cote"), this, [this, ci] {
         geom::Drawing d = m_model.drawing();
         if (ci < 0 || ci >= int(d.constraints.size())) return;
         d.constraints.erase(d.constraints.begin() + ci);
         m_model.apply(std::move(d));
-        emit status(QStringLiteral("Cote supprimée (Ctrl+Z pour annuler)."));
+        emit status(vt("Cote supprimée (Ctrl+Z pour annuler)."));
         emit changed();
         update();
     });
@@ -1448,7 +1449,7 @@ void SketchCanvas::explodeSelectedPolylines() {
     for (size_t i = 0; i < d.entities.size(); ++i)
         if (d.entities[i].kind == EntityKind::Polyline && (m_selection.empty() || isSelected(int(i)))) idx.push_back(int(i));
     if (idx.empty()) {
-        emit status(QStringLiteral("Aucune polyligne à éclater."));
+        emit status(vt("Aucune polyligne à éclater."));
         return;
     }
     std::sort(idx.rbegin(), idx.rend());
@@ -1456,7 +1457,7 @@ void SketchCanvas::explodeSelectedPolylines() {
     m_model.apply(std::move(d));
     m_selected = -1;
     m_selection.clear();
-    emit status(QStringLiteral("%1 polyligne(s) éclatée(s) en lignes et arcs (Ctrl+Z pour annuler).").arg(idx.size()));
+    emit status(vt("%1 polyligne(s) éclatée(s) en lignes et arcs (Ctrl+Z pour annuler).").arg(idx.size()));
     emit changed();
     update();
 }

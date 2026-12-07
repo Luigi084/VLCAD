@@ -3,6 +3,20 @@
 The complete history, since the first version, is in French in [CHANGELOG.md](CHANGELOG.md). This file holds the
 English release notes from alpha 0.33 onwards.
 
+## alpha 0.34 — in preparation
+
+### VLCAD becomes free software
+- Licence **GNU GPL version 3 or later** (official text in `LICENSE`), instead of “all rights reserved”: anyone may
+  use, study, modify and share VLCAD, including forking it, as long as derived versions stay free software.
+- **Luigi Laplace and Vincent Belloy** joint copyright holders (`NOTICE.md`, `AUTHORS.md`, About window).
+- The name and logo “VLCAD” are reserved: a fork uses another name.
+- Contributions under a **contributor licence agreement** (`docs/CLA.md`, French and English): contributors keep
+  their copyright, the holders may also offer VLCAD under other terms, every contribution stays available under
+  the GPL.
+- Call to contribute and fork in the READMEs, `CONTRIBUTING.md` / `CONTRIBUTING.fr.md` guide (building,
+  translations, rules), GitHub issue templates (bug, feature, translation) and pull request template.
+- `THIRD_PARTY.md`: OpenSSL added (https connections on macOS and Linux).
+
 ## alpha 0.33 — 7 December 2026
 
 ### VLCAD in 5 languages

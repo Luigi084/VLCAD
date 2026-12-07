@@ -845,7 +845,7 @@ void MainWindow::buildMenus() {
     });
     help->addAction(vt("&À propos de VLCAD"), this, [this] {
         QMessageBox::about(this, vt("À propos de VLCAD"),
-            vt("<b>VLCAD %1</b><br>CAO / DAO mécanique.<br><br>Un logiciel de Luigi Laplace et Vincent Belloy.<br>© 2026 Luigi Laplace<br>"
+            vt("<b>VLCAD %1</b><br>CAO / DAO mécanique.<br><br>Un logiciel de Luigi Laplace et Vincent Belloy.<br>© 2026 Luigi Laplace et Vincent Belloy — logiciel libre, licence GNU GPL v3 ou ultérieure<br>"
                            "<a href=\"%2\">%2</a><br><a href=\"https://github.com/%3\">github.com/%3</a><br><br>"
                            "Utilise Qt %4 (LGPL) et OpenCASCADE (LGPL 2.1 avec exception).")
                 .arg(QStringLiteral(VLCAD_VERSION_LABEL), QString::fromLatin1(core::kWebsite),

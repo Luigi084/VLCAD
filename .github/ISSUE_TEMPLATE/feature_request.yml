@@ -1,0 +1,24 @@
+name: Feature request / Proposer une fonction
+description: An idea to make VLCAD more useful · Une idée pour rendre VLCAD plus utile
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: The need / Le besoin
+      description: |
+        What do you want to do, and how do you do it today (SolidWorks, CATIA, FreeCAD, by hand…)?
+        Que voulez-vous faire, et comment le faites-vous aujourd'hui (SolidWorks, CATIA, FreeCAD, à la main…) ?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal / Proposition
+      description: How could it work in VLCAD? · Comment cela pourrait-il fonctionner dans VLCAD ?
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Help / Aide
+      options:
+        - label: I could help to implement or test it · Je peux aider à la réaliser ou à la tester

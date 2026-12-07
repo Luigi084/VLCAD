@@ -13,7 +13,8 @@
 <p align="center">
   <a href="https://vlcad.crea-dictive.fr"><b>⬇ Download VLCAD</b></a> ·
   <a href="https://github.com/Luigi084/VLCAD/releases/latest">Latest release</a> ·
-  <a href="CHANGELOG.en.md">What's new</a>
+  <a href="CHANGELOG.en.md">What's new</a> ·
+  <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
 ---
@@ -204,6 +205,16 @@ C++20, Qt 6, Open CASCADE Technology. 26 automatic test suites (`ctest`).
 text is missing (also run by `ctest`); `python3 tools/i18n/i18n.py missing de` lists what remains to translate.
 Corrections from native speakers are welcome.
 
+## Contributing and forking
+
+VLCAD is free software, and **it moves faster with you**. Report a bug with the file that shows it, fix a
+translation, test on your system, suggest or build a feature: see **[CONTRIBUTING.md](CONTRIBUTING.md)**.
+German, Spanish and Italian translations in particular need native-speaker review.
+
+You may also **fork VLCAD** and adapt it to your needs, under the GPL (your version stays free software, under
+another name: see [NOTICE.md](NOTICE.md)). If your changes can help others, a pull request is the best way to
+share them.
+
 ## Authors
 
 VLCAD is a software project by **Luigi Laplace** and **Vincent Belloy**.
@@ -214,5 +225,8 @@ VLCAD is a software project by **Luigi Laplace** and **Vincent Belloy**.
 
 ## Licence
 
-© 2026 Luigi Laplace — all rights reserved, see [LICENSE](LICENSE). Compiled versions are free of charge.
-Third-party libraries: [THIRD_PARTY.md](THIRD_PARTY.md).
+© 2026 **Luigi Laplace** and **Vincent Belloy**. VLCAD is free software under the **GNU General Public License
+version 3 or later** ([LICENSE](LICENSE)): use, study, modify and share it, including commercially, as long as
+derived versions stay free software. The name and logo “VLCAD” are reserved, and contributions are made under a
+contributor licence agreement: see [NOTICE.md](NOTICE.md) and [docs/CLA.md](docs/CLA.md).
+Compiled versions are free of charge. Third-party libraries: [THIRD_PARTY.md](THIRD_PARTY.md).

@@ -1,5 +1,20 @@
 # Historique des versions de VLCAD
 
+## alpha 0.34 — en préparation
+
+### VLCAD devient un logiciel libre
+- Licence **GNU GPL version 3 ou ultérieure** (texte officiel dans `LICENSE`), à la place de « tous droits
+  réservés » : chacun peut utiliser, étudier, modifier et partager VLCAD, y compris le forker, à condition que les
+  versions dérivées restent libres.
+- **Luigi Laplace et Vincent Belloy** co-titulaires des droits (`NOTICE.md`, `AUTHORS.md`, fenêtre À propos).
+- Nom et logo « VLCAD » réservés : un fork porte un autre nom.
+- Contributions selon un **accord de contribution** (`docs/CLA.md`, français et anglais) : le contributeur garde
+  ses droits, les titulaires peuvent aussi proposer VLCAD sous d'autres conditions, chaque contribution reste
+  disponible sous GPL.
+- Appel à contribuer et à forker dans les README, guide `CONTRIBUTING.md` / `CONTRIBUTING.fr.md` (compilation,
+  traductions, règles), modèles de tickets GitHub (bogue, fonction, traduction) et de demande de fusion.
+- `THIRD_PARTY.md` : OpenSSL ajouté (connexions https sur macOS et Linux).
+
 ## alpha 0.33 — 7 décembre 2026
 
 ### VLCAD en 5 langues

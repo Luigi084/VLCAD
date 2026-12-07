@@ -69,6 +69,12 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Clic droit sur face / pièce (mesures, vue normale, esquisse, édition directe, masquer / isoler) | **alpha 0.16** | essai GUI Linux (M200 et 3MF) |
 | Import SVG dans l'esquisse (logos), courbes en segments + arcs | **alpha 0.11** | 12 tests + 1 500 SVG réels + essai GUI Linux (import puis extrusion) |
 
+## En préparation pour l'alpha 0.34
+- Licence GNU GPL v3 ou ultérieure, Luigi Laplace et Vincent Belloy co-titulaires, nom et logo réservés,
+  accord de contribution (`docs/CLA.md`) ; `CONTRIBUTING.md` / `.fr.md`, modèles de tickets et de demande de
+  fusion ; licences fournies avec les trois paquets (Windows, AppImage, application Mac).
+- Fonctions prévues : coque, répétitions (linéaire, circulaire), symétrie.
+
 ## Vérifié pour l'alpha 0.33
 - `test_i18n` (5 cas, nouveau) : catalogue lu (notes « @ » et traductions vides ignorées, JSON invalide refusé),
   traducteur limité aux textes de VLCAD (ceux de Qt passent par leur propre table), texte absent = français,

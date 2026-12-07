@@ -1,4 +1,11 @@
-# Bibliothèques tierces utilisées par VLCAD
+# Bibliothèques tierces utilisées par VLCAD / Third-party libraries
+
+*VLCAD itself is under the GNU GPL v3 or later (see [NOTICE.md](NOTICE.md)); the libraries below keep their own
+licences, all compatible with it. Source code of each VLCAD release: https://github.com/Luigi084/VLCAD (tag
+`v0.0.<n>` for alpha 0.<n>).*
+
+VLCAD lui-même est sous GNU GPL v3 ou ultérieure (voir [NOTICE.md](NOTICE.md)). Code source de chaque version :
+https://github.com/Luigi084/VLCAD (étiquette `v0.0.<n>` pour l'alpha 0.<n>).
 
 Les versions compilées de VLCAD contiennent les bibliothèques suivantes, sous forme de
 bibliothèques dynamiques (DLL / .so) séparées. Elles restent sous leur licence d'origine ;
@@ -8,6 +15,7 @@ elles peuvent être remplacées par une autre version compatible.
 |---|---|---|
 | Qt 6 (Core, Gui, Widgets, Network, OpenGL) | LGPL v3 | https://www.qt.io — sources : https://download.qt.io/official_releases/qt/ |
 | Open CASCADE Technology (OCCT) | LGPL v2.1 avec exception Open CASCADE | https://dev.opencascade.org — sources : https://github.com/Open-Cascade-SAS/OCCT |
+| OpenSSL 3 (macOS : dans l'application ; Linux : celui du système ; Windows : non utilisé, Schannel) | Apache 2.0 | https://www.openssl.org |
 | FreeType | FreeType License (FTL) | https://freetype.org |
 | HarfBuzz | MIT (« Old MIT ») | https://harfbuzz.github.io |
 | ICU | Unicode License | https://icu.unicode.org |

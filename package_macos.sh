@@ -51,6 +51,10 @@ info "Dépendances de l'exécutable et du plugin Cocoa"
 otool -L "$EXE" | sed 's/^/    /'
 otool -L "$APP/Contents/PlugIns/platforms/libqcocoa.dylib" | sed 's/^/    /'
 
+# Licence (GNU GPL v3) et licences des bibliothèques, fournies avec le programme comme sous Windows et Linux.
+mkdir -p "$APP/Contents/Resources"
+cp LICENSE NOTICE.md THIRD_PARTY.md "$APP/Contents/Resources/" || err "Fichiers de licence introuvables."
+
 info "Signature ad hoc"
 codesign --force --deep --sign - "$APP" || err "Signature impossible."
 codesign --verify --deep --strict "$APP" || err "Signature invalide."

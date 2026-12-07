@@ -13,7 +13,8 @@
 <p align="center">
   <a href="https://vlcad.crea-dictive.fr"><b>⬇ Télécharger VLCAD</b></a> ·
   <a href="https://github.com/Luigi084/VLCAD/releases/latest">Dernière version</a> ·
-  <a href="CHANGELOG.md">Nouveautés</a>
+  <a href="CHANGELOG.md">Nouveautés</a> ·
+  <a href="CONTRIBUTING.fr.md">Contribuer</a>
 </p>
 
 ---
@@ -208,6 +209,17 @@ C++20, Qt 6, Open CASCADE Technology. 26 suites de tests automatiques (`ctest`).
 `src/resources/i18n/<langue>.json` donnent leur traduction. `python3 tools/i18n/i18n.py check` vérifie qu'aucun
 texte ne manque (aussi lancé par `ctest`) ; `python3 tools/i18n/i18n.py missing de` liste ce qui reste à traduire.
 
+## Contribuer et forker
+
+VLCAD est un logiciel libre, et **il avance plus vite avec vous**. Signalez un bogue avec le fichier qui le
+montre, corrigez une traduction, essayez-le sur votre système, proposez ou réalisez une fonction : voir
+**[CONTRIBUTING.fr.md](CONTRIBUTING.fr.md)**. Les traductions allemande, espagnole et italienne, en particulier,
+attendent une relecture par des personnes dont c'est la langue.
+
+Vous pouvez aussi **forker VLCAD** et l'adapter à vos besoins, sous GPL (votre version reste libre, sous un autre
+nom : voir [NOTICE.md](NOTICE.md)). Si vos changements peuvent servir à d'autres, une demande de fusion est le
+meilleur moyen de les partager.
+
 ## Auteurs
 
 VLCAD est un projet de logiciel de **Luigi Laplace** et **Vincent Belloy**.
@@ -218,5 +230,9 @@ VLCAD est un projet de logiciel de **Luigi Laplace** et **Vincent Belloy**.
 
 ## Licence
 
-© 2026 Luigi Laplace — tous droits réservés, voir [LICENSE](LICENSE). Les versions compilées sont gratuites.
-Bibliothèques tierces : [THIRD_PARTY.md](THIRD_PARTY.md).
+© 2026 **Luigi Laplace** et **Vincent Belloy**. VLCAD est un logiciel libre sous **licence publique générale GNU
+version 3 ou ultérieure** ([LICENSE](LICENSE)) : utilisez-le, étudiez-le, modifiez-le et partagez-le, y compris
+commercialement, à condition que les versions dérivées restent libres. Le nom et le logo « VLCAD » sont réservés,
+et les contributions se font selon un accord de contribution : voir [NOTICE.md](NOTICE.md) et
+[docs/CLA.md](docs/CLA.md). Les versions compilées sont gratuites. Bibliothèques tierces :
+[THIRD_PARTY.md](THIRD_PARTY.md).

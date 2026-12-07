@@ -144,7 +144,7 @@ if(APPLE)
         MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}
         MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
         MACOSX_BUNDLE_INFO_STRING "VLCAD ${VLCAD_VERSION_LABEL}"
-        MACOSX_BUNDLE_COPYRIGHT "Luigi Laplace et Vincent Belloy")
+        MACOSX_BUNDLE_COPYRIGHT "© 2026 Luigi Laplace et Vincent Belloy — GNU GPL v3 ou ultérieure")
 endif()
 target_compile_definitions(vlcad PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_link_libraries(vlcad PRIVATE cao_core cao_geom cao_quote cao_project cao_ai Qt6::Widgets Qt6::Network)

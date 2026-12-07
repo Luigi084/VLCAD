@@ -96,7 +96,7 @@ if [[ -d "$QT_PLUGIN_DIR/tls" ]]; then
 else
     info "ATTENTION : module TLS de Qt introuvable ($QT_PLUGIN_DIR/tls) : https indisponible dans l'AppImage"
 fi
-cp LICENSE THIRD_PARTY.md "$APPDIR/usr/share/doc/vlcad/" 2>/dev/null || true
+cp LICENSE NOTICE.md THIRD_PARTY.md "$APPDIR/usr/share/doc/vlcad/" 2>/dev/null || true
 DESKTOP="$DIST/vlcad.desktop"
 cat > "$DESKTOP" <<EOF
 [Desktop Entry]

@@ -38,7 +38,7 @@ Get-ChildItem $bin -File | Where-Object { ($_.Extension -in '.exe', '.dll', '.co
 Get-ChildItem $bin -Directory | Where-Object { $_.Name -notlike '*.dir' } |
     ForEach-Object { Copy-Item $_.FullName -Destination $stage -Recurse }
 # Licences : celle de VLCAD et celles des bibliothèques livrées (Qt, OpenCASCADE…).
-foreach ($doc in 'LICENSE', 'THIRD_PARTY.md') {
+foreach ($doc in 'LICENSE', 'NOTICE.md', 'THIRD_PARTY.md') {
     if (Test-Path (Join-Path $root $doc)) { Copy-Item (Join-Path $root $doc) (Join-Path $stage "$doc.txt") }
 }
 Info "Fichiers de $bin copiés."

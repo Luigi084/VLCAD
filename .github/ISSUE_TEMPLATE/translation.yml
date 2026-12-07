@@ -1,0 +1,28 @@
+name: Translation / Traduction
+description: A wrong or awkward text, or a new language · Un texte faux ou maladroit, ou une nouvelle langue
+labels: ["translation"]
+body:
+  - type: dropdown
+    id: language
+    attributes:
+      label: Language / Langue
+      options:
+        - English
+        - Deutsch
+        - Español
+        - Italiano
+        - Français
+        - New language / Nouvelle langue
+    validations:
+      required: true
+  - type: textarea
+    id: texts
+    attributes:
+      label: Texts / Textes
+      description: |
+        Where it appears (menu, dialog…), the current text and your proposal. Pull requests on src/resources/i18n/<language>.json are welcome too.
+        Où il apparaît (menu, dialogue…), le texte actuel et votre proposition. Les demandes de fusion sur src/resources/i18n/<langue>.json sont aussi bienvenues.
+      placeholder: |
+        Menu … : "current text" → "proposed text"
+    validations:
+      required: true

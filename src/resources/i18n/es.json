@@ -195,7 +195,6 @@
  "<b>%1</b> — %2<br>Par pièce : matière %3 + machine / coupe %4 + série %5 + main-d'œuvre %6 + finitions %7 = <b>revient %8</b> → PU HT %9 (marge %10 %)": "<b>%1</b> — %2<br>Por pieza: material %3 + máquina / corte %4 + serie %5 + mano de obra %6 + acabados %7 = <b>coste %8</b> → PU sin IVA %9 (margen %10 %)",
  "<b>Envoyer au serveur un export %1</b> %2": "<b>Enviar al servidor una exportación %1</b> %2",
  "<b>VLCAD %1</b> est disponible.<br>Vous avez la version %2.": "<b>VLCAD %1</b> está disponible.<br>Tiene la versión %2.",
- "<b>VLCAD %1</b><br>CAO / DAO mécanique.<br><br>Un logiciel de Luigi Laplace et Vincent Belloy.<br>© 2026 Luigi Laplace<br><a href=\"%2\">%2</a><br><a href=\"https://github.com/%3\">github.com/%3</a><br><br>Utilise Qt %4 (LGPL) et OpenCASCADE (LGPL 2.1 avec exception).": "<b>VLCAD %1</b><br>CAD / dibujo mecánico.<br><br>Un programa de Luigi Laplace y Vincent Belloy.<br>© 2026 Luigi Laplace<br><a href=\"%2\">%2</a><br><a href=\"https://github.com/%3\">github.com/%3</a><br><br>Usa Qt %4 (LGPL) y OpenCASCADE (LGPL 2.1 con excepción).",
  "<br>Tél. %1": "<br>Tel. %1",
  "<p style=\"margin-top:10px\"><b style=\"color:#4a9eff\">Vous :</b> %1</p>": "<p style=\"margin-top:10px\"><b style=\"color:#4a9eff\">Usted:</b> %1</p>",
  "<p style='color:#888; font-size:7pt;'>Devis établi avec VLCAD %1.</p></body></html>": "<p style='color:#888; font-size:7pt;'>Presupuesto elaborado con VLCAD %1.</p></body></html>",
@@ -1832,5 +1831,6 @@
  "Trop d'essais, réessayez dans %1 minutes": "Demasiados intentos, vuelva a intentarlo en %1 minutos",
  "Trop d'essais, réessayez dans %1 minute": "Demasiados intentos, vuelva a intentarlo en %1 minuto",
  "%1 arêtes": "%1 aristas",
- "%1 arête": "%1 arista"
+ "%1 arête": "%1 arista",
+ "<b>VLCAD %1</b><br>CAO / DAO mécanique.<br><br>Un logiciel de Luigi Laplace et Vincent Belloy.<br>© 2026 Luigi Laplace et Vincent Belloy — logiciel libre, licence GNU GPL v3 ou ultérieure<br><a href=\"%2\">%2</a><br><a href=\"https://github.com/%3\">github.com/%3</a><br><br>Utilise Qt %4 (LGPL) et OpenCASCADE (LGPL 2.1 avec exception).": "<b>VLCAD %1</b><br>CAD / dibujo mecánico.<br><br>Un programa de Luigi Laplace y Vincent Belloy.<br>© 2026 Luigi Laplace y Vincent Belloy — software libre, licencia GNU GPL v3 o posterior<br><a href=\"%2\">%2</a><br><a href=\"https://github.com/%3\">github.com/%3</a><br><br>Usa Qt %4 (LGPL) y OpenCASCADE (LGPL 2.1 con excepción)."
 }

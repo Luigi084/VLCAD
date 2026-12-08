@@ -36,6 +36,7 @@ public:
     struct Conn {
         QByteArray buf;
         bool ws = false;
+        bool closing = false;   // fermeture envoyée par le serveur, en attente de l'écho du client
         QByteArray authHeader;
     };
     QTcpServer srv;
@@ -82,8 +83,7 @@ public:
         s->write(serverFrame(9, "keep"));   // ping entre deux fragments (autorisé par la RFC)
         s->write(serverFrame(0, p.mid(h), true));
     }
-    // hard = true : connexion coupée net (RST) juste après la trame de fermeture. Le client lit la trame mais
-    // l'écho de fermeture qu'il renvoie échoue aussitôt, comme sous Windows et macOS quand le serveur ferme vite.
+    // hard = true : connexion coupée net (RST) juste après la trame de fermeture, sans attendre l'écho du client.
     void closeWs(QTcpSocket* s, int code, bool hard = false) {
         QByteArray p;
         p.append(char(code >> 8));
@@ -92,11 +92,15 @@ public:
         s->flush();
         if (hard) {
             s->waitForBytesWritten(1000);
-            s->setSocketOption(QAbstractSocket::LowDelayOption, 1);
             s->abort();
-        } else {
-            s->disconnectFromHost();
+            return;
         }
+        // Comme un vrai serveur (RFC 6455 § 7.1.1) : la connexion TCP n'est fermée qu'après l'écho du client.
+        // Fermer tout de suite, avec un ping du client encore non lu, envoie un RST sous Windows : le client
+        // perd alors la trame de fermeture qu'il n'avait pas encore lue (faux échec de fullSession en CI).
+        conns[s].closing = true;
+        QPointer<QTcpSocket> guard(s);
+        QTimer::singleShot(2000, this, [guard] { if (guard) guard->disconnectFromHost(); });   // client muet
     }
 
 private:
@@ -195,8 +199,13 @@ private:
             QByteArray p = c.buf.mid(pos + 4, qsizetype(len));
             for (qsizetype i = 0; i < p.size(); ++i) p[i] = char(p[i] ^ key[i % 4]);
             c.buf.remove(0, pos + 4 + qsizetype(len));
+            if (op == 8) {
+                if (!c.closing) s->write(serverFrame(8, p.left(2)));   // fermeture demandée par le client : écho
+                s->disconnectFromHost();
+                return;
+            }
+            if (c.closing) continue;   // après notre trame de fermeture : on lit encore, sans répondre
             if (op == 9) { if (!mutePongs) s->write(serverFrame(10, p)); continue; }
-            if (op == 8) { s->write(serverFrame(8, p.left(2))); s->disconnectFromHost(); return; }
             if (op == 1) {
                 const QJsonObject o = QJsonDocument::fromJson(p).object();
                 received << o;

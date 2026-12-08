@@ -42,11 +42,11 @@ English release notes from alpha 0.33 onwards.
 - `README.md` in English, `README.fr.md` in French, linked to each other at the top of the page.
 
 ### Fixes
-- Custom AI: a close requested by the server (revoked token, incompatible protocol version, normal shutdown) was
-  sometimes taken for a dropped connection on Windows and macOS when the server closes quickly: VLCAD reconnected
-  instead of showing the right reason. The close code now takes precedence, and data already received is read
-  before concluding that the connection dropped.
+- Custom AI: a close requested by the server (revoked token, incompatible protocol version, normal shutdown) is
+  recognised even when the connection drops right after it: the close code takes precedence over the network error,
+  and data already received is read before concluding that the connection dropped.
 - Custom AI: lost-connection detection uses a monotonic clock (changing the system time no longer drops the
   connection by mistake).
-- Windows build (GitHub): the full trace of a failing test is saved and shown in the log; wider time margins for
-  the custom AI test on slow machines.
+- Windows build (GitHub): the full trace of a failing test is saved and shown in the log. The fake server of the
+  custom AI test now closes like a real server (it waits for VLCAD's reply): it used to close too early, which made
+  the test fail on Windows and macOS; wider time margins for slow machines.

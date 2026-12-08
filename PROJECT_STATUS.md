@@ -89,15 +89,19 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 - Licence GNU GPL v3 ou ultérieure (Luigi Laplace et Vincent Belloy co-titulaires, nom et logo réservés, accord de
   contribution `docs/CLA.md`), `CONTRIBUTING.md` / `.fr.md`, modèles de tickets ; licences fournies avec les trois
   paquets. Texte `LICENSE` identique au texte officiel de la FSF.
-- Compilations GitHub de la 0.33 : `test_customai` en échec sous Windows, puis (2e essai) sous Windows et macOS
-  arm64. La trace QtTest désormais écrite dans un fichier (`build_windows.bat`) a donné la cause : dans
-  `fullSession`, la fermeture 4001 (jeton révoqué) du serveur arrivait comme une coupure (1006), d'où une
-  reconnexion au lieu de « session expirée ». Cause dans `WsClient` : l'écho de la trame de fermeture échouait
-  (serveur déjà parti) et l'erreur de socket, traitée avant d'avoir retenu le code, terminait avec 1006 ; sous
-  Windows, l'erreur « hôte distant fermé » peut aussi précéder la lecture des données. Corrigé : code de fermeture
-  retenu avant l'écho, état « fermeture » prioritaire sur toute erreur de socket, données en attente lues avant de
-  conclure. Nouveau cas `revokedThenReset` (fermeture 4001 suivie d'une coupure nette) : 13 cas sur 13 sous Linux ;
-  la course elle-même ne se produit pas sous Linux, la vérification finale est la compilation Windows / macOS.
+- Compilations GitHub de la 0.33 : `test_customai::fullSession` en échec sous Windows (3 essais) et une fois
+  sous macOS arm64. La trace QtTest, désormais écrite dans un fichier (`build_windows.bat`), montre la fermeture
+  4001 (jeton révoqué) reçue comme une coupure, d'où une reconnexion au lieu de « session expirée ».
+- Cause : le faux serveur du test. Il fermait la connexion TCP aussitôt après sa trame de fermeture, alors que la
+  réponse `tool.result` de VLCAD n'était pas encore lue ; sous Windows (et parfois macOS), fermer avec des données
+  non lues envoie un RST, et le client perd la trame de fermeture qu'il n'avait pas encore lue. Corrigé dans le
+  test : le faux serveur attend l'écho de fermeture du client (RFC 6455 § 7.1.1), 2 s au plus.
+- Renforcement de `WsClient` fait au 2e essai (utile, mais pas suffisant pour ce cas) : code de fermeture retenu
+  avant l'écho, état « fermeture » prioritaire sur toute erreur de socket, données en attente lues avant de
+  conclure ; cas `revokedThenReset` (4001 puis coupure nette), passé sous Windows au 3e essai.
+- 13 cas sur 13 sous Linux ; la vérification finale reste la compilation Windows.
+- macOS x86_64, 3e essai : échec de téléchargement de freetype par vcpkg (gitlab.freedesktop.org injoignable
+  depuis le runner), sans lien avec le code ; se relance tel quel.
 - Aussi : marges de temps du test portées à 15 s (20 s pour le maintien de connexion), horloge monotone pour la
   détection de connexion perdue.
 

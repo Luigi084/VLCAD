@@ -38,13 +38,14 @@
 
 ### Corrections
 - IA personnalisée : une fermeture demandée par le serveur (jeton révoqué, version de protocole incompatible, arrêt
-  normal) était parfois prise pour une coupure sous Windows et macOS, quand le serveur ferme vite : VLCAD se
-  reconnectait au lieu d'afficher la bonne raison. Le code de fermeture prime désormais, et les données déjà
-  reçues sont lues avant de conclure à une coupure.
+  normal) est reconnue même si la connexion est coupée juste après : le code de fermeture prime sur l'erreur
+  réseau, et les données déjà reçues sont lues avant de conclure à une coupure.
 - IA personnalisée : la détection de connexion perdue utilise une horloge monotone (un changement de l'heure
   système ne coupe plus la connexion à tort).
 - Compilation Windows (GitHub) : la trace complète d'un test en échec est enregistrée puis affichée dans le
-  journal ; marges de temps élargies pour le test de l'IA personnalisée sur les machines lentes.
+  journal. Le faux serveur du test de l'IA personnalisée ferme désormais comme un vrai serveur (il attend la
+  réponse de VLCAD) : il coupait trop tôt, ce qui faisait échouer le test sous Windows et macOS ; marges de temps
+  élargies pour les machines lentes.
 
 ## alpha 0.32 — 7 décembre 2026
 

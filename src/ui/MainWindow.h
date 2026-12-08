@@ -9,6 +9,7 @@
 #include <gp_Pln.hxx>
 #include <TopoDS_Edge.hxx>
 #include <gp_Pnt.hxx>
+#include <functional>
 #include <vector>
 #include <QList>
 
@@ -140,6 +141,11 @@ private:
     void showMovePanel(int part);
     void restartApplication();
     void edgeFeatureOnSelection(bool chamfer);
+    // Coque, répétitions, symétrie (alpha 0.34, PatternDialogs.cpp). editIndex >= 0 : modification de la fonction
+    // à cet indice de l'historique ; sinon nouvelle fonction ajoutée à la fin.
+    void shellDialog(int part, int editIndex = -1);
+    void patternDialog(int part, geom::FeatureKind kind, int editIndex = -1);
+    int featurePart() const;   // pièce visée par une nouvelle fonction (sélection, sinon la seule pièce)
     void edgeFeatureDialog(int part, bool chamfer, const TopoDS_Face* initialFace = nullptr, const TopoDS_Edge* initialEdge = nullptr,
                            const std::vector<TopoDS_Edge>& initialEdges = {});                     // couleur d'une pièce (et de ses pièces identiques)
     std::vector<int> identicalParts(int part) const; // autres pièces identiques à « part »
@@ -286,7 +292,10 @@ private:
     QAction* m_mode3D = nullptr;
     QAction* m_explodeAction = nullptr;
     QPointer<QDialog> m_movePanel;   // déplacement par valeurs pendant le déplacement à la souris
-    QPointer<QDialog> m_edgeDlg;   // dialogue congé / chanfrein ouvert (non modal)
+    QPointer<QDialog> m_edgeDlg;   // dialogue congé / chanfrein / coque / répétition / symétrie ouvert (non modal)
+    // Désignation dans la vue demandée par un de ces dialogues (sinon : plan de référence).
+    std::function<void(const std::vector<OcctViewport::RefPick>&)> m_refPickHandler;
+    std::function<void()> m_refPickCancelHandler;
     // Déplacement à la souris
     geom::MoveSnapper m_moveSnapper;
     std::vector<int> m_moveObstacles;   // index des pièces obstacles (ordre de m_moveSnapper)

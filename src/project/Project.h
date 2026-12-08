@@ -15,7 +15,7 @@ namespace cao::project {
 // Un projet qui n'utilise pas ces options est encore écrit en version 1 (lisible par les versions précédentes).
 // Un fichier d'une version plus récente est refusé avec un message clair.
 // Version 3 (alpha 0.30) : extrusion « jusqu'à une face » (la face visée est enregistrée avec la géométrie).
-constexpr int kFormatVersion = 3;
+constexpr int kFormatVersion = 4;   // 4 : coque, répétitions, symétrie (alpha 0.34)
 inline const char* kExtension = "vlcad";
 
 struct SketchState {

@@ -91,11 +91,18 @@ The screenshots show the French interface; every label also exists in English, G
 - Automatic updates: each newly published version is offered at startup (version can be skipped).
 
 **Feature tree**
-- Features of each part in the tree (box, cylinder, extrusion, cut, revolve, fillet, chamfer, move) with their
-  sketch; double-click to edit, the part is recomputed; a feature can be deleted.
+- Features of each part in the tree (box, cylinder, extrusion, cut, revolve, fillet, chamfer, shell, linear and
+  circular patterns, mirror, move) with their sketch; double-click to edit, the part is recomputed; a feature can be
+  deleted.
 - Fillets and chamfers on edges: click the edges or a face; the edges are found again when the part changes
   upstream (lengthened, hole enlarged…). On a STEP part, direct editing. Ctrl+click to pick several edges, then one
   fillet; the last value is offered again.
+- Shell: click the faces to remove (openings), wall thickness inward or outward; without a face, a closed hollow
+  part.
+- Linear patterns (one or two directions) and circular patterns of features: holes, cuts, bosses, revolves… Changing
+  the original updates the copies; live preview, with a warning when copies fall outside the part.
+- Mirror of features, or of the whole part (draw one half, mirror it), about a base plane, a reference plane or a
+  flat face.
 - Imported parts: the base body and the direct edits appear as frozen shapes.
 
 **Assembly**
@@ -137,8 +144,8 @@ The screenshots show the French interface; every label also exists in English, G
   chamfer, measure), measure on hover in Measure mode, commands greyed out when they do not apply.
 - AI assistant: Claude (Anthropic API), ChatGPT (OpenAI API), Ollama server or **custom AI** (your own server,
   “VLCAD ↔ local AI” protocol v1: sign-in with user name, files, view capture, history); keys and tokens in the
-  system's secret store; the AI reads the model and builds (sketches, extrusions, revolves, fillets, planes, axes,
-  points, materials, measurements); one Ctrl+Z undoes a whole request.
+  system's secret store; the AI reads the model and builds (sketches, extrusions, revolves, fillets, shells,
+  patterns, mirrors, planes, axes, points, materials, measurements); one Ctrl+Z undoes a whole request.
 - Primitives (box, cylinder), exploding a part into separate solids.
 
 **Direct editing of imported parts** (without construction history)
@@ -176,8 +183,8 @@ Roadmap towards a complete parametric modeller (planned order):
    relations added automatically while drawing, dragging a constrained sketch with the mouse.
 2. ~~Parametric history~~: **first level available since alpha 0.17** (editable feature tree). Still to come:
    sketches linked to faces (followed when the part changes).
-3. **3D features**: ~~fillets and chamfers on edges~~ (**available since alpha 0.19**); coming: shell (next
-   version), linear and circular patterns, mirror, standard holes (tapping, counterbores).
+3. **3D features**: ~~fillets and chamfers on edges~~ (**available since alpha 0.19**); ~~shell, linear and
+   circular patterns, mirror~~ (**available since alpha 0.34**); coming: standard holes (tapping, counterbores).
 
 After the meeting of 3 December 2026 with Vincent (SolidWorks / CATIA demonstration), the detailed order is in
 [docs/REUNION_2026-12-03.md](docs/REUNION_2026-12-03.md) (in French): shell, patterns, mirror, sweep, zebra stripes,

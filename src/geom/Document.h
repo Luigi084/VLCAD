@@ -31,7 +31,12 @@ public:
     void setVisible(int index, bool on) { m_parts.at(static_cast<size_t>(index)).visible = on; ++m_rev; }
     void setMaterial(int index, std::string m) { m_parts.at(static_cast<size_t>(index)).material = std::move(m); ++m_rev; }
     void setColor(int index, int rgb) { m_parts.at(static_cast<size_t>(index)).color = rgb; ++m_rev; }
-    void setHistory(int index, std::vector<Feature> h) { m_parts.at(static_cast<size_t>(index)).history = std::move(h); ++m_rev; }
+    // Les fonctions sans identifiant en reçoivent un (désignation par les répétitions, alpha 0.34).
+    void setHistory(int index, std::vector<Feature> h) {
+        ensureFeatureIds(h);
+        m_parts.at(static_cast<size_t>(index)).history = std::move(h);
+        ++m_rev;
+    }
     void remove(int index);
     void insert(int index, Part part);
     void clear();

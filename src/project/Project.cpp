@@ -1,4 +1,5 @@
 #include "Project.h"
+#include <cstring>
 #include "core/I18n.h"
 #include "geom/SketchSolver.h"
 
@@ -185,6 +186,8 @@ const std::pair<geom::FeatureKind, const char*> kFeatureKinds[] = {
     {geom::FeatureKind::Cylinder, "cylinder"}, {geom::FeatureKind::Frozen, "frozen"},
     {geom::FeatureKind::Move, "move"},         {geom::FeatureKind::Fillet, "fillet"},
     {geom::FeatureKind::Chamfer, "chamfer"},
+    {geom::FeatureKind::Shell, "shell"},       {geom::FeatureKind::LinearPattern, "linearPattern"},
+    {geom::FeatureKind::CircularPattern, "circularPattern"}, {geom::FeatureKind::Mirror, "mirror"},
 };
 const char* kOpNames[] = {"new", "add", "cut"};
 
@@ -233,6 +236,7 @@ QJsonObject featureToJson(const geom::Feature& f, std::vector<TopoDS_Shape>& sha
         if (k == f.kind) o["kind"] = QString::fromLatin1(n);
     o["name"] = QString::fromStdString(f.name);
     o["op"] = QString::fromLatin1(kOpNames[static_cast<int>(f.op)]);
+    if (f.id) o["id"] = static_cast<qint64>(f.id);
     switch (f.kind) {
     case geom::FeatureKind::Base:
     case geom::FeatureKind::Frozen:
@@ -287,6 +291,50 @@ QJsonObject featureToJson(const geom::Feature& f, std::vector<TopoDS_Shape>& sha
         o["edges"] = edges;
         break;
     }
+    case geom::FeatureKind::Shell: {
+        o["thickness"] = f.distance;
+        o["outward"] = f.reverse;
+        // Par face retirée : [cx, cy, cz, aire, type, dx, dy, dz] (centre, aire, type de surface, normale ou axe).
+        QJsonArray faces;
+        for (const geom::FaceRef& r : f.faces)
+            faces.append(QJsonArray{r.center.X(), r.center.Y(), r.center.Z(), r.area, double(r.type), r.dir.X(), r.dir.Y(), r.dir.Z()});
+        o["faces"] = faces;
+        break;
+    }
+    case geom::FeatureKind::LinearPattern:
+    case geom::FeatureKind::CircularPattern:
+    case geom::FeatureKind::Mirror: {
+        if (f.kind == geom::FeatureKind::Mirror && f.wholeBody) {
+            o["wholeBody"] = true;
+        } else {
+            QJsonArray src;
+            for (unsigned id : f.sources) src.append(static_cast<qint64>(id));
+            o["sources"] = src;
+        }
+        if (f.kind == geom::FeatureKind::Mirror) {
+            o["plane"] = frameToJson(f.frame);
+            o["label"] = QString::fromStdString(f.sketchLabel);
+        } else if (f.kind == geom::FeatureKind::LinearPattern) {
+            o["direction"] = QJsonArray{f.dir1x, f.dir1y, f.dir1z};
+            o["directionLabel"] = QString::fromStdString(f.dirLabel);
+            o["spacing"] = f.distance;
+            o["count"] = f.count1;
+            if (f.twoSided) {
+                o["direction2"] = QJsonArray{f.dir2x, f.dir2y, f.dir2z};
+                o["direction2Label"] = QString::fromStdString(f.dir2Label);
+                o["spacing2"] = f.side2.distance;
+                o["count2"] = f.count2;
+            }
+        } else {
+            o["axisPoint"] = QJsonArray{f.axisX, f.axisY, f.axisZ};
+            o["axisDirection"] = QJsonArray{f.dir1x, f.dir1y, f.dir1z};
+            o["axisLabel"] = QString::fromStdString(f.dirLabel);
+            o["count"] = f.count1;
+            o["angle"] = f.angle;
+            o["equalSpacing"] = f.equalSpacing;
+        }
+        break;
+    }
     }
     return o;
 }
@@ -300,6 +348,13 @@ bool featureFromJson(const QJsonObject& o, const std::vector<TopoDS_Shape>& shap
     f.name = o.value("name").toString().toStdString();
     const QString op = o.value("op").toString(QStringLiteral("new"));
     f.op = op == QLatin1String("cut") ? geom::FeatureOp::Cut : op == QLatin1String("add") ? geom::FeatureOp::Add : geom::FeatureOp::NewBody;
+    if (const qint64 id = o.value("id").toInteger(0); id > 0 && id < 0xFFFFFFFFLL) f.id = static_cast<unsigned>(id);
+    auto vec3 = [&o](const char* key, double& x, double& y, double& z) {
+        const QJsonArray a = o.value(QLatin1String(key)).toArray();
+        if (a.size() != 3) return false;
+        x = a[0].toDouble(); y = a[1].toDouble(); z = a[2].toDouble();
+        return std::abs(x) + std::abs(y) + std::abs(z) > 0 || std::strcmp(key, "axisPoint") == 0;
+    };
     switch (f.kind) {
     case geom::FeatureKind::Base:
     case geom::FeatureKind::Frozen: {
@@ -377,6 +432,55 @@ bool featureFromJson(const QJsonObject& o, const std::vector<TopoDS_Shape>& shap
         }
         return !f.edges.empty();
     }
+    case geom::FeatureKind::Shell: {
+        f.distance = o.value("thickness").toDouble();
+        f.reverse = o.value("outward").toBool(false);
+        for (const QJsonValue& v : o.value("faces").toArray()) {
+            const QJsonArray a = v.toArray();
+            if (a.size() != 8) return false;
+            geom::FaceRef r;
+            r.center.SetCoord(a[0].toDouble(), a[1].toDouble(), a[2].toDouble());
+            r.area = a[3].toDouble();
+            r.type = a[4].toInt();
+            const gp_XYZ d(a[5].toDouble(), a[6].toDouble(), a[7].toDouble());
+            if (d.Modulus() > 1e-12) r.dir = gp_Dir(d);
+            f.faces.push_back(r);
+        }
+        return f.distance > 0;
+    }
+    case geom::FeatureKind::LinearPattern:
+    case geom::FeatureKind::CircularPattern:
+    case geom::FeatureKind::Mirror: {
+        f.wholeBody = f.kind == geom::FeatureKind::Mirror && o.value("wholeBody").toBool(false);
+        for (const QJsonValue& v : o.value("sources").toArray()) {
+            const qint64 id = v.toInteger(0);
+            if (id > 0 && id < 0xFFFFFFFFLL) f.sources.push_back(static_cast<unsigned>(id));
+        }
+        if (!f.wholeBody && f.sources.empty()) return false;
+        if (f.kind == geom::FeatureKind::Mirror) {
+            f.sketchLabel = o.value("label").toString().toStdString();
+            return frameFromJson(o.value("plane").toObject(), f.frame);
+        }
+        f.count1 = o.value("count").toInt(2);
+        if (f.kind == geom::FeatureKind::LinearPattern) {
+            if (!vec3("direction", f.dir1x, f.dir1y, f.dir1z)) return false;
+            f.dirLabel = o.value("directionLabel").toString().toStdString();
+            f.distance = o.value("spacing").toDouble(10);
+            if (o.contains("direction2")) {
+                if (!vec3("direction2", f.dir2x, f.dir2y, f.dir2z)) return false;
+                f.twoSided = true;
+                f.dir2Label = o.value("direction2Label").toString().toStdString();
+                f.side2.distance = o.value("spacing2").toDouble(10);
+                f.count2 = o.value("count2").toInt(2);
+            }
+            return true;
+        }
+        if (!vec3("axisPoint", f.axisX, f.axisY, f.axisZ) || !vec3("axisDirection", f.dir1x, f.dir1y, f.dir1z)) return false;
+        f.dirLabel = o.value("axisLabel").toString().toStdString();
+        f.angle = o.value("angle").toDouble(360);
+        f.equalSpacing = o.value("equalSpacing").toBool(true);
+        return true;
+    }
     }
     return false;
 }
@@ -411,13 +515,15 @@ QByteArray projectToJson(const ProjectData& data, const QString& createdBy) {
     QJsonObject root;
     root["format"] = "VLCAD";
     {   // version 2 seulement si nécessaire : le projet reste lisible par les versions précédentes sinon
-        bool extended = false, face = false;
+        bool extended = false, face = false, patterns = false;
         for (const geom::Part& p : data.parts)
             for (const geom::Feature& f : p.history) {
                 extended = extended || geom::usesExtendedExtrude(f);
                 face = face || geom::usesUpToFace(f);
+                patterns = patterns || f.kind == geom::FeatureKind::Shell || f.kind == geom::FeatureKind::LinearPattern ||
+                           f.kind == geom::FeatureKind::CircularPattern || f.kind == geom::FeatureKind::Mirror;
             }
-        root["formatVersion"] = face ? kFormatVersion : extended ? 2 : 1;
+        root["formatVersion"] = patterns ? 4 : face ? 3 : extended ? 2 : 1;
     }
     if (!createdBy.isEmpty()) root["createdBy"] = createdBy;
     root["savedAt"] = QDateTime::currentDateTime().toString(Qt::ISODate);
@@ -584,6 +690,7 @@ ProjectResult projectFromJson(const QByteArray& json, ProjectData& out) {
                     }
                     p.history.push_back(std::move(f));
                 }
+                geom::ensureFeatureIds(p.history);   // projets d'avant l'alpha 0.34 : pas d'identifiants
             }
             data.parts.push_back(std::move(p));
         }

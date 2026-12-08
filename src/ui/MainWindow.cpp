@@ -471,10 +471,24 @@ void MainWindow::buildLayout() {
         statusBar()->showMessage(vt("Géométrie de référence : %1 Échap : abandon.").arg(why));
     });
     connect(m_viewport, &OcctViewport::refPickCancelled, this, [this] {
+        if (m_refPickHandler) {   // désignation pour un dialogue (répétition, symétrie) : il reprend la main
+            const auto cancel = std::move(m_refPickCancelHandler);
+            m_refPickHandler = nullptr;
+            m_refPickCancelHandler = nullptr;
+            if (cancel) cancel();
+            return;
+        }
         statusBar()->showMessage(vt("Construction de référence abandonnée."), 4000);
     });
     connect(m_viewport, &OcctViewport::refPickFinished, this, [this](const std::vector<OcctViewport::RefPick>& picks) {
         statusBar()->clearMessage();
+        if (m_refPickHandler) {
+            const auto handler = std::move(m_refPickHandler);
+            m_refPickHandler = nullptr;
+            m_refPickCancelHandler = nullptr;
+            handler(picks);
+            return;
+        }
         finishRefPlane(m_refMethod, picks);
     });
 }
@@ -664,6 +678,12 @@ void MainWindow::buildMenus() {
     m_modelOnly << ic("eclater-piece", add(tools, vt("É&clater la pièce en corps séparés"), {}, [this] { explodePart(); }));
     m_modelOnly << ic("f-conge", add(tools, vt("Congé sur arêtes…"), {}, [this] { edgeFeatureOnSelection(false); }));
     m_modelOnly << ic("f-chanfrein", add(tools, vt("Chanfrein sur arêtes…"), {}, [this] { edgeFeatureOnSelection(true); }));
+    m_modelOnly << ic("f-coque", add(tools, vt("Co&que…"), {}, [this] { shellDialog(featurePart()); }));
+    m_modelOnly << ic("f-repetition-lineaire", add(tools, vt("Répétition &linéaire…"), {},
+                                                   [this] { patternDialog(featurePart(), geom::FeatureKind::LinearPattern); }));
+    m_modelOnly << ic("f-repetition-circulaire", add(tools, vt("Répétition circ&ulaire…"), {},
+                                                     [this] { patternDialog(featurePart(), geom::FeatureKind::CircularPattern); }));
+    m_modelOnly << ic("f-symetrie", add(tools, vt("S&ymétrie…"), {}, [this] { patternDialog(featurePart(), geom::FeatureKind::Mirror); }));
     tools->addSeparator();
     m_modelOnly << ic("materiau", add(tools, vt("&Matériau de la pièce…"), {}, [this] { materialDialog(currentPart()); }));
     m_modelOnly << ic("masse", add(tools, vt("Masse des pièces…"), {}, [this] { massDialog(); }));
@@ -1621,6 +1641,10 @@ QString MainWindow::nextFeatureName(int part, geom::FeatureKind kind, geom::Feat
     case geom::FeatureKind::Move: base = vt("Déplacement"); break;
     case geom::FeatureKind::Fillet: base = vt("Congé"); break;
     case geom::FeatureKind::Chamfer: base = vt("Chanfrein"); break;
+    case geom::FeatureKind::Shell: base = vt("Coque"); break;
+    case geom::FeatureKind::LinearPattern: base = vt("Répétition linéaire"); break;
+    case geom::FeatureKind::CircularPattern: base = vt("Répétition circulaire"); break;
+    case geom::FeatureKind::Mirror: base = vt("Symétrie"); break;
     default: base = vt("Fonction"); break;
     }
     int n = 1;
@@ -1771,6 +1795,14 @@ void MainWindow::editFeature(int part, int feature) {
         f.distance = v[0];
         break;
     }
+    case geom::FeatureKind::Shell:
+        shellDialog(part, feature);   // non modal : applique lui-même la modification
+        return;
+    case geom::FeatureKind::LinearPattern:
+    case geom::FeatureKind::CircularPattern:
+    case geom::FeatureKind::Mirror:
+        patternDialog(part, f.kind, feature);
+        return;
     }
     if (!dropFrozenAfter(part, feature, h)) return;
     applyHistory(part, std::move(h), vt("« %1 » modifiée, pièce recalculée.").arg(title));
@@ -1849,7 +1881,34 @@ void MainWindow::deleteFeature(int part, int feature) {
             vt("Supprimer « %1 » et recalculer la pièce ?").arg(name)) != QMessageBox::Yes)
         return;
     if (!dropFrozenAfter(part, feature, h)) return;
+    const unsigned id = h[size_t(feature)].id;
     h.erase(h.begin() + feature);
+    // Répétitions et symétries qui reproduisaient cette fonction : elle est retirée de leur liste ; celles qui ne
+    // reproduisent plus rien sont supprimées aussi (après confirmation).
+    if (id != 0) {
+        std::vector<size_t> empty = geom::dropSourceId(h, id);
+        if (!empty.empty()) {
+            QStringList names;
+            for (size_t k : empty) names << QString::fromStdString(h[k].name);
+            if (QMessageBox::question(this, vt("Supprimer la fonction"),
+                    vt("Ces fonctions ne reproduisent que « %1 » et seront supprimées aussi :\n  • %2\n\nContinuer ?")
+                        .arg(name, names.join(QStringLiteral("\n  • ")))) != QMessageBox::Yes)
+                return;
+            // Une répétition supprimée peut elle-même être reproduite par une autre : on recommence.
+            while (!empty.empty()) {
+                std::sort(empty.begin(), empty.end());
+                std::vector<unsigned> ids;
+                for (auto it = empty.rbegin(); it != empty.rend(); ++it) {
+                    ids.push_back(h[*it].id);
+                    h.erase(h.begin() + long(*it));
+                }
+                empty.clear();
+                for (unsigned gone : ids)
+                    for (size_t k : geom::dropSourceId(h, gone))
+                        if (std::find(empty.begin(), empty.end(), k) == empty.end()) empty.push_back(k);
+            }
+        }
+    }
     applyHistory(part, std::move(h), vt("« %1 » supprimée, pièce recalculée.").arg(name));
 }
 
@@ -2759,6 +2818,10 @@ void MainWindow::rebuildTree(int current) {
             case geom::FeatureKind::Move: icon = "deplacer"; break;
             case geom::FeatureKind::Fillet: icon = "f-conge"; break;
             case geom::FeatureKind::Chamfer: icon = "f-chanfrein"; break;
+            case geom::FeatureKind::Shell: icon = "f-coque"; break;
+            case geom::FeatureKind::LinearPattern: icon = "f-repetition-lineaire"; break;
+            case geom::FeatureKind::CircularPattern: icon = "f-repetition-circulaire"; break;
+            case geom::FeatureKind::Mirror: icon = "f-symetrie"; break;
             }
             fi->setIcon(0, ribbonIcon(QLatin1String(icon)));
             fi->setToolTip(0, geom::isParametric(f.kind) || f.kind == geom::FeatureKind::Move
@@ -3039,6 +3102,8 @@ void MainWindow::buildRibbon() {
         {"cote-garder", VT_NOOP("Conserver la cote")}, {"cotes-effacer", VT_NOOP("Effacer les cotes")}, {"plan-2d", VT_NOOP("Plan 2D (DXF)")},
         {"contour-face-dxf", VT_NOOP("Contour de face (DXF)")}, {"devis", VT_NOOP("Nouveau devis")}, {"tarifs", VT_NOOP("Tarifs")},
         {"dossier", VT_NOOP("Devis enregistrés")}, {"deplacer", VT_NOOP("Déplacer")}, {"f-conge", VT_NOOP("Congé")}, {"f-chanfrein", VT_NOOP("Chanfrein")},
+        {"f-coque", VT_NOOP("Coque")}, {"f-repetition-lineaire", VT_NOOP("Linéaire")}, {"f-repetition-circulaire", VT_NOOP("Circulaire")},
+        {"f-symetrie", VT_NOOP("Symétrie")},
         {"style-affichage", VT_NOOP("Style")}, {"coupe", VT_NOOP("Vue en coupe")}, {"section-props", VT_NOOP("Propriétés de section")},
         {"orientation", VT_NOOP("Orientation")}, {"perspective", VT_NOOP("Perspective")}, {"fond", VT_NOOP("Fond")},
         {"materiau", VT_NOOP("Matériau")}, {"masse", VT_NOOP("Masse")}, {"copier", VT_NOOP("Copier")}, {"coller", VT_NOOP("Coller")},
@@ -3134,6 +3199,11 @@ void MainWindow::buildRibbon() {
     g = m_ribbon->addGroup(feat, vt("Arêtes"));
     g->addLarge(A("f-conge"));
     g->addLarge(A("f-chanfrein"));
+    g = m_ribbon->addGroup(feat, vt("Coque et répétitions"));
+    g->addLarge(A("f-coque"));
+    g->addSmall(A("f-repetition-lineaire"));
+    g->addSmall(A("f-repetition-circulaire"));
+    g->addSmall(A("f-symetrie"));
     g = m_ribbon->addGroup(feat, vt("Pièce"));
     g->addSmall(A("copier"));
     g->addSmall(A("coller"));

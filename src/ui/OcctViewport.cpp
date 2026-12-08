@@ -190,7 +190,7 @@ void OcctViewport::activateModes(const Handle(AIS_Shape)& ais) {
     m_ctx->Deactivate(ais);
     if (m_edgePickPart >= 0) {   // choix d'arêtes : seule la pièce concernée, arêtes et faces
         if (m_edgePickPart < static_cast<int>(m_shapes.size()) && m_shapes[static_cast<size_t>(m_edgePickPart)] == ais) {
-            m_ctx->Activate(ais, AIS_Shape::SelectionMode(TopAbs_EDGE));
+            if (!m_pickFaces) m_ctx->Activate(ais, AIS_Shape::SelectionMode(TopAbs_EDGE));
             m_ctx->Activate(ais, AIS_Shape::SelectionMode(TopAbs_FACE));
         }
         return;
@@ -912,6 +912,15 @@ void OcctViewport::mouseReleaseEvent(QMouseEvent* e) {
         const Handle(StdSelect_BRepOwner) brep = Handle(StdSelect_BRepOwner)::DownCast(m_ctx->DetectedOwner());
         if (brep.IsNull() || !brep->HasShape()) return;
         const TopoDS_Shape s = brep->Shape();
+        if (m_pickFaces) {
+            if (s.ShapeType() != TopAbs_FACE) return;
+            const auto it = std::find_if(m_pickedFaces.begin(), m_pickedFaces.end(), [&s](const TopoDS_Face& f) { return f.IsSame(s); });
+            if (it != m_pickedFaces.end()) m_pickedFaces.erase(it);
+            else m_pickedFaces.push_back(TopoDS::Face(s));
+            updateEdgeOverlay();
+            emit edgePickChanged(int(m_pickedFaces.size()));
+            return;
+        }
         auto indexOfEdge = [this](const TopoDS_Shape& e) {
             for (size_t i = 0; i < m_pickedEdges.size(); ++i)
                 if (m_pickedEdges[i].IsSame(e)) return int(i);
@@ -1275,10 +1284,23 @@ void OcctViewport::beginEdgePick(int part, const std::vector<TopoDS_Edge>& initi
     m_ctx->UpdateCurrentViewer();
 }
 
+void OcctViewport::beginFacePick(int part, const std::vector<TopoDS_Face>& initial) {
+    beginEdgePick(part);
+    if (m_edgePickPart != part) return;
+    m_pickFaces = true;
+    m_pickedFaces = initial;
+    for (size_t i = 0; i < m_shapes.size(); ++i)
+        if (m_visible[i]) activateModes(m_shapes[i]);
+    updateEdgeOverlay();
+    m_ctx->UpdateCurrentViewer();
+}
+
 void OcctViewport::endEdgePick() {
     if (m_edgePickPart < 0) return;
     m_edgePickPart = -1;
     m_pickedEdges.clear();
+    m_pickFaces = false;
+    m_pickedFaces.clear();
     if (!m_ready) return;
     updateEdgeOverlay();
     for (size_t i = 0; i < m_shapes.size(); ++i)
@@ -1300,11 +1322,15 @@ void OcctViewport::updateEdgeOverlay() {
     const bool dialog = m_edgePickPart >= 0;
     const std::vector<TopoDS_Edge>& edges = dialog ? m_pickedEdges : m_ctrlEdges;
     const int part = dialog ? m_edgePickPart : m_ctrlEdgePart;
-    if (edges.empty() || part < 0 || part >= static_cast<int>(m_shapes.size())) return;
+    const bool faces = dialog && m_pickFaces;
+    if ((faces ? m_pickedFaces.empty() : edges.empty()) || part < 0 || part >= static_cast<int>(m_shapes.size())) return;
     BRep_Builder b;
     TopoDS_Compound c;
     b.MakeCompound(c);
-    for (const auto& e : edges) b.Add(c, e);
+    if (faces)
+        for (const auto& f : m_pickedFaces) b.Add(c, f);
+    else
+        for (const auto& e : edges) b.Add(c, e);
     TopoDS_Shape shown = c;
     // La pièce peut être déplacée à l'affichage (vue éclatée) : même placement pour la surbrillance.
     const Handle(AIS_Shape)& ais = m_shapes[static_cast<size_t>(part)];
@@ -1312,9 +1338,14 @@ void OcctViewport::updateEdgeOverlay() {
     m_edgeOverlay = new AIS_Shape(shown);
     m_edgeOverlay->SetColor(Quantity_Color(1.0, 0.55, 0.0, Quantity_TOC_sRGB));   // orange vif
     m_edgeOverlay->SetWidth(4.0);
-    m_ctx->Display(m_edgeOverlay, AIS_WireFrame, -1, false);
+    if (faces) {
+        // Faces : même calque que la pièce, avancées en profondeur (pas de rayures), cachées par ce qui est devant.
+        m_edgeOverlay->SetTransparency(0.35);
+        m_edgeOverlay->Attributes()->ShadingAspect()->Aspect()->SetPolygonOffsets(Aspect_POM_Fill, -2.0f, -2.0f);
+    }
+    m_ctx->Display(m_edgeOverlay, faces ? AIS_Shaded : AIS_WireFrame, -1, false);
     m_ctx->Deactivate(m_edgeOverlay);
-    m_ctx->SetZLayer(m_edgeOverlay, Graphic3d_ZLayerId_Topmost);
+    if (!faces) m_ctx->SetZLayer(m_edgeOverlay, Graphic3d_ZLayerId_Topmost);
 }
 
 // ---------- Déplacement à la souris ----------

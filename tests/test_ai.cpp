@@ -208,6 +208,45 @@ private slots:
         QVERIFY(doc.refAxes().empty() && doc.refPoints().empty() && doc.refPlanes().empty());
     }
 
+    void patternsMirrorAndShell() {
+        geom::Document doc;
+        AiTools t(doc);
+        t.beginRequest();
+        const double pi = 3.14159265358979323846;
+        // Plaque 100 x 60 x 10 et un trou Ø 8 en (15, 15) : fonctions 1 et 2.
+        QVERIFY(t.run("create_extrusion", J(R"({"plane":"Dessus","name":"Plaque","operation":"new",
+            "profiles":[{"type":"rectangle","x":0,"y":0,"width":100,"height":60}],"end":{"type":"blind","distance":10}})")).ok);
+        AiTools::Result r = t.run("create_extrusion", J(R"({"plane":{"name":"Dessus","offset":10},"operation":"cut","part":1,
+            "profiles":[{"type":"circle","center":[15,15],"diameter":8}],"end":{"type":"through_all"}})"));
+        QVERIFY2(r.ok, qPrintable(r.text));
+        const double hole = pi * 16 * 10;
+        // 4 x 2 trous (pas 20 en X, 30 en Y).
+        r = t.run("linear_pattern", J(R"({"part":1,"features":[2],"direction":"X","spacing":20,"count":4,"direction2":"Y","spacing2":30,"count2":2})"));
+        QVERIFY2(r.ok && r.changed, qPrintable(r.text));
+        QVERIFY(approx(volumeOf(doc, 0), 60000 - 8 * hole, 1e-5));
+        // Mauvais sens : toutes les copies hors de la pièce -> refusé, pièce inchangée.
+        r = t.run("linear_pattern", J(R"({"part":1,"features":[2],"direction":"X","reverse":true,"spacing":20,"count":3})"));
+        QVERIFY(!r.ok);
+        QVERIFY(r.text.contains("hors de la pièce"));
+        QVERIFY(approx(volumeOf(doc, 0), 60000 - 8 * hole, 1e-5));
+        // Une boîte n'est pas une fonction 99 ; un congé n'est pas reproductible.
+        QVERIFY(t.run("circular_pattern", J(R"({"part":1,"features":[99],"axis":"Z","count":4})")).text.contains("99"));
+        // Symétrie de toute la pièce par rapport au plan Droite : 200 x 60, volume doublé.
+        r = t.run("mirror", J(R"({"part":1,"whole_part":true,"plane":"Droite"})"));
+        QVERIFY2(r.ok, qPrintable(r.text));
+        QVERIFY(approx(volumeOf(doc, 0), 2 * (60000 - 8 * hole), 1e-5));
+        // Coque fermée de 2 mm, puis modifiée à 1,5 mm par edit_feature.
+        r = t.run("shell", J(R"({"part":1,"thickness":2})"));
+        QVERIFY2(r.ok, qPrintable(r.text));
+        const auto& h = doc.part(0).history;
+        QCOMPARE(int(h.back().kind), int(geom::FeatureKind::Shell));
+        const QString shellNo = QString::number(h.size());
+        r = t.run("edit_feature", J(QStringLiteral(R"({"part":1,"feature":%1,"thickness":1.5})").arg(shellNo).toUtf8().constData()));
+        QVERIFY2(r.ok, qPrintable(r.text));
+        QCOMPARE(doc.part(0).history.back().distance, 1.5);
+        QVERIFY(t.documentSummary().contains(QStringLiteral("Coque")));
+    }
+
     void anthropicRequestAndReply() {
         ProviderConfig cfg;
         cfg.provider = Provider::Anthropic;

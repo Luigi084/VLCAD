@@ -94,10 +94,18 @@ concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, d
 
 **Arbre de construction**
 - Fonctions de chaque pièce dans l'arbre (boîte, cylindre, extrusion, enlèvement, révolution, congé, chanfrein,
-  déplacement) avec leur esquisse ; double-clic pour modifier, la pièce se recalcule ; suppression d'une fonction.
+  coque, répétitions linéaire et circulaire, symétrie, déplacement) avec leur esquisse ; double-clic pour modifier,
+  la pièce se recalcule ; suppression d'une fonction.
 - Congés et chanfreins sur arêtes : clic sur les arêtes ou sur une face ; les arêtes sont retrouvées quand la pièce
   change en amont (allongée, trou agrandi…). Sur une pièce STEP, modification directe. Ctrl+clic pour choisir
   plusieurs arêtes puis un seul congé ; la dernière valeur est reprise.
+- Coque : clic sur les faces à retirer (ouvertures), épaisseur des parois vers l'intérieur ou l'extérieur ; sans
+  face, pièce creuse fermée.
+- Répétitions linéaires (une ou deux directions) et circulaires de fonctions : trous, enlèvements, bossages,
+  révolutions… Modifier l'original met les copies à jour ; aperçu en direct, avertissement si des copies tombent hors
+  de la pièce.
+- Symétrie de fonctions, ou de toute la pièce (dessiner une moitié, la symétriser), par rapport à un plan de base, un
+  plan de référence ou une face plane.
 - Pièces importées : le corps de départ et les modifications directes apparaissent comme formes figées.
 
 **Assemblage**
@@ -141,7 +149,8 @@ concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, d
 - Assistant IA : Claude (API Anthropic), ChatGPT (API OpenAI), serveur Ollama ou **IA personnalisée** (votre
   serveur, protocole « VLCAD ↔ IA locale » v1 : connexion par identifiant, fichiers, capture de la vue, historique) ;
   clés et jetons dans le coffre du système ; l'IA lit le modèle et construit (esquisses, extrusions, révolutions,
-  congés, plans, axes, points, matériaux, mesures) ; un Ctrl+Z annule toute une demande.
+  congés, coques, répétitions, symétries, plans, axes, points, matériaux, mesures) ; un Ctrl+Z annule toute une
+  demande.
 - Primitives (boîte, cylindre), éclatement d'une pièce en solides séparés.
 
 **Édition directe des pièces importées** (sans historique de construction)
@@ -179,10 +188,10 @@ Feuille de route vers un modeleur paramétrique complet (ordre prévu) :
 1. ~~Contraintes d'esquisse et cotes pilotantes~~ : **disponibles depuis l'alpha 0.16**. Restent à venir : symétrie,
    relations posées automatiquement pendant le tracé, déplacement à la souris d'une esquisse contrainte.
 2. ~~Historique paramétrique~~ : **premier niveau disponible depuis l'alpha 0.17** (arbre des fonctions modifiable).
-   Reste : esquisses liées aux faces (suivi quand la pièce change), fonctions 3D dans l'arbre. : arbre de construction (esquisse → extrusion / enlèvement / révolution) modifiable
-   après coup, tout se recalcule.
-3. **Fonctions 3D** : ~~congés et chanfreins sur arêtes~~ (**disponibles depuis l'alpha 0.19**) ; à venir : coque,
-   perçages normalisés (taraudages, lamages), répétitions linéaires et circulaires, symétrie.
+   Reste : esquisses liées aux faces (suivi quand la pièce change).
+3. **Fonctions 3D** : ~~congés et chanfreins sur arêtes~~ (**disponibles depuis l'alpha 0.19**) ; ~~coque,
+   répétitions linéaires et circulaires, symétrie~~ (**disponibles depuis l'alpha 0.34**) ; à venir : perçages
+   normalisés (taraudages, lamages).
 Après la réunion du 3 décembre 2026 avec Vincent (démonstration SolidWorks / CATIA), l'ordre détaillé des
 versions 0.21 à 0.27 est dans [docs/REUNION_2026-12-03.md](docs/REUNION_2026-12-03.md) : copier-coller, matériaux
 et masse par pièce, plans de référence, coque, répétitions, symétrie, balayage, zébrures, interférences, puis

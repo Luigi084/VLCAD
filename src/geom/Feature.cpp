@@ -1,4 +1,6 @@
 #include "Feature.h"
+
+#include <map>
 #include "geom/Text.h"
 
 #include <cmath>
@@ -331,6 +333,40 @@ IoResult extrudeFeature(const Feature& f, const TopoDS_Shape& current, const Pro
 
 bool isParametric(FeatureKind k) { return k != FeatureKind::Base && k != FeatureKind::Frozen; }
 
+bool isPatternable(FeatureKind k) {
+    return k == FeatureKind::Extrude || k == FeatureKind::Revolve || k == FeatureKind::Box || k == FeatureKind::Cylinder ||
+           k == FeatureKind::LinearPattern || k == FeatureKind::CircularPattern || k == FeatureKind::Mirror;
+}
+
+void ensureFeatureIds(std::vector<Feature>& history) {
+    unsigned next = 1;
+    for (const Feature& f : history) next = std::max(next, f.id + 1);
+    std::vector<unsigned> seen;
+    for (Feature& f : history) {
+        if (f.id == 0 || std::find(seen.begin(), seen.end(), f.id) != seen.end()) f.id = next++;
+        seen.push_back(f.id);
+    }
+}
+
+int featureIndexById(const std::vector<Feature>& history, unsigned id) {
+    for (size_t i = 0; i < history.size(); ++i)
+        if (history[i].id == id) return int(i);
+    return -1;
+}
+
+std::vector<size_t> dropSourceId(std::vector<Feature>& history, unsigned id) {
+    std::vector<size_t> empty;
+    for (size_t i = 0; i < history.size(); ++i) {
+        Feature& f = history[i];
+        if (f.kind != FeatureKind::LinearPattern && f.kind != FeatureKind::CircularPattern && f.kind != FeatureKind::Mirror) continue;
+        if (f.wholeBody) continue;
+        const auto before = f.sources.size();
+        f.sources.erase(std::remove(f.sources.begin(), f.sources.end(), id), f.sources.end());
+        if (f.sources.empty() && before > 0) empty.push_back(i);
+    }
+    return empty;
+}
+
 TopoDS_Shape translated(const TopoDS_Shape& s, double dx, double dy, double dz) {
     if (s.IsNull()) return s;
     gp_Trsf t;
@@ -368,6 +404,18 @@ std::string featureSummary(const Feature& f) {
         return f.name + " — R " + mm(f.radius) + " mm, " + std::to_string(f.edges.size()) + (f.edges.size() > 1 ? tr(" arêtes") : tr(" arête"));
     case FeatureKind::Chamfer:
         return f.name + " — " + mm(f.distance) + " mm, " + std::to_string(f.edges.size()) + (f.edges.size() > 1 ? tr(" arêtes") : tr(" arête"));
+    case FeatureKind::Shell:
+        return f.name + " — " + mm(f.distance) + " mm" + (f.reverse ? tr(", vers l'extérieur") : std::string()) +
+               (f.faces.empty() ? tr(", fermée") : trf(", %1 face(s) ouverte(s)", {std::to_string(f.faces.size())}));
+    case FeatureKind::LinearPattern: {
+        std::string t = f.name + " — " + std::to_string(f.count1) + " x " + mm(f.distance) + " mm";
+        if (f.twoSided) t += " ; " + std::to_string(f.count2) + " x " + mm(f.side2.distance) + " mm";
+        return t;
+    }
+    case FeatureKind::CircularPattern:
+        return f.name + " — " + std::to_string(f.count1) + " x " + mm(f.angle) + "°" + (f.equalSpacing ? tr(" (réparties)") : std::string());
+    case FeatureKind::Mirror:
+        return f.name + " — " + f.sketchLabel + (f.wholeBody ? tr(", toute la pièce") : std::string());
     case FeatureKind::Move: {
         std::string t;
         auto add = [&](const char* axis, double v) {
@@ -464,6 +512,23 @@ IoResult featureSolidImpl(const Feature& f, const TopoDS_Shape& current, TopoDS_
             if (!r.ok) r.message = trf("« %1 » : %2", {f.name, r.message});
             return r;
         }
+        case FeatureKind::Shell: {
+            if (current.IsNull()) return fail(trf("« %1 » : pas de pièce à évider.", {f.name}));
+            int missing = 0;
+            const std::vector<TopoDS_Face> faces = findFaces(current, f.faces, &missing);
+            if (missing > 0)
+                return fail(trf("« %1 » : %2 face(s) introuvable(s) après la modification en amont. Modifiez la coque et "
+                                "choisissez de nouveau les faces à retirer.",
+                                {f.name, std::to_string(missing)}));
+            IoResult r = shellSolid(current, faces, f.distance, f.reverse, out);
+            if (!r.ok) r.message = trf("« %1 » : %2", {f.name, r.message});
+            return r;
+        }
+        case FeatureKind::LinearPattern:
+        case FeatureKind::CircularPattern:
+        case FeatureKind::Mirror:
+            // Calculées par rebuildPart (elles reprennent les outils des fonctions désignées).
+            return fail(trf("« %1 » : se calcule avec l'historique de la pièce.", {f.name}));
         case FeatureKind::Base:
         case FeatureKind::Frozen:
             if (f.shape.IsNull()) return fail(trf("« %1 » : forme absente.", {f.name}));
@@ -503,23 +568,158 @@ IoResult featureSolidImpl(const Feature& f, const TopoDS_Shape& current, TopoDS_
 }
 } // namespace
 
-IoResult rebuildPart(const std::vector<Feature>& history, TopoDS_Shape& out, size_t* failedAt) {
+namespace {
+
+// Matière apportée ou enlevée par une fonction (outil avant union / enlèvement), gardée pour les répétitions.
+struct Tool {
+    TopoDS_Shape shape;
+    bool cut = false;
+};
+
+// Copies des outils des fonctions « sources », transformées, appliquées une à une à la pièce.
+int solidCount(const TopoDS_Shape& s) {
+    int n = 0;
+    for (TopExp_Explorer ex(s, TopAbs_SOLID); ex.More(); ex.Next()) ++n;
+    return n;
+}
+
+IoResult applyCopies(const Feature& f, const std::map<unsigned, std::vector<Tool>>& tools, const std::vector<Feature>& history,
+                     const std::vector<gp_Trsf>& transforms, TopoDS_Shape& current, std::vector<Tool>& made, std::string* warning) {
+    if (f.sources.empty()) return fail(trf("« %1 » : aucune fonction à reproduire.", {f.name}));
+    if (transforms.empty()) return fail(trf("« %1 » : il faut au moins 2 positions.", {f.name}));
+    std::vector<Tool> src;
+    for (unsigned id : f.sources) {
+        const auto it = tools.find(id);
+        if (it == tools.end()) {
+            const int k = featureIndexById(history, id);
+            if (k < 0) return fail(trf("« %1 » : une fonction à reproduire a été supprimée.", {f.name}));
+            return fail(trf("« %1 » : « %2 » ne peut pas être reproduite (seules les extrusions, révolutions, boîtes, "
+                            "cylindres, répétitions et symétries de fonctions le peuvent, et seulement si elles sont avant).",
+                            {f.name, history[size_t(k)].name}));
+        }
+        src.insert(src.end(), it->second.begin(), it->second.end());
+    }
+    int idle = 0, loose = 0;   // copies qui n'enlèvent rien / qui ajoutent un morceau séparé
+    for (const gp_Trsf& t : transforms)
+        for (const Tool& tool : src) {
+            Tool copy{transformed(tool.shape, t), tool.cut};
+            TopoDS_Shape combined;
+            const double v0 = warning && tool.cut ? volumeOf(current) : 0;
+            const int n0 = warning && !tool.cut ? solidCount(current) : 0;
+            if (IoResult r = combine(current, copy.shape, tool.cut ? BoolOp::Cut : BoolOp::Fuse, combined); !r.ok)
+                return fail(trf("« %1 » : %2", {f.name, r.message}));
+            if (warning) {
+                if (tool.cut && std::abs(volumeOf(combined) - v0) <= 1e-9 * std::max(1.0, v0)) ++idle;
+                if (!tool.cut && solidCount(combined) > n0) ++loose;
+            }
+            current = combined;
+            made.push_back(std::move(copy));
+        }
+    if (warning && (idle || loose)) {
+        std::string w;
+        if (idle) w = trf("« %1 » : %2 copie(s) hors de la pièce n'enlèvent rien (vérifiez la direction ou l'axe, le sens et le pas).",
+                          {f.name, std::to_string(idle)});
+        if (loose) {
+            if (!w.empty()) w += "\n";
+            w += trf("« %1 » : %2 copie(s) ne touchent pas la pièce et forment des corps séparés.", {f.name, std::to_string(loose)});
+        }
+        if (!warning->empty()) *warning += "\n";
+        *warning += w;
+    }
+    return ok();
+}
+
+bool unitDir(double x, double y, double z, gp_Dir& out) {
+    const gp_XYZ v(x, y, z);
+    if (v.Modulus() < 1e-12) return false;
+    out = gp_Dir(v);
+    return true;
+}
+
+} // namespace
+
+IoResult rebuildPart(const std::vector<Feature>& history, TopoDS_Shape& out, size_t* failedAt, std::string* warning) {
+    if (warning) warning->clear();
     TopoDS_Shape current;
+    std::map<unsigned, std::vector<Tool>> tools;   // par identifiant de fonction
     for (size_t i = 0; i < history.size(); ++i) {
         const Feature& f = history[i];
-        TopoDS_Shape solid;
-        IoResult r = featureSolid(f, current, solid);
-        if (r.ok) {
-            // Première fonction : crée le corps. Forme figée (modification directe) : remplace tout.
-            if (current.IsNull() || f.kind == FeatureKind::Frozen || f.kind == FeatureKind::Base || f.kind == FeatureKind::Move ||
-                f.kind == FeatureKind::Fillet || f.kind == FeatureKind::Chamfer) {
-                current = solid;
-            } else {
-                TopoDS_Shape combined;
-                r = combine(current, solid, f.op == FeatureOp::Cut ? BoolOp::Cut : BoolOp::Fuse, combined);
-                if (r.ok) current = combined;
-                else r.message = trf("« %1 » : %2", {f.name, r.message});
+        IoResult r = ok();
+        try {
+            switch (f.kind) {
+            case FeatureKind::LinearPattern:
+            case FeatureKind::CircularPattern: {
+                if (current.IsNull()) { r = fail(trf("« %1 » : pas de pièce.", {f.name})); break; }
+                std::vector<gp_Trsf> ts;
+                gp_Dir d1, d2;
+                if (!unitDir(f.dir1x, f.dir1y, f.dir1z, d1)) { r = fail(trf("« %1 » : direction nulle.", {f.name})); break; }
+                if (f.kind == FeatureKind::LinearPattern) {
+                    if (f.count1 < 1 || f.count1 > 1000 || (f.twoSided && (f.count2 < 1 || f.count2 > 1000))) {
+                        r = fail(trf("« %1 » : nombre de positions entre 1 et 1000 attendu.", {f.name}));
+                        break;
+                    }
+                    if (f.twoSided && !unitDir(f.dir2x, f.dir2y, f.dir2z, d2)) { r = fail(trf("« %1 » : direction 2 nulle.", {f.name})); break; }
+                    if (f.twoSided && std::abs(d1.Dot(d2)) > 1 - 1e-9) {
+                        r = fail(trf("« %1 » : les deux directions sont parallèles.", {f.name}));
+                        break;
+                    }
+                    ts = linearPatternTransforms(d1, f.distance, f.count1, f.twoSided ? &d2 : nullptr, f.side2.distance, f.count2);
+                } else {
+                    if (f.count1 < 2 || f.count1 > 1000) { r = fail(trf("« %1 » : nombre de positions entre 2 et 1000 attendu.", {f.name})); break; }
+                    ts = circularPatternTransforms(gp_Pnt(f.axisX, f.axisY, f.axisZ), d1, f.count1, f.angle, f.equalSpacing);
+                }
+                std::vector<Tool> made;
+                r = applyCopies(f, tools, history, ts, current, made, warning);
+                if (r.ok) tools[f.id] = std::move(made);
+                break;
             }
+            case FeatureKind::Mirror: {
+                if (current.IsNull()) { r = fail(trf("« %1 » : pas de pièce.", {f.name})); break; }
+                Frame3 plane = f.frame;
+                if (!normalizeFrame(plane)) { r = fail(trf("« %1 » : plan de symétrie invalide.", {f.name})); break; }
+                if (f.wholeBody) {
+                    TopoDS_Shape result;
+                    r = mirrorBody(current, plane, result);
+                    if (r.ok) {
+                        current = result;
+                        // La pièce entière est remplacée : les outils d'avant restent valables pour leur moitié.
+                    } else {
+                        r.message = trf("« %1 » : %2", {f.name, r.message});
+                    }
+                    break;
+                }
+                std::vector<Tool> made;
+                r = applyCopies(f, tools, history, {mirrorTransform(plane)}, current, made, warning);
+                if (r.ok) tools[f.id] = std::move(made);
+                break;
+            }
+            default: {
+                TopoDS_Shape solid;
+                r = featureSolid(f, current, solid);
+                if (!r.ok) break;
+                // Première fonction : crée le corps. Forme figée (modification directe), déplacement, congé, coque :
+                // remplace tout.
+                if (current.IsNull() || f.kind == FeatureKind::Frozen || f.kind == FeatureKind::Base || f.kind == FeatureKind::Move ||
+                    f.kind == FeatureKind::Fillet || f.kind == FeatureKind::Chamfer || f.kind == FeatureKind::Shell) {
+                    current = solid;
+                } else {
+                    TopoDS_Shape combined;
+                    r = combine(current, solid, f.op == FeatureOp::Cut ? BoolOp::Cut : BoolOp::Fuse, combined);
+                    if (r.ok) current = combined;
+                    else r.message = trf("« %1 » : %2", {f.name, r.message});
+                }
+                if (!r.ok) break;
+                if (f.kind == FeatureKind::Move) {   // les outils suivent la pièce déplacée
+                    for (auto& [id, list] : tools)
+                        for (Tool& t : list) t.shape = translated(t.shape, f.mx, f.my, f.mz);
+                } else if (isPatternable(f.kind)) {
+                    tools[f.id] = {Tool{solid, f.op == FeatureOp::Cut}};
+                }
+                break;
+            }
+            }
+        } catch (const Standard_Failure& e) {
+            r = fail(trf("« %1 » : erreur OpenCASCADE (%2).", {f.name, std::string(e.GetMessageString() ? e.GetMessageString() : "?")}));
         }
         if (!r.ok) {
             if (failedAt) *failedAt = i;

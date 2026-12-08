@@ -4,6 +4,7 @@
 #include <TopoDS_Shape.hxx>
 #include "Entity2D.h"
 #include "EdgeFeatures.h"
+#include "Pattern.h"
 #include "IoResult.h"
 
 namespace cao::geom {
@@ -23,8 +24,20 @@ enum class FeatureKind {
     Frozen,     // modification directe (longueur, trou, rayon…) : résultat figé dans shape
     Move,       // déplacement de toute la pièce : mx, my, mz (mm)
     Fillet,     // congé de rayon « radius » sur les arêtes « edges »
-    Chamfer     // chanfrein de distance « distance » sur les arêtes « edges »
+    Chamfer,    // chanfrein de distance « distance » sur les arêtes « edges »
+    // alpha 0.34
+    Shell,           // coque d'épaisseur « distance », faces « faces » retirées, matière vers l'extérieur si « reverse »
+    LinearPattern,   // répétition linéaire des fonctions « sources » : direction 1 (dir1, distance = pas, count1),
+                     // 2e direction facultative (twoSided : dir2, side2.distance = pas, count2)
+    CircularPattern, // répétition circulaire des fonctions « sources » autour de l'axe (axisPoint, dir1) : count1
+                     // positions, « angle » (réparti si equalSpacing, sinon entre deux copies)
+    Mirror           // symétrie par rapport au plan « frame » (libellé sketchLabel) : des fonctions « sources », ou
+                     // de toute la pièce si wholeBody
 };
+
+// Fonctions dont la matière peut être répétée ou symétrisée (outil d'union ou d'enlèvement) : extrusion,
+// révolution, boîte, cylindre, et les répétitions / symétries de fonctions elles-mêmes.
+bool isPatternable(FeatureKind k);
 
 enum class FeatureOp {
     NewBody = 0,   // première fonction : crée le corps
@@ -81,7 +94,26 @@ struct Feature {
     std::vector<EdgeRef> edges;
     // Base / Frozen
     TopoDS_Shape shape;
+    // alpha 0.34
+    unsigned id = 0;                  // identifiant stable dans la pièce (désignation par les répétitions)
+    std::vector<FaceRef> faces;       // coque : faces retirées
+    std::vector<unsigned> sources;    // répétitions, symétrie : fonctions reproduites (identifiants)
+    double dir1x = 1, dir1y = 0, dir1z = 0;   // direction 1 (linéaire) ou direction de l'axe (circulaire)
+    double dir2x = 0, dir2y = 1, dir2z = 0;   // direction 2 (linéaire)
+    double axisX = 0, axisY = 0, axisZ = 0;   // point de l'axe (circulaire)
+    int count1 = 2, count2 = 2;               // nombre de positions, original compris
+    bool equalSpacing = true;
+    bool wholeBody = false;                   // symétrie de toute la pièce
+    std::string dirLabel, dir2Label;          // « axe X », « arête de "Châssis" », « Axe 1 », « plan Dessus »… (affichage)
 };
+
+// Donne un identifiant unique aux fonctions qui n'en ont pas (anciens projets, fonctions nouvelles).
+void ensureFeatureIds(std::vector<Feature>& history);
+// Indice de la fonction d'identifiant id, -1 si absente.
+int featureIndexById(const std::vector<Feature>& history, unsigned id);
+// Retire l'identifiant des listes « sources » des répétitions et symétries ; renvoie les indices des répétitions
+// devenues vides (à supprimer aussi), symétries de fonctions comprises.
+std::vector<size_t> dropSourceId(std::vector<Feature>& history, unsigned id);
 
 bool isParametric(FeatureKind k);
 // Copie déplacée d'une forme (translation).
@@ -93,8 +125,11 @@ std::string featureSummary(const Feature& f);
 // current : forme actuelle de la pièce (pour « à travers tout »).
 IoResult featureSolid(const Feature& f, const TopoDS_Shape& current, TopoDS_Shape& out);
 
-// Rejoue tout l'historique. failedAt : indice de la fonction en échec (sinon inchangé).
-IoResult rebuildPart(const std::vector<Feature>& history, TopoDS_Shape& out, size_t* failedAt = nullptr);
+// Rejoue tout l'historique. failedAt : indice de la fonction en échec (sinon inchangé). warning : avertissement
+// sans échec (répétition dont des copies ne touchent pas la pièce : elles n'enlèvent ou n'ajoutent rien de relié),
+// vide sinon.
+IoResult rebuildPart(const std::vector<Feature>& history, TopoDS_Shape& out, size_t* failedAt = nullptr,
+                     std::string* warning = nullptr);
 
 // Fonction « Esquisse extrudée » à partir d'une esquisse et des options du dialogue (fin borgne, ou à travers tout
 // pour un enlèvement si throughAll) ; les autres conditions de fin se règlent ensuite dans la fonction.

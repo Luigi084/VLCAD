@@ -3,6 +3,47 @@
 The complete history, since the first version, is in French in [CHANGELOG.md](CHANGELOG.md). This file holds the
 English release notes from alpha 0.33 onwards.
 
+## alpha 0.34 — 8 December 2026
+
+### Shell
+- **Features > Shell** (or the Tools menu): click the faces to remove (openings), highlighted in orange; wall
+  thickness (the last one is offered again); material inward (outer dimensions kept) or outward (inner dimensions
+  kept). No face removed: closed hollow part.
+- Feature of the tree: double-click to change the thickness or the faces (the part before the shell is shown while
+  you pick). The removed faces are found again when the part changes upstream (wider box…).
+- Imported part without history: the shell is applied directly (Ctrl+Z to undo).
+- Known limitation: opening the top of a plate that carries a boss fails (OpenCASCADE); the message suggests opening
+  the bottom or shelling before adding the bosses.
+
+### Linear and circular patterns
+- They repeat **features** of the tree, like SolidWorks: extrusion, cut (hole), revolve, box, cylinder, or another
+  pattern or mirror. The feature selected in the tree is ticked in advance.
+- **Linear**: direction (X, Y, Z axis, reference axis, or an edge clicked in the view), spacing, count (original
+  included), “Reverse”; optional **second direction** (grid of holes).
+- **Circular**: axis (origin axis, reference axis, straight or circular edge, cylindrical face), count, angle spread
+  evenly (360°: full turn) or angle between two copies.
+- **Live preview** in the view while you adjust; warning when copies fall outside the part (direction to reverse,
+  spacing too large) or form separate bodies.
+- Changing the original (hole diameter, depth…) updates all the copies. Deleting the original removes it from the
+  patterns; a pattern that no longer repeats anything is deleted too, after confirmation.
+
+### Mirror
+- **Selected features**, or **the whole part**: draw one half, then mirror it (a single part when both halves
+  touch).
+- Plane: Front, Top, Right, reference plane, or a plane / flat face clicked in the view. Live preview.
+- Imported part: mirroring the whole part is applied directly.
+
+### AI assistant
+- 4 tools: `shell`, `linear_pattern`, `circular_pattern`, `mirror` (features given by their history number);
+  `edit_feature` also changes a shell thickness and a pattern's spacing, count and angle. A pattern whose copies all
+  fall outside the part is refused (the AI fixes the direction).
+- Custom AI: 26 tools declared to the server.
+
+### Projects
+- Format 4 when a part uses a shell, a pattern or a mirror: earlier versions of VLCAD refuse the file with a clear
+  message. Other projects keep the previous format.
+- Each feature gets a stable identifier (older projects: assigned when opened).
+
 ## alpha 0.33 — 7 December 2026
 
 ### VLCAD becomes free software

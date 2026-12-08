@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
-project(VLCAD VERSION 0.0.33 LANGUAGES CXX)
+project(VLCAD VERSION 0.0.34 LANGUAGES CXX)
 # Libellé affiché à l'utilisateur (titre, À propos, installateur).
-set(VLCAD_VERSION_LABEL "alpha 0.33")
+set(VLCAD_VERSION_LABEL "alpha 0.34")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -63,6 +63,7 @@ add_library(cao_geom STATIC
     src/geom/MoveSnap.cpp src/geom/MoveSnap.h
     src/geom/PartColors.cpp src/geom/PartColors.h
     src/geom/EdgeFeatures.cpp src/geom/EdgeFeatures.h
+    src/geom/Pattern.cpp src/geom/Pattern.h
     src/geom/Section.cpp src/geom/Section.h
     src/geom/RefGeometry.cpp src/geom/RefGeometry.h
     src/geom/Materials.cpp src/geom/Materials.h
@@ -116,6 +117,7 @@ endif()
 add_executable(vlcad WIN32 MACOSX_BUNDLE
     src/main.cpp
     src/ui/MainWindow.cpp src/ui/MainWindow.h
+    src/ui/PatternDialogs.cpp
     src/ui/AiPanel.cpp src/ui/AiPanel.h
     src/ui/OcctViewport.cpp src/ui/OcctViewport.h
     src/ui/SketchCanvas.cpp src/ui/SketchCanvas.h
@@ -216,6 +218,9 @@ add_test(NAME test_movesnap COMMAND test_movesnap)
 add_executable(test_features tests/test_features.cpp)
 target_link_libraries(test_features PRIVATE cao_geom Qt6::Test)
 add_test(NAME test_features COMMAND test_features)
+add_executable(test_pattern tests/test_pattern.cpp)
+target_link_libraries(test_pattern PRIVATE cao_geom Qt6::Test)
+add_test(NAME test_pattern COMMAND test_pattern)
 
 add_executable(test_constraints tests/test_constraints.cpp)
 target_link_libraries(test_constraints PRIVATE cao_geom Qt6::Test)

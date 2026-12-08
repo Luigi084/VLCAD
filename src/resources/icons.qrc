@@ -105,8 +105,16 @@
         <file>icons/ribbon/dark/f-chanfrein@2x.png</file>
         <file>icons/ribbon/dark/f-conge.png</file>
         <file>icons/ribbon/dark/f-conge@2x.png</file>
+        <file>icons/ribbon/dark/f-coque.png</file>
+        <file>icons/ribbon/dark/f-coque@2x.png</file>
         <file>icons/ribbon/dark/f-enlevement.png</file>
         <file>icons/ribbon/dark/f-enlevement@2x.png</file>
+        <file>icons/ribbon/dark/f-repetition-circulaire.png</file>
+        <file>icons/ribbon/dark/f-repetition-circulaire@2x.png</file>
+        <file>icons/ribbon/dark/f-repetition-lineaire.png</file>
+        <file>icons/ribbon/dark/f-repetition-lineaire@2x.png</file>
+        <file>icons/ribbon/dark/f-symetrie.png</file>
+        <file>icons/ribbon/dark/f-symetrie@2x.png</file>
         <file>icons/ribbon/dark/fond.png</file>
         <file>icons/ribbon/dark/fond@2x.png</file>
         <file>icons/ribbon/dark/grille.png</file>
@@ -307,8 +315,16 @@
         <file>icons/ribbon/light/f-chanfrein@2x.png</file>
         <file>icons/ribbon/light/f-conge.png</file>
         <file>icons/ribbon/light/f-conge@2x.png</file>
+        <file>icons/ribbon/light/f-coque.png</file>
+        <file>icons/ribbon/light/f-coque@2x.png</file>
         <file>icons/ribbon/light/f-enlevement.png</file>
         <file>icons/ribbon/light/f-enlevement@2x.png</file>
+        <file>icons/ribbon/light/f-repetition-circulaire.png</file>
+        <file>icons/ribbon/light/f-repetition-circulaire@2x.png</file>
+        <file>icons/ribbon/light/f-repetition-lineaire.png</file>
+        <file>icons/ribbon/light/f-repetition-lineaire@2x.png</file>
+        <file>icons/ribbon/light/f-symetrie.png</file>
+        <file>icons/ribbon/light/f-symetrie@2x.png</file>
         <file>icons/ribbon/light/fond.png</file>
         <file>icons/ribbon/light/fond@2x.png</file>
         <file>icons/ribbon/light/grille.png</file>

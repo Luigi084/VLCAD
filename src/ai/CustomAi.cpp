@@ -149,7 +149,8 @@ QJsonArray customToolDeclarations() {
         const QString name = t.value(QStringLiteral("name")).toString();
         const bool ro = AiTools::isReadOnly(name);
         const bool heavy = name.startsWith(QStringLiteral("create_")) || name == QStringLiteral("fillet_edges") ||
-                           name == QStringLiteral("chamfer_edges") || name == QStringLiteral("edit_feature");
+                           name == QStringLiteral("chamfer_edges") || name == QStringLiteral("edit_feature") || name == QStringLiteral("shell") ||
+                           name.endsWith(QStringLiteral("_pattern")) || name == QStringLiteral("mirror");
         out.append(declaration(name, t.value(QStringLiteral("description")).toString(), t.value(QStringLiteral("input_schema")).toObject(),
                                ro ? QStringLiteral("read") : QStringLiteral("modify"), false, heavy ? 120 : (ro ? 30 : 60)));
     }

@@ -1,11 +1,11 @@
 # PROJECT_STATUS — VLCAD
 
-Version actuelle : **alpha 0.33** (CMake : 0.0.33). Historique détaillé : `CHANGELOG.md`.
+Version actuelle : **alpha 0.34** (CMake : 0.0.34). Historique détaillé : `CHANGELOG.md`.
 
 ## Architecture
 - `cao_core` : tâches en arrière-plan (`TaskScheduler`), registre des commandes texte, version générée (`core/Version.h`). Sans GUI, sans OpenCASCADE.
 - `cao_ai` : assistant IA sans GUI — outils sur le document (`AiTools`, notice), formats des API Anthropic / OpenAI / Ollama (`AiProtocol`), coffre des clés (`SecretStore`), IA personnalisée : client WebSocket RFC 6455 sur QSslSocket (`WsClient`) et protocole « VLCAD ↔ IA locale » v1 (`CustomAi` : adresses, déclarations et validation des outils, connexion, seq, reconnexion, fichiers). Panneau : `ui/AiPanel`.
-- `cao_geom` : géométrie sans GUI (OpenCASCADE) — document et historique, plans de référence (`RefGeometry`), import/export STEP/STL/DXF, import OBJ / 3MF (`MeshIO` : lecteurs, archive zip via zlib), esquisse 2D et modification des cotes (`SketchEdit`), contraintes et solveur d'esquisse (`SketchSolver`), historique de construction (`Feature` : fonctions + `rebuildPart`), déplacement jusqu'au contact (`Contact` : rayons sur maillage fin, grille 2D), profils et extrusion, booléens, trous, mesures, projection 3D → 2D (`Projection`, HLR exact), grandeurs de chiffrage (`QuoteMetrics`).
+- `cao_geom` : géométrie sans GUI (OpenCASCADE) — document et historique, plans de référence (`RefGeometry`), import/export STEP/STL/DXF, import OBJ / 3MF (`MeshIO` : lecteurs, archive zip via zlib), esquisse 2D et modification des cotes (`SketchEdit`), contraintes et solveur d'esquisse (`SketchSolver`), historique de construction (`Feature` : fonctions + `rebuildPart`, identifiants stables, outils gardés pour les répétitions), coque / répétitions / symétrie (`Pattern` : `FaceRef`, `shellSolid`, transformations), déplacement jusqu'au contact (`Contact` : rayons sur maillage fin, grille 2D), profils et extrusion, booléens, trous, mesures, projection 3D → 2D (`Projection`, HLR exact), grandeurs de chiffrage (`QuoteMetrics`).
 - Projection rapide : `HLRBRep_PolyAlgo` sur des copies maillées + `CurveFit` (chaînage des segments, reconstruction droites / arcs / cercles avec garde-fou sur le pas angulaire).
 - Maillage d'affichage : `DisplayMesh` (une fois par géométrie partagée, jamais deux threads sur la même).
 - Calcul parallèle : `geom/Parallel.h` (`parallelFor`, threads standard). Projection : groupes de recouvrement + découpage par pièce (`Projection.cpp`), modèle de coût calibré (0,35).
@@ -60,6 +60,7 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Barre d'outils au clic sur face / arête, menu clic droit d'arête, mesure au survol, commandes grisées selon la sélection | **alpha 0.26** | essai GUI (M200) |
 | Assistant IA (Claude, ChatGPT, Ollama) : 17 outils sur le document (axes, points et fin jusqu'à une face en 0.30), notice, coffre des clés, plan d'abord, un Ctrl+Z par demande | **alpha 0.29** | 8 tests (`test_ai`) + essai GUI avec un faux serveur Ollama |
 | Axes de référence (arête, cercle, cylindre / cône, 2 points, 2 plans) et points (sommet, point cliqué, centre de cercle / face, milieu d'arête, coordonnées) ; plan perpendiculaire à un axe ; extrusion jusqu'à une face courbe prolongée | **alpha 0.30** | 4 tests (`test_refplanes`, `test_ai`) + essai GUI (tube Ø 40) |
+| Coque (faces retirées, intérieur / extérieur, creux fermé), répétitions linéaire (2 directions) et circulaire de fonctions, symétrie de fonctions ou de la pièce ; aperçu en direct, avertissement des copies hors pièce ; 4 outils IA | **alpha 0.34** | 9 tests (`test_pattern`), `test_project` (format 4), `test_ai` + essai GUI (plaque percée, boîtier) |
 | Interface en 5 langues (français, anglais, allemand, espagnol, italien) : 1 834 textes, catalogues JSON embarqués, langue choisie à l'installation Windows ou langue du système, menu Aide > Langue avec redémarrage ; README anglais / français | **alpha 0.33** | `test_i18n` (5 cas) + `test_i18n_catalogs` (vérification des 4 catalogues) + essai GUI dans les 5 langues |
 | Distance entre 2 points (accroche aux sommets, mm et cm) ; calculs dans les cases de valeur ; congé / chanfrein sur plusieurs arêtes au Ctrl+clic avec valeur mémorisée ; déplacement de pièce par ΔX ΔY ΔZ | **alpha 0.32** | 7 tests (`test_expression`, `test_editing`) + essai GUI (bloc 60 × 40 × 30) |
 | IA personnalisée : protocole « VLCAD ↔ IA locale » v1 (connexion par identifiant, jeton d'appareil, WebSocket, 22 outils, fichiers, accord, reprise, Ctrl+Z par tour) | **alpha 0.31** | 12 tests (`test_customai`, faux serveur) + essai GUI (http, https, wss) |
@@ -69,8 +70,28 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Clic droit sur face / pièce (mesures, vue normale, esquisse, édition directe, masquer / isoler) | **alpha 0.16** | essai GUI Linux (M200 et 3MF) |
 | Import SVG dans l'esquisse (logos), courbes en segments + arcs | **alpha 0.11** | 12 tests + 1 500 SVG réels + essai GUI Linux (import puis extrusion) |
 
-## En préparation pour l'alpha 0.34
-- Fonctions prévues : coque, répétitions (linéaire, circulaire), symétrie.
+## En préparation pour l'alpha 0.35
+- Proposé (reste de la ligne 0.24–0.25 du compte rendu du 3/12) : balayage, symétrie dans l'esquisse, cotes nommées.
+
+## Vérifié pour l'alpha 0.34
+- `test_pattern` (9 cas, nouveau) : coque ouverte en haut (volume exact, cotes extérieures conservées, face
+  retrouvée après élargissement de la boîte), coque après congés R 5 (intérieur à coins R 3), tube ouvert aux deux
+  bouts, boîtier à bossage ouvert par-dessous (bossage creux relié), creux fermé à bossage (OpenCASCADE rend une coque
+  à refermer en solide), vers l'extérieur, refus (paroi trop épaisse, épaisseur nulle) ; répétition linéaire de
+  trou (1 et 2 directions, original modifié -> copies suivies, sens inversé -> avertissement « 6 copie(s) ») ;
+  circulaire (6 réparties, 3 sur 90°, 4 à 100°) ; symétrie de trou puis répétition de la symétrie ; symétrie de la
+  pièce (une pièce, ou deux corps si le plan est éloigné) ; bossage répété après un déplacement (les copies suivent) ;
+  identifiants, source supprimée, source non reproductible, moins de 2 positions.
+- `test_project` : coque, répétitions, symétries relues à l'identique (format 4), même volume recalculé ; ancien
+  projet sans identifiants lisible.
+- `test_ai` : 4 × 2 trous par `linear_pattern`, sens inversé refusé (pièce inchangée), symétrie de la pièce, coque
+  puis `edit_feature` (épaisseur).
+- Essai GUI (Xvfb) : plaque 100 × 60 × 10 percée avec bossage : répétition 4 × 2 du trou (volume exact), modifiée,
+  direction prise sur une arête ; aperçu et avertissement d'une circulaire autour de l'axe Z ; symétrie de la pièce
+  par rapport au plan Droite (200 × 60, volume doublé) ; coque fermée puis modifiée en coque ouverte par-dessous
+  (bossage creux) ; suppression du trou avec suppression de sa répétition ; interface en allemand.
+- clang / libc++ : syntaxe vérifiée sur les fichiers modifiés (géométrie, projet, dialogues, IA, vue).
+- 27 suites sur 27 (C et fr_FR).
 
 ## Vérifié pour l'alpha 0.33
 - `test_i18n` (5 cas, nouveau) : catalogue lu (notes « @ » et traductions vides ignorées, JSON invalide refusé),

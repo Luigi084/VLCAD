@@ -59,6 +59,7 @@ private slots:
     void sketchIsRestored();
     void sketchConstraintsAreRestored();
     void historyIsRestored();
+    void shellPatternsMirrorAreRestored();
     void emptyProject();
     void fileOnDiskWithAccents();
     void invalidFilesAreRejected();
@@ -243,6 +244,115 @@ void TestProject::historyIsRestored() {
     QVERIFY(out2.parts[1].history.empty());
     QVERIFY(!out2.parts[1].shape.IsNull());
     QCOMPARE(out2.parts[0].history.size(), size_t(3));
+}
+
+void TestProject::shellPatternsMirrorAreRestored() {
+    // Plaque 100 x 40 x 10, trou Ø 6, répétition linéaire (2 directions), circulaire, symétrie de fonctions,
+    // symétrie de la pièce puis coque : relu à l'identique (format 4), même volume recalculé.
+    std::vector<geom::Feature> h;
+    geom::Feature b;
+    b.kind = geom::FeatureKind::Box;
+    b.op = geom::FeatureOp::NewBody;
+    b.sx = 100; b.sy = 40; b.sz = 10;
+    b.name = "Boîte 1";
+    h.push_back(b);
+    geom::Drawing circle;
+    geom::Entity2D c;
+    c.kind = geom::EntityKind::Circle;
+    c.center = {10, 10};
+    c.radius = 3;
+    circle.entities.push_back(c);
+    geom::ensureIds(circle);
+    geom::Frame3 top = geom::frameOf(geom::SketchPlane::XY);
+    top.oz = 10;
+    h.push_back(geom::makeExtrude(circle, top, "face du dessus", geom::FeatureOp::Cut, 1, false, true));
+    h.back().name = "Enlèvement 1";
+    geom::ensureFeatureIds(h);
+    geom::Feature lp;
+    lp.kind = geom::FeatureKind::LinearPattern;
+    lp.name = "Répétition linéaire 1";
+    lp.sources = {h[1].id};
+    lp.dir1x = 1; lp.dir1y = 0; lp.dir1z = 0;
+    lp.dirLabel = "axe X";
+    lp.distance = 15; lp.count1 = 3;
+    lp.twoSided = true;
+    lp.dir2x = 0; lp.dir2y = 1; lp.dir2z = 0;
+    lp.dir2Label = "axe Y";
+    lp.side2.distance = 20; lp.count2 = 2;
+    h.push_back(lp);
+    geom::Feature cp;
+    cp.kind = geom::FeatureKind::CircularPattern;
+    cp.name = "Répétition circulaire 1";
+    cp.sources = {h[1].id};
+    cp.axisX = 70; cp.axisY = 20; cp.axisZ = 0;
+    cp.dir1x = 0; cp.dir1y = 0; cp.dir1z = 1;
+    cp.dirLabel = "Axe 1";
+    cp.count1 = 3; cp.angle = 40; cp.equalSpacing = false;
+    h.push_back(cp);
+    geom::Feature mf;
+    mf.kind = geom::FeatureKind::Mirror;
+    mf.name = "Symétrie 1";
+    mf.frame = geom::frameOf(geom::SketchPlane::YZ);
+    mf.frame.ox = 50;
+    mf.sketchLabel = "Plan 1";
+    h.push_back(mf);
+    geom::ensureFeatureIds(h);
+    h.back().sources = {h[2].id};
+    geom::Feature mb;
+    mb.kind = geom::FeatureKind::Mirror;
+    mb.name = "Symétrie 2";
+    mb.wholeBody = true;
+    mb.frame = geom::frameOf(geom::SketchPlane::XZ);
+    mb.sketchLabel = "plan Face";
+    h.push_back(mb);
+    geom::Feature sh;
+    sh.kind = geom::FeatureKind::Shell;
+    sh.name = "Coque 1";
+    sh.distance = 1.5;
+    sh.reverse = true;
+    geom::FaceRef fr;
+    fr.center = gp_Pnt(50, 0, 10);
+    fr.area = 8000;
+    fr.type = 1;
+    fr.dir = gp::DZ();
+    sh.faces = {fr};
+    h.push_back(sh);
+    geom::ensureFeatureIds(h);
+
+    project::ProjectData in;
+    TopoDS_Shape s0;
+    // Coque : sa face de référence est approximative ; on compare le recalcul avant / après relecture.
+    const geom::IoResult r0 = geom::rebuildPart(h, s0);
+    geom::Part p = part("Plaque", s0.IsNull() ? TopoDS_Shape(BRepPrimAPI_MakeBox(1, 1, 1).Shape()) : s0);
+    p.history = h;
+    in.parts.push_back(p);
+    const QByteArray json = project::projectToJson(in);
+    QVERIFY(json.contains("\"formatVersion\": 4"));
+    const project::ProjectData out = roundTrip(in);
+    QCOMPARE(out.parts.size(), size_t(1));
+    const auto& g = out.parts[0].history;
+    QCOMPARE(g.size(), h.size());
+    for (size_t i = 0; i < h.size(); ++i) {
+        QCOMPARE(g[i].id, h[i].id);
+        QCOMPARE(int(g[i].kind), int(h[i].kind));
+        QCOMPARE(g[i].sources, h[i].sources);
+    }
+    QCOMPARE(g[2].count1, 3); QCOMPARE(g[2].count2, 2);
+    QVERIFY(g[2].twoSided && g[2].side2.distance == 20 && g[2].dir2y == 1 && g[2].dirLabel == "axe X" && g[2].dir2Label == "axe Y");
+    QVERIFY(g[3].axisX == 70 && g[3].axisY == 20 && g[3].dir1z == 1 && g[3].angle == 40 && !g[3].equalSpacing && g[3].dirLabel == "Axe 1");
+    QVERIFY(g[4].frame.ox == 50 && g[4].sketchLabel == "Plan 1" && !g[4].wholeBody);
+    QVERIFY(g[5].wholeBody && g[5].sources.empty() && std::abs(g[5].frame.ny) == 1);
+    QVERIFY(g[6].reverse && g[6].distance == 1.5 && g[6].faces.size() == 1 && g[6].faces[0].type == 1 && g[6].faces[0].area == 8000);
+    TopoDS_Shape s1;
+    const geom::IoResult r1 = geom::rebuildPart(g, s1);
+    QCOMPARE(r1.ok, r0.ok);
+    QVERIFY(r0.ok);
+    QVERIFY(std::abs(geom::computeProps(s1).volume - geom::computeProps(s0).volume) < 1e-6 * geom::computeProps(s0).volume);
+    // Ancien projet sans identifiants : attribués à la lecture.
+    QByteArray old = project::projectToJson(in);
+    old.replace("\"id\":", "\"ancien\":");
+    project::ProjectData out2;
+    QVERIFY(project::projectFromJson(old, out2).ok);
 }
 
 void TestProject::sketchConstraintsAreRestored() {

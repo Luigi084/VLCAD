@@ -327,6 +327,10 @@ QString kindWord(geom::FeatureKind k, geom::FeatureOp op) {
     case geom::FeatureKind::Fillet: return QStringLiteral("Congé");
     case geom::FeatureKind::Chamfer: return QStringLiteral("Chanfrein");
     case geom::FeatureKind::Move: return QStringLiteral("Déplacement");
+    case geom::FeatureKind::Shell: return QStringLiteral("Coque");
+    case geom::FeatureKind::LinearPattern: return QStringLiteral("Répétition linéaire");
+    case geom::FeatureKind::CircularPattern: return QStringLiteral("Répétition circulaire");
+    case geom::FeatureKind::Mirror: return QStringLiteral("Symétrie");
     default: return QStringLiteral("Fonction");
     }
 }
@@ -418,6 +422,10 @@ AiTools::Result AiTools::run(const QString& name, const QJsonObject& a) {
         if (name == "create_revolution") return createRevolution(a);
         if (name == "fillet_edges") return edgeFeature(a, false);
         if (name == "chamfer_edges") return edgeFeature(a, true);
+        if (name == "shell") return shell(a);
+        if (name == "linear_pattern") return pattern(a, geom::FeatureKind::LinearPattern);
+        if (name == "circular_pattern") return pattern(a, geom::FeatureKind::CircularPattern);
+        if (name == "mirror") return pattern(a, geom::FeatureKind::Mirror);
         if (name == "create_reference_plane") return createRefPlane(a);
         if (name == "create_reference_axis") return createRefAxis(a);
         if (name == "create_reference_point") return createRefPoint(a);
@@ -598,6 +606,154 @@ AiTools::Result AiTools::edgeFeature(const QJsonObject& a, bool chamfer) {
     else f.radius = v;
     for (const TopoDS_Edge& e : picked) f.edges.push_back(geom::edgeRef(e, s));
     return applySolid(f, part, {});
+}
+
+AiTools::Result AiTools::shell(const QJsonObject& a) {
+    int part = -1;
+    QString err;
+    if (!partIndex(m_doc, a.value("part"), part, err)) return error(err);
+    const double t = a.value("thickness").toDouble();
+    if (!(t > 0)) return error(QStringLiteral("thickness positive attendue (mm)."));
+    const TopoDS_Shape& s = m_doc.part(part).shape;
+    const TopTools_IndexedMapOfShape faces = mapOf(s, TopAbs_FACE);
+    geom::Feature f;
+    f.kind = geom::FeatureKind::Shell;
+    f.op = geom::FeatureOp::Add;
+    f.distance = t;
+    f.reverse = a.value("outward").toBool(false);
+    for (const QJsonValue& fv : a.value("open_faces").toArray()) {
+        const int id = fv.toInt();
+        if (id < 1 || id > faces.Extent()) return error(QStringLiteral("face F%1 inexistante (la pièce a %2 faces ; describe_part pour les numéros).").arg(id).arg(faces.Extent()));
+        f.faces.push_back(geom::faceRef(TopoDS::Face(faces(id))));
+    }
+    return applySolid(f, part, {});
+}
+
+AiTools::Result AiTools::pattern(const QJsonObject& a, geom::FeatureKind kind) {
+    int part = -1;
+    QString err;
+    if (!partIndex(m_doc, a.value("part"), part, err)) return error(err);
+    const std::vector<geom::Feature>& h = m_doc.part(part).history;
+    geom::Feature f;
+    f.kind = kind;
+    f.op = geom::FeatureOp::Add;
+    f.wholeBody = kind == geom::FeatureKind::Mirror && a.value("whole_part").toBool(false);
+    if (!f.wholeBody) {
+        for (const QJsonValue& v : a.value("features").toArray()) {
+            const int k = v.toInt() - 1;
+            if (k < 0 || k >= int(h.size()))
+                return error(QStringLiteral("fonction %1 inexistante (la pièce en a %2 ; numéros de describe_document).").arg(v.toInt()).arg(h.size()));
+            if (!geom::isPatternable(h[size_t(k)].kind))
+                return error(QStringLiteral("« %1 » ne peut pas être reproduite : seules les extrusions, enlèvements, révolutions, boîtes, "
+                                            "cylindres, répétitions et symétries de fonctions le peuvent.").arg(QString::fromStdString(h[size_t(k)].name)));
+            f.sources.push_back(h[size_t(k)].id);
+        }
+        if (f.sources.empty()) return error(kind == geom::FeatureKind::Mirror ? QStringLiteral("« features » (numéros) ou « whole_part »: true attendu.")
+                                                                             : QStringLiteral("« features » : numéros des fonctions à répéter attendus."));
+    }
+    // Direction / axe : "X", "Y", "Z", nom d'un axe de référence, ou {"part", "edge"} (droite : direction ; cercle : son axe) /
+    // {"part", "face"} (axe d'un cylindre).
+    auto readAxis = [&](const QJsonValue& v, gp_Pnt& p, gp_Dir& d, QString& label) {
+        if (v.isString()) {
+            const QString ax = v.toString().toUpper();
+            if (ax == "X" || ax == "Y" || ax == "Z") {
+                p = gp::Origin();
+                d = ax == "X" ? gp::DX() : ax == "Y" ? gp::DY() : gp::DZ();
+                label = QStringLiteral("axe %1").arg(ax);
+                return true;
+            }
+            for (const geom::RefAxis& ra : m_doc.refAxes())
+                if (QString::fromStdString(ra.name).compare(v.toString(), Qt::CaseInsensitive) == 0) {
+                    p = gp_Pnt(ra.ox, ra.oy, ra.oz);
+                    d = gp_Dir(ra.dx, ra.dy, ra.dz);
+                    label = QString::fromStdString(ra.name);
+                    return true;
+                }
+            err = QStringLiteral("axe « %1 » inconnu (\"X\", \"Y\", \"Z\", nom d'un axe de référence ou {\"part\", \"edge\"|\"face\"}).").arg(v.toString());
+            return false;
+        }
+        const QJsonObject o = v.toObject();
+        int ap = -1;
+        if (!partIndex(m_doc, o.value("part"), ap, err)) return false;
+        geom::RefAxis ax;
+        geom::IoResult r;
+        if (o.contains("edge")) {
+            const TopTools_IndexedMapOfShape edges = mapOf(m_doc.part(ap).shape, TopAbs_EDGE);
+            const int id = o.value("edge").toInt();
+            if (id < 1 || id > edges.Extent()) { err = QStringLiteral("arête E%1 inexistante.").arg(id); return false; }
+            r = geom::axisOfEdge(TopoDS::Edge(edges(id)), ax);
+            label = QStringLiteral("arête E%1").arg(id);
+        } else {
+            const TopTools_IndexedMapOfShape faces = mapOf(m_doc.part(ap).shape, TopAbs_FACE);
+            const int id = o.value("face").toInt();
+            if (id < 1 || id > faces.Extent()) { err = QStringLiteral("face F%1 inexistante.").arg(id); return false; }
+            r = geom::axisOfFace(TopoDS::Face(faces(id)), ax);
+            label = QStringLiteral("axe de F%1").arg(id);
+        }
+        if (!r.ok) { err = QString::fromStdString(r.message); return false; }
+        p = gp_Pnt(ax.ox, ax.oy, ax.oz);
+        d = gp_Dir(ax.dx, ax.dy, ax.dz);
+        return true;
+    };
+    if (kind == geom::FeatureKind::LinearPattern) {
+        gp_Pnt p;
+        gp_Dir d;
+        QString label;
+        if (!readAxis(a.value("direction"), p, d, label)) return error(err);
+        if (a.value("reverse").toBool(false)) d.Reverse();
+        f.dir1x = d.X(); f.dir1y = d.Y(); f.dir1z = d.Z();
+        f.dirLabel = label.toStdString();
+        f.distance = a.value("spacing").toDouble();
+        f.count1 = a.value("count").toInt(0);
+        if (a.contains("direction2")) {
+            if (!readAxis(a.value("direction2"), p, d, label)) return error(err);
+            if (a.value("reverse2").toBool(false)) d.Reverse();
+            f.twoSided = true;
+            f.dir2x = d.X(); f.dir2y = d.Y(); f.dir2z = d.Z();
+            f.dir2Label = label.toStdString();
+            f.side2.distance = a.value("spacing2").toDouble();
+            f.count2 = a.value("count2").toInt(0);
+        }
+    } else if (kind == geom::FeatureKind::CircularPattern) {
+        gp_Pnt p;
+        gp_Dir d;
+        QString label;
+        if (!readAxis(a.value("axis"), p, d, label)) return error(err);
+        f.axisX = p.X(); f.axisY = p.Y(); f.axisZ = p.Z();
+        f.dir1x = d.X(); f.dir1y = d.Y(); f.dir1z = d.Z();
+        f.dirLabel = label.toStdString();
+        f.count1 = a.value("count").toInt(0);
+        f.angle = a.value("angle").toDouble(360);
+        f.equalSpacing = a.value("equal_spacing").toBool(true);
+    } else {
+        QString label;
+        if (!resolvePlane(m_doc, a.value("plane"), f.frame, label, err)) return error(err);
+        f.sketchLabel = label.toStdString();
+    }
+    if (h.empty()) {
+        if (!f.wholeBody) return error(QStringLiteral("pièce sans historique (importée) : seule la symétrie de toute la pièce (whole_part) s'applique."));
+        TopoDS_Shape s;
+        if (geom::IoResult r = geom::mirrorBody(m_doc.part(part).shape, f.frame, s); !r.ok) return error(QString::fromStdString(r.message));
+        checkpoint();
+        m_doc.replace(part, s);
+        return okText(QStringLiteral("Symétrie appliquée. ") + partReport(part), true);
+    }
+    std::vector<geom::Feature> test = h;
+    f.name = featureName(part, kind, f.op).toStdString();
+    test.push_back(f);
+    TopoDS_Shape s;
+    std::string warning;
+    if (geom::IoResult r = geom::rebuildPart(test, s, nullptr, &warning); !r.ok) return error(QString::fromStdString(r.message));
+    // Copies toutes hors de la pièce (mauvais sens) : refusé pour que l'IA corrige ; sinon l'avertissement est rapporté.
+    if (!warning.empty() && std::abs(geom::computeProps(s).volume - geom::computeProps(m_doc.part(part).shape).volume) <=
+                                1e-7 * std::max(1.0, geom::computeProps(m_doc.part(part).shape).volume))
+        return error(QString::fromStdString(warning) + QStringLiteral(" Pièce inchangée."));
+    checkpoint();
+    m_doc.replace(part, s);
+    m_doc.setHistory(part, std::move(test));
+    QString text = QStringLiteral("« %1 » ajoutée. ").arg(QString::fromStdString(f.name)) + partReport(part);
+    if (!warning.empty()) text += QStringLiteral("\nAttention : ") + QString::fromStdString(warning);
+    return okText(text, true);
 }
 
 AiTools::Result AiTools::createRefPlane(const QJsonObject& a) {
@@ -809,6 +965,17 @@ AiTools::Result AiTools::editFeature(const QJsonObject& a) {
     case geom::FeatureKind::Box: num("sx", f.sx); num("sy", f.sy); num("sz", f.sz); break;
     case geom::FeatureKind::Cylinder: num("radius", f.radius); num("height", f.height); break;
     case geom::FeatureKind::Move: num("dx", f.mx); num("dy", f.my); num("dz", f.mz); break;
+    case geom::FeatureKind::Shell: num("thickness", f.distance); break;
+    case geom::FeatureKind::LinearPattern:
+        num("spacing", f.distance);
+        num("spacing2", f.side2.distance);
+        if (a.contains("count")) { f.count1 = a.value("count").toInt(f.count1); any = true; }
+        if (a.contains("count2")) { f.count2 = a.value("count2").toInt(f.count2); any = true; }
+        break;
+    case geom::FeatureKind::CircularPattern:
+        num("angle", f.angle);
+        if (a.contains("count")) { f.count1 = a.value("count").toInt(f.count1); any = true; }
+        break;
     default: return error(QStringLiteral("cette fonction (%1) n'a pas de paramètre modifiable ici.").arg(QString::fromStdString(f.name)));
     }
     if (!any) return error(QStringLiteral("aucun paramètre reconnu pour « %1 ».").arg(QString::fromStdString(f.name)));
@@ -1046,6 +1213,30 @@ QJsonArray AiTools::schemas() {
     t.append(tool("chamfer_edges", "Chanfrein à 45° de distance donnée sur des arêtes (numéros E de describe_part).",
                   obj({{"part", part}, {"edges", obj({{"type", "array"}, {"items", obj({{"type", "integer"}})}})}, {"distance", num("mm")}}),
                   {"part", "edges", "distance"}));
+    const QJsonObject intList = obj({{"type", "array"}, {"items", obj({{"type", "integer"}})}});
+    const QJsonObject axis = anyValue("\"X\", \"Y\", \"Z\" (axes de l'origine), nom d'un axe de référence, {\"part\", \"edge\"} (arête droite : sa "
+                                      "direction ; cercle : son axe) ou {\"part\", \"face\"} (axe d'un cylindre).");
+    t.append(tool("shell",
+                  "Coque : évide la pièce avec des parois d'épaisseur donnée ; les faces « open_faces » (numéros F de describe_part) sont "
+                  "retirées (ouvertures). Sans face : creux fermé. outward : matière vers l'extérieur (cotes intérieures conservées).",
+                  obj({{"part", part}, {"thickness", num("mm")}, {"open_faces", intList}, {"outward", boolean("Défaut false (vers l'intérieur).")}}),
+                  {"part", "thickness"}));
+    t.append(tool("linear_pattern",
+                  "Répétition linéaire de fonctions de l'historique (numéros de describe_document : extrusion, enlèvement, révolution, "
+                  "boîte, cylindre, répétition, symétrie). count : positions original compris. 2e direction facultative.",
+                  obj({{"part", part}, {"features", intList}, {"direction", axis}, {"reverse", boolean("")}, {"spacing", num("mm entre deux copies")},
+                       {"count", integer("")}, {"direction2", axis}, {"reverse2", boolean("")}, {"spacing2", num("mm")}, {"count2", integer("")}}),
+                  {"part", "features", "direction", "spacing", "count"}));
+    t.append(tool("circular_pattern",
+                  "Répétition circulaire de fonctions de l'historique autour d'un axe. count : positions original compris ; equal_spacing "
+                  "(défaut true) : réparties sur « angle » (360 : tour complet) ; sinon « angle » entre deux copies.",
+                  obj({{"part", part}, {"features", intList}, {"axis", axis}, {"count", integer("")}, {"angle", num("degrés (défaut 360)")},
+                       {"equal_spacing", boolean("")}}),
+                  {"part", "features", "axis", "count"}));
+    t.append(tool("mirror",
+                  "Symétrie par rapport à un plan : des fonctions de l'historique (features), ou de toute la pièce (whole_part: true, la moitié "
+                  "dessinée est complétée et fusionnée).",
+                  obj({{"part", part}, {"features", intList}, {"whole_part", boolean("")}, {"plane", plane}}), {"part", "plane"}));
     t.append(tool("create_reference_plane",
                   "Plan de référence : offset (base, distance), angle (base tournée de « angle » degrés autour de \"X\", \"Y\", \"Z\" de l'origine ou "
                   "d'une arête {\"part\", \"edge\"} parallèle à la base), three_points (points [[x,y,z]×3]), mid (base, base2 : plan de symétrie), "
@@ -1071,10 +1262,12 @@ QJsonArray AiTools::schemas() {
                   {"method"}));
     t.append(tool("edit_feature",
                   "Modifie une fonction de l'historique (numéro de describe_document) puis recalcule la pièce : extrusion (distance, end, reverse), "
-                  "révolution (angle), congé (radius), chanfrein (distance), boîte (sx, sy, sz), cylindre (radius, height), déplacement (dx, dy, dz).",
+                  "révolution (angle), congé (radius), chanfrein (distance), boîte (sx, sy, sz), cylindre (radius, height), déplacement (dx, dy, dz), "
+                  "coque (thickness), répétition linéaire (spacing, count, spacing2, count2), circulaire (angle, count).",
                   obj({{"part", part}, {"feature", integer("Numéro de la fonction (à partir de 1).")}, {"distance", num("mm")}, {"end", side},
                        {"reverse", boolean("")}, {"angle", num("degrés")}, {"radius", num("mm")}, {"sx", num("mm")}, {"sy", num("mm")}, {"sz", num("mm")},
-                       {"height", num("mm")}, {"dx", num("mm")}, {"dy", num("mm")}, {"dz", num("mm")}}),
+                       {"height", num("mm")}, {"dx", num("mm")}, {"dy", num("mm")}, {"dz", num("mm")},
+                       {"thickness", num("mm")}, {"spacing", num("mm")}, {"spacing2", num("mm")}, {"count", integer("")}, {"count2", integer("")}}),
                   {"part", "feature"}));
     t.append(tool("set_material", "Affecte un matériau de la bibliothèque industrielle (masse calculée).",
                   obj({{"part", part}, {"material", str("Nom exact (list_materials) ou désignation, ex. « Aluminium 6061-T6 ».")}}), {"part", "material"}));
@@ -1117,6 +1310,9 @@ QString aiNotice() {
         "- Pièce inclinée : create_reference_plane method angle (ex. base Dessus, axis X, angle 30) puis esquisse sur ce plan (par son nom).\n"
         "- Bossage ou perçage qui s'arrête sur une surface courbe (tube, sphère) : end up_to_face avec la face lue par describe_part.\n"
         "- Plusieurs pièces d'un ensemble : une pièce par composant, nommée (name), placée par ses cotes ou move_part.\n"
+        "- Trous ou bossages répétés : un seul enlèvement / ajout, puis linear_pattern ou circular_pattern sur cette fonction (numéro de "
+        "describe_document) ; pièce symétrique : en dessiner la moitié puis mirror whole_part (ou mirror des fonctions).\n"
+        "- Boîtier, capot : shell avec la face à ouvrir (de préférence avant les bossages extérieurs, ou ouvert par-dessous).\n"
         "- Modifier une cote existante : edit_feature (numéro de fonction dans l'historique) plutôt que reconstruire.\n"
         "- Après une construction, vérifie le résultat rendu (boîte englobante, volume) ; en cas d'ERREUR, corrige les arguments et réessaie "
         "une ou deux fois, sinon explique le problème.\n"

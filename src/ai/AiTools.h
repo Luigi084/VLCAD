@@ -45,6 +45,8 @@ private:
     Result createExtrusion(const QJsonObject& a);
     Result createRevolution(const QJsonObject& a);
     Result edgeFeature(const QJsonObject& a, bool chamfer);
+    Result shell(const QJsonObject& a);
+    Result pattern(const QJsonObject& a, geom::FeatureKind kind);
     Result createRefPlane(const QJsonObject& a);
     Result createRefAxis(const QJsonObject& a);
     Result createRefPoint(const QJsonObject& a);

@@ -450,6 +450,40 @@ def _():
     return (P("M4 28 L28 4", "A", 2.2).replace('stroke-linecap="round"', 'stroke-dasharray="5 2 1.5 2"') + poly([(9, 13), (13, 9), (23, 19), (19, 23)], "G", "none", 1.3) +
             L((24, 3), (29, 3), c="W", w=1.6) + L((29, 3), (29, 8), c="W", w=1.6))
 
+@icon("f-coque")
+def _():
+    # boîte ouverte en haut : parois épaisses (aplat), intérieur creux
+    return (P("M4 11 L16 5 L28 11 V22 L16 28 L4 22 Z", "S", 1.8, "F") +
+            P("M8 11 L16 7.2 L24 11 L16 14.8 Z", "S", 1.4, "none").replace('fill="none"', 'fill="#00000000"') +
+            P("M8 11 V18 L16 22 L24 18 V11", "W", 1.6) + P("M16 14.8 V22", "W", 1.2))
+
+@icon("f-repetition-lineaire")
+def _():
+    # original plein, deux copies en contour, flèche de direction
+    return (rect(3, 12, 7, 7, "S", "F", 1.2, 1.6) + rect(12.5, 12, 7, 7, "A", "none", 1.2, 1.6) +
+            rect(22, 12, 7, 7, "A", "none", 1.2, 1.6) + L((4, 25), (27, 25), c="W", w=1.6) +
+            L((24, 22.5), (27, 25), (24, 27.5), c="W", w=1.6))
+
+@icon("f-repetition-circulaire")
+def _():
+    # cercle de positions autour d'un axe, original accentué
+    import math
+    out = circ(16, 16, 10, "G", "none", 1.2) + dot(16, 16, 1.8, "W")
+    for k in range(6):
+        a = math.radians(90 - 60 * k)
+        x, y = 16 + 10 * math.cos(a), 16 - 10 * math.sin(a)
+        out += circ(round(x, 2), round(y, 2), 3, "S", "F" if k == 0 else "none", 1.5 if k == 0 else 1.3).replace(
+            '{S}', '{S}' if k == 0 else '{A}')
+    return out
+
+@icon("f-symetrie")
+def _():
+    # plan de symétrie (trait mixte), forme et sa symétrique
+    return (P("M16 3 V29", "A", 2).replace('stroke-linecap="round"', 'stroke-dasharray="5 2 1.5 2"') +
+            poly([(13, 7), (13, 25), (4, 25), (4, 16)], "S", "F", 1.6) +
+            poly([(19, 7), (19, 25), (28, 25), (28, 16)], "A", "none", 1.6) +
+            L((9, 4), (23, 4), c="W", w=1.4) + L((11, 2), (9, 4), (11, 6), c="W", w=1.4) + L((21, 2), (23, 4), (21, 6), c="W", w=1.4))
+
 @icon("point-ref")
 def _():
     return (L((16, 6), (16, 26), c="A", w=2.2) + L((6, 16), (26, 16), c="A", w=2.2) + L((9, 9), (23, 23), c="A", w=1.6) +

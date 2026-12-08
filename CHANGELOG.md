@@ -1,5 +1,46 @@
 # Historique des versions de VLCAD
 
+## alpha 0.34 — 8 décembre 2026
+
+### Coque
+- **Fonctions > Coque** (ou menu Outils) : clic sur les faces à retirer (ouvertures), surlignées en orange ; épaisseur
+  des parois (la dernière est reprise) ; matière vers l'intérieur (cotes extérieures conservées) ou vers l'extérieur
+  (cotes intérieures conservées). Sans face retirée : pièce creuse fermée.
+- Fonction de l'arbre : double-clic pour changer l'épaisseur ou les faces (la pièce d'avant la coque est affichée le
+  temps du choix). Les faces retirées sont retrouvées quand la pièce change en amont (boîte élargie…).
+- Pièce importée sans historique : la coque s'applique directement (Ctrl+Z pour annuler).
+- Limite connue : ouvrir le dessus d'une plaque qui porte un bossage échoue (OpenCASCADE) ; le message conseille
+  d'ouvrir le dessous ou de faire la coque avant les bossages.
+
+### Répétitions linéaire et circulaire
+- Répètent des **fonctions** de l'arbre, comme SolidWorks : extrusion, enlèvement (trou), révolution, boîte, cylindre,
+  ou une autre répétition ou symétrie. La fonction sélectionnée dans l'arbre est cochée d'avance.
+- **Linéaire** : direction (axe X, Y, Z, axe de référence, ou arête cliquée dans la vue), pas, nombre (original
+  compris), « Inverser » ; **deuxième direction** facultative (grille de trous).
+- **Circulaire** : axe (axe de l'origine, axe de référence, arête droite ou circulaire, face cylindrique), nombre,
+  angle réparti (360° : tour complet) ou angle entre deux copies.
+- **Aperçu en direct** dans la vue pendant les réglages ; avertissement quand des copies tombent hors de la pièce
+  (sens à inverser, pas trop grand) ou forment des corps séparés.
+- Modifier l'original (diamètre du trou, profondeur…) met toutes les copies à jour. Supprimer l'original retire la
+  fonction des répétitions ; une répétition qui ne reproduit plus rien est supprimée aussi, après confirmation.
+
+### Symétrie
+- **Des fonctions** choisies, ou **de toute la pièce** : dessiner une moitié puis la symétriser (une seule pièce si
+  les deux moitiés se touchent).
+- Plan : Face, Dessus, Droite, plan de référence, ou plan / face plane cliqué dans la vue. Aperçu en direct.
+- Pièce importée : la symétrie de toute la pièce s'applique directement.
+
+### Assistant IA
+- 4 outils : `shell`, `linear_pattern`, `circular_pattern`, `mirror` (fonctions désignées par leur numéro
+  d'historique) ; `edit_feature` change aussi l'épaisseur d'une coque, le pas, le nombre et l'angle d'une
+  répétition. Une répétition dont toutes les copies tombent hors de la pièce est refusée (l'IA corrige le sens).
+- IA personnalisée : 26 outils déclarés au serveur.
+
+### Projets
+- Format 4 quand une pièce utilise une coque, une répétition ou une symétrie : les versions précédentes de VLCAD
+  refusent ce fichier avec un message clair. Les autres projets restent au format précédent.
+- Chaque fonction reçoit un identifiant stable (projets anciens : attribué à l'ouverture).
+
 ## alpha 0.33 — 7 décembre 2026
 
 ### VLCAD devient un logiciel libre

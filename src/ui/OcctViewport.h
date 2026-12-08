@@ -181,6 +181,11 @@ public:
     void endEdgePick();
     bool isEdgePicking() const { return m_edgePickPart >= 0; }
     const std::vector<TopoDS_Edge>& pickedEdges() const { return m_pickedEdges; }
+    // Choix de faces (coque) sur une pièce, même mécanisme : clic sur une face = ajouter / retirer, Échap : abandon.
+    // Mêmes signaux que le choix d'arêtes (edgePickChanged donne alors le nombre de faces).
+    void beginFacePick(int part, const std::vector<TopoDS_Face>& initial = {});
+    bool isFacePicking() const { return m_edgePickPart >= 0 && m_pickFaces; }
+    const std::vector<TopoDS_Face>& pickedFaces() const { return m_pickedFaces; }
     // Arêtes ajoutées par Ctrl+clic hors dialogue (même pièce), proposées ensuite par la barre d'outils contextuelle.
     const std::vector<TopoDS_Edge>& ctrlEdges() const { return m_ctrlEdges; }
     int ctrlEdgePart() const { return m_ctrlEdgePart; }
@@ -309,6 +314,8 @@ private:
     bool m_altRotate = false;      // rotation par Alt (Option) + clic gauche glissé
     int m_edgePickPart = -1;
     std::vector<TopoDS_Edge> m_pickedEdges;
+    bool m_pickFaces = false;              // choix de faces au lieu d'arêtes
+    std::vector<TopoDS_Face> m_pickedFaces;
     int m_ctrlEdgePart = -1;
     std::vector<TopoDS_Edge> m_ctrlEdges;
     bool toggleCtrlEdge(int part, const TopoDS_Edge& e);

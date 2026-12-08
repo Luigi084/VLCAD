@@ -54,7 +54,7 @@ Dans le panneau :
 ### `hello`
 
 - `client` : `{ "name": "VLCAD", "version": "0.0.32", "os": "<système>", "locale": "fr-FR" }`.
-- `tools` : 22 outils, déclarés à chaque connexion (§ 8.1).
+- `tools` : 26 outils, déclarés à chaque connexion (§ 8.1).
 
 | Outil | `effect` | Confirmation | Rôle |
 |---|---|---|---|
@@ -65,6 +65,9 @@ Dans le panneau :
 | `create_extrusion` | modify | non | Esquisse (rectangle, cercle, polygone, polygone régulier, oblong) puis extrusion : nouvelle pièce, ajout ou enlèvement ; fins borgne, à travers tout, plan milieu, jusqu'à un plan, jusqu'à une face (courbe comprise) ; 2e direction. |
 | `create_revolution` | modify | non | Révolution d'un profil autour d'un axe du plan. |
 | `fillet_edges` / `chamfer_edges` | modify | non | Congé / chanfrein sur des arêtes. |
+| `shell` | modify | non | Coque (alpha 0.34) : épaisseur, faces retirées `open_faces` (numéros F), matière vers l'extérieur facultative ; sans face, creux fermé. |
+| `linear_pattern` / `circular_pattern` | modify | non | Répétition (alpha 0.34) de fonctions de l'historique (`features`, numéros de `describe_document`) : direction ou axe (`"X"`, axe de référence, `{"part", "edge"}`, `{"part", "face"}`), pas et nombre, 2e direction ; angle réparti ou entre copies. Copies toutes hors de la pièce : refusé, pièce inchangée. |
+| `mirror` | modify | non | Symétrie (alpha 0.34) de fonctions (`features`) ou de toute la pièce (`whole_part`) par rapport à un plan. |
 | `create_reference_plane` / `_axis` / `_point` | modify | non | Géométrie de référence. |
 | `edit_feature` | modify | non | Modifie une fonction de l'historique (distance, angle, rayon…) et recalcule. Tient lieu de `set_parameter`. |
 | `set_material`, `list_materials` | modify / read | non | Matériaux industriels (masse). |

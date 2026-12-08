@@ -3,6 +3,7 @@
 
 #include <QCryptographicHash>
 #include <QRandomGenerator>
+#include <QScopedValueRollback>
 #include <QSslError>
 #include <QSslSocket>
 #include <QStringList>
@@ -95,6 +96,7 @@ void WsClient::open(const QUrl& url, const QList<QPair<QByteArray, QByteArray>>&
     connect(m_sock, &QSslSocket::readyRead, this, &WsClient::onReadyRead);
     connect(m_sock, &QAbstractSocket::errorOccurred, this, [this](QAbstractSocket::SocketError) { onSocketError(); });
     connect(m_sock, &QAbstractSocket::disconnected, this, [this] {
+        drainPending();
         if (m_state != State::Done) finish(m_state == State::Closing ? m_closeCode : 1006, m_state == State::Closing ? m_closeReason : vt("connexion coupée"));
     });
     // Erreurs de certificat : jamais ignorées. On garde le texte de Qt pour l'afficher tel quel.
@@ -136,6 +138,7 @@ void WsClient::onConnected() {
 
 void WsClient::onReadyRead() {
     if (!m_sock) return;
+    const QScopedValueRollback<bool> reading(m_reading, true);
     m_buf += m_sock->readAll();
     if (m_state == State::Handshake) {
         const qsizetype end = m_buf.indexOf("\r\n\r\n");
@@ -224,16 +227,19 @@ void WsClient::handleFrame(int opcode, bool fin, const QByteArray& payload) {
             code = (quint8(payload[0]) << 8) | quint8(payload[1]);
             reason = QString::fromUtf8(payload.mid(2));
         }
-        if (m_state == State::Open) {   // fermeture demandée par le serveur : on répond avec le même code
+        // Code et motif retenus AVANT l'écho : si l'écriture de l'écho échoue (serveur déjà parti, fréquent sous
+        // Windows et macOS), l'erreur de socket termine avec ce code et non avec 1006 « connexion coupée ».
+        const bool echoBack = m_state == State::Open;
+        m_closeCode = code;
+        m_closeReason = reason;
+        m_state = State::Closing;
+        if (echoBack) {   // fermeture demandée par le serveur : on répond avec le même code
             QByteArray echo;
             echo.append(char((code >> 8) & 0xFF));
             echo.append(char(code & 0xFF));
             if (code != 1005) sendFrame(kClose, echo);
             if (m_sock) m_sock->flush();   // l'écriture peut avoir échoué et déjà tout fermé (m_sock nul)
         }
-        if (m_state == State::Done) return;
-        m_closeCode = code;
-        m_closeReason = reason;
         finish(code, reason);
         return;
     }
@@ -294,11 +300,11 @@ void WsClient::close(int code, const QString& reason) {
         p.append(char((code >> 8) & 0xFF));
         p.append(char(code & 0xFF));
         p.append(reason.toUtf8().left(120));
-        sendFrame(kClose, p);
-        if (m_state == State::Done) return;   // écriture impossible : connexion déjà terminée (closed émis une fois)
-        m_state = State::Closing;
+        m_state = State::Closing;   // avant l'envoi : une erreur d'écriture termine alors avec ce code
         m_closeCode = code;
         m_closeReason = reason;
+        sendFrame(kClose, p);
+        if (m_state == State::Done) return;   // écriture impossible : connexion déjà terminée (closed émis une fois)
         m_timer.start(3000);
         return;
     }
@@ -309,9 +315,20 @@ void WsClient::abort() {
     if (m_state != State::Done && m_state != State::Idle) finish(1006, vt("connexion interrompue"));
 }
 
+// Données déjà reçues mais pas encore lues (la trame de fermeture du serveur, par exemple) : traitées avant de
+// conclure à une coupure. Sous Windows, l'erreur « hôte distant fermé » peut arriver avant le signal readyRead.
+void WsClient::drainPending() {
+    if (m_reading) return;   // déjà en lecture (erreur émise pendant l'envoi d'une réponse) : la boucle en cours poursuit
+    if (m_sock && m_sock->bytesAvailable() > 0 && (m_state == State::Handshake || m_state == State::Open || m_state == State::Closing))
+        onReadyRead();
+}
+
 void WsClient::onSocketError() {
     if (m_state == State::Done) return;
-    if (m_state == State::Closing && m_sock->error() == QAbstractSocket::RemoteHostClosedError) {
+    const QAbstractSocket::SocketError err = m_sock->error();
+    drainPending();
+    if (m_state == State::Done) return;
+    if (m_state == State::Closing) {   // fermeture déjà engagée : le code de fermeture prime sur l'erreur de socket
         finish(m_closeCode, m_closeReason);
         return;
     }

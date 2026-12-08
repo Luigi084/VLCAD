@@ -89,11 +89,17 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 - Licence GNU GPL v3 ou ultérieure (Luigi Laplace et Vincent Belloy co-titulaires, nom et logo réservés, accord de
   contribution `docs/CLA.md`), `CONTRIBUTING.md` / `.fr.md`, modèles de tickets ; licences fournies avec les trois
   paquets. Texte `LICENSE` identique au texte officiel de la FSF.
-- Première compilation Windows de la 0.33 : `test_customai` en échec sur le runner GitHub, sans trace (sortie
-  console vide). Corrigé dans la 0.33 republiée : trace QtTest écrite dans un fichier et affichée
-  (`build_windows.bat`), marges de temps de 5 s portées à 15 s (20 s pour le maintien de connexion), horloge
-  monotone pour la détection de connexion perdue. Non reproduit sous Linux, y compris sur un seul cœur chargé
-  par 6 processus : 12 cas sur 12.
+- Compilations GitHub de la 0.33 : `test_customai` en échec sous Windows, puis (2e essai) sous Windows et macOS
+  arm64. La trace QtTest désormais écrite dans un fichier (`build_windows.bat`) a donné la cause : dans
+  `fullSession`, la fermeture 4001 (jeton révoqué) du serveur arrivait comme une coupure (1006), d'où une
+  reconnexion au lieu de « session expirée ». Cause dans `WsClient` : l'écho de la trame de fermeture échouait
+  (serveur déjà parti) et l'erreur de socket, traitée avant d'avoir retenu le code, terminait avec 1006 ; sous
+  Windows, l'erreur « hôte distant fermé » peut aussi précéder la lecture des données. Corrigé : code de fermeture
+  retenu avant l'écho, état « fermeture » prioritaire sur toute erreur de socket, données en attente lues avant de
+  conclure. Nouveau cas `revokedThenReset` (fermeture 4001 suivie d'une coupure nette) : 13 cas sur 13 sous Linux ;
+  la course elle-même ne se produit pas sous Linux, la vérification finale est la compilation Windows / macOS.
+- Aussi : marges de temps du test portées à 15 s (20 s pour le maintien de connexion), horloge monotone pour la
+  détection de connexion perdue.
 
 ## Vérifié pour l'alpha 0.32
 - `test_customai` (12 cas) : `user.message` transmis en direct (révision 4), avec les cas de la 0.31.

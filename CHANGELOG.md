@@ -37,6 +37,10 @@
   lancé par CTest. `tools/i18n/i18n.py missing <langue>` : ce qui reste à traduire.
 
 ### Corrections
+- IA personnalisée : une fermeture demandée par le serveur (jeton révoqué, version de protocole incompatible, arrêt
+  normal) était parfois prise pour une coupure sous Windows et macOS, quand le serveur ferme vite : VLCAD se
+  reconnectait au lieu d'afficher la bonne raison. Le code de fermeture prime désormais, et les données déjà
+  reçues sont lues avant de conclure à une coupure.
 - IA personnalisée : la détection de connexion perdue utilise une horloge monotone (un changement de l'heure
   système ne coupe plus la connexion à tort).
 - Compilation Windows (GitHub) : la trace complète d'un test en échec est enregistrée puis affichée dans le

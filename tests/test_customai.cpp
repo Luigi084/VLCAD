@@ -82,13 +82,21 @@ public:
         s->write(serverFrame(9, "keep"));   // ping entre deux fragments (autorisé par la RFC)
         s->write(serverFrame(0, p.mid(h), true));
     }
-    void closeWs(QTcpSocket* s, int code) {
+    // hard = true : connexion coupée net (RST) juste après la trame de fermeture. Le client lit la trame mais
+    // l'écho de fermeture qu'il renvoie échoue aussitôt, comme sous Windows et macOS quand le serveur ferme vite.
+    void closeWs(QTcpSocket* s, int code, bool hard = false) {
         QByteArray p;
         p.append(char(code >> 8));
         p.append(char(code & 0xFF));
         s->write(serverFrame(8, p));
         s->flush();
-        s->disconnectFromHost();
+        if (hard) {
+            s->waitForBytesWritten(1000);
+            s->setSocketOption(QAbstractSocket::LowDelayOption, 1);
+            s->abort();
+        } else {
+            s->disconnectFromHost();
+        }
     }
 
 private:
@@ -529,6 +537,25 @@ private slots:
         QCOMPARE(c.state(), ConnState::Ready);
         fs.mutePongs = true;  // plus rien ne revient : perdue après 3 intervalles, puis reconnexion
         QTRY_VERIFY_WITH_TIMEOUT(hellos == 2, 20000);
+    }
+
+    // Jeton révoqué (4001) suivi d'une coupure immédiate : la fermeture 4001 doit primer sur l'erreur d'écriture
+    // de l'écho (sinon : reconnexion au lieu de « session expirée »). Échec vu sous Windows et macOS arm64 (0.33).
+    void revokedThenReset() {
+        FakeServer fs;
+        CustomAiClient c;
+        c.setServer(parseServerAddress(fs.base()).base);
+        c.setToken(fs.token);
+        int hellos = 0;
+        fs.onMessage = [&](QTcpSocket* s, const QJsonObject& m) { if (m.value("type") == "hello") { ++hellos; fs.send(s, welcome()); } };
+        c.connectToServer();
+        QTRY_COMPARE_WITH_TIMEOUT_15(c.state(), ConnState::Ready);
+        QSignalSpy expired(&c, &CustomAiClient::sessionExpired);
+        fs.closeWs(fs.last, 4001, true);
+        QTRY_COMPARE_WITH_TIMEOUT_15(expired.count(), 1);
+        QCOMPARE(c.state(), ConnState::Expired);
+        QTest::qWait(2500);
+        QCOMPARE(hellos, 1);   // aucune reconnexion
     }
 
     void files() {

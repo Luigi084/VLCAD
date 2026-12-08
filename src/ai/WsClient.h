@@ -46,6 +46,7 @@ private:
     void onConnected();
     void onReadyRead();
     void onSocketError();
+    void drainPending();   // traite les données reçues avant une erreur ou une déconnexion
     void processFrames();
     void handleFrame(int opcode, bool fin, const QByteArray& payload);
     void sendFrame(int opcode, const QByteArray& payload);
@@ -57,6 +58,7 @@ private:
     QList<QPair<QByteArray, QByteArray>> m_headers;
     QByteArray m_key;
     QByteArray m_buf;
+    bool m_reading = false;   // dans onReadyRead (évite une lecture imbriquée)
     QByteArray m_fragments;
     int m_fragOpcode = 0;
     qint64 m_maxMessage = 1 << 20;

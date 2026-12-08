@@ -34,6 +34,9 @@
 #include "geom/SketchModel.h"
 #include "geom/SketchSolver.h"
 #include "geom/Sweep.h"
+#include "geom/Interference.h"
+#include <BRepBndLib.hxx>
+#include <Bnd_Box.hxx>
 #include "project/Equations.h"
 
 namespace cao::ai {
@@ -421,7 +424,8 @@ QString AiTools::documentSummary() const {
 }
 
 bool AiTools::isReadOnly(const QString& name) {
-    static const QStringList ro = {"describe_document", "describe_part", "plane_info", "list_materials", "measure", "mass_properties"};
+    static const QStringList ro = {"describe_document", "describe_part", "plane_info", "list_materials", "measure", "mass_properties",
+                                   "check_interferences"};
     return ro.contains(name);
 }
 
@@ -449,6 +453,7 @@ AiTools::Result AiTools::run(const QString& name, const QJsonObject& a) {
         if (name == "modify_part") return modifyPart(a);
         if (name == "move_part") return movePart(a);
         if (name == "measure") return measure(a);
+        if (name == "check_interferences") return checkInterferences(a);
         if (name == "mass_properties") return massProperties(a);
         return error(QStringLiteral("outil « %1 » inconnu.").arg(name));
     } catch (const Standard_Failure& e) {
@@ -1305,6 +1310,38 @@ AiTools::Result AiTools::measure(const QJsonObject& a) const {
     return okText(t);
 }
 
+AiTools::Result AiTools::checkInterferences(const QJsonObject& a) const {
+    std::vector<int> parts;
+    if (a.contains("parts")) {
+        for (const QJsonValue& v : a.value("parts").toArray()) {
+            int p = -1;
+            QString err;
+            if (!partIndex(m_doc, v, p, err)) return error(err);
+            parts.push_back(p);
+        }
+    } else {
+        for (int i = 0; i < m_doc.count(); ++i)
+            if (m_doc.part(i).visible) parts.push_back(i);
+    }
+    std::vector<TopoDS_Shape> shapes;
+    for (int p : parts) shapes.push_back(m_doc.part(p).shape);
+    geom::InterferenceReport r;
+    if (geom::IoResult res = geom::findInterferences(shapes, r); !res.ok) return error(QString::fromStdString(res.message));
+    auto label = [&](int k) { return QStringLiteral("[%1] %2").arg(parts[size_t(k)] + 1).arg(QString::fromStdString(m_doc.part(parts[size_t(k)]).name)); };
+    QString t = r.interferences.empty() ? QStringLiteral("Aucune interférence.") : QStringLiteral("Interférences :");
+    for (const auto& p : r.interferences) {
+        Bnd_Box b;
+        BRepBndLib::Add(p.common, b);
+        double x0 = 0, y0 = 0, z0 = 0, x1 = 0, y1 = 0, z1 = 0;
+        if (!b.IsVoid()) b.Get(x0, y0, z0, x1, y1, z1);
+        t += QStringLiteral("\n  %1 et %2 : %3 mm³, zone %4 à %5").arg(label(p.a), label(p.b), n(p.volume), p3(x0, y0, z0), p3(x1, y1, z1));
+    }
+    for (const auto& [x, y] : r.contacts) t += QStringLiteral("\nEn contact (sans interférence) : %1 et %2").arg(label(x), label(y));
+    for (int k : r.skipped) t += QStringLiteral("\nNon vérifiée (maillage, pas de solide exact) : %1").arg(label(k));
+    for (const auto& [x, y] : r.failed) t += QStringLiteral("\nCalcul impossible : %1 et %2").arg(label(x), label(y));
+    return okText(t);
+}
+
 AiTools::Result AiTools::massProperties(const QJsonObject& a) const {
     std::vector<int> parts;
     if (a.contains("part")) {
@@ -1493,6 +1530,10 @@ QJsonArray AiTools::schemas() {
                   "(distance minimale, angle, entraxe).",
                   obj({{"part", part}, {"face", integer("")}, {"edge", integer("")}, {"a", obj({{"type", "object"}})}, {"b", obj({{"type", "object"}})}}), {}));
     t.append(tool("mass_properties", "Volume, masse (selon matériau) et centre de gravité d'une pièce, ou des pièces visibles.", obj({{"part", part}}), {}));
+    t.append(tool("check_interferences",
+                  "Interférences entre pièces : volume commun de chaque paire (mm³) et sa boîte englobante, pièces en contact, pièces "
+                  "non vérifiables (maillage). Par défaut les pièces visibles ; « parts » pour une liste.",
+                  obj({{"parts", obj({{"type", "array"}, {"items", obj({{"type", "integer"}})}, {"description", "Numéros de pièces (à partir de 1)."}})}}), {}));
     return t;
 }
 
@@ -1526,6 +1567,7 @@ QString aiNotice() {
         "- Trous ou bossages répétés : un seul enlèvement / ajout, puis linear_pattern ou circular_pattern sur cette fonction (numéro de "
         "describe_document) ; pièce symétrique : en dessiner la moitié puis mirror whole_part (ou mirror des fonctions).\n"
         "- Boîtier, capot : shell avec la face à ouvrir (de préférence avant les bossages extérieurs, ou ouvert par-dessous).\n"
+        "- Vérifier un assemblage (pièces qui se chevauchent, axe trop gros pour son alésage) : check_interferences.\n"
         "- Tube cintré, main courante, joint torique, rainure courbe : create_sweep (chemin dans un plan, profil perpendiculaire au départ).\n"
         "- Pièce paramétrée (« épaisseur 3, largeur 12 fois l'épaisseur ») : set_named_dimensions, puis edit_feature avec des valeurs texte "
         "qui citent ces cotes ; changer la cote ensuite met tout à jour.\n"

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
-project(VLCAD VERSION 0.0.36 LANGUAGES CXX)
+project(VLCAD VERSION 0.1.0 LANGUAGES CXX)
 # Libellé affiché à l'utilisateur (titre, À propos, installateur).
-set(VLCAD_VERSION_LABEL "alpha 0.36")
+set(VLCAD_VERSION_LABEL "beta 0.1")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -66,6 +66,7 @@ add_library(cao_geom STATIC
     src/geom/Pattern.cpp src/geom/Pattern.h
     src/geom/Sweep.cpp src/geom/Sweep.h
     src/geom/Curvature.cpp src/geom/Curvature.h
+    src/geom/Interference.cpp src/geom/Interference.h
     src/geom/Section.cpp src/geom/Section.h
     src/geom/RefGeometry.cpp src/geom/RefGeometry.h
     src/geom/Materials.cpp src/geom/Materials.h
@@ -121,7 +122,7 @@ add_executable(vlcad WIN32 MACOSX_BUNDLE
     src/main.cpp
     src/ui/MainWindow.cpp src/ui/MainWindow.h
     src/ui/PatternDialogs.cpp
-    src/ui/EquationDialogs.cpp
+    src/ui/EquationDialogs.cpp src/ui/InterferenceDialog.cpp
     src/ui/AiPanel.cpp src/ui/AiPanel.h
     src/ui/OcctViewport.cpp src/ui/OcctViewport.h
     src/ui/SketchCanvas.cpp src/ui/SketchCanvas.h
@@ -225,6 +226,10 @@ add_test(NAME test_features COMMAND test_features)
 add_executable(test_pattern tests/test_pattern.cpp)
 target_link_libraries(test_pattern PRIVATE cao_geom Qt6::Test)
 add_test(NAME test_pattern COMMAND test_pattern)
+add_executable(test_interference tests/test_interference.cpp)
+target_link_libraries(test_interference PRIVATE cao_geom Qt6::Test)
+add_test(NAME test_interference COMMAND test_interference)
+
 add_executable(test_curvature tests/test_curvature.cpp)
 target_link_libraries(test_curvature PRIVATE cao_geom Qt6::Test)
 add_test(NAME test_curvature COMMAND test_curvature)

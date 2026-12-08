@@ -310,6 +310,25 @@ private slots:
         QVERIFY(doc.variables().empty());
     }
 
+    void interferences() {
+        geom::Document doc;
+        AiTools t(doc);
+        t.beginRequest();
+        QVERIFY(AiTools::isReadOnly("check_interferences"));
+        QVERIFY(!t.run("check_interferences", J("{}")).ok);   // moins de deux pièces
+        // Deux plaques 40 x 20 x 10 décalées de 30 : 10 x 20 x 10 en commun ; une 3e posée contre la 2e.
+        for (const char* x : {"0", "30", "70"})
+            QVERIFY(t.run("create_extrusion", J(QStringLiteral(R"({"plane":"Dessus","operation":"new","profiles":[{"type":"rectangle","x":%1,"y":0,"width":%2,"height":20}],"end":{"type":"blind","distance":10}})")
+                                                     .arg(x, QString(x) == "70" ? "10" : "40").toUtf8().constData())).ok);
+        AiTools::Result r = t.run("check_interferences", J("{}"));
+        QVERIFY2(r.ok, qPrintable(r.text));
+        QVERIFY2(r.text.contains("[1]") && r.text.contains("[2]") && r.text.contains("2000"), qPrintable(r.text));
+        QVERIFY2(r.text.contains("En contact") && r.text.contains("[3]"), qPrintable(r.text));
+        r = t.run("check_interferences", J(R"({"parts":[1,3]})"));
+        QVERIFY(r.ok && r.text.contains("Aucune interférence"));
+        QVERIFY(!t.run("check_interferences", J(R"({"parts":[1,9]})")).ok);
+    }
+
     void anthropicRequestAndReply() {
         ProviderConfig cfg;
         cfg.provider = Provider::Anthropic;

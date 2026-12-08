@@ -536,6 +536,13 @@ def _():
             '<path d="M4 26 V12 H18 A8 8 0 0 1 26 20 V26 Z" fill="url(#cg)" stroke="{S}" stroke-width="1.6" stroke-linejoin="round"/>' +
             rect(28, 6, 2.5, 20, "S", "none", rx=0.5, sw=1))
 
+@icon("interferences")
+def _():
+    # deux pièces qui se chevauchent, volume commun en rouge
+    return (rect(4, 10, 15, 16, "S", "none", rx=1.5, sw=2) + rect(13, 5, 15, 16, "S", "none", rx=1.5, sw=2) +
+            '<rect x="13" y="10" width="6" height="11" fill="#e0262b"/>' +
+            rect(4, 10, 15, 16, "S", "none", rx=1.5, sw=2) + rect(13, 5, 15, 16, "S", "none", rx=1.5, sw=2))
+
 @icon("point-ref")
 def _():
     return (L((16, 6), (16, 26), c="A", w=2.2) + L((6, 16), (26, 16), c="A", w=2.2) + L((9, 9), (23, 23), c="A", w=1.6) +

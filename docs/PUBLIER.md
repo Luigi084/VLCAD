@@ -10,7 +10,10 @@ VLCAD installé chez les utilisateurs vérifie la dernière version publiée
 proposée à tous ceux qui ont VLCAD installé. Aucune étiquette à créer à la main.
 
 1. Numéro de version dans `CMakeLists.txt` (les deux lignes du haut), `vcpkg.json` et `src/resources/vlcad.rc`.
-   Convention : `alpha 0.15` = version `0.0.15` = étiquette git **`v0.0.15`** (créée automatiquement).
+   Convention : `alpha 0.15` = version `0.0.15` = étiquette git **`v0.0.15`** (créée automatiquement), jusqu'à
+   l'alpha 0.36. Depuis décembre 2026 : `beta 0.1` = version `0.1.0` = étiquette **`v0.1.0`** ; une version
+   corrective de la même bêta : `beta 0.1.1` = `0.1.1` ; bêta suivante : `beta 0.2` = `0.2.0`. Le libellé
+   (`VLCAD_VERSION_LABEL`) donne aussi le nom des fichiers publiés (`VLCAD-Setup-beta-0.1.exe`…).
 2. Section `## alpha 0.15 — date` en tête de `CHANGELOG.md` : elle devient le texte de la version sur GitHub
    et dans la fenêtre « Mise à jour disponible ». La même section en anglais dans `CHANGELOG.en.md` (même titre
    `## alpha 0.15 — …`) est ajoutée aux notes ; VLCAD n'affiche que la partie de sa langue (français, ou anglais

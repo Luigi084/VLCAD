@@ -81,6 +81,11 @@ public:
     void setSurfaceAnalysis(SurfaceAnalysis analysis);
     SurfaceAnalysis surfaceAnalysis() const { return m_analysis; }
     int curvatureMeshFaces() const { return m_curvatureMeshFaces; }   // faces sans surface exacte (STL) : courbure inconnue
+    // Interférences (alpha 0.37) : volumes communs affichés en rouge, pièces en transparence. Liste vide : retrait.
+    // Retirés d'eux-mêmes (signal interferencesCleared) dès que les pièces changent.
+    void setInterferences(const std::vector<TopoDS_Shape>& volumes);
+    void focusInterference(int index);   // volume mis en avant et cadré ; -1 : tous, vue ajustée
+    bool hasInterferences() const { return !m_interferenceAis.empty(); }
     void setPerspective(bool on);              // faux : projection parallèle (isométrique / orthogonale)
     bool perspective() const { return m_perspective; }
     // Fond : dégradé vertical (haut → bas) ou couleur unie (couleur du haut). Couleurs 0xRRGGBB.
@@ -213,6 +218,7 @@ signals:
     // Clic gauche simple (sans glisser) sur une pièce en sélection de pièces / faces : contextPick() est à jour
     // (pièce, face, arête proche) ; sert à la barre d'outils contextuelle.
     void faceClicked(const QPoint& globalPos);
+    void interferencesCleared();   // pièces modifiées : volumes d'interférence retirés (à recalculer)
     // plane : 0 XY, 1 XZ, 2 YZ, 100 + k pour le plan de référence k, -1 face de pièce
     void sketchSupportPicked(int plane, int part, const TopoDS_Face& face);
     void refPickProgress(int done, int total);                 // un élément de plus est désigné
@@ -341,6 +347,8 @@ private:
     std::vector<Handle(AIS_InteractiveObject)> m_curvatureAis;   // une par pièce (nulle : masquée)
     Handle(AIS_InteractiveObject) m_colorScale;
     int m_curvatureMeshFaces = 0;
+    std::vector<Handle(AIS_Shape)> m_interferenceAis;
+    void dropInterferences();   // pièces changées : volumes retirés, signal émis
     Handle(AIS_Manipulator) m_manip;
     Handle(AIS_TextLabel) m_moveLabel;
     int m_dragMovePart = -1;

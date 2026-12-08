@@ -2031,5 +2031,20 @@
  "Zébrures": "Zebra",
  "Zébrures : bandes continues = surfaces tangentes, bandes cassées = arête vive. Tournez la vue pour les faire défiler.": "Zebrastreifen: durchgehende Streifen = tangentiale Flächen, gebrochene Streifen = scharfe Kante. Ansicht drehen, um sie wandern zu lassen.",
  "Zébrures : reflets de bandes sur les faces. Bandes continues d'une face à l'autre : raccord tangent ; bandes cassées : arête vive. Tournez la vue pour faire défiler les reflets.": "Zebrastreifen: Spiegelungen von Streifen auf den Flächen. Von Fläche zu Fläche durchgehende Streifen: tangentialer Übergang; gebrochene Streifen: scharfe Kante. Ansicht drehen, um die Spiegelungen wandern zu lassen.",
- "deux lignes, deux cercles ou deux arcs, puis la ligne d'axe en dernier": "zwei Linien, zwei Kreise oder zwei Bögen, dann zuletzt die Achslinie"
+ "deux lignes, deux cercles ou deux arcs, puis la ligne d'axe en dernier": "zwei Linien, zwei Kreise oder zwei Bögen, dann zuletzt die Achslinie",
+ "%1 interférence(s) entre les %2 pièces vérifiées, %3 mm³ en tout : volumes communs en rouge.": "%1 Kollision(en) zwischen den %2 geprüften Teilen, insgesamt %3 mm³: gemeinsame Volumen in Rot.",
+ "Assemblage": "Baugruppe",
+ "Aucune interférence entre les %1 pièces vérifiées.": "Keine Kollision zwischen den %1 geprüften Teilen.",
+ "Calcul impossible : %1.": "Berechnung nicht möglich: %1.",
+ "Cliquez une ligne pour cadrer le volume commun. Seules les pièces visibles sont vérifiées.": "Eine Zeile anklicken, um das gemeinsame Volumen einzupassen. Nur sichtbare Teile werden geprüft.",
+ "Détection d'&interférences…": "&Interferenzprüfung…",
+ "En contact sans interférence : %1.": "Berührend ohne Kollision: %1.",
+ "Il faut au moins deux pièces solides visibles pour chercher des interférences.": "Für die Kollisionsprüfung werden mindestens zwei sichtbare Volumenteile benötigt.",
+ "Interférences": "Kollisionen",
+ "Les pièces ont changé : « Recalculer » pour vérifier à nouveau.": "Die Teile haben sich geändert: „Neu berechnen“, um erneut zu prüfen.",
+ "Non vérifiées (maillage ou surfaces, pas de solide exact) : %1.": "Nicht geprüft (Netz oder Flächen, kein exakter Volumenkörper): %1.",
+ "Recalculer": "Neu berechnen",
+ "Volume commun (mm³)": "Gemeinsames Volumen (mm³)",
+ "beta 0.%1": "beta 0.%1",
+ "beta 0.%1.%2": "beta 0.%1.%2"
 }

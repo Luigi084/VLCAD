@@ -12,7 +12,7 @@ body:
     attributes:
       label: VLCAD version / Version de VLCAD
       description: Help > About · Aide > À propos
-      placeholder: alpha 0.33
+      placeholder: beta 0.1
     validations:
       required: true
   - type: dropdown

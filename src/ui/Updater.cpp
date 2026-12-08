@@ -74,9 +74,11 @@ QString shortNotes(QString notes) {
     return notes;
 }
 
-// Libellé lisible : v0.0.14 -> alpha 0.14 (convention VLCAD tant que la version majeure et mineure valent 0).
+// Libellé lisible (convention VLCAD) : v0.0.14 -> alpha 0.14 ; v0.1.0 -> beta 0.1, v0.1.2 -> beta 0.1.2 ;
+// à partir de 1.0 : le numéro tel quel.
 QString label(const core::Version& v) {
     if (v.major == 0 && v.minor == 0) return vt("alpha 0.%1").arg(v.patch, 2, 10, QLatin1Char('0'));
+    if (v.major == 0) return v.patch == 0 ? vt("beta 0.%1").arg(v.minor) : vt("beta 0.%1.%2").arg(v.minor).arg(v.patch);
     return v.toString();
 }
 

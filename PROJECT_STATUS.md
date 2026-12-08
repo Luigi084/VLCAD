@@ -1,11 +1,11 @@
 # PROJECT_STATUS — VLCAD
 
-Version actuelle : **alpha 0.36** (CMake : 0.0.36). Historique détaillé : `CHANGELOG.md`.
+Version actuelle : **beta 0.1** (CMake : 0.1.0), première bêta après 36 alpha. Historique détaillé : `CHANGELOG.md`.
 
 ## Architecture
 - `cao_core` : tâches en arrière-plan (`TaskScheduler`), registre des commandes texte, version générée (`core/Version.h`). Sans GUI, sans OpenCASCADE.
 - `cao_ai` : assistant IA sans GUI — outils sur le document (`AiTools`, notice), formats des API Anthropic / OpenAI / Ollama (`AiProtocol`), coffre des clés (`SecretStore`), IA personnalisée : client WebSocket RFC 6455 sur QSslSocket (`WsClient`) et protocole « VLCAD ↔ IA locale » v1 (`CustomAi` : adresses, déclarations et validation des outils, connexion, seq, reconnexion, fichiers). Panneau : `ui/AiPanel`.
-- `cao_geom` : géométrie sans GUI (OpenCASCADE) — document et historique, plans de référence (`RefGeometry`), import/export STEP/STL/DXF, import OBJ / 3MF (`MeshIO` : lecteurs, archive zip via zlib), esquisse 2D et modification des cotes (`SketchEdit`, copie miroir liée), contraintes et solveur d'esquisse (`SketchSolver`, symétrie à trois entités), carte de courbure (`Curvature` : courbure principale aux nœuds du maillage d'affichage), historique de construction (`Feature` : fonctions + `rebuildPart`, identifiants stables, outils gardés pour les répétitions), coque / répétitions / symétrie (`Pattern` : `FaceRef`, `shellSolid`, transformations), balayage (`Sweep` : chemin d'un seul tenant, repère du profil, `MakePipeShell`), déplacement jusqu'au contact (`Contact` : rayons sur maillage fin, grille 2D), profils et extrusion, booléens, trous, mesures, projection 3D → 2D (`Projection`, HLR exact), grandeurs de chiffrage (`QuoteMetrics`).
+- `cao_geom` : géométrie sans GUI (OpenCASCADE) — document et historique, plans de référence (`RefGeometry`), import/export STEP/STL/DXF, import OBJ / 3MF (`MeshIO` : lecteurs, archive zip via zlib), esquisse 2D et modification des cotes (`SketchEdit`, copie miroir liée), contraintes et solveur d'esquisse (`SketchSolver`, symétrie à trois entités), carte de courbure (`Curvature` : courbure principale aux nœuds du maillage d'affichage), interférences (`Interference` : volume commun par paire, contacts), historique de construction (`Feature` : fonctions + `rebuildPart`, identifiants stables, outils gardés pour les répétitions), coque / répétitions / symétrie (`Pattern` : `FaceRef`, `shellSolid`, transformations), balayage (`Sweep` : chemin d'un seul tenant, repère du profil, `MakePipeShell`), déplacement jusqu'au contact (`Contact` : rayons sur maillage fin, grille 2D), profils et extrusion, booléens, trous, mesures, projection 3D → 2D (`Projection`, HLR exact), grandeurs de chiffrage (`QuoteMetrics`).
 - Projection rapide : `HLRBRep_PolyAlgo` sur des copies maillées + `CurveFit` (chaînage des segments, reconstruction droites / arcs / cercles avec garde-fou sur le pas angulaire).
 - Maillage d'affichage : `DisplayMesh` (une fois par géométrie partagée, jamais deux threads sur la même).
 - Calcul parallèle : `geom/Parallel.h` (`parallelFor`, threads standard). Projection : groupes de recouvrement + découpage par pièce (`Projection.cpp`), modèle de coût calibré (0,35).
@@ -60,6 +60,7 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Barre d'outils au clic sur face / arête, menu clic droit d'arête, mesure au survol, commandes grisées selon la sélection | **alpha 0.26** | essai GUI (M200) |
 | Assistant IA (Claude, ChatGPT, Ollama) : 17 outils sur le document (axes, points et fin jusqu'à une face en 0.30), notice, coffre des clés, plan d'abord, un Ctrl+Z par demande | **alpha 0.29** | 8 tests (`test_ai`) + essai GUI avec un faux serveur Ollama |
 | Axes de référence (arête, cercle, cylindre / cône, 2 points, 2 plans) et points (sommet, point cliqué, centre de cercle / face, milieu d'arête, coordonnées) ; plan perpendiculaire à un axe ; extrusion jusqu'à une face courbe prolongée | **alpha 0.30** | 4 tests (`test_refplanes`, `test_ai`) + essai GUI (tube Ø 40) |
+| Passage en bêta ; détection d'interférences (volumes communs en rouge, contacts, pièces non vérifiables) ; outil IA `check_interferences` ; .dmg réessayé | **beta 0.1** | 3 tests (`test_interference`), `test_ai`, `test_update` + essai GUI (deux boîtes, 4 000 mm³) |
 | Symétrie d'esquisse (contrainte « Symétrique », copie miroir liée, géométrie de construction, révolution d'un demi-profil refermé sur l'axe) ; zébrures (programme GLSL) et carte de courbure avec échelle | **alpha 0.36** | 10 tests (`test_symmetry`), 6 (`test_curvature`) + essai GUI (demi-profil symétrisé, révolution, zébrures, coupe, courbure) |
 | Balayage (chemin dans une esquisse, profil dans une esquisse perpendiculaire au départ, ajout / enlèvement, profil et chemin modifiables) ; cotes nommées (tableau, formules entre cotes, noms tapés dans les cases de valeur, liens aux cotes d'esquisse, recalcul de toutes les pièces liées) ; 2 outils IA | **alpha 0.35** | 4 tests (`test_sweep`), 2 (`test_equations`), `test_expression`, `test_ai` + essai GUI (tube cintré, boîte liée) |
 | Coque (faces retirées, intérieur / extérieur, creux fermé), répétitions linéaire (2 directions) et circulaire de fonctions, symétrie de fonctions ou de la pièce ; aperçu en direct, avertissement des copies hors pièce ; 4 outils IA | **alpha 0.34** | 9 tests (`test_pattern`), `test_project` (format 4), `test_ai` + essai GUI (plaque percée, boîtier) |
@@ -72,9 +73,24 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Clic droit sur face / pièce (mesures, vue normale, esquisse, édition directe, masquer / isoler) | **alpha 0.16** | essai GUI Linux (M200 et 3MF) |
 | Import SVG dans l'esquisse (logos), courbes en segments + arcs | **alpha 0.11** | 12 tests + 1 500 SVG réels + essai GUI Linux (import puis extrusion) |
 
-## En préparation pour l'alpha 0.37
-- Proposé (suite du compte rendu du 3/12) : détection d'interférences entre pièces, puis assemblages contraints ;
-  perçages normalisés (taraudages, lamages).
+## En préparation pour la bêta 0.2
+- Proposé (suite du compte rendu du 3/12) : assemblages contraints (coïncidence de faces, axes alignés), perçages
+  normalisés (taraudages, lamages).
+- Numérotation : bêta 0.2 = 0.2.0 ; une correction de la bêta 0.1 serait la bêta 0.1.1 (0.1.1).
+
+## Vérifié pour la bêta 0.1
+- `test_interference` (3 cas, nouveau) : deux boîtes qui se chevauchent (volume commun exact 2 000 mm³), une boîte
+  posée contre une autre (contact, pas d'interférence), une pièce lointaine non calculée (boîtes englobantes) ; axe
+  Ø 10,1 dans un alésage Ø 10 (anneau de serrage π·(5,05² − 25)·10 exact), axe Ø 9,8 (jeu : rien) ; tri par volume,
+  coque sans solide non vérifiée, refus avec moins de deux pièces.
+- `test_ai` : `check_interferences` (refus à une pièce, interférence [1]/[2] de 2 000 mm³, contact [2]/[3], liste
+  `parts`, pièce inexistante refusée), outil en lecture seule.
+- `test_update` : la bêta 0.1 (v0.1.0) est plus récente que l'alpha 0.36 (0.0.36), puis 0.1.1 et 0.2.0.
+- Essai GUI (Xvfb) : boîtes 40×20×10 et 20×20×20 créées par la ligne de commande, Détection d'interférences →
+  **4 000 mm³** (exact), volume commun en rouge et pièces en transparence, cadrage au clic sur la ligne ; Ctrl+Z →
+  volume retiré, pièces opaques, dialogue « Les pièces ont changé ». Corrigé pendant l'essai : moiré sur les faces
+  confondues (décalage de profondeur du volume rouge), bouton actif sans pièce.
+- 2 048 textes traduits dans les 4 langues ; 32 suites sur 32 (C et fr_FR) ; script .dmg vérifié par `bash -n`.
 
 ## Vérifié pour l'alpha 0.36
 - `test_symmetry` (10 cas, nouveau) : symétrique d'un point ; deux lignes symétriques (extrémités appariées au plus

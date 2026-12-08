@@ -1,5 +1,29 @@
 # Historique des versions de VLCAD
 
+## beta 0.1 — 8 décembre 2026
+
+### Passage en bêta
+- Après 36 versions alpha, VLCAD passe en **bêta** : esquisses contraintes, historique paramétrique, fonctions 3D
+  (extrusion, révolution, balayage, congés, coque, répétitions, symétrie), cotes nommées, mise en plan, devis,
+  analyse des surfaces et assistant IA forment un ensemble utilisable pour du vrai travail. Vérifiez toujours les
+  cotes, plans et devis produits.
+- Numérotation : bêta 0.1 = version 0.1.0 (étiquette `v0.1.0`) ; les fichiers publiés s'appellent
+  `VLCAD-Setup-beta-0.1.exe`, `VLCAD-beta-0.1-x86_64.AppImage`… La fenêtre de mise à jour affiche « beta 0.1 »,
+  et les versions alpha installées proposent bien cette mise à jour (0.1.0 est plus récent que 0.0.36).
+
+### Interférences
+- **Outils > Détection d'interférences** (Évaluer > Assemblage) : volume commun de chaque paire de pièces visibles,
+  en mm³, du plus gros au plus petit. Volumes communs affichés en rouge, pièces en transparence ; un clic sur une
+  ligne cadre la zone. Les pièces qui se touchent sans s'interpénétrer sont listées à part (contact normal) ; les
+  pièces maillées (STL, OBJ…) sont signalées comme non vérifiables.
+- Le résultat disparaît dès que les pièces changent (annuler, recalcul, déplacement) : « Recalculer » vérifie à
+  nouveau.
+- Assistant IA : outil `check_interferences` (lecture seule), 29 outils déclarés à l'IA personnalisée.
+
+### Publication
+- macOS : la fabrication de l'image disque (.dmg) réessaie jusqu'à 3 fois quand `hdiutil` échoue de façon
+  passagère sur les machines de compilation.
+
 ## alpha 0.36 — 8 décembre 2026
 
 ### Symétrie d'esquisse

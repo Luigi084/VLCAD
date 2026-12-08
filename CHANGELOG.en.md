@@ -3,6 +3,27 @@
 The complete history, since the first version, is in French in [CHANGELOG.md](CHANGELOG.md). This file holds the
 English release notes from alpha 0.33 onwards.
 
+## beta 0.1 — 8 December 2026
+
+### Moving to beta
+- After 36 alpha versions, VLCAD moves to **beta**: constrained sketches, parametric history, 3D features (extrusion,
+  revolve, sweep, fillets, shell, patterns, mirror), named dimensions, drawings, quotes, surface analysis and the AI
+  assistant make a set usable for real work. Always check the dimensions, drawings and quotes it produces.
+- Numbering: beta 0.1 = version 0.1.0 (tag `v0.1.0`); published files are named `VLCAD-Setup-beta-0.1.exe`,
+  `VLCAD-beta-0.1-x86_64.AppImage`… The update window shows "beta 0.1", and installed alpha versions do offer this
+  update (0.1.0 is newer than 0.0.36).
+
+### Interferences
+- **Tools > Interference detection** (Evaluate > Assembly): common volume of each pair of visible parts, in mm³,
+  largest first. Common volumes shown in red, parts made transparent; clicking a row zooms to the area. Parts that
+  touch without overlapping are listed separately (normal contact); mesh parts (STL, OBJ…) are reported as not
+  checkable.
+- The result disappears as soon as the parts change (undo, recompute, move): "Recompute" checks again.
+- AI assistant: `check_interferences` tool (read-only), 29 tools declared to the custom AI.
+
+### Publishing
+- macOS: building the disk image (.dmg) retries up to 3 times when `hdiutil` fails transiently on the build machines.
+
 ## alpha 0.36 — 8 December 2026
 
 ### Sketch symmetry

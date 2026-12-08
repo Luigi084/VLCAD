@@ -2031,5 +2031,20 @@
  "Zébrures": "Zebra",
  "Zébrures : bandes continues = surfaces tangentes, bandes cassées = arête vive. Tournez la vue pour les faire défiler.": "Zebra stripes: continuous stripes = tangent surfaces, broken stripes = sharp edge. Rotate the view to make them move.",
  "Zébrures : reflets de bandes sur les faces. Bandes continues d'une face à l'autre : raccord tangent ; bandes cassées : arête vive. Tournez la vue pour faire défiler les reflets.": "Zebra stripes: reflections of stripes on the faces. Stripes continuous from one face to the next: tangent blend; broken stripes: sharp edge. Rotate the view to move the reflections.",
- "deux lignes, deux cercles ou deux arcs, puis la ligne d'axe en dernier": "two lines, two circles or two arcs, then the axis line last"
+ "deux lignes, deux cercles ou deux arcs, puis la ligne d'axe en dernier": "two lines, two circles or two arcs, then the axis line last",
+ "%1 interférence(s) entre les %2 pièces vérifiées, %3 mm³ en tout : volumes communs en rouge.": "%1 interference(s) between the %2 parts checked, %3 mm³ in total: common volumes in red.",
+ "Assemblage": "Assembly",
+ "Aucune interférence entre les %1 pièces vérifiées.": "No interference between the %1 parts checked.",
+ "Calcul impossible : %1.": "Calculation failed: %1.",
+ "Cliquez une ligne pour cadrer le volume commun. Seules les pièces visibles sont vérifiées.": "Click a row to zoom to the common volume. Only visible parts are checked.",
+ "Détection d'&interférences…": "Interference de&tection…",
+ "En contact sans interférence : %1.": "In contact without interference: %1.",
+ "Il faut au moins deux pièces solides visibles pour chercher des interférences.": "At least two visible solid parts are needed to look for interferences.",
+ "Interférences": "Interferences",
+ "Les pièces ont changé : « Recalculer » pour vérifier à nouveau.": "The parts have changed: “Recompute” to check again.",
+ "Non vérifiées (maillage ou surfaces, pas de solide exact) : %1.": "Not checked (mesh or surfaces, no exact solid): %1.",
+ "Recalculer": "Recompute",
+ "Volume commun (mm³)": "Common volume (mm³)",
+ "beta 0.%1": "beta 0.%1",
+ "beta 0.%1.%2": "beta 0.%1.%2"
 }

@@ -2031,5 +2031,20 @@
  "Zébrures": "Zebra",
  "Zébrures : bandes continues = surfaces tangentes, bandes cassées = arête vive. Tournez la vue pour les faire défiler.": "Strisce zebra: strisce continue = superfici tangenti, strisce spezzate = spigolo vivo. Ruotare la vista per farle scorrere.",
  "Zébrures : reflets de bandes sur les faces. Bandes continues d'une face à l'autre : raccord tangent ; bandes cassées : arête vive. Tournez la vue pour faire défiler les reflets.": "Strisce zebra: riflessi di strisce sulle facce. Strisce continue da una faccia all'altra: raccordo tangente; strisce spezzate: spigolo vivo. Ruotare la vista per far scorrere i riflessi.",
- "deux lignes, deux cercles ou deux arcs, puis la ligne d'axe en dernier": "due linee, due cerchi o due archi, poi per ultima la linea d'asse"
+ "deux lignes, deux cercles ou deux arcs, puis la ligne d'axe en dernier": "due linee, due cerchi o due archi, poi per ultima la linea d'asse",
+ "%1 interférence(s) entre les %2 pièces vérifiées, %3 mm³ en tout : volumes communs en rouge.": "%1 interferenza/e tra le %2 parti verificate, %3 mm³ in totale: volumi comuni in rosso.",
+ "Assemblage": "Assieme",
+ "Aucune interférence entre les %1 pièces vérifiées.": "Nessuna interferenza tra le %1 parti verificate.",
+ "Calcul impossible : %1.": "Calcolo impossibile: %1.",
+ "Cliquez une ligne pour cadrer le volume commun. Seules les pièces visibles sont vérifiées.": "Fare clic su una riga per inquadrare il volume comune. Si verificano solo le parti visibili.",
+ "Détection d'&interférences…": "Rilevamento in&terferenze…",
+ "En contact sans interférence : %1.": "A contatto senza interferenza: %1.",
+ "Il faut au moins deux pièces solides visibles pour chercher des interférences.": "Servono almeno due parti solide visibili per cercare interferenze.",
+ "Interférences": "Interferenze",
+ "Les pièces ont changé : « Recalculer » pour vérifier à nouveau.": "Le parti sono cambiate: «Ricalcola» per verificare di nuovo.",
+ "Non vérifiées (maillage ou surfaces, pas de solide exact) : %1.": "Non verificate (mesh o superfici, nessun solido esatto): %1.",
+ "Recalculer": "Ricalcola",
+ "Volume commun (mm³)": "Volume comune (mm³)",
+ "beta 0.%1": "beta 0.%1",
+ "beta 0.%1.%2": "beta 0.%1.%2"
 }

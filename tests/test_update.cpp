@@ -27,6 +27,10 @@ void TestUpdate::versions() {
     // Comparaison numérique, pas alphabétique : 0.0.10 > 0.0.9
     QVERIFY(isNewer(parseVersion(QStringLiteral("v0.0.10")), parseVersion(QStringLiteral("0.0.9"))));
     QVERIFY(isNewer(parseVersion(QStringLiteral("v0.1.0")), parseVersion(QStringLiteral("0.0.99"))));
+    // Passage en bêta (décembre 2026) : la bêta 0.1 est proposée aux alpha installées, puis 0.1.1 et 0.2.0 suivent.
+    QVERIFY(isNewer(parseVersion(QStringLiteral("v0.1.0")), parseVersion(QStringLiteral("0.0.36"))));
+    QVERIFY(isNewer(parseVersion(QStringLiteral("v0.1.1")), parseVersion(QStringLiteral("0.1.0"))));
+    QVERIFY(isNewer(parseVersion(QStringLiteral("v0.2.0")), parseVersion(QStringLiteral("0.1.1"))));
     QVERIFY(!isNewer(parseVersion(QStringLiteral("v0.0.13")), parseVersion(QStringLiteral("0.0.13"))));
     QVERIFY(!isNewer(parseVersion(QStringLiteral("v0.0.12")), parseVersion(QStringLiteral("0.0.13"))));
     QVERIFY(!isNewer(parseVersion(QStringLiteral("n'importe quoi")), parseVersion(QStringLiteral("0.0.1"))));

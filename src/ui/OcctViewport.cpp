@@ -232,6 +232,7 @@ int OcctViewport::addShape(const TopoDS_Shape& shape) {
     m_visible.push_back(true);
     m_colors.push_back(-1);
     m_finish.push_back(-1);
+    dropInterferences();
     styleShape(ais, -1, -1);
     displayShape(ais, true);
     m_centersValid = false;
@@ -256,6 +257,7 @@ void OcctViewport::setParts(const std::vector<geom::Part>& parts) {
     m_visible.clear();
     m_colors.clear();
     m_finish.clear();
+    dropInterferences();
     m_measureSel.clear();
     m_pickedFace = TopoDS_Face();
     m_pickedIndex = -1;
@@ -291,7 +293,61 @@ void OcctViewport::styleShape(const Handle(AIS_Shape)& ais, int rgb, int finish)
     ais->Attributes()->ShadingAspect()->Aspect()->SetShaderProgram(
         m_analysis == SurfaceAnalysis::Zebra ? zebraProgram() : Handle(Graphic3d_ShaderProgram)());
     if (m_analysis == SurfaceAnalysis::Curvature) ais->SetTransparency(1.0);
+    else if (!m_interferenceAis.empty()) ais->SetTransparency(0.8);   // interférences : volumes rouges visibles au travers
     else if (ais->IsTransparent()) ais->UnsetTransparency();
+}
+
+void OcctViewport::setInterferences(const std::vector<TopoDS_Shape>& volumes) {
+    if (!m_ready) return;
+    for (const auto& v : m_interferenceAis) m_ctx->Remove(v, Standard_False);
+    m_interferenceAis.clear();
+    for (const TopoDS_Shape& v : volumes) {
+        Handle(AIS_Shape) ais = new AIS_Shape(v);
+        ais->SetMaterial(Graphic3d_NameOfMaterial_Plastified);
+        ais->SetColor(Quantity_Color(0.90, 0.08, 0.08, Quantity_TOC_sRGB));
+        // Faces confondues avec celles des pièces : rouge tiré vers l'observateur, sans moiré.
+        ais->Attributes()->ShadingAspect()->Aspect()->SetPolygonOffsets(Aspect_POM_Fill, 1.0f, -8.0f);
+        m_ctx->Display(ais, AIS_Shaded, -1, Standard_False);   // pas sélectionnable : les clics restent pour les pièces
+        m_interferenceAis.push_back(ais);
+    }
+    for (size_t i = 0; i < m_shapes.size(); ++i) {
+        styleShape(m_shapes[i], m_colors[i], m_finish[i]);
+        if (m_ctx->IsDisplayed(m_shapes[i])) m_ctx->Redisplay(m_shapes[i], Standard_False);
+    }
+    m_ctx->UpdateCurrentViewer();
+}
+
+void OcctViewport::focusInterference(int index) {
+    if (!m_ready || m_interferenceAis.empty()) return;
+    for (size_t k = 0; k < m_interferenceAis.size(); ++k) {
+        const bool on = index < 0 || int(k) == index;
+        m_interferenceAis[k]->SetColor(on ? Quantity_Color(0.90, 0.08, 0.08, Quantity_TOC_sRGB)
+                                          : Quantity_Color(0.95, 0.65, 0.55, Quantity_TOC_sRGB));
+        m_interferenceAis[k]->SetTransparency(on ? 0.0 : 0.6);
+        m_ctx->Redisplay(m_interferenceAis[k], Standard_False);
+    }
+    if (index < 0 || index >= int(m_interferenceAis.size())) {
+        fitAll();
+        return;
+    }
+    Bnd_Box box;
+    BRepBndLib::Add(m_interferenceAis[size_t(index)]->Shape(), box);
+    if (!box.IsVoid()) {
+        // Petit volume : cadrage élargi pour garder les pièces autour en vue.
+        double x0, y0, z0, x1, y1, z1;
+        box.Get(x0, y0, z0, x1, y1, z1);
+        box.Enlarge(std::max({x1 - x0, y1 - y0, z1 - z0, 5.0}) * 1.5);
+        m_view->FitAll(box, 0.05);
+    }
+    m_ctx->UpdateCurrentViewer();
+}
+
+void OcctViewport::dropInterferences() {
+    if (m_interferenceAis.empty()) return;
+    for (const auto& v : m_interferenceAis) m_ctx->Remove(v, Standard_False);
+    m_interferenceAis.clear();
+    for (size_t i = 0; i < m_shapes.size(); ++i) styleShape(m_shapes[i], m_colors[i], m_finish[i]);
+    emit interferencesCleared();
 }
 
 Handle(Graphic3d_ShaderProgram) OcctViewport::zebraProgram() {
@@ -496,6 +552,10 @@ void OcctViewport::clear() {
     cancelEdgePickFromView();
     m_ctx->RemoveAll(false);
     m_curvatureAis.clear();
+    if (!m_interferenceAis.empty()) {
+        m_interferenceAis.clear();
+        emit interferencesCleared();
+    }
     m_colorScale.Nullify();
     m_shapes.clear();
     m_visible.clear();
@@ -667,6 +727,7 @@ void OcctViewport::replaceShape(int index, const TopoDS_Shape& shape) {
         m_manip->Detach();
     }
     m_ctx->Remove(m_shapes[static_cast<size_t>(index)], false);
+    dropInterferences();
     Handle(AIS_Shape) ais = new AIS_Shape(shape);
     m_shapes[static_cast<size_t>(index)] = ais;
     styleShape(ais, m_colors[static_cast<size_t>(index)], m_finish[static_cast<size_t>(index)]);

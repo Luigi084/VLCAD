@@ -22,7 +22,8 @@
 VLCAD ouvre vos fichiers STEP et STL, permet de les mesurer, de les modifier directement, d'en tirer des plans 2D
 et des devis de fabrication, et de créer des pièces à partir d'esquisses (dessin, import DXF ou SVG).
 
-> **Version alpha** : VLCAD est en développement actif. Vérifiez toujours les cotes, plans et devis produits.
+> **Version bêta** (depuis la bêta 0.1, décembre 2026) : VLCAD est utilisable pour du vrai travail et reste en
+> développement actif. Vérifiez toujours les cotes, plans et devis produits.
 
 **Langues** : français, anglais, allemand, espagnol et italien. Sous Windows, la langue se choisit à l'installation ;
 sous Linux et macOS, VLCAD prend la langue du système. Elle se change à tout moment : menu **Aide > Langue**.
@@ -140,6 +141,8 @@ concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, d
 - Vue en coupe : plan Face, Arrière, Dessus, Dessous, Gauche, Droite ou parallèle à une face plane (clic droit),
   déplacé au curseur, côté coupé inversable, coupe remplie en bleu. Propriétés de la section : aire (mm²), centre de gravité, moments quadratiques,
   par pièce et au total des pièces cochées, copiables.
+- Détection d'interférences (Évaluer > Assemblage) : volume commun de chaque paire de pièces visibles en mm³, en
+  rouge, pièces en contact listées à part.
 - Analyse des surfaces (Évaluer > Surfaces) : zébrures (bandes continues = raccord tangent, cassées = arête vive) ou
   carte de courbure (couleur selon le plus petit rayon local, échelle logarithmique de R ≥ 1000 mm à R ≤ 1 mm).
 - Styles d'affichage : ombré avec arêtes, ombré, lignes cachées supprimées, lignes cachées en pointillés, filaire ;

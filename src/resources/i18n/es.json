@@ -2031,5 +2031,20 @@
  "Zébrures": "Cebra",
  "Zébrures : bandes continues = surfaces tangentes, bandes cassées = arête vive. Tournez la vue pour les faire défiler.": "Rayas de cebra: rayas continuas = superficies tangentes, rayas cortadas = arista viva. Gire la vista para que se desplacen.",
  "Zébrures : reflets de bandes sur les faces. Bandes continues d'une face à l'autre : raccord tangent ; bandes cassées : arête vive. Tournez la vue pour faire défiler les reflets.": "Rayas de cebra: reflejos de rayas en las caras. Rayas continuas de una cara a otra: unión tangente; rayas cortadas: arista viva. Gire la vista para desplazar los reflejos.",
- "deux lignes, deux cercles ou deux arcs, puis la ligne d'axe en dernier": "dos líneas, dos círculos o dos arcos y, al final, la línea del eje"
+ "deux lignes, deux cercles ou deux arcs, puis la ligne d'axe en dernier": "dos líneas, dos círculos o dos arcos y, al final, la línea del eje",
+ "%1 interférence(s) entre les %2 pièces vérifiées, %3 mm³ en tout : volumes communs en rouge.": "%1 interferencia(s) entre las %2 piezas comprobadas, %3 mm³ en total: volúmenes comunes en rojo.",
+ "Assemblage": "Ensamblaje",
+ "Aucune interférence entre les %1 pièces vérifiées.": "Ninguna interferencia entre las %1 piezas comprobadas.",
+ "Calcul impossible : %1.": "Cálculo imposible: %1.",
+ "Cliquez une ligne pour cadrer le volume commun. Seules les pièces visibles sont vérifiées.": "Haga clic en una fila para encuadrar el volumen común. Solo se comprueban las piezas visibles.",
+ "Détection d'&interférences…": "De&tección de interferencias…",
+ "En contact sans interférence : %1.": "En contacto sin interferencia: %1.",
+ "Il faut au moins deux pièces solides visibles pour chercher des interférences.": "Se necesitan al menos dos piezas sólidas visibles para buscar interferencias.",
+ "Interférences": "Interferencias",
+ "Les pièces ont changé : « Recalculer » pour vérifier à nouveau.": "Las piezas han cambiado: «Recalcular» para volver a comprobar.",
+ "Non vérifiées (maillage ou surfaces, pas de solide exact) : %1.": "No comprobadas (malla o superficies, sin sólido exacto): %1.",
+ "Recalculer": "Recalcular",
+ "Volume commun (mm³)": "Volumen común (mm³)",
+ "beta 0.%1": "beta 0.%1",
+ "beta 0.%1.%2": "beta 0.%1.%2"
 }

@@ -133,6 +133,8 @@
         <file>icons/ribbon/dark/import-dxf@2x.png</file>
         <file>icons/ribbon/dark/import-svg.png</file>
         <file>icons/ribbon/dark/import-svg@2x.png</file>
+        <file>icons/ribbon/dark/interferences.png</file>
+        <file>icons/ribbon/dark/interferences@2x.png</file>
         <file>icons/ribbon/dark/ligne.png</file>
         <file>icons/ribbon/dark/ligne@2x.png</file>
         <file>icons/ribbon/dark/longueur.png</file>
@@ -357,6 +359,8 @@
         <file>icons/ribbon/light/import-dxf@2x.png</file>
         <file>icons/ribbon/light/import-svg.png</file>
         <file>icons/ribbon/light/import-svg@2x.png</file>
+        <file>icons/ribbon/light/interferences.png</file>
+        <file>icons/ribbon/light/interferences@2x.png</file>
         <file>icons/ribbon/light/ligne.png</file>
         <file>icons/ribbon/light/ligne@2x.png</file>
         <file>icons/ribbon/light/longueur.png</file>

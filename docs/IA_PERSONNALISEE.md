@@ -53,8 +53,8 @@ Dans le panneau :
 
 ### `hello`
 
-- `client` : `{ "name": "VLCAD", "version": "0.0.35", "os": "<système>", "locale": "fr-FR" }`.
-- `tools` : 28 outils, déclarés à chaque connexion (§ 8.1).
+- `client` : `{ "name": "VLCAD", "version": "0.1.0", "os": "<système>", "locale": "fr-FR" }`.
+- `tools` : 29 outils, déclarés à chaque connexion (§ 8.1).
 
 | Outil | `effect` | Confirmation | Rôle |
 |---|---|---|---|
@@ -75,6 +75,7 @@ Dans le panneau :
 | `set_material`, `list_materials` | modify / read | non | Matériaux industriels (masse). |
 | `modify_part`, `move_part` | modify | non | Renommer, masquer, supprimer, déplacer une pièce. |
 | `measure`, `mass_properties` | read | non | Mesures ; volume, masse, centre de gravité. |
+| `check_interferences` | read | non | Interférences (bêta 0.1) : volume commun de chaque paire de pièces visibles (ou `parts`), zone, pièces en contact, pièces non vérifiables (maillage). Délai 120 s. |
 | `get_selection` | read | non | Pièces sélectionnées (`P2`) et face cliquée (`P2.F5`, type, Ø). |
 | `capture_view` | read | non | PNG de la vue 3D (1024 px au plus) envoyé par `POST /files` avec `conversation_id` : `{ "file_id", "width", "height", "format": "png" }`. Le serveur repère ce `file_id` et le montre au modèle (`voir_image`). |
 | `import_file` | modify | non | Télécharge `file_id`, vérifie le SHA-256, importe STEP / STP / STL / OBJ / 3MF. `as` : `new_body` seulement (VLCAD n'a qu'un document par fenêtre). |
@@ -89,7 +90,7 @@ une chaîne (« Dessus ») ou un objet (`{"part": 1, "face": 3}`).
   `solids`, `features`, `bbox_mm`, `material` (si toutes les pièces ont le même).
 - `selection` : `[{ "ref": "P1", "kind": "part", "part": 1, "label": "Bloc" }, { "ref": "P1.F5", "kind": "face/cylinder", "part": 1, "face": 5, "label": "Face F5 cylindrique Ø10 de « Bloc »" }]`.
 - `active_mode` : `part_design` ou `sketch`.
-- `app` : `{ "name": "VLCAD", "version": "0.0.35" }`.
+- `app` : `{ "name": "VLCAD", "version": "0.1.0" }`.
 - **`summary`** (§ 7.5, révision 4) : le texte lisible de `describe_document`, raccourci au besoin, que le serveur
   transmet au modèle. L'assistant « voit » ainsi les pièces sans appeler d'outil.
 

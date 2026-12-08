@@ -129,6 +129,8 @@ private:
     SectionState m_section;
     gp_Pln sectionPlane() const;       // plan courant ; sa normale pointe vers la matière masquée
     QPointer<QDialog> m_sectionDlg;
+    QPointer<QDialog> m_interferenceDlg;
+    void interferenceDialog();   // alpha 0.37 (InterferenceDialog.cpp)
     void backgroundDialog();           // couleurs du fond de la vue 3D (dégradé haut / bas ou uni)
     void showOrientationMenu();        // touche Espace : choix de l'orientation de la vue
     // Barre d'outils contextuelle (comme SolidWorks) : au clic sur une face ou une arête, quelques icônes à côté du

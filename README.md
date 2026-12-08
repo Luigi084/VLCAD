@@ -22,7 +22,8 @@
 VLCAD opens your STEP and STL files, lets you measure them, edit them directly, derive 2D drawings and manufacturing
 quotes from them, and create parts from sketches (drawing, DXF or SVG import).
 
-> **Alpha version**: VLCAD is under active development. Always check the dimensions, drawings and quotes it produces.
+> **Beta version** (since beta 0.1, December 2026): VLCAD is usable for real work and still under active development.
+> Always check the dimensions, drawings and quotes it produces.
 
 **Languages**: English, French, German, Spanish and Italian. On Windows, the language is chosen during installation;
 on Linux and macOS, VLCAD follows the system language. You can change it at any time: **Help > Language** menu.
@@ -136,6 +137,8 @@ The screenshots show the French interface; every label also exists in English, G
 - Section view: Front, Back, Top, Bottom, Left, Right plane or parallel to a planar face (right-click), moved with a
   slider, cut side can be flipped, section filled in blue. Section properties: area (mm²), centre of gravity, second
   moments of area, per part and in total for the checked parts, copyable.
+- Interference detection (Evaluate > Assembly): common volume of each pair of visible parts in mm³, shown in red,
+  touching parts listed separately.
 - Surface analysis (Evaluate > Surfaces): zebra stripes (continuous stripes = tangent blend, broken = sharp edge) or
   curvature map (colour by the smallest local radius, logarithmic scale from R ≥ 1000 mm to R ≤ 1 mm).
 - Display styles: shaded with edges, shaded, hidden lines removed, hidden lines dashed, wireframe; perspective or

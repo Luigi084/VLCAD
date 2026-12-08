@@ -706,6 +706,7 @@ void MainWindow::buildMenus() {
     tools->addSeparator();
     m_modelOnly << ic("materiau", add(tools, vt("&Matériau de la pièce…"), {}, [this] { materialDialog(currentPart()); }));
     m_modelOnly << ic("masse", add(tools, vt("Masse des pièces…"), {}, [this] { massDialog(); }));
+    m_modelOnly << ic("interferences", add(tools, vt("Détection d'&interférences…"), {}, [this] { interferenceDialog(); }));
     m_modelOnly << ic("deplacer", add(tools, vt("&Déplacer une pièce à la souris"), QKeySequence(Qt::Key_G), [this] {
         startDragMove(currentPart());
     }));
@@ -3250,7 +3251,7 @@ void MainWindow::buildRibbon() {
         {"nouveau", VT_NOOP("Nouveau")}, {"ouvrir", VT_NOOP("Ouvrir")}, {"enregistrer-sous", VT_NOOP("Enregistrer sous")},
         {"export-step", VT_NOOP("Export STEP")}, {"export-stl", VT_NOOP("Export STL")}, {"export-image", VT_NOOP("Export image")}, {"ajuster", VT_NOOP("Ajuster")},
         {"esquisse-plan", VT_NOOP("Sur le plan Dessus")}, {"esquisse-face", VT_NOOP("Sur une face")}, {"esquisse-contour", VT_NOOP("Contour d'une face")},
-        {"projection", VT_NOOP("Projection")}, {"eclater-polylignes", VT_NOOP("Éclater")}, {"symetrie-esquisse", VT_NOOP("Symétrie")}, {"construction", VT_NOOP("Construction")}, {"zebrures", VT_NOOP("Zébrures")}, {"courbure", VT_NOOP("Courbure")}, {"import-dxf", VT_NOOP("Importer DXF")},
+        {"projection", VT_NOOP("Projection")}, {"eclater-polylignes", VT_NOOP("Éclater")}, {"symetrie-esquisse", VT_NOOP("Symétrie")}, {"construction", VT_NOOP("Construction")}, {"zebrures", VT_NOOP("Zébrures")}, {"interferences", VT_NOOP("Interférences")}, {"courbure", VT_NOOP("Courbure")}, {"import-dxf", VT_NOOP("Importer DXF")},
         {"import-svg", VT_NOOP("Importer SVG")}, {"export-dxf", VT_NOOP("Exporter DXF")}, {"extruder", VT_NOOP("Extruder")},
         {"revolution", VT_NOOP("Révolution")}, {"balayage", VT_NOOP("Balayage")}, {"cotes-nommees", VT_NOOP("Cotes nommées")}, {"quitter-esquisse", VT_NOOP("Quitter")}, {"boite", VT_NOOP("Boîte")}, {"cylindre", VT_NOOP("Cylindre")},
         {"eclater-piece", VT_NOOP("Éclater en corps")}, {"supprimer", VT_NOOP("Supprimer")}, {"longueur", VT_NOOP("Longueur")},
@@ -3400,6 +3401,8 @@ void MainWindow::buildRibbon() {
     g = m_ribbon->addGroup(eval, vt("Coupe"));
     g->addLarge(A("coupe"));
     g->addLarge(A("section-props"));
+    g = m_ribbon->addGroup(eval, vt("Assemblage"));
+    g->addLarge(A("interferences"));
     g = m_ribbon->addGroup(eval, vt("Surfaces"));
     g->addLarge(A("zebrures"));
     g->addLarge(A("courbure"));
@@ -5893,7 +5896,7 @@ void MainWindow::updateActionStates() {
     const int curRole = cur ? cur->data(0, Qt::UserRole + 2).toInt() : 0;
     set("supprimer", model && (hasSel || curRole == 11 || curRole == 12 || curRole == 13));
     // Document non vide requis.
-    for (const char* n : {"export-step", "export-stl", "export-image", "coupe", "section-props", "masse"})
+    for (const char* n : {"export-step", "export-stl", "export-image", "coupe", "section-props", "masse", "interferences"})
         set(n, model && hasDoc);
     // Presse-papiers : copier = une sélection (ou des entités en esquisse) ; coller = quelque chose de copié.
     set("copier", m_sketching || hasSel);

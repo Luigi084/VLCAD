@@ -68,7 +68,14 @@ mkdir -p "$STAGE"
 cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
 rm -f "$DMG"
-hdiutil create -volname "VLCAD $VERSION" -srcfolder "$STAGE" -ov -format UDZO "$DMG" || err "hdiutil create a échoué."
+# hdiutil échoue parfois sur les machines de GitHub (« Resource busy ») : jusqu'à 3 essais.
+for essai in 1 2 3; do
+    if hdiutil create -volname "VLCAD $VERSION" -srcfolder "$STAGE" -ov -format UDZO "$DMG"; then break; fi
+    [[ $essai -lt 3 ]] || err "hdiutil create a échoué 3 fois."
+    info "hdiutil create a échoué (essai $essai), nouvel essai dans 15 s"
+    rm -f "$DMG"
+    sleep 15
+done
 
 info "Autotest depuis l'image montée"
 MNT="$W/mnt"

@@ -10,10 +10,12 @@
 #include <TopoDS_Edge.hxx>
 #include <gp_Pnt.hxx>
 #include <functional>
+#include <optional>
 #include <vector>
 #include <QList>
 
 #include "core/CommandRegistry.h"
+#include "core/Expression.h"
 #include "geom/Measure.h"
 #include "geom/Document.h"
 #include "geom/MoveSnap.h"
@@ -90,7 +92,7 @@ private:
     // pas être rejouées ; l'utilisateur confirme leur suppression. Faux si annulé.
     bool dropFrozenAfter(int part, int feature, std::vector<geom::Feature>& h);
     void editFeature(int part, int feature);
-    void editFeatureSketch(int part, int feature);
+    void editFeatureSketch(int part, int feature, bool path = false);
     void applyFeatureSketchEdit();
     void cancelFeatureEdit();
     void deleteFeature(int part, int feature);
@@ -146,13 +148,20 @@ private:
     void shellDialog(int part, int editIndex = -1);
     void patternDialog(int part, geom::FeatureKind kind, int editIndex = -1);
     int featurePart() const;   // pièce visée par une nouvelle fonction (sélection, sinon la seule pièce)
+    // Cotes nommées (alpha 0.35, EquationDialogs.cpp).
+    void namedDimensionsDialog();
+    void linkDimensionsDialog(int part, int feature);
+    void refreshVariables();   // recalcule m_varTable depuis le document et la donne aux champs de valeur
+    // Balayage (alpha 0.35) : 1er appel, l'esquisse devient le chemin et une esquisse perpendiculaire s'ouvre au départ ;
+    // 2e appel, l'esquisse est le profil.
+    void sweepSketch();
     void edgeFeatureDialog(int part, bool chamfer, const TopoDS_Face* initialFace = nullptr, const TopoDS_Edge* initialEdge = nullptr,
                            const std::vector<TopoDS_Edge>& initialEdges = {});                     // couleur d'une pièce (et de ses pièces identiques)
     std::vector<int> identicalParts(int part) const; // autres pièces identiques à « part »
     void setPartColors(const std::vector<int>& parts, int rgb, const QString& message);       // déplacement à la souris (flèches + accroches)
     void dragMoveGrabbed(int part, const gp_Dir& dir);
     double dragMoveSnap(double raw, double mmPerPixel, bool free, QString* label);
-    struct FeatureEdit { int part = -1; int feature = -1; };
+    struct FeatureEdit { int part = -1; int feature = -1; bool path = false; };   // path : chemin d'un balayage
     FeatureEdit m_featEdit;                 // esquisse d'une fonction en cours de modification
     void setExploded(bool on, bool animate = true);
     void updateSketchOverlay();
@@ -260,8 +269,9 @@ private:
     void exportFaceDxf();
     void showProps(int index);
     void showError(const QString& title, const QString& text);
+    // exprsIn / exprsOut : expressions liées à des cotes nommées, par case (vide : valeur fixe).
     bool askValues(const QString& title, const QStringList& labels, const QList<double>& defaults,
-                   QList<double>& out, bool allowNegative = false);
+                   QList<double>& out, bool allowNegative = false, const QStringList& exprsIn = {}, QStringList* exprsOut = nullptr);
 
     core::CommandRegistry m_commands;
     geom::Document m_doc;
@@ -292,6 +302,15 @@ private:
     QAction* m_mode3D = nullptr;
     QAction* m_explodeAction = nullptr;
     QPointer<QDialog> m_movePanel;   // déplacement par valeurs pendant le déplacement à la souris
+    core::Variables m_varTable;    // valeurs des cotes nommées du document
+    struct SweepPath {
+        geom::Drawing drawing;
+        geom::Frame3 frame;
+        QString label;
+        int target = -1;
+        bool onFace = false;
+    };
+    std::optional<SweepPath> m_sweepPath;   // chemin choisi, en attente du profil
     QPointer<QDialog> m_edgeDlg;   // dialogue congé / chanfrein / coque / répétition / symétrie ouvert (non modal)
     // Désignation dans la vue demandée par un de ces dialogues (sinon : plan de référence).
     std::function<void(const std::vector<OcctViewport::RefPick>&)> m_refPickHandler;

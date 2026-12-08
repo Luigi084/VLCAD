@@ -1,5 +1,42 @@
 # Historique des versions de VLCAD
 
+## alpha 0.35 — 8 décembre 2026
+
+### Balayage
+- **Esquisse > Balayage** (ou ruban, groupe « Vers la 3D ») : un profil fermé suit un chemin, en **deux esquisses**.
+  1. Dessiner le **chemin** : lignes et arcs bout à bout (ouvert ou fermé), ou un cercle ; puis « Balayage ».
+  2. VLCAD ouvre une esquisse **perpendiculaire au début du chemin** (origine = premier point) : dessiner le profil
+     fermé (un contour intérieur fait un tube creux), puis « Balayage » ; nouvelle pièce, ajout ou enlèvement.
+- Tubes cintrés, mains courantes, joints, rainures circulaires (« Enlèvement balayé »). Les angles vifs du chemin
+  donnent un raccord en onglet.
+- Refus clairs : chemin en plusieurs morceaux, profil plus large que le plus petit arc du chemin (le rayon est
+  indiqué), profil ouvert. Quitter l'esquisse abandonne le balayage en cours.
+- Dans l'arbre, la fonction porte deux sous-éléments **Profil** et **Chemin** : double-clic (ou clic droit
+  > Modifier le profil / le chemin) pour les retoucher ; la pièce est recalculée. Répétitions et symétries
+  reproduisent aussi un balayage.
+
+### Cotes nommées
+- **Outils > Cotes nommées** (ruban, groupe « Paramètres ») : tableau Nom / Expression / Valeur / Utilisée par.
+  Une cote peut en citer d'autres (« largeur = épaisseur * 12 ») ; valeur calculée en direct, boucle ou nom
+  inconnu signalés (OK grisé).
+- **Taper un nom dans une case de valeur** (« épaisseur * 2 ») : boîte, cylindre, distance d'extrusion, angle de
+  révolution, congé, chanfrein, déplacement, coque, pas, nombre et angle des répétitions. La fonction reste liée
+  (« = épaisseur * 2 » dans l'arbre, infobulle sur la case) ; taper un nombre retire le lien.
+- **Clic droit sur une fonction > Lier aux cotes nommées** : relie aussi les cotes de ses esquisses (profil et
+  chemin d'un balayage compris).
+- Changer une cote recalcule toutes les pièces liées en une fois ; si une pièce échoue, rien ne change et la raison
+  est donnée. Ctrl+Z annule cotes et pièces ensemble.
+
+### Assistant IA
+- 2 outils : `create_sweep` (chemin dans un plan, profil perpendiculaire au départ) et `set_named_dimensions` ;
+  `edit_feature` accepte une valeur texte qui cite des cotes nommées et lie le paramètre. `describe_document`
+  liste les cotes nommées et les liens.
+- IA personnalisée : 28 outils déclarés au serveur.
+
+### Projets
+- Format 5 quand le projet contient un balayage, des cotes nommées ou des paramètres liés : les versions
+  précédentes refusent ce fichier avec un message clair. Les autres projets restent au format précédent.
+
 ## alpha 0.34 — 8 décembre 2026
 
 ### Coque

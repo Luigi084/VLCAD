@@ -53,8 +53,8 @@ Dans le panneau :
 
 ### `hello`
 
-- `client` : `{ "name": "VLCAD", "version": "0.0.32", "os": "<système>", "locale": "fr-FR" }`.
-- `tools` : 26 outils, déclarés à chaque connexion (§ 8.1).
+- `client` : `{ "name": "VLCAD", "version": "0.0.35", "os": "<système>", "locale": "fr-FR" }`.
+- `tools` : 28 outils, déclarés à chaque connexion (§ 8.1).
 
 | Outil | `effect` | Confirmation | Rôle |
 |---|---|---|---|
@@ -64,12 +64,14 @@ Dans le panneau :
 | `plane_info` | read | non | Repère d'un plan (origine, normale, axes u et v). |
 | `create_extrusion` | modify | non | Esquisse (rectangle, cercle, polygone, polygone régulier, oblong) puis extrusion : nouvelle pièce, ajout ou enlèvement ; fins borgne, à travers tout, plan milieu, jusqu'à un plan, jusqu'à une face (courbe comprise) ; 2e direction. |
 | `create_revolution` | modify | non | Révolution d'un profil autour d'un axe du plan. |
+| `create_sweep` | modify | non | Balayage (alpha 0.35) : chemin dans un plan (`line`, `polyline`, `arc`, `circle`, bout à bout) et profils dans le plan perpendiculaire au départ (origine = début du chemin, axe u = normale du plan du chemin) ; nouvelle pièce, ajout ou enlèvement. Profil plus large que le plus petit arc : refusé avec la raison. |
+| `set_named_dimensions` | modify | non | Cotes nommées (alpha 0.35) : `set` [{`name`, `expression`}], `remove` [noms]. Les pièces liées sont recalculées ; boucle, cote inconnue ou échec : refusé, rien ne change. |
 | `fillet_edges` / `chamfer_edges` | modify | non | Congé / chanfrein sur des arêtes. |
 | `shell` | modify | non | Coque (alpha 0.34) : épaisseur, faces retirées `open_faces` (numéros F), matière vers l'extérieur facultative ; sans face, creux fermé. |
 | `linear_pattern` / `circular_pattern` | modify | non | Répétition (alpha 0.34) de fonctions de l'historique (`features`, numéros de `describe_document`) : direction ou axe (`"X"`, axe de référence, `{"part", "edge"}`, `{"part", "face"}`), pas et nombre, 2e direction ; angle réparti ou entre copies. Copies toutes hors de la pièce : refusé, pièce inchangée. |
 | `mirror` | modify | non | Symétrie (alpha 0.34) de fonctions (`features`) ou de toute la pièce (`whole_part`) par rapport à un plan. |
 | `create_reference_plane` / `_axis` / `_point` | modify | non | Géométrie de référence. |
-| `edit_feature` | modify | non | Modifie une fonction de l'historique (distance, angle, rayon…) et recalcule. Tient lieu de `set_parameter`. |
+| `edit_feature` | modify | non | Modifie une fonction de l'historique (distance, angle, rayon…) et recalcule. Tient lieu de `set_parameter`. Depuis alpha 0.35, une valeur texte qui cite des cotes nommées (`"largeur / 2"`) lie le paramètre ; un nombre retire le lien. |
 | `set_material`, `list_materials` | modify / read | non | Matériaux industriels (masse). |
 | `modify_part`, `move_part` | modify | non | Renommer, masquer, supprimer, déplacer une pièce. |
 | `measure`, `mass_properties` | read | non | Mesures ; volume, masse, centre de gravité. |
@@ -87,7 +89,7 @@ une chaîne (« Dessus ») ou un objet (`{"part": 1, "face": 3}`).
   `solids`, `features`, `bbox_mm`, `material` (si toutes les pièces ont le même).
 - `selection` : `[{ "ref": "P1", "kind": "part", "part": 1, "label": "Bloc" }, { "ref": "P1.F5", "kind": "face/cylinder", "part": 1, "face": 5, "label": "Face F5 cylindrique Ø10 de « Bloc »" }]`.
 - `active_mode` : `part_design` ou `sketch`.
-- `app` : `{ "name": "VLCAD", "version": "0.0.32" }`.
+- `app` : `{ "name": "VLCAD", "version": "0.0.35" }`.
 - **`summary`** (§ 7.5, révision 4) : le texte lisible de `describe_document`, raccourci au besoin, que le serveur
   transmet au modèle. L'assistant « voit » ainsi les pièces sans appeler d'outil.
 

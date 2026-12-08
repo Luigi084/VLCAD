@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
-project(VLCAD VERSION 0.0.34 LANGUAGES CXX)
+project(VLCAD VERSION 0.0.35 LANGUAGES CXX)
 # Libellé affiché à l'utilisateur (titre, À propos, installateur).
-set(VLCAD_VERSION_LABEL "alpha 0.34")
+set(VLCAD_VERSION_LABEL "alpha 0.35")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -64,6 +64,7 @@ add_library(cao_geom STATIC
     src/geom/PartColors.cpp src/geom/PartColors.h
     src/geom/EdgeFeatures.cpp src/geom/EdgeFeatures.h
     src/geom/Pattern.cpp src/geom/Pattern.h
+    src/geom/Sweep.cpp src/geom/Sweep.h
     src/geom/Section.cpp src/geom/Section.h
     src/geom/RefGeometry.cpp src/geom/RefGeometry.h
     src/geom/Materials.cpp src/geom/Materials.h
@@ -93,7 +94,8 @@ target_link_libraries(cao_quote PUBLIC cao_geom cao_core Qt6::Core)
 
 # --- Projet natif .vlcad (Qt Core + géométrie, sans GUI) ---
 add_library(cao_project STATIC
-    src/project/Project.cpp src/project/Project.h)
+    src/project/Project.cpp src/project/Project.h
+    src/project/Equations.cpp src/project/Equations.h)
 target_include_directories(cao_project PUBLIC src)
 target_link_libraries(cao_project PUBLIC cao_geom cao_core Qt6::Core)
 
@@ -106,7 +108,7 @@ add_library(cao_ai STATIC
     src/ai/WsClient.cpp src/ai/WsClient.h
     src/ai/CustomAi.cpp src/ai/CustomAi.h)
 target_include_directories(cao_ai PUBLIC src)
-target_link_libraries(cao_ai PUBLIC cao_geom cao_core Qt6::Core Qt6::Network)
+target_link_libraries(cao_ai PUBLIC cao_project cao_geom cao_core Qt6::Core Qt6::Network)
 if(WIN32)
     target_link_libraries(cao_ai PRIVATE advapi32)
 elseif(APPLE)
@@ -118,6 +120,7 @@ add_executable(vlcad WIN32 MACOSX_BUNDLE
     src/main.cpp
     src/ui/MainWindow.cpp src/ui/MainWindow.h
     src/ui/PatternDialogs.cpp
+    src/ui/EquationDialogs.cpp
     src/ui/AiPanel.cpp src/ui/AiPanel.h
     src/ui/OcctViewport.cpp src/ui/OcctViewport.h
     src/ui/SketchCanvas.cpp src/ui/SketchCanvas.h
@@ -221,6 +224,12 @@ add_test(NAME test_features COMMAND test_features)
 add_executable(test_pattern tests/test_pattern.cpp)
 target_link_libraries(test_pattern PRIVATE cao_geom Qt6::Test)
 add_test(NAME test_pattern COMMAND test_pattern)
+add_executable(test_sweep tests/test_sweep.cpp)
+target_link_libraries(test_sweep PRIVATE cao_project Qt6::Test)
+add_test(NAME test_sweep COMMAND test_sweep)
+add_executable(test_equations tests/test_equations.cpp)
+target_link_libraries(test_equations PRIVATE cao_project Qt6::Test)
+add_test(NAME test_equations COMMAND test_equations)
 
 add_executable(test_constraints tests/test_constraints.cpp)
 target_link_libraries(test_constraints PRIVATE cao_geom Qt6::Test)

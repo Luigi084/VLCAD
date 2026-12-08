@@ -1,10 +1,12 @@
 #pragma once
+#include <map>
 #include <string>
 #include <vector>
 #include <TopoDS_Shape.hxx>
 #include "Entity2D.h"
 #include "EdgeFeatures.h"
 #include "Pattern.h"
+#include "Sweep.h"
 #include "IoResult.h"
 
 namespace cao::geom {
@@ -31,8 +33,10 @@ enum class FeatureKind {
                      // 2e direction facultative (twoSided : dir2, side2.distance = pas, count2)
     CircularPattern, // répétition circulaire des fonctions « sources » autour de l'axe (axisPoint, dir1) : count1
                      // positions, « angle » (réparti si equalSpacing, sinon entre deux copies)
-    Mirror           // symétrie par rapport au plan « frame » (libellé sketchLabel) : des fonctions « sources », ou
+    Mirror,          // symétrie par rapport au plan « frame » (libellé sketchLabel) : des fonctions « sources », ou
                      // de toute la pièce si wholeBody
+    // alpha 0.35
+    Sweep            // balayage : profil « sketch » (repère frame) le long du chemin « path » (repère pathFrame)
 };
 
 // Fonctions dont la matière peut être répétée ou symétrisée (outil d'union ou d'enlèvement) : extrusion,
@@ -52,6 +56,14 @@ enum class ExtrudeEnd {
     MidPlane = 2,    // plan milieu : « distance » au total, moitié de chaque côté du plan d'esquisse (1re direction)
     UpToPlane = 3,   // jusqu'à un plan ou une face plane (upTo), avec un décalage facultatif avant ce plan
     UpToFace = 4     // jusqu'à une face quelconque, courbe comprise (upToFace), prolongée au besoin (alpha 0.30)
+};
+
+// Cote nommée (alpha 0.35) : « épaisseur = 10 », « largeur = épaisseur * 12 ». La valeur (mm, ou nombre pour un
+// angle) est recalculée par l'interface à partir des expressions ; la géométrie n'utilise que les valeurs.
+struct NamedValue {
+    std::string name;
+    std::string expr;
+    double value = 0;
 };
 
 // Une direction d'extrusion : condition de fin et ses paramètres.
@@ -104,8 +116,26 @@ struct Feature {
     int count1 = 2, count2 = 2;               // nombre de positions, original compris
     bool equalSpacing = true;
     bool wholeBody = false;                   // symétrie de toute la pièce
+    // alpha 0.35 : balayage
+    Drawing path;                             // chemin (lignes, arcs) dans son esquisse
+    Frame3 pathFrame;
+    std::string pathLabel;                    // « plan Face », « Plan 1 »… (affichage)
     std::string dirLabel, dir2Label;          // « axe X », « arête de "Châssis" », « Axe 1 », « plan Dessus »… (affichage)
+    // alpha 0.35 : paramètres liés à des cotes nommées (clé de paramètre -> expression, ex. "distance" -> "épaisseur * 2")
+    std::map<std::string, std::string> exprs;
 };
+
+// Paramètres numériques d'une fonction qu'on peut lier à une cote nommée : clé, libellé (français, pour tr) et
+// adresse de la valeur. Clés : distance, distance2, angle, sx, sy, sz, radius, height, mx, my, mz, thickness, spacing,
+// spacing2 ; count et count2 (entiers) à part.
+struct FeatureParam {
+    const char* key;
+    const char* label;
+    double* value;
+    bool angle = false;
+};
+std::vector<FeatureParam> featureParams(Feature& f);
+int* featureCount(Feature& f, const std::string& key);   // "count" / "count2" des répétitions, sinon nullptr
 
 // Donne un identifiant unique aux fonctions qui n'en ont pas (anciens projets, fonctions nouvelles).
 void ensureFeatureIds(std::vector<Feature>& history);

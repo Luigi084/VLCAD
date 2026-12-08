@@ -3,6 +3,40 @@
 The complete history, since the first version, is in French in [CHANGELOG.md](CHANGELOG.md). This file holds the
 English release notes from alpha 0.33 onwards.
 
+## alpha 0.35 — 8 December 2026
+
+### Sweep
+- **Sketch > Sweep** (or the ribbon, "To 3D" group): a closed profile follows a path, in **two sketches**.
+  1. Draw the **path**: lines and arcs end to end (open or closed), or a circle; then "Sweep".
+  2. VLCAD opens a sketch **perpendicular to the start of the path** (origin = first point): draw the closed
+     profile (an inner contour makes a hollow tube), then "Sweep"; new part, add or cut.
+- Bent tubes, handrails, seals, circular grooves ("Swept cut"). Sharp corners of the path get a mitre joint.
+- Clear refusals: path in several pieces, profile wider than the smallest arc of the path (the radius is given),
+  open profile. Leaving the sketch abandons the sweep in progress.
+- In the tree, the feature has two children, **Profile** and **Path**: double-click (or right-click > Edit profile
+  / Edit path) to change them; the part is recomputed. Patterns and mirrors also copy a sweep.
+
+### Named dimensions
+- **Tools > Named dimensions** (ribbon, "Parameters" group): Name / Expression / Value / Used by table. A dimension
+  can use others ("width = thickness * 12"); value computed live, loops and unknown names reported (OK disabled).
+- **Type a name in a value box** ("thickness * 2"): box, cylinder, extrusion distance, revolution angle, fillet,
+  chamfer, move, shell, pattern spacing, count and angle. The feature stays linked ("= thickness * 2" in the tree,
+  tooltip on the box); typing a number removes the link.
+- **Right-click a feature > Link to named dimensions**: also links the dimensions of its sketches (profile and path
+  of a sweep included).
+- Changing a dimension recomputes every linked part at once; if one part fails, nothing changes and the reason is
+  given. Ctrl+Z undoes dimensions and parts together.
+
+### AI assistant
+- 2 tools: `create_sweep` (path in a plane, profile perpendicular to its start) and `set_named_dimensions`;
+  `edit_feature` accepts a text value that uses named dimensions and links the parameter. `describe_document`
+  lists named dimensions and links.
+- Custom AI: 28 tools declared to the server.
+
+### Projects
+- Format 5 when the project contains a sweep, named dimensions or linked parameters: earlier versions refuse the
+  file with a clear message. Other projects keep the previous format.
+
 ## alpha 0.34 — 8 December 2026
 
 ### Shell

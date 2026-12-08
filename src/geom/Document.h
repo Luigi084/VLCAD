@@ -56,6 +56,9 @@ public:
     const std::vector<RefPoint>& refPoints() const { return m_points; }
     std::vector<RefPoint>& refPointsMut() { ++m_rev; return m_points; }
     void setRefPoints(std::vector<RefPoint> p) { m_points = std::move(p); ++m_rev; }
+    // Cotes nommées (alpha 0.35), annulables comme les pièces.
+    const std::vector<NamedValue>& variables() const { return m_vars; }
+    void setVariables(std::vector<NamedValue> v) { m_vars = std::move(v); ++m_rev; }
     // Compteur de modifications (sert à savoir si le projet doit être enregistré).
     unsigned long long revision() const { return m_rev; }
     // Compound des pièces (visibles seulement si visibleOnly).
@@ -74,11 +77,13 @@ private:
         std::vector<RefPlane> planes;
         std::vector<RefAxis> axes;
         std::vector<RefPoint> points;
+        std::vector<NamedValue> vars;
     };
     std::vector<Part> m_parts;
     std::vector<RefPlane> m_planes;
     std::vector<RefAxis> m_axes;
     std::vector<RefPoint> m_points;
+    std::vector<NamedValue> m_vars;
     std::vector<Snapshot> m_undo, m_redo;
     unsigned long long m_rev = 0;
     static constexpr size_t kMaxHistory = 100;

@@ -24,6 +24,7 @@
 #include "geom/SketchEdit.h"
 #include "geom/Svg.h"
 #include "project/Project.h"
+#include "project/Equations.h"
 #include "ui/AiPanel.h"
 
 #include <QJsonArray>
@@ -36,6 +37,7 @@
 #include "geom/Contact.h"
 #include "geom/EdgeFeatures.h"
 #include "geom/Feature.h"
+#include "geom/Sweep.h"
 #include "core/UpdateInfo.h"
 #include <QDesktopServices>
 #include "QuoteDialogs.h"
@@ -146,6 +148,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     setWindowTitle(QStringLiteral("VLCAD " VLCAD_VERSION_LABEL));
     resize(1400, 850);
     m_tariffs = quote::Tariffs::loadOrDefaults(quote::Tariffs::defaultPath());
+    ExprSpinBox::setVariables(&m_varTable);   // cotes nommées citées dans les cases de valeur (alpha 0.35)
     buildLayout();
     m_updater = new Updater(this, [this] {
         if (!maybeSave()) return false;
@@ -393,6 +396,7 @@ void MainWindow::buildLayout() {
         if (!item || !item->parent()) return;
         const int part = item->data(0, Qt::UserRole).toInt(), feat = item->data(0, Qt::UserRole + 1).toInt();
         if (item->data(0, Qt::UserRole + 2).toInt() == 2) editFeatureSketch(part, feat);
+        else if (item->data(0, Qt::UserRole + 2).toInt() == 3) editFeatureSketch(part, feat, true);
         else editFeature(part, feat);
     });
     m_tree->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -601,8 +605,13 @@ void MainWindow::buildMenus() {
     sk->addSeparator();
     m_sketchOnly << ic("extruder", add(sk, vt("&Terminer et extruder…"), QKeySequence(Qt::CTRL | Qt::Key_Return), [this] { finishSketch(); }));
     m_sketchOnly << ic("revolution", add(sk, vt("&Révolution autour de la ligne sélectionnée…"), {}, [this] { revolveSketch(); }));
+    m_sketchOnly << ic("balayage", add(sk, vt("&Balayage (chemin, puis profil)…"), {}, [this] { sweepSketch(); }));
     m_sketchOnly << ic("eclater-polylignes", add(sk, vt("É&clater les polylignes en lignes et arcs"), {}, [this] { m_canvas->explodeSelectedPolylines(); }));
     m_sketchOnly << ic("quitter-esquisse", add(sk, vt("&Quitter l'esquisse"), {}, [this] {
+        if (m_sweepPath) {
+            m_sweepPath.reset();
+            statusBar()->showMessage(vt("Balayage abandonné : le chemin choisi est oublié."), 5000);
+        }
         if (m_featEdit.part >= 0) cancelFeatureEdit();
         else setSketching(false);
     }));
@@ -684,6 +693,7 @@ void MainWindow::buildMenus() {
     m_modelOnly << ic("f-repetition-circulaire", add(tools, vt("Répétition circ&ulaire…"), {},
                                                      [this] { patternDialog(featurePart(), geom::FeatureKind::CircularPattern); }));
     m_modelOnly << ic("f-symetrie", add(tools, vt("S&ymétrie…"), {}, [this] { patternDialog(featurePart(), geom::FeatureKind::Mirror); }));
+    ic("cotes-nommees", add(tools, vt("Cotes &nommées…"), {}, [this] { namedDimensionsDialog(); }));
     tools->addSeparator();
     m_modelOnly << ic("materiau", add(tools, vt("&Matériau de la pièce…"), {}, [this] { materialDialog(currentPart()); }));
     m_modelOnly << ic("masse", add(tools, vt("Masse des pièces…"), {}, [this] { massDialog(); }));
@@ -1076,7 +1086,7 @@ bool askExtrudeFeature(QWidget* parent, const QString& title, const ExtrudeOps& 
         std::vector<QString> labels;        // nom enregistré pour chaque entrée
         std::vector<TopoDS_Shape> faces;    // face courbe de l'entrée (vide : plan)
     };
-    auto makeSide = [&](const QString& name, const geom::ExtrudeSide& cur, bool first) {
+    auto makeSide = [&](const QString& name, const geom::ExtrudeSide& cur, bool first, const char* exprKey) {
         auto ui = std::make_shared<SideUi>();
         ui->box = new QGroupBox(name, &dlg);
         ui->lay = new QFormLayout(ui->box);
@@ -1089,6 +1099,8 @@ bool askExtrudeFeature(QWidget* parent, const QString& title, const ExtrudeOps& 
         ui->end->setCurrentIndex(std::max(0, ui->end->findData(int(cur.end == geom::ExtrudeEnd::UpToFace ? geom::ExtrudeEnd::UpToPlane : cur.end))));
         ui->lay->addRow(vt("Condition de fin"), ui->end);
         ui->dist = mmSpin(ui->box, cur.distance, 0.001, 100000);
+        if (const auto it = f.exprs.find(exprKey); it != f.exprs.end())   // distance liée à une cote nommée
+            static_cast<ExprSpinBox*>(ui->dist)->setExpression(QString::fromStdString(it->second));
         ui->lay->addRow(vt("Distance"), ui->dist);
         ui->plane = new QComboBox(ui->box);
         if (cur.end == geom::ExtrudeEnd::UpToFace) {   // face actuelle en tête (copie enregistrée dans la fonction)
@@ -1119,14 +1131,14 @@ bool askExtrudeFeature(QWidget* parent, const QString& title, const ExtrudeOps& 
         form->addRow(ui->box);
         return ui;
     };
-    const std::shared_ptr<SideUi> s1 = makeSide(vt("Direction 1"), geom::side1Of(f), true);
+    const std::shared_ptr<SideUi> s1 = makeSide(vt("Direction 1"), geom::side1Of(f), true, "distance");
     auto* rev = new QCheckBox(vt("Sens inverse"), s1->box);
     rev->setChecked(f.reverse);
     s1->lay->addRow(QString(), rev);
     auto* two = new QCheckBox(vt("Direction 2 (de l'autre côté du plan d'esquisse)"), &dlg);
     two->setChecked(f.twoSided);
     form->addRow(two);
-    const std::shared_ptr<SideUi> s2 = makeSide(vt("Direction 2"), f.side2, false);
+    const std::shared_ptr<SideUi> s2 = makeSide(vt("Direction 2"), f.side2, false, "distance2");
 
     auto refresh = [&, s1, s2] {
         const bool cut = ops.cutIndex >= 0 && opBox->currentIndex() == ops.cutIndex;
@@ -1180,6 +1192,13 @@ bool askExtrudeFeature(QWidget* parent, const QString& title, const ExtrudeOps& 
     f.reverse = rev->isChecked() && f.end != geom::ExtrudeEnd::MidPlane;
     f.twoSided = two->isChecked() && f.end != geom::ExtrudeEnd::MidPlane;
     f.side2 = read(*s2);
+    auto keepExpr = [&](const SideUi& ui, const char* key) {   // expression gardée tant que la valeur n'est pas retouchée
+        const QString e = static_cast<ExprSpinBox*>(ui.dist)->expression();
+        if (e.isEmpty()) f.exprs.erase(key);
+        else f.exprs[key] = e.toStdString();
+    };
+    keepExpr(*s1, "distance");
+    keepExpr(*s2, "distance2");
     return true;
 }
 
@@ -1645,6 +1664,7 @@ QString MainWindow::nextFeatureName(int part, geom::FeatureKind kind, geom::Feat
     case geom::FeatureKind::LinearPattern: base = vt("Répétition linéaire"); break;
     case geom::FeatureKind::CircularPattern: base = vt("Répétition circulaire"); break;
     case geom::FeatureKind::Mirror: base = vt("Symétrie"); break;
+    case geom::FeatureKind::Sweep: base = op == geom::FeatureOp::Cut ? vt("Enlèvement balayé") : vt("Balayage"); break;
     default: base = vt("Fonction"); break;
     }
     int n = 1;
@@ -1656,6 +1676,11 @@ QString MainWindow::nextFeatureName(int part, geom::FeatureKind kind, geom::Feat
 
 bool MainWindow::applyHistory(int part, std::vector<geom::Feature> h, const QString& message) {
     if (part < 0 || part >= m_doc.count()) return false;
+    // Paramètres et cotes d'esquisse liés à des cotes nommées : valeurs à jour avant le recalcul.
+    if (QString err; !project::applyExpressions(h, m_varTable, nullptr, &err)) {
+        showError(vt("Recalcul de la pièce impossible"), vt("%1\n\nLa pièce n'a pas été modifiée.").arg(err));
+        return false;
+    }
     TopoDS_Shape shape;
     size_t failed = 0;
     QApplication::setOverrideCursor(Qt::WaitCursor);
@@ -1760,39 +1785,60 @@ void MainWindow::editFeature(int part, int feature) {
         angle->setDecimals(2);
         angle->setValue(f.angle);
         angle->setSuffix(QStringLiteral(" °"));
+        if (f.exprs.count("angle")) angle->setExpression(QString::fromStdString(f.exprs.at("angle")));
         form->addRow(vt("Angle"), angle);
         if (!runDialog(dlg, form)) return;
         f.angle = angle->value();
+        if (angle->expression().isEmpty()) f.exprs.erase("angle");
+        else f.exprs["angle"] = angle->expression().toStdString();
         break;
     }
-    case geom::FeatureKind::Box: {
-        QList<double> v;
-        if (!askValues(title, {vt("Longueur (X)"), vt("Largeur (Y)"), vt("Hauteur (Z)")}, {f.sx, f.sy, f.sz}, v)) return;
-        f.sx = v[0]; f.sy = v[1]; f.sz = v[2];
-        break;
-    }
-    case geom::FeatureKind::Cylinder: {
-        QList<double> v;
-        if (!askValues(title, {vt("Rayon"), vt("Hauteur")}, {f.radius, f.height}, v)) return;
-        f.radius = v[0]; f.height = v[1];
-        break;
-    }
-    case geom::FeatureKind::Move: {
-        QList<double> v;
-        if (!askValues(title, {vt("Déplacement X"), vt("Déplacement Y"), vt("Déplacement Z")}, {f.mx, f.my, f.mz}, v, true)) return;
-        f.mx = v[0]; f.my = v[1]; f.mz = v[2];
-        break;
-    }
-    case geom::FeatureKind::Fillet: {
-        QList<double> v;
-        if (!askValues(title, {vt("Rayon du congé")}, {f.radius}, v)) return;
-        f.radius = v[0];
-        break;
-    }
+    case geom::FeatureKind::Box:
+    case geom::FeatureKind::Cylinder:
+    case geom::FeatureKind::Move:
+    case geom::FeatureKind::Fillet:
     case geom::FeatureKind::Chamfer: {
-        QList<double> v;
-        if (!askValues(title, {vt("Distance du chanfrein")}, {f.distance}, v)) return;
-        f.distance = v[0];
+        // Une case par paramètre ; une case peut citer une cote nommée (« épaisseur * 2 ») : la fonction lui reste liée.
+        std::vector<geom::FeatureParam> params = geom::featureParams(f);
+        QStringList labels, exprs;
+        QList<double> values, v;
+        for (const geom::FeatureParam& p : params) {
+            labels << QString::fromStdString(geom::tr(p.label));
+            values << *p.value;
+            exprs << (f.exprs.count(p.key) ? QString::fromStdString(f.exprs.at(p.key)) : QString());
+        }
+        QStringList exprsOut;
+        if (!askValues(title, labels, values, v, f.kind == geom::FeatureKind::Move, exprs, &exprsOut)) return;
+        for (size_t i = 0; i < params.size(); ++i) {
+            *params[i].value = v[int(i)];
+            if (exprsOut.value(int(i)).isEmpty()) f.exprs.erase(params[i].key);
+            else f.exprs[params[i].key] = exprsOut[int(i)].toStdString();
+        }
+        break;
+    }
+    case geom::FeatureKind::Sweep: {
+        if (feature == 0) {
+            QMessageBox::information(this, title, vt("Balayage qui crée la pièce : modifiez son profil ou son chemin (clic droit > Modifier "
+                                                     "le profil / le chemin)."));
+            return;
+        }
+        QDialog dlg(this);
+        dlg.setWindowTitle(title);
+        auto* form = new QFormLayout(&dlg);
+        auto* mode = new QComboBox(&dlg);
+        mode->addItem(vt("Ajouter de la matière"));
+        mode->addItem(vt("Enlever de la matière"));
+        mode->setCurrentIndex(f.op == geom::FeatureOp::Cut ? 1 : 0);
+        form->addRow(vt("Opération"), mode);
+        form->addRow(new QLabel(vt("Profil et chemin : clic droit sur la fonction > Modifier le profil / le chemin."), &dlg));
+        if (!runDialog(dlg, form)) return;
+        const geom::FeatureOp op = mode->currentIndex() == 1 ? geom::FeatureOp::Cut : geom::FeatureOp::Add;
+        if (op != f.op) {   // nom automatique qui suit l'opération
+            const QString n = QString::fromStdString(f.name), a = vt("Balayage"), c = vt("Enlèvement balayé");
+            if (op == geom::FeatureOp::Cut && n.startsWith(a + QLatin1Char(' '))) f.name = (c + n.mid(a.size())).toStdString();
+            else if (op == geom::FeatureOp::Add && n.startsWith(c + QLatin1Char(' '))) f.name = (a + n.mid(c.size())).toStdString();
+        }
+        f.op = op;
         break;
     }
     case geom::FeatureKind::Shell:
@@ -1808,27 +1854,34 @@ void MainWindow::editFeature(int part, int feature) {
     applyHistory(part, std::move(h), vt("« %1 » modifiée, pièce recalculée.").arg(title));
 }
 
-void MainWindow::editFeatureSketch(int part, int feature) {
+void MainWindow::editFeatureSketch(int part, int feature, bool path) {
     if (part < 0 || part >= m_doc.count()) return;
     const auto& h = m_doc.part(part).history;
     if (feature < 0 || feature >= int(h.size())) return;
     const geom::Feature& f = h[size_t(feature)];
-    if (f.kind != geom::FeatureKind::Extrude && f.kind != geom::FeatureKind::Revolve) return;
+    if (f.kind != geom::FeatureKind::Extrude && f.kind != geom::FeatureKind::Revolve && f.kind != geom::FeatureKind::Sweep) return;
+    path = path && f.kind == geom::FeatureKind::Sweep;
     if (m_featEdit.part < 0 && !confirmReplaceSketch()) return;
-    m_featEdit = {part, feature};
-    m_sketchFrame = f.frame;
-    m_sketchLabel = QString::fromStdString(f.sketchLabel);
+    m_sweepPath.reset();
+    m_featEdit = {part, feature, path};
+    m_sketchFrame = path ? f.pathFrame : f.frame;
+    m_sketchLabel = QString::fromStdString(path ? f.pathLabel : f.sketchLabel);
     m_sketchTarget = part;
     m_sketchOnFace = false;
     m_sketchPlaced = true;
     m_canvas->newSketch();
     m_canvas->setReference(geom::Drawing{});
-    m_canvas->loadSketch(f.sketch);
+    m_canvas->loadSketch(path ? f.path : f.sketch);
     m_hasSketch = true;
     setSketching(true);
-    const QString msg = vt("Modification de l'esquisse de « %1 » (%2) : « Extruder » ou « Terminer » recalcule la pièce, "
-                                       "« Quitter » annule.")
-                            .arg(QString::fromStdString(f.name), QString::fromStdString(m_doc.part(part).name));
+    const QString msg = (f.kind == geom::FeatureKind::Sweep
+                             ? vt("Modification de l'esquisse %1 de « %2 » (%3) : « Balayage » ou « Terminer » recalcule la pièce, "
+                                  "« Quitter » annule.")
+                                   .arg(path ? vt("du chemin") : vt("du profil"), QString::fromStdString(f.name),
+                                        QString::fromStdString(m_doc.part(part).name))
+                             : vt("Modification de l'esquisse de « %1 » (%2) : « Extruder » ou « Terminer » recalcule la pièce, "
+                                  "« Quitter » annule.")
+                                   .arg(QString::fromStdString(f.name), QString::fromStdString(m_doc.part(part).name)));
     statusBar()->showMessage(msg);
     log(msg);
 }
@@ -1839,8 +1892,20 @@ void MainWindow::applyFeatureSketchEdit() {
     std::vector<geom::Feature> h = m_doc.part(fe.part).history;
     if (fe.feature < 0 || fe.feature >= int(h.size())) { cancelFeatureEdit(); return; }
     geom::Feature& f = h[size_t(fe.feature)];
-    f.sketch = m_canvas->drawing();
-    geom::ensureIds(f.sketch);
+    geom::Drawing& target = fe.path ? f.path : f.sketch;
+    target = m_canvas->drawing();
+    geom::ensureIds(target);
+    // Cote liée changée à la main dans l'esquisse : la valeur saisie l'emporte, le lien est retiré.
+    int unlinked = 0;
+    for (geom::SketchConstraint& c : target.constraints) {
+        if (c.expr.empty()) continue;
+        const std::optional<double> v = core::evaluateExpression(QString::fromStdString(c.expr), c.type != geom::ConstraintType::Angle, nullptr, &m_varTable);
+        if (!v || std::abs(*v - c.value) > 1e-6) {
+            c.expr.clear();
+            ++unlinked;
+        }
+    }
+    if (unlinked > 0) log(vt("%1 cote(s) changée(s) à la main : lien aux cotes nommées retiré.").arg(unlinked));
     // Révolution : une ligne sélectionnée devient le nouvel axe.
     if (f.kind == geom::FeatureKind::Revolve) {
         const auto& sel = m_canvas->selection();
@@ -1956,9 +2021,18 @@ void MainWindow::showTreeMenu(const QPoint& pos) {
         QAction* edit = menu.addAction(vt("Modifier « %1 »…").arg(QString::fromStdString(f.name)), this,
                                        [this, part, feat] { editFeature(part, feat); });
         edit->setEnabled(f.kind != geom::FeatureKind::Base && f.kind != geom::FeatureKind::Frozen);
+        menu.addAction(ribbonIcon(QStringLiteral("cotes-nommees")), vt("Lier aux cotes nommées…"), this,
+                       [this, part, feat] { linkDimensionsDialog(part, feat); })
+            ->setEnabled(geom::isParametric(f.kind));
         if (f.kind == geom::FeatureKind::Extrude || f.kind == geom::FeatureKind::Revolve)
             menu.addAction(ribbonIcon(QStringLiteral("mode-esquisse")), vt("Modifier l'esquisse"), this,
                            [this, part, feat] { editFeatureSketch(part, feat); });
+        if (f.kind == geom::FeatureKind::Sweep) {
+            menu.addAction(ribbonIcon(QStringLiteral("mode-esquisse")), vt("Modifier le profil"), this,
+                           [this, part, feat] { editFeatureSketch(part, feat); });
+            menu.addAction(ribbonIcon(QStringLiteral("mode-esquisse")), vt("Modifier le chemin"), this,
+                           [this, part, feat] { editFeatureSketch(part, feat, true); });
+        }
         menu.addSeparator();
         QAction* del = menu.addAction(ribbonIcon(QStringLiteral("supprimer")), vt("Supprimer la fonction"), this,
                                       [this, part, feat] { deleteFeature(part, feat); });
@@ -2220,6 +2294,7 @@ void MainWindow::edgeFeatureDialog(int part, bool chamfer, const TopoDS_Face* in
         if (part >= m_doc.count()) { dlg->close(); return; }
         const std::vector<TopoDS_Edge> edges = m_viewport->pickedEdges();
         const double v = value->value();
+        const QString expr = static_cast<ExprSpinBox*>(value)->expression();   // « ep / 2 » : congé lié à une cote nommée
         const TopoDS_Shape shape = m_doc.part(part).shape;
         TopoDS_Shape result;
         QApplication::setOverrideCursor(Qt::WaitCursor);
@@ -2240,6 +2315,7 @@ void MainWindow::edgeFeatureDialog(int part, bool chamfer, const TopoDS_Face* in
             f.op = geom::FeatureOp::Add;
             if (chamfer) f.distance = v;
             else f.radius = v;
+            if (!expr.isEmpty()) f.exprs[chamfer ? "distance" : "radius"] = expr.toStdString();
             for (const TopoDS_Edge& e : edges) f.edges.push_back(geom::edgeRef(e, shape));
             f.name = nextFeatureName(part, f.kind, f.op).toStdString();
             h.push_back(f);
@@ -2483,6 +2559,7 @@ void MainWindow::openProjectFile(const QString& path) {
             m_doc.setRefPlanes(data->refPlanes);
             m_doc.setRefAxes(data->refAxes);
             m_doc.setRefPoints(data->refPoints);
+            m_doc.setVariables(data->variables);
             syncFromDocument();
             m_viewport->fitAll();
             const project::SketchState& sk = data->sketch;
@@ -2518,6 +2595,7 @@ bool MainWindow::writeProject(const QString& path) {
     data.refPlanes = m_doc.refPlanes();
     data.refAxes = m_doc.refAxes();
     data.refPoints = m_doc.refPoints();
+    data.variables = m_doc.variables();
     project::SketchState& sk = data.sketch;
     sk.exists = m_hasSketch;
     if (m_hasSketch) {
@@ -2803,7 +2881,17 @@ void MainWindow::rebuildTree(int current) {
         // Fonctions de construction (double-clic : modifier) ; l'esquisse en sous-élément.
         for (size_t k = 0; k < p.history.size(); ++k) {
             const geom::Feature& f = p.history[k];
-            auto* fi = new QTreeWidgetItem(item, {QString::fromStdString(geom::featureSummary(f))});
+            // Liens aux cotes nommées : « (= épaisseur) », « (= épaisseur, +2) ».
+            QStringList links;
+            for (const auto& kv : f.exprs) links << QString::fromStdString(kv.second);
+            for (const geom::SketchConstraint& c : f.sketch.constraints)
+                if (!c.expr.empty()) links << QString::fromStdString(c.expr);
+            for (const geom::SketchConstraint& c : f.path.constraints)
+                if (!c.expr.empty()) links << QString::fromStdString(c.expr);
+            QString text = QString::fromStdString(geom::featureSummary(f));
+            if (!links.isEmpty())
+                text += links.size() == 1 ? QStringLiteral(" (= %1)").arg(links[0]) : QStringLiteral(" (= %1, +%2)").arg(links[0]).arg(links.size() - 1);
+            auto* fi = new QTreeWidgetItem(item, {text});
             fi->setData(0, Qt::UserRole, i);
             fi->setData(0, Qt::UserRole + 1, int(k));
             fi->setData(0, Qt::UserRole + 2, 1);
@@ -2822,18 +2910,30 @@ void MainWindow::rebuildTree(int current) {
             case geom::FeatureKind::LinearPattern: icon = "f-repetition-lineaire"; break;
             case geom::FeatureKind::CircularPattern: icon = "f-repetition-circulaire"; break;
             case geom::FeatureKind::Mirror: icon = "f-symetrie"; break;
+            case geom::FeatureKind::Sweep: icon = "balayage"; break;
             }
             fi->setIcon(0, ribbonIcon(QLatin1String(icon)));
             fi->setToolTip(0, geom::isParametric(f.kind) || f.kind == geom::FeatureKind::Move
                                   ? vt("Double-clic : modifier. Clic droit : autres actions.")
                                   : vt("Forme figée (pièce importée ou modification directe) : non modifiable."));
-            if (f.kind == geom::FeatureKind::Extrude || f.kind == geom::FeatureKind::Revolve) {
-                auto* si = new QTreeWidgetItem(fi, {vt("Esquisse (%1)").arg(QString::fromStdString(f.sketchLabel.empty() ? geom::tr("plan") : f.sketchLabel))});
+            if (f.kind == geom::FeatureKind::Extrude || f.kind == geom::FeatureKind::Revolve || f.kind == geom::FeatureKind::Sweep) {
+                const bool sweep = f.kind == geom::FeatureKind::Sweep;
+                const QString label = QString::fromStdString(f.sketchLabel.empty() ? geom::tr("plan") : f.sketchLabel);
+                auto* si = new QTreeWidgetItem(fi, {sweep ? vt("Profil (%1)").arg(label) : vt("Esquisse (%1)").arg(label)});
                 si->setData(0, Qt::UserRole, i);
                 si->setData(0, Qt::UserRole + 1, int(k));
                 si->setData(0, Qt::UserRole + 2, 2);
                 si->setIcon(0, ribbonIcon(QStringLiteral("mode-esquisse")));
-                si->setToolTip(0, vt("Double-clic : modifier l'esquisse, puis « Extruder » ou « Terminer » pour recalculer."));
+                si->setToolTip(0, sweep ? vt("Double-clic : modifier le profil, puis « Balayage » ou « Terminer » pour recalculer.")
+                                        : vt("Double-clic : modifier l'esquisse, puis « Extruder » ou « Terminer » pour recalculer."));
+                if (sweep) {   // 2e esquisse : le chemin (rôle 3)
+                    auto* pi = new QTreeWidgetItem(fi, {vt("Chemin (%1)").arg(QString::fromStdString(f.pathLabel.empty() ? geom::tr("plan") : f.pathLabel))});
+                    pi->setData(0, Qt::UserRole, i);
+                    pi->setData(0, Qt::UserRole + 1, int(k));
+                    pi->setData(0, Qt::UserRole + 2, 3);
+                    pi->setIcon(0, ribbonIcon(QStringLiteral("mode-esquisse")));
+                    pi->setToolTip(0, vt("Double-clic : modifier le chemin, puis « Balayage » ou « Terminer » pour recalculer."));
+                }
             }
         }
         if (i == current && !p.history.empty()) item->setExpanded(true);
@@ -2853,6 +2953,7 @@ void MainWindow::showAssistant() {
 }
 
 void MainWindow::syncFromDocument() {
+    refreshVariables();   // ouverture, annuler / rétablir : les cotes nommées ont pu changer
     const int cur = std::min(currentPart(), m_doc.count() - 1);
     m_viewport->setParts(m_doc.parts());
     rebuildTree(cur);
@@ -2915,17 +3016,19 @@ void MainWindow::exportAs(bool stl) {
 // ---------- Création de pièces simples ----------
 
 bool MainWindow::askValues(const QString& title, const QStringList& labels,
-                           const QList<double>& defaults, QList<double>& out, bool allowNegative) {
+                           const QList<double>& defaults, QList<double>& out, bool allowNegative, const QStringList& exprsIn,
+                           QStringList* exprsOut) {
     QDialog dlg(this);
     dlg.setWindowTitle(title);
     auto* form = new QFormLayout(&dlg);
-    QList<QDoubleSpinBox*> spins;
+    QList<ExprSpinBox*> spins;
     for (int i = 0; i < labels.size(); ++i) {
         auto* s = new ExprSpinBox(&dlg);
         s->setRange(allowNegative ? -100000.0 : 0.001, 100000.0);
         s->setDecimals(3);
         s->setSuffix(QStringLiteral(" mm"));
         s->setValue(defaults.value(i, 10.0));
+        s->setExpression(exprsIn.value(i));
         form->addRow(labels[i], s);
         spins << s;
     }
@@ -2936,17 +3039,25 @@ bool MainWindow::askValues(const QString& title, const QStringList& labels,
     if (dlg.exec() != QDialog::Accepted) return false;
     out.clear();
     for (auto* s : spins) out << s->value();
+    if (exprsOut) {
+        exprsOut->clear();
+        for (auto* s : spins) *exprsOut << s->expression();
+    }
     return true;
 }
 
 void MainWindow::createBox() {
     QList<double> v;
-    if (!askValues(vt("Boîte"), {vt("Longueur (X)"), vt("Largeur (Y)"), vt("Hauteur (Z)")}, {50, 30, 20}, v))
+    QStringList ex;
+    if (!askValues(vt("Boîte"), {vt("Longueur (X)"), vt("Largeur (Y)"), vt("Hauteur (Z)")}, {50, 30, 20}, v, false, {}, &ex))
         return;
     geom::Feature f;
     f.kind = geom::FeatureKind::Box;
     f.name = geom::tr("Boîte");
     f.sx = v[0]; f.sy = v[1]; f.sz = v[2];
+    const char* boxKeys[] = {"sx", "sy", "sz"};
+    for (int i = 0; i < 3; ++i)
+        if (!ex.value(i).isEmpty()) f.exprs[boxKeys[i]] = ex[i].toStdString();
     TopoDS_Shape shape;
     if (const geom::IoResult r = geom::rebuildPart({f}, shape); !r.ok) {
         showError(vt("Boîte"), QString::fromStdString(r.message));
@@ -2959,12 +3070,15 @@ void MainWindow::createBox() {
 
 void MainWindow::createCylinder() {
     QList<double> v;
-    if (!askValues(vt("Cylindre"), {vt("Rayon"), vt("Hauteur")}, {15, 40}, v)) return;
+    QStringList ex;
+    if (!askValues(vt("Cylindre"), {vt("Rayon"), vt("Hauteur")}, {15, 40}, v, false, {}, &ex)) return;
     geom::Feature f;
     f.kind = geom::FeatureKind::Cylinder;
     f.name = geom::tr("Cylindre");
     f.radius = v[0];
     f.height = v[1];
+    if (!ex.value(0).isEmpty()) f.exprs["radius"] = ex[0].toStdString();
+    if (!ex.value(1).isEmpty()) f.exprs["height"] = ex[1].toStdString();
     TopoDS_Shape shape;
     if (const geom::IoResult r = geom::rebuildPart({f}, shape); !r.ok) {
         showError(vt("Cylindre"), QString::fromStdString(r.message));
@@ -3095,7 +3209,7 @@ void MainWindow::buildRibbon() {
         {"esquisse-plan", VT_NOOP("Sur le plan Dessus")}, {"esquisse-face", VT_NOOP("Sur une face")}, {"esquisse-contour", VT_NOOP("Contour d'une face")},
         {"projection", VT_NOOP("Projection")}, {"eclater-polylignes", VT_NOOP("Éclater")}, {"import-dxf", VT_NOOP("Importer DXF")},
         {"import-svg", VT_NOOP("Importer SVG")}, {"export-dxf", VT_NOOP("Exporter DXF")}, {"extruder", VT_NOOP("Extruder")},
-        {"revolution", VT_NOOP("Révolution")}, {"quitter-esquisse", VT_NOOP("Quitter")}, {"boite", VT_NOOP("Boîte")}, {"cylindre", VT_NOOP("Cylindre")},
+        {"revolution", VT_NOOP("Révolution")}, {"balayage", VT_NOOP("Balayage")}, {"cotes-nommees", VT_NOOP("Cotes nommées")}, {"quitter-esquisse", VT_NOOP("Quitter")}, {"boite", VT_NOOP("Boîte")}, {"cylindre", VT_NOOP("Cylindre")},
         {"eclater-piece", VT_NOOP("Éclater en corps")}, {"supprimer", VT_NOOP("Supprimer")}, {"longueur", VT_NOOP("Longueur")},
         {"trou-diametre", VT_NOOP("Ø du trou")}, {"trou-deplacer", VT_NOOP("Déplacer un trou")}, {"arrondi-rayon", VT_NOOP("Rayon d'arrondi")},
         {"aide", VT_NOOP("Comment faire ?")}, {"sel-pieces", VT_NOOP("Pièces")}, {"sel-faces", VT_NOOP("Faces")}, {"mesurer", VT_NOOP("Mesure")},
@@ -3182,6 +3296,7 @@ void MainWindow::buildRibbon() {
     g = m_ribbon->addGroup(m_sketchTab, vt("Vers la 3D"));
     g->addLarge(A("extruder"));
     g->addLarge(A("revolution"));
+    g->addLarge(A("balayage"));
     g->addLarge(A("quitter-esquisse"));
 
     const int feat = m_ribbon->addTab(vt("Fonctions"));
@@ -3204,6 +3319,8 @@ void MainWindow::buildRibbon() {
     g->addSmall(A("f-repetition-lineaire"));
     g->addSmall(A("f-repetition-circulaire"));
     g->addSmall(A("f-symetrie"));
+    g = m_ribbon->addGroup(feat, vt("Paramètres"));
+    g->addLarge(A("cotes-nommees"));
     g = m_ribbon->addGroup(feat, vt("Pièce"));
     g->addSmall(A("copier"));
     g->addSmall(A("coller"));
@@ -4160,7 +4277,9 @@ bool MainWindow::applySketchSolid(const TopoDS_Shape& solid, int mode, const QSt
     if (mode == 0) {
         setSketching(false);
         feature.op = geom::FeatureOp::NewBody;
-        feature.name = (feature.kind == geom::FeatureKind::Revolve ? geom::tr("Révolution") : geom::tr("Extrusion")) + " 1";
+        feature.name = (feature.kind == geom::FeatureKind::Revolve ? geom::tr("Révolution")
+                        : feature.kind == geom::FeatureKind::Sweep ? geom::tr("Balayage")
+                                                                   : geom::tr("Extrusion")) + " 1";
         addPart(QStringLiteral("%1 %2").arg(opName).arg(++m_sketchCounter), solid);
         m_doc.setHistory(m_doc.count() - 1, {std::move(feature)});
         rebuildTree(m_doc.count() - 1);
@@ -4260,9 +4379,122 @@ void MainWindow::revolveSketch() {
     geom::ensureIds(feature.sketch);
     feature.axisId = axis.id;
     feature.angle = angle->value();
+    if (const QString e = angle->expression(); !e.isEmpty()) feature.exprs["angle"] = e.toStdString();
     feature.frame = m_sketchFrame;
     feature.sketchLabel = m_sketchLabel.toStdString();
     applySketchSolid(geom::placeOnFrame(solid, m_sketchFrame), mode->currentIndex(), vt("Révolution"), std::move(feature));
+}
+
+void MainWindow::sweepSketch() {
+    if (m_featEdit.part >= 0) {   // esquisse d'une fonction existante (profil ou chemin) : même chose que « Terminer »
+        applyFeatureSketchEdit();
+        return;
+    }
+    const geom::Drawing all = m_canvas->drawing();
+    if (all.entities.empty()) {
+        QMessageBox::information(this, vt("Balayage"),
+            vt("Balayage en deux esquisses :\n1. dessinez le chemin (lignes et arcs bout à bout, ou un cercle), puis « Balayage » ;\n"
+               "2. VLCAD ouvre une esquisse perpendiculaire au début du chemin : dessinez le profil fermé, puis « Balayage »."));
+        return;
+    }
+    if (!m_sweepPath) {
+        // 1re étape : cette esquisse est le chemin.
+        geom::SweepPathInfo info;
+        geom::IoResult r = geom::sweepPath(all, m_sketchFrame, info);
+        geom::Frame3 pf;
+        if (r.ok) r = geom::sweepProfileFrame(all, m_sketchFrame, pf);
+        if (!r.ok) {
+            showError(vt("Balayage"), vt("%1\n\nLe chemin est une suite de lignes et d'arcs bout à bout (ouverte ou fermée), ou un cercle. "
+                                         "Dessinez-le d'abord, puis « Balayage ».").arg(QString::fromStdString(r.message)));
+            return;
+        }
+        m_sweepPath = SweepPath{all, m_sketchFrame, m_sketchLabel, m_sketchTarget, m_sketchOnFace};
+        m_sketchFrame = pf;
+        m_sketchLabel = vt("plan perpendiculaire au chemin");
+        m_sketchOnFace = false;
+        m_sketchPlaced = true;
+        m_canvas->newSketch();
+        m_canvas->setReference(geom::Drawing{});
+        m_hasSketch = true;
+        setSketching(true);
+        m_canvas->fitView();
+        const QString msg = vt("Chemin enregistré (%1 segment(s), %2 mm). Dessinez maintenant le profil fermé : l'origine de cette esquisse "
+                               "est le début du chemin et le plan lui est perpendiculaire. Puis « Balayage » de nouveau.")
+                                .arg(info.segments).arg(num(info.length, 1));
+        statusBar()->showMessage(msg);
+        log(msg);
+        return;
+    }
+    // 2e étape : cette esquisse est le profil.
+    geom::Drawing d;
+    for (const auto& e : all.entities)
+        if (e.layer != geom::kHiddenLayer) d.entities.push_back(e);
+    geom::ProfileResult profile;
+    if (geom::IoResult r = geom::buildProfile(d, profile); !r.ok) {
+        showError(vt("Balayage"), vt("Profil : %1").arg(QString::fromStdString(r.message)));
+        return;
+    }
+    const SweepPath path = *m_sweepPath;
+    geom::SweepPathInfo info;
+    geom::sweepPath(path.drawing, path.frame, info);
+    int target = m_sketchTarget >= 0 && m_sketchTarget < m_doc.count() ? m_sketchTarget : path.target;
+    if (target >= m_doc.count()) target = -1;
+    QDialog dlg(this);
+    dlg.setWindowTitle(vt("Balayage"));
+    auto* form = new QFormLayout(&dlg);
+    form->addRow(new QLabel(vt("Chemin : esquisse sur %1 (%2 segment(s), %3 mm%4).")
+                                .arg(path.label).arg(info.segments).arg(num(info.length, 1))
+                                .arg(info.closed ? vt(", fermé") : QString()), &dlg));
+    form->addRow(new QLabel(vt("Profil : %1 contour(s) fermé(s).").arg(profile.faces.size()), &dlg));
+    auto* mode = new QComboBox(&dlg);
+    mode->addItem(vt("Nouvelle pièce"));
+    if (target >= 0) {
+        mode->addItem(vt("Ajouter à « %1 »").arg(QString::fromStdString(m_doc.part(target).name)));
+        mode->addItem(vt("Enlever de « %1 »").arg(QString::fromStdString(m_doc.part(target).name)));
+        if (path.onFace) mode->setCurrentIndex(1);
+    }
+    form->addRow(vt("Opération"), mode);
+    auto* bb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    QPushButton* forget = bb->addButton(vt("Oublier le chemin"), QDialogButtonBox::ResetRole);
+    form->addRow(bb);
+    bool forgot = false;
+    connect(forget, &QPushButton::clicked, &dlg, [&] {
+        forgot = true;
+        dlg.reject();
+    });
+    connect(bb, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(bb, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    geom::Feature feature;
+    feature.kind = geom::FeatureKind::Sweep;
+    feature.sketch = all;
+    geom::ensureIds(feature.sketch);
+    feature.frame = m_sketchFrame;
+    feature.sketchLabel = m_sketchLabel.toStdString();
+    feature.path = path.drawing;
+    geom::ensureIds(feature.path);
+    feature.pathFrame = path.frame;
+    feature.pathLabel = path.label.toStdString();
+    TopoDS_Shape tool;
+    for (;;) {
+        if (dlg.exec() != QDialog::Accepted) {
+            if (forgot) {
+                m_sweepPath.reset();
+                statusBar()->showMessage(vt("Chemin oublié : l'esquisse affichée deviendra le chemin au prochain « Balayage »."), 8000);
+            }
+            return;
+        }
+        feature.op = static_cast<geom::FeatureOp>(mode->currentIndex());
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        const geom::IoResult r = geom::featureSolid(feature, target >= 0 ? m_doc.part(target).shape : TopoDS_Shape(), tool);
+        QApplication::restoreOverrideCursor();
+        if (r.ok) break;
+        showError(vt("Balayage"), QString::fromStdString(r.message));
+    }
+    m_sketchTarget = target;
+    if (!applySketchSolid(tool, mode->currentIndex(), vt("Balayage"), std::move(feature))) return;
+    m_sweepPath.reset();
+    if (profile.openChains > 0)
+        QMessageBox::information(this, vt("Balayage"), vt("%1 contour(s) non fermé(s) n'ont pas été utilisés.").arg(profile.openChains));
 }
 
 void MainWindow::setExploded(bool on, bool animate) {

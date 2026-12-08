@@ -2,6 +2,7 @@
 #include "core/I18n.h"
 
 #include <cmath>
+#include <functional>
 
 namespace cao::core {
 namespace {
@@ -10,7 +11,8 @@ namespace {
 // primaire := nombre [unité] | ( expr ) [unité].
 class Parser {
 public:
-    Parser(const QString& t, bool units) : m_t(t), m_units(units) {}
+    Parser(const QString& t, bool units, const Variables* vars = nullptr, QStringList* used = nullptr)
+        : m_t(t), m_units(units), m_vars(vars), m_used(used) {}
 
     std::optional<double> run(QString* error) {
         skip();
@@ -109,11 +111,27 @@ private:
             v = expr();
             if (!v) return v;
             if (!eat(')')) return err(vt("parenthèse fermante manquante"));
+        } else if (m_t[m_pos].isLetter() || m_t[m_pos] == '_') {
+            return name();   // cote nommée : déjà en mm (ou en degrés), pas d'unité après
         } else {
             v = number();
             if (!v) return v;
         }
         return unit(*v);
+    }
+
+    std::optional<double> name() {
+        const qsizetype start = m_pos;
+        while (m_pos < m_t.size() && (m_t[m_pos].isLetterOrNumber() || m_t[m_pos] == '_')) ++m_pos;
+        const QString n = m_t.mid(start, m_pos - start);
+        const QString key = n.toLower();
+        if (m_used && !m_used->contains(key)) m_used->append(key);
+        if (m_vars) {
+            const auto it = m_vars->constFind(key);
+            if (it != m_vars->constEnd()) return *it;
+            return err(vt("cote nommée « %1 » inconnue").arg(n));
+        }
+        return err(vt("« %1 » inattendu").arg(n.left(6)));
     }
 
     std::optional<double> number() {
@@ -164,6 +182,8 @@ private:
 
     const QString m_t;
     const bool m_units;
+    const Variables* m_vars = nullptr;
+    QStringList* m_used = nullptr;
     qsizetype m_pos = 0;
     QString m_err;
 };
@@ -172,6 +192,88 @@ private:
 
 std::optional<double> evaluateExpression(const QString& text, bool lengthUnits, QString* error) {
     return Parser(text, lengthUnits).run(error);
+}
+
+std::optional<double> evaluateExpression(const QString& text, bool lengthUnits, QString* error, const Variables* vars, QStringList* used) {
+    static const Variables none;
+    return Parser(text, lengthUnits, vars ? vars : &none, used).run(error);
+}
+
+bool usesVariables(const QString& text) {
+    QStringList used;
+    static const Variables none;
+    Parser(text, true, &none, &used).run(nullptr);
+    if (!used.isEmpty()) return true;
+    Parser(text, false, &none, &used).run(nullptr);
+    return !used.isEmpty();
+}
+
+bool isValidVariableName(const QString& name, QString* why) {
+    auto no = [why](const QString& m) {
+        if (why) *why = m;
+        return false;
+    };
+    if (name.isEmpty()) return no(vt("nom vide"));
+    if (!name[0].isLetter()) return no(vt("« %1 » : le nom doit commencer par une lettre").arg(name));
+    for (const QChar c : name)
+        if (!(c.isLetterOrNumber() || c == '_')) return no(vt("« %1 » : lettres, chiffres et _ seulement (pas d'espace)").arg(name));
+    const QString l = name.toLower();
+    if (l == QStringLiteral("mm") || l == QStringLiteral("cm") || l == QStringLiteral("m") || l == QStringLiteral("x") ||
+        l == QStringLiteral("deg") || l == QStringLiteral("degre") || l == QStringLiteral("degres"))
+        return no(vt("« %1 » est réservé (unité ou signe de multiplication)").arg(name));
+    if (l.startsWith('x') && l.size() > 1 && l[1].isDigit()) return no(vt("« %1 » se lirait comme une multiplication").arg(name));
+    return true;
+}
+
+bool resolveVariables(const QList<NamedExpression>& list, Variables& out, QString* error) {
+    auto no = [error](const QString& m) {
+        if (error) *error = m;
+        return false;
+    };
+    out.clear();
+    QHash<QString, int> index;
+    for (int i = 0; i < list.size(); ++i) {
+        QString why;
+        if (!isValidVariableName(list[i].name, &why)) return no(why);
+        const QString key = list[i].name.toLower();
+        if (index.contains(key)) return no(vt("« %1 » est nommée deux fois").arg(list[i].name));
+        index.insert(key, i);
+    }
+    // Calcul en profondeur avec repérage des boucles : 0 = à faire, 1 = en cours, 2 = fait.
+    QList<int> state(list.size(), 0);
+    std::function<bool(int, QStringList&)> eval = [&](int i, QStringList& chain) -> bool {
+        if (state[i] == 2) return true;
+        if (state[i] == 1) {
+            chain << list[i].name;
+            return no(vt("boucle entre cotes nommées : %1").arg(chain.join(QStringLiteral(" → "))));
+        }
+        state[i] = 1;
+        chain << list[i].name;
+        // Le calcul s'arrête au premier nom encore inconnu : on calcule cette cote, puis on recommence.
+        std::optional<double> v;
+        for (;;) {
+            QStringList used;
+            QString err;
+            v = evaluateExpression(list[i].expression, true, &err, &out, &used);
+            if (v) break;
+            QString missing;
+            for (const QString& u : used)
+                if (!out.contains(u)) missing = u;
+            if (missing.isEmpty()) return no(vt("« %1 » : %2").arg(list[i].name, err));
+            const auto it = index.constFind(missing);
+            if (it == index.constEnd()) return no(vt("« %1 » : cote nommée « %2 » inconnue").arg(list[i].name, missing));
+            if (!eval(*it, chain)) return false;
+        }
+        out.insert(list[i].name.toLower(), *v);
+        state[i] = 2;
+        chain.removeLast();
+        return true;
+    };
+    for (int i = 0; i < list.size(); ++i) {
+        QStringList chain;
+        if (!eval(i, chain)) return false;
+    }
+    return true;
 }
 
 bool looksLikeExpression(const QString& text) {

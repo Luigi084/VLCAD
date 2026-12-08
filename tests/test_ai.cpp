@@ -247,6 +247,69 @@ private slots:
         QVERIFY(t.documentSummary().contains(QStringLiteral("Coque")));
     }
 
+    void sweepAndNamedDimensions() {
+        geom::Document doc;
+        AiTools t(doc);
+        t.beginRequest();
+        const double pi = 3.14159265358979323846;
+        // Cotes nommées : ep = 3, largeur = ep * 12.
+        AiTools::Result r = t.run("set_named_dimensions", J(R"({"set":[{"name":"ep","expression":"3"},{"name":"largeur","expression":"ep * 12"}]})"));
+        QVERIFY2(r.ok && r.text.contains("36"), qPrintable(r.text));
+        QCOMPARE(int(doc.variables().size()), 2);
+        QVERIFY(t.documentSummary().contains(QStringLiteral("Cotes nommées")));
+        // Plaque 100 x 60 dont l'épaisseur est liée : ep * 2 = 6 mm.
+        QVERIFY(t.run("create_extrusion", J(R"({"plane":"Dessus","name":"Plaque","operation":"new",
+            "profiles":[{"type":"rectangle","x":0,"y":0,"width":100,"height":60}],"end":{"type":"blind","distance":10}})")).ok);
+        r = t.run("edit_feature", J(R"({"part":1,"feature":1,"distance":"ep * 2"})"));
+        QVERIFY2(r.ok, qPrintable(r.text));
+        QVERIFY(approx(volumeOf(doc, 0), 100 * 60 * 6, 1e-6));
+        QCOMPARE(QString::fromStdString(doc.part(0).history[0].exprs.at("distance")), QStringLiteral("ep * 2"));
+        QVERIFY(t.documentSummary().contains(QStringLiteral("liés : distance = ep * 2")));
+        // La cote change : la plaque suit (8 mm).
+        r = t.run("set_named_dimensions", J(R"({"set":[{"name":"ep","expression":4}]})"));
+        QVERIFY2(r.ok && r.text.contains("Recalculée"), qPrintable(r.text));
+        QVERIFY(approx(volumeOf(doc, 0), 100 * 60 * 8, 1e-6));
+        // Refus sans rien changer : cote utilisée supprimée, boucle, nom invalide, cote inconnue.
+        QVERIFY(!t.run("set_named_dimensions", J(R"({"remove":["ep"]})")).ok);
+        QVERIFY(t.run("set_named_dimensions", J(R"({"set":[{"name":"ep","expression":"largeur / 2"}]})")).text.contains("boucle"));
+        QVERIFY(!t.run("set_named_dimensions", J(R"({"set":[{"name":"2a","expression":"1"}]})")).ok);
+        QVERIFY(t.run("edit_feature", J(R"({"part":1,"feature":1,"distance":"jeu + 1"})")).text.contains("jeu"));
+        QCOMPARE(int(doc.variables().size()), 2);
+        QVERIFY(approx(volumeOf(doc, 0), 100 * 60 * 8, 1e-6));
+        // Valeur fixe : le lien est retiré.
+        QVERIFY(t.run("edit_feature", J(R"({"part":1,"feature":1,"distance":5})")).ok);
+        QVERIFY(doc.part(0).history[0].exprs.empty());
+
+        // Balayage : tube Ø 10 x 1 le long de 50 + quart de cercle R 30 + 50, dans le plan Face.
+        const char* tube = R"({"plane":"Face","name":"Tube","operation":"new",
+            "path":[{"type":"line","from":[0,0],"to":[0,50]},{"type":"arc","center":[30,50],"radius":30,"start_angle":90,"end_angle":180},
+                    {"type":"line","from":[30,80],"to":[80,80]}],
+            "profiles":[{"type":"circle","center":[0,0],"radius":5},{"type":"circle","center":[0,0],"radius":4}]})";
+        r = t.run("create_sweep", J(tube));
+        QVERIFY2(r.ok && r.text.contains("Plan du profil"), qPrintable(r.text));
+        QCOMPARE(doc.count(), 2);
+        QCOMPARE(int(doc.part(1).history[0].kind), int(geom::FeatureKind::Sweep));
+        QVERIFY(approx(volumeOf(doc, 1), pi * (25 - 16) * (100 + 15 * pi), 1e-4));
+        // Profil trop grand pour l'arc R 30 : refusé avec la raison.
+        r = t.run("create_sweep", J(R"({"plane":"Face","path":[{"type":"line","from":[0,0],"to":[0,50]},
+            {"type":"arc","center":[30,50],"radius":30,"start_angle":90,"end_angle":180}],"profiles":[{"type":"circle","center":[0,0],"radius":35}]})"));
+        QVERIFY(!r.ok && r.text.contains("plus petit arc"));
+        // Chemin en deux morceaux séparés : refusé.
+        r = t.run("create_sweep", J(R"({"plane":"Dessus","path":[{"type":"line","from":[0,0],"to":[10,0]},{"type":"line","from":[20,0],"to":[30,0]}],
+            "profiles":[{"type":"circle","center":[0,0],"radius":2}]})"));
+        QVERIFY(!r.ok && r.text.contains("2"));
+        // Enlèvement balayé : rainure circulaire dans la plaque (cercle R 20 au centre, profil carré 4 x 4 à cheval sur le dessus).
+        r = t.run("create_sweep", J(R"({"plane":{"name":"Dessus","offset":5},"operation":"cut","part":1,
+            "path":[{"type":"circle","center":[50,30],"radius":20}],"profiles":[{"type":"rectangle","center":[0,0],"width":4,"height":4}]})"));
+        QVERIFY2(r.ok, qPrintable(r.text));
+        QVERIFY(approx(volumeOf(doc, 0), 100 * 60 * 5 - 2 * pi * 20 * 4 * 2, 1e-4));
+        QVERIFY(doc.part(0).history.back().name.find("Enlèvement balayé") == 0);
+        // Tout s'annule d'un coup.
+        QVERIFY(doc.undo());
+        QCOMPARE(doc.count(), 0);
+        QVERIFY(doc.variables().empty());
+    }
+
     void anthropicRequestAndReply() {
         ProviderConfig cfg;
         cfg.provider = Provider::Anthropic;

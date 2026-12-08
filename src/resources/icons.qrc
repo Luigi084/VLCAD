@@ -15,6 +15,8 @@
         <file>icons/ribbon/dark/assistant-ia@2x.png</file>
         <file>icons/ribbon/dark/axe-ref.png</file>
         <file>icons/ribbon/dark/axe-ref@2x.png</file>
+        <file>icons/ribbon/dark/balayage.png</file>
+        <file>icons/ribbon/dark/balayage@2x.png</file>
         <file>icons/ribbon/dark/boite.png</file>
         <file>icons/ribbon/dark/boite@2x.png</file>
         <file>icons/ribbon/dark/c-afficher.png</file>
@@ -61,6 +63,8 @@
         <file>icons/ribbon/dark/coter@2x.png</file>
         <file>icons/ribbon/dark/cotes-effacer.png</file>
         <file>icons/ribbon/dark/cotes-effacer@2x.png</file>
+        <file>icons/ribbon/dark/cotes-nommees.png</file>
+        <file>icons/ribbon/dark/cotes-nommees@2x.png</file>
         <file>icons/ribbon/dark/cotes.png</file>
         <file>icons/ribbon/dark/cotes@2x.png</file>
         <file>icons/ribbon/dark/coupe.png</file>
@@ -225,6 +229,8 @@
         <file>icons/ribbon/light/assistant-ia@2x.png</file>
         <file>icons/ribbon/light/axe-ref.png</file>
         <file>icons/ribbon/light/axe-ref@2x.png</file>
+        <file>icons/ribbon/light/balayage.png</file>
+        <file>icons/ribbon/light/balayage@2x.png</file>
         <file>icons/ribbon/light/boite.png</file>
         <file>icons/ribbon/light/boite@2x.png</file>
         <file>icons/ribbon/light/c-afficher.png</file>
@@ -271,6 +277,8 @@
         <file>icons/ribbon/light/coter@2x.png</file>
         <file>icons/ribbon/light/cotes-effacer.png</file>
         <file>icons/ribbon/light/cotes-effacer@2x.png</file>
+        <file>icons/ribbon/light/cotes-nommees.png</file>
+        <file>icons/ribbon/light/cotes-nommees@2x.png</file>
         <file>icons/ribbon/light/cotes.png</file>
         <file>icons/ribbon/light/cotes@2x.png</file>
         <file>icons/ribbon/light/coupe.png</file>

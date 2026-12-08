@@ -55,6 +55,7 @@ struct SketchConstraint {
     unsigned e1 = 0, e2 = 0;
     int p1 = -1, p2 = -1;
     double value = 0;
+    std::string expr;   // cote liée à une cote nommée (alpha 0.35), ex. "épaisseur * 2" ; vide sinon
 };
 
 // Repère 3D d'une esquisse : origine, normale (sens d'extrusion positif) et axe X local. Y local = normale ^ X.

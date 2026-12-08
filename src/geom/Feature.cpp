@@ -334,8 +334,41 @@ IoResult extrudeFeature(const Feature& f, const TopoDS_Shape& current, const Pro
 bool isParametric(FeatureKind k) { return k != FeatureKind::Base && k != FeatureKind::Frozen; }
 
 bool isPatternable(FeatureKind k) {
-    return k == FeatureKind::Extrude || k == FeatureKind::Revolve || k == FeatureKind::Box || k == FeatureKind::Cylinder ||
+    return k == FeatureKind::Extrude || k == FeatureKind::Revolve || k == FeatureKind::Box || k == FeatureKind::Cylinder || k == FeatureKind::Sweep ||
            k == FeatureKind::LinearPattern || k == FeatureKind::CircularPattern || k == FeatureKind::Mirror;
+}
+
+std::vector<FeatureParam> featureParams(Feature& f) {
+    switch (f.kind) {
+    case FeatureKind::Extrude: {
+        std::vector<FeatureParam> p{{"distance", GT_NOOP("Distance"), &f.distance}};
+        if (f.twoSided) p.push_back({"distance2", GT_NOOP("Distance (2e direction)"), &f.side2.distance});
+        return p;
+    }
+    case FeatureKind::Revolve: return {{"angle", GT_NOOP("Angle"), &f.angle, true}};
+    case FeatureKind::Box:
+        return {{"sx", GT_NOOP("Longueur (X)"), &f.sx}, {"sy", GT_NOOP("Largeur (Y)"), &f.sy}, {"sz", GT_NOOP("Hauteur (Z)"), &f.sz}};
+    case FeatureKind::Cylinder: return {{"radius", GT_NOOP("Rayon"), &f.radius}, {"height", GT_NOOP("Hauteur"), &f.height}};
+    case FeatureKind::Fillet: return {{"radius", GT_NOOP("Rayon du congé"), &f.radius}};
+    case FeatureKind::Chamfer: return {{"distance", GT_NOOP("Distance du chanfrein"), &f.distance}};
+    case FeatureKind::Move:
+        return {{"mx", GT_NOOP("Déplacement X"), &f.mx}, {"my", GT_NOOP("Déplacement Y"), &f.my}, {"mz", GT_NOOP("Déplacement Z"), &f.mz}};
+    case FeatureKind::Shell: return {{"thickness", GT_NOOP("Épaisseur"), &f.distance}};
+    case FeatureKind::LinearPattern: {
+        std::vector<FeatureParam> p{{"spacing", GT_NOOP("Pas"), &f.distance}};
+        if (f.twoSided) p.push_back({"spacing2", GT_NOOP("Pas (2e direction)"), &f.side2.distance});
+        return p;
+    }
+    case FeatureKind::CircularPattern: return {{"angle", GT_NOOP("Angle"), &f.angle, true}};
+    default: return {};
+    }
+}
+
+int* featureCount(Feature& f, const std::string& key) {
+    if (f.kind != FeatureKind::LinearPattern && f.kind != FeatureKind::CircularPattern) return nullptr;
+    if (key == "count") return &f.count1;
+    if (key == "count2" && f.kind == FeatureKind::LinearPattern && f.twoSided) return &f.count2;
+    return nullptr;
 }
 
 void ensureFeatureIds(std::vector<Feature>& history) {
@@ -416,6 +449,8 @@ std::string featureSummary(const Feature& f) {
         return f.name + " — " + std::to_string(f.count1) + " x " + mm(f.angle) + "°" + (f.equalSpacing ? tr(" (réparties)") : std::string());
     case FeatureKind::Mirror:
         return f.name + " — " + f.sketchLabel + (f.wholeBody ? tr(", toute la pièce") : std::string());
+    case FeatureKind::Sweep:
+        return trf("%1 — le long de %2", {f.name, f.pathLabel.empty() ? tr("un chemin") : f.pathLabel});
     case FeatureKind::Move: {
         std::string t;
         auto add = [&](const char* axis, double v) {
@@ -521,6 +556,32 @@ IoResult featureSolidImpl(const Feature& f, const TopoDS_Shape& current, TopoDS_
                                 "choisissez de nouveau les faces à retirer.",
                                 {f.name, std::to_string(missing)}));
             IoResult r = shellSolid(current, faces, f.distance, f.reverse, out);
+            if (!r.ok) r.message = trf("« %1 » : %2", {f.name, r.message});
+            return r;
+        }
+        case FeatureKind::Sweep: {
+            ProfileResult profile;
+            if (IoResult r = profileOf(f.sketch, 0, profile); !r.ok) return fail(trf("« %1 » : profil : %2", {f.name, r.message}));
+            SweepPathInfo path;
+            if (IoResult r = sweepPath(f.path, f.pathFrame, path); !r.ok) return fail(trf("« %1 » : %2", {f.name, r.message}));
+            // Profil dessiné au départ du chemin, perpendiculaire (cas courant) : il doit tenir dans le plus petit rayon
+            // d'arc, sinon il se recouperait dans le virage (OpenCASCADE ne le signale pas toujours).
+            const gp_Dir n(f.frame.nx, f.frame.ny, f.frame.nz);
+            if (path.minArcRadius > 0 && n.IsParallel(path.tangent, 1e-6) &&
+                path.start.Distance(gp_Pnt(f.frame.ox, f.frame.oy, f.frame.oz)) < 1e-6) {
+                Drawing pd;
+                for (const Entity2D& e : f.sketch.entities)
+                    if (e.layer != kHiddenLayer) pd.entities.push_back(e);
+                const Bounds2D bb = boundsOf(pd);
+                const double half = bb.valid ? std::max(std::abs(bb.ymin), std::abs(bb.ymax)) : 0;
+                if (half >= path.minArcRadius - 1e-6)
+                    return fail(trf("« %1 » : le profil (%2 mm de part et d'autre du chemin) ne tient pas dans le plus petit arc du "
+                                    "chemin (R %3) : agrandissez l'arc ou réduisez le profil.",
+                                    {f.name, mm(half), mm(path.minArcRadius)}));
+            }
+            std::vector<TopoDS_Face> faces;
+            for (const TopoDS_Face& face : profile.faces) faces.push_back(TopoDS::Face(placeOnFrame(face, f.frame)));
+            IoResult r = sweepFaces(faces, path.wire, out);
             if (!r.ok) r.message = trf("« %1 » : %2", {f.name, r.message});
             return r;
         }

@@ -43,6 +43,16 @@ QDoubleSpinBox* valueSpin(QWidget* parent, double value, double lo, double hi, c
     return s;
 }
 
+// Expression liée à une cote nommée (ExprSpinBox), écrite dans la fonction ; vide : lien retiré.
+void storeExpr(geom::Feature& f, const char* key, QDoubleSpinBox* spin) {
+    const QString e = spin ? static_cast<ExprSpinBox*>(spin)->expression() : QString();
+    if (e.isEmpty()) f.exprs.erase(key);
+    else f.exprs[key] = e.toStdString();
+}
+void showExpr(const geom::Feature& f, const char* key, QDoubleSpinBox* spin) {
+    if (spin && f.exprs.count(key)) static_cast<ExprSpinBox*>(spin)->setExpression(QString::fromStdString(f.exprs.at(key)));
+}
+
 QString partName(const geom::Document& doc, int part) { return QString::fromStdString(doc.part(part).name); }
 
 // Choix d'une direction, d'un axe ou d'un plan dans une liste : données de l'élément = 6 réels
@@ -180,6 +190,7 @@ void MainWindow::shellDialog(int part, int editIndex) {
     form->addRow(new QLabel(vt("Dans la vue : clic sur les faces à retirer (ouvertures) ; un second clic retire la face\n"
                                "de la liste. Sans face : pièce creuse fermée. Échap ou Annuler pour abandonner."), dlg));
     auto* value = valueSpin(dlg, thickness > 0 ? thickness : 2.0, 0.001, 1e5, QStringLiteral(" mm"));
+    if (editing) showExpr(hist[size_t(editIndex)], "thickness", value);
     form->addRow(vt("Épaisseur"), value);
     auto* out = new QCheckBox(vt("Matière vers l'extérieur (cotes intérieures conservées)"), dlg);
     out->setChecked(outward);
@@ -228,6 +239,7 @@ void MainWindow::shellDialog(int part, int editIndex) {
         f.kind = geom::FeatureKind::Shell;
         f.op = geom::FeatureOp::Add;
         f.distance = t;
+        storeExpr(f, "thickness", value);
         f.reverse = outwardOn;
         f.faces.clear();
         for (const TopoDS_Face& face : faces) f.faces.push_back(geom::faceRef(face));
@@ -384,6 +396,8 @@ void MainWindow::patternDialog(int part, geom::FeatureKind kind, int editIndex) 
         count2 = countSpin(editing && cur.twoSided ? cur.count2 : 2, 1);
         f2->addRow(vt("Nombre (original compris)"), count2);
         form->addRow(second);
+        showExpr(cur, "spacing", spacing1);
+        showExpr(cur, "spacing2", spacing2);
         if (editing) {
             selectChoice(dir1, QString::fromStdString(cur.dirLabel), {0, 0, 0, cur.dir1x, cur.dir1y, cur.dir1z});
             if (cur.twoSided) selectChoice(dir2, QString::fromStdString(cur.dir2Label), {0, 0, 0, cur.dir2x, cur.dir2y, cur.dir2z});
@@ -396,6 +410,7 @@ void MainWindow::patternDialog(int part, geom::FeatureKind kind, int editIndex) 
         count1 = countSpin(editing ? cur.count1 : 6, 2);
         form->addRow(vt("Nombre (original compris)"), count1);
         angle = valueSpin(dlg, editing ? cur.angle : 360.0, -360, 360, QStringLiteral(" °"));
+        showExpr(cur, "angle", angle);
         form->addRow(vt("Angle"), angle);
         equal = new QCheckBox(vt("Espacement égal (angle total ; sinon angle entre deux copies)"), dlg);
         equal->setChecked(editing ? cur.equalSpacing : true);
@@ -514,6 +529,7 @@ void MainWindow::patternDialog(int part, geom::FeatureKind kind, int editIndex) 
             f.dir1x = d[0]; f.dir1y = d[1]; f.dir1z = d[2];
             f.dirLabel = dir1->currentText().toStdString();
             f.distance = spacing1->value();
+            storeExpr(f, "spacing", spacing1);
             f.count1 = count1->value();
             f.twoSided = second->isChecked();
             if (f.twoSided) {
@@ -521,12 +537,16 @@ void MainWindow::patternDialog(int part, geom::FeatureKind kind, int editIndex) 
                 f.dir2x = d[0]; f.dir2y = d[1]; f.dir2z = d[2];
                 f.dir2Label = dir2->currentText().toStdString();
                 f.side2.distance = spacing2->value();
+                storeExpr(f, "spacing2", spacing2);
                 f.count2 = count2->value();
             }
             if (f.count1 * (f.twoSided ? f.count2 : 1) < 2) {
                 why = vt("Il faut au moins 2 positions (original compris).");
                 return false;
             }
+            for (const char* key : {"count", "count2"})   // nombre lié (Lier aux cotes nommées) puis changé ici : lien retiré
+                if (const int* c = geom::featureCount(f, key); c && f.exprs.count(key) && *c != (std::string(key) == "count" ? cur.count1 : cur.count2))
+                    f.exprs.erase(key);
         } else if (kind == geom::FeatureKind::CircularPattern) {
             double p[3], d[3];
             if (!axisOf(dir1, rev1, p, d)) return false;
@@ -534,7 +554,9 @@ void MainWindow::patternDialog(int part, geom::FeatureKind kind, int editIndex) 
             f.dir1x = d[0]; f.dir1y = d[1]; f.dir1z = d[2];
             f.dirLabel = dir1->currentText().toStdString();
             f.count1 = count1->value();
+            if (f.exprs.count("count") && f.count1 != cur.count1) f.exprs.erase("count");
             f.angle = angle->value();
+            storeExpr(f, "angle", angle);
             f.equalSpacing = equal->isChecked();
             if (std::abs(f.angle) < 1e-9) {
                 why = vt("Angle nul : les copies seraient toutes au même endroit.");

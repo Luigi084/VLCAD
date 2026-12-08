@@ -56,6 +56,50 @@ private slots:
         QVERIFY(looksLikeExpression("(3)"));
         QVERIFY(looksLikeExpression("2×3"));
     }
+    void namedDimensions() {
+        using cao::core::NamedExpression;
+        using cao::core::Variables;
+        // Cotes nommées citées dans un calcul, nom insensible à la casse, accents admis.
+        Variables v;
+        v.insert(QStringLiteral("épaisseur"), 10);
+        v.insert(QStringLiteral("largeur"), 120);
+        QStringList used;
+        QString err;
+        auto E = [&](const QString& t, bool len = true) {
+            used.clear();
+            const auto r = evaluateExpression(t, len, &err, &v, &used);
+            return r ? *r : -999999.0;
+        };
+        QCOMPARE(E("épaisseur * 2"), 20.0);
+        QCOMPARE(E("Épaisseur"), 10.0);
+        QCOMPARE(E("(largeur - 2 × épaisseur) / 2"), 50.0);
+        QCOMPARE(used, QStringList({"largeur", "épaisseur"}));
+        QCOMPARE(E("largeur x 0,5 + 1 cm"), 70.0);   // « x » reste le signe multiplier
+        QCOMPARE(E("épaisseur + 30", false), 40.0);  // champ d'angle
+        QCOMPARE(E("hauteur + 1"), -999999.0);
+        QVERIFY(err.contains("hauteur"));
+        QCOMPARE(used, QStringList({"hauteur"}));
+        QVERIFY(cao::core::usesVariables("2 * épaisseur"));
+        QVERIFY(!cao::core::usesVariables("2 cm + 3 mm"));
+        QVERIFY(!cao::core::usesVariables("12,5 x 4"));
+        // Sans table de cotes : un nom reste une erreur (comportement d'avant).
+        QVERIFY(!evaluateExpression("épaisseur", true, &err));
+        // Noms.
+        QVERIFY(cao::core::isValidVariableName("épaisseur_paroi2"));
+        for (const char* bad : {"2a", "a b", "mm", "M", "x", "x2", "a-b", ""}) QVERIFY2(!cao::core::isValidVariableName(QString::fromUtf8(bad)), bad);
+        // Résolution dans n'importe quel ordre, boucle, inconnue, doublon.
+        Variables out;
+        QVERIFY(cao::core::resolveVariables({{"largeur", "paroi * 10 + jeu"}, {"paroi", "2,5"}, {"jeu", "1 cm"}}, out, &err));
+        QCOMPARE(out.value("largeur"), 35.0);
+        QCOMPARE(out.value("jeu"), 10.0);
+        QVERIFY(!cao::core::resolveVariables({{"a", "b + 1"}, {"b", "a * 2"}}, out, &err));
+        QVERIFY(err.contains("boucle"));
+        QVERIFY(!cao::core::resolveVariables({{"a", "z + 1"}}, out, &err));
+        QVERIFY(err.contains("z"));
+        QVERIFY(!cao::core::resolveVariables({{"a", "1"}, {"A", "2"}}, out, &err));
+        QVERIFY(err.contains("deux fois"));
+        QVERIFY(!cao::core::resolveVariables({{"a", "1 /"}}, out, &err));
+    }
 };
 
 QTEST_MAIN(TestExpression)

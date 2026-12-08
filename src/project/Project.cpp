@@ -150,6 +150,7 @@ QJsonArray constraintsToJson(const geom::Drawing& d) {
         if (c.p1 >= 0) o["p1"] = c.p1;
         if (c.p2 >= 0) o["p2"] = c.p2;
         if (geom::isDimension(c.type)) o["value"] = c.value;
+        if (!c.expr.empty()) o["expr"] = QString::fromStdString(c.expr);
         a.append(o);
     }
     return a;
@@ -170,6 +171,7 @@ int constraintsFromJson(const QJsonValue& v, geom::Drawing& d) {   // renvoie le
         c.p1 = o.value("p1").toInt(-1);
         c.p2 = o.value("p2").toInt(-1);
         c.value = o.value("value").toDouble(0);
+        c.expr = o.value("expr").toString().toStdString();
         d.constraints.push_back(c);
     }
     return skipped;
@@ -188,6 +190,7 @@ const std::pair<geom::FeatureKind, const char*> kFeatureKinds[] = {
     {geom::FeatureKind::Chamfer, "chamfer"},
     {geom::FeatureKind::Shell, "shell"},       {geom::FeatureKind::LinearPattern, "linearPattern"},
     {geom::FeatureKind::CircularPattern, "circularPattern"}, {geom::FeatureKind::Mirror, "mirror"},
+    {geom::FeatureKind::Sweep, "sweep"},
 };
 const char* kOpNames[] = {"new", "add", "cut"};
 
@@ -237,6 +240,11 @@ QJsonObject featureToJson(const geom::Feature& f, std::vector<TopoDS_Shape>& sha
     o["name"] = QString::fromStdString(f.name);
     o["op"] = QString::fromLatin1(kOpNames[static_cast<int>(f.op)]);
     if (f.id) o["id"] = static_cast<qint64>(f.id);
+    if (!f.exprs.empty()) {
+        QJsonObject ex;
+        for (const auto& [k, e] : f.exprs) ex[QString::fromStdString(k)] = QString::fromStdString(e);
+        o["exprs"] = ex;
+    }
     switch (f.kind) {
     case geom::FeatureKind::Base:
     case geom::FeatureKind::Frozen:
@@ -244,14 +252,22 @@ QJsonObject featureToJson(const geom::Feature& f, std::vector<TopoDS_Shape>& sha
         shapes.push_back(f.shape);
         break;
     case geom::FeatureKind::Extrude:
-    case geom::FeatureKind::Revolve: {
+    case geom::FeatureKind::Revolve:
+    case geom::FeatureKind::Sweep: {
         QJsonObject sk;
         sk["label"] = QString::fromStdString(f.sketchLabel);
         sk["frame"] = frameToJson(f.frame);
         sk["entities"] = drawingToJson(f.sketch);
         if (!f.sketch.constraints.empty()) sk["constraints"] = constraintsToJson(f.sketch);
         o["sketch"] = sk;
-        if (f.kind == geom::FeatureKind::Extrude) {
+        if (f.kind == geom::FeatureKind::Sweep) {
+            QJsonObject pa;
+            pa["label"] = QString::fromStdString(f.pathLabel);
+            pa["frame"] = frameToJson(f.pathFrame);
+            pa["entities"] = drawingToJson(f.path);
+            if (!f.path.constraints.empty()) pa["constraints"] = constraintsToJson(f.path);
+            o["path"] = pa;
+        } else if (f.kind == geom::FeatureKind::Extrude) {
             o["distance"] = f.distance;
             o["reverse"] = f.reverse;
             o["throughAll"] = f.end == geom::ExtrudeEnd::ThroughAll;   // lu par les versions antérieures à 0.27
@@ -349,6 +365,11 @@ bool featureFromJson(const QJsonObject& o, const std::vector<TopoDS_Shape>& shap
     const QString op = o.value("op").toString(QStringLiteral("new"));
     f.op = op == QLatin1String("cut") ? geom::FeatureOp::Cut : op == QLatin1String("add") ? geom::FeatureOp::Add : geom::FeatureOp::NewBody;
     if (const qint64 id = o.value("id").toInteger(0); id > 0 && id < 0xFFFFFFFFLL) f.id = static_cast<unsigned>(id);
+    {
+        const QJsonObject ex = o.value("exprs").toObject();
+        for (auto it = ex.begin(); it != ex.end(); ++it)
+            if (!it.value().toString().isEmpty()) f.exprs[it.key().toStdString()] = it.value().toString().toStdString();
+    }
     auto vec3 = [&o](const char* key, double& x, double& y, double& z) {
         const QJsonArray a = o.value(QLatin1String(key)).toArray();
         if (a.size() != 3) return false;
@@ -364,13 +385,20 @@ bool featureFromJson(const QJsonObject& o, const std::vector<TopoDS_Shape>& shap
         return true;
     }
     case geom::FeatureKind::Extrude:
-    case geom::FeatureKind::Revolve: {
+    case geom::FeatureKind::Revolve:
+    case geom::FeatureKind::Sweep: {
         const QJsonObject sk = o.value("sketch").toObject();
         f.sketchLabel = sk.value("label").toString().toStdString();
         if (!frameFromJson(sk.value("frame").toObject(), f.frame)) return false;
         if (drawingFromJson(sk.value("entities"), f.sketch) > 0) return false;
         constraintsFromJson(sk.value("constraints"), f.sketch);
-        if (f.kind == geom::FeatureKind::Extrude) {
+        if (f.kind == geom::FeatureKind::Sweep) {
+            const QJsonObject pa = o.value("path").toObject();
+            f.pathLabel = pa.value("label").toString().toStdString();
+            if (!frameFromJson(pa.value("frame").toObject(), f.pathFrame)) return false;
+            if (drawingFromJson(pa.value("entities"), f.path) > 0) return false;
+            constraintsFromJson(pa.value("constraints"), f.path);
+        } else if (f.kind == geom::FeatureKind::Extrude) {
             f.distance = o.value("distance").toDouble(10);
             f.reverse = o.value("reverse").toBool(false);
             f.end = o.value("throughAll").toBool(false) ? geom::ExtrudeEnd::ThroughAll : geom::ExtrudeEnd::Blind;
@@ -515,15 +543,17 @@ QByteArray projectToJson(const ProjectData& data, const QString& createdBy) {
     QJsonObject root;
     root["format"] = "VLCAD";
     {   // version 2 seulement si nécessaire : le projet reste lisible par les versions précédentes sinon
-        bool extended = false, face = false, patterns = false;
+        bool extended = false, face = false, patterns = false, sweep = false;
         for (const geom::Part& p : data.parts)
             for (const geom::Feature& f : p.history) {
                 extended = extended || geom::usesExtendedExtrude(f);
                 face = face || geom::usesUpToFace(f);
                 patterns = patterns || f.kind == geom::FeatureKind::Shell || f.kind == geom::FeatureKind::LinearPattern ||
                            f.kind == geom::FeatureKind::CircularPattern || f.kind == geom::FeatureKind::Mirror;
+                sweep = sweep || f.kind == geom::FeatureKind::Sweep || !f.exprs.empty();
             }
-        root["formatVersion"] = patterns ? 4 : face ? 3 : extended ? 2 : 1;
+        sweep = sweep || !data.variables.empty();
+        root["formatVersion"] = sweep ? 5 : patterns ? 4 : face ? 3 : extended ? 2 : 1;
     }
     if (!createdBy.isEmpty()) root["createdBy"] = createdBy;
     root["savedAt"] = QDateTime::currentDateTime().toString(Qt::ISODate);
@@ -582,6 +612,12 @@ QByteArray projectToJson(const ProjectData& data, const QString& createdBy) {
             pts.append(QJsonObject{{"name", QString::fromStdString(p.name)}, {"position", QJsonArray{p.x, p.y, p.z}},
                                    {"definition", QString::fromStdString(p.definition)}, {"visible", p.visible}});
         root["refPoints"] = pts;
+    }
+    if (!data.variables.empty()) {
+        QJsonArray vars;
+        for (const geom::NamedValue& v : data.variables)
+            vars.append(QJsonObject{{"name", QString::fromStdString(v.name)}, {"expr", QString::fromStdString(v.expr)}, {"value", v.value}});
+        root["variables"] = vars;
     }
     const std::string bytes = geom::shapeToBytes(all);
     QJsonObject geo;
@@ -732,6 +768,15 @@ ProjectResult projectFromJson(const QByteArray& json, ProjectData& out) {
         p.definition = o.value("definition").toString().toStdString();
         p.visible = o.value("visible").toBool(true);
         data.refPoints.push_back(std::move(p));
+    }
+    // Cotes nommées (alpha 0.35) : une cote sans nom est ignorée.
+    for (const QJsonValue& v : root.value("variables").toArray()) {
+        const QJsonObject o = v.toObject();
+        geom::NamedValue nv;
+        nv.name = o.value("name").toString().toStdString();
+        nv.expr = o.value("expr").toString().toStdString();
+        nv.value = o.value("value").toDouble(0);
+        if (!nv.name.empty()) data.variables.push_back(std::move(nv));
     }
 
     if (root.contains("sketch") && root.value("sketch").isObject()) {

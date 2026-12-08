@@ -484,6 +484,22 @@ def _():
             poly([(19, 7), (19, 25), (28, 25), (28, 16)], "A", "none", 1.6) +
             L((9, 4), (23, 4), c="W", w=1.4) + L((11, 2), (9, 4), (11, 6), c="W", w=1.4) + L((21, 2), (23, 4), (21, 6), c="W", w=1.4))
 
+@icon("balayage")
+def _():
+    # chemin courbe (trait mixte) et tube qui le suit, profil circulaire au départ
+    return (P("M6 26 L6 16 Q6 8 14 8 L26 8", "G", 1.2).replace('stroke-linecap="round"', 'stroke-dasharray="4 2"') +
+            P("M2.5 26 L2.5 16 Q2.5 4.5 14 4.5 L26 4.5", "S", 1.6) + P("M9.5 26 L9.5 16 Q9.5 11.5 14 11.5 L26 11.5", "S", 1.6) +
+            '<ellipse cx="6" cy="26" rx="3.5" ry="1.6" fill="{F}" stroke="{A}" stroke-width="1.6"/>' +
+            '<ellipse cx="26" cy="8" rx="1.6" ry="3.5" fill="none" stroke="{S}" stroke-width="1.4"/>')
+
+@icon("cotes-nommees")
+def _():
+    # « a = » au-dessus d'une cote
+    return (text(10, 13, "a", "A", 11) + text(19, 13, "=", "S", 11) + L((4, 22), (28, 22), c="S", w=1.4) +
+            L((4, 18), (4, 26), c="S", w=1.4) + L((28, 18), (28, 26), c="S", w=1.4) +
+            L((4, 22), (8, 20), c="S", w=1.4) + L((4, 22), (8, 24), c="S", w=1.4) +
+            L((28, 22), (24, 20), c="S", w=1.4) + L((28, 22), (24, 24), c="S", w=1.4) + dot(26, 8, 2.4, "W"))
+
 @icon("point-ref")
 def _():
     return (L((16, 6), (16, 26), c="A", w=2.2) + L((6, 16), (26, 16), c="A", w=2.2) + L((9, 9), (23, 23), c="A", w=1.6) +

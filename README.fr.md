@@ -93,8 +93,8 @@ concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, d
 - Interface en français, anglais, allemand, espagnol ou italien (Aide > Langue).
 
 **Arbre de construction**
-- Fonctions de chaque pièce dans l'arbre (boîte, cylindre, extrusion, enlèvement, révolution, congé, chanfrein,
-  coque, répétitions linéaire et circulaire, symétrie, déplacement) avec leur esquisse ; double-clic pour modifier,
+- Fonctions de chaque pièce dans l'arbre (boîte, cylindre, extrusion, enlèvement, révolution, balayage, congé,
+  chanfrein, coque, répétitions linéaire et circulaire, symétrie, déplacement) avec leur esquisse ; double-clic pour modifier,
   la pièce se recalcule ; suppression d'une fonction.
 - Congés et chanfreins sur arêtes : clic sur les arêtes ou sur une face ; les arêtes sont retrouvées quand la pièce
   change en amont (allongée, trou agrandi…). Sur une pièce STEP, modification directe. Ctrl+clic pour choisir
@@ -106,6 +106,12 @@ concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, d
   de la pièce.
 - Symétrie de fonctions, ou de toute la pièce (dessiner une moitié, la symétriser), par rapport à un plan de base, un
   plan de référence ou une face plane.
+- Balayage : un profil fermé suit un chemin dessiné dans une première esquisse (lignes et arcs bout à bout, ou un
+  cercle) ; l'esquisse du profil s'ouvre perpendiculaire au début du chemin. Tubes cintrés, mains courantes, rainures
+  circulaires ; profil et chemin modifiables depuis l'arbre.
+- Cotes nommées (Outils > Cotes nommées) : « épaisseur = 3 », « largeur = épaisseur * 12 » ; un nom se tape dans
+  n'importe quelle case de valeur (extrusion, boîte, congé, coque, répétition…) ou se lie aux cotes d'esquisse (clic
+  droit sur une fonction) ; changer une cote met à jour toutes les pièces liées d'un coup.
 - Pièces importées : le corps de départ et les modifications directes apparaissent comme formes figées.
 
 **Assemblage**
@@ -149,8 +155,8 @@ concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, d
 - Assistant IA : Claude (API Anthropic), ChatGPT (API OpenAI), serveur Ollama ou **IA personnalisée** (votre
   serveur, protocole « VLCAD ↔ IA locale » v1 : connexion par identifiant, fichiers, capture de la vue, historique) ;
   clés et jetons dans le coffre du système ; l'IA lit le modèle et construit (esquisses, extrusions, révolutions,
-  congés, coques, répétitions, symétries, plans, axes, points, matériaux, mesures) ; un Ctrl+Z annule toute une
-  demande.
+  congés, coques, répétitions, symétries, balayages, cotes nommées, plans, axes, points, matériaux, mesures) ;
+  un Ctrl+Z annule toute une demande.
 - Primitives (boîte, cylindre), éclatement d'une pièce en solides séparés.
 
 **Édition directe des pièces importées** (sans historique de construction)
@@ -190,8 +196,8 @@ Feuille de route vers un modeleur paramétrique complet (ordre prévu) :
 2. ~~Historique paramétrique~~ : **premier niveau disponible depuis l'alpha 0.17** (arbre des fonctions modifiable).
    Reste : esquisses liées aux faces (suivi quand la pièce change).
 3. **Fonctions 3D** : ~~congés et chanfreins sur arêtes~~ (**disponibles depuis l'alpha 0.19**) ; ~~coque,
-   répétitions linéaires et circulaires, symétrie~~ (**disponibles depuis l'alpha 0.34**) ; à venir : perçages
-   normalisés (taraudages, lamages).
+   répétitions linéaires et circulaires, symétrie~~ (**disponibles depuis l'alpha 0.34**) ; ~~balayage, cotes
+   nommées~~ (**disponibles depuis l'alpha 0.35**) ; à venir : perçages normalisés (taraudages, lamages).
 Après la réunion du 3 décembre 2026 avec Vincent (démonstration SolidWorks / CATIA), l'ordre détaillé des
 versions 0.21 à 0.27 est dans [docs/REUNION_2026-12-03.md](docs/REUNION_2026-12-03.md) : copier-coller, matériaux
 et masse par pièce, plans de référence, coque, répétitions, symétrie, balayage, zébrures, interférences, puis

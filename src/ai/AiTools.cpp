@@ -33,6 +33,8 @@
 #include "geom/ShapeProps.h"
 #include "geom/SketchModel.h"
 #include "geom/SketchSolver.h"
+#include "geom/Sweep.h"
+#include "project/Equations.h"
 
 namespace cao::ai {
 namespace {
@@ -331,6 +333,7 @@ QString kindWord(geom::FeatureKind k, geom::FeatureOp op) {
     case geom::FeatureKind::LinearPattern: return QStringLiteral("Répétition linéaire");
     case geom::FeatureKind::CircularPattern: return QStringLiteral("Répétition circulaire");
     case geom::FeatureKind::Mirror: return QStringLiteral("Symétrie");
+    case geom::FeatureKind::Sweep: return op == geom::FeatureOp::Cut ? QStringLiteral("Enlèvement balayé") : QStringLiteral("Balayage");
     default: return QStringLiteral("Fonction");
     }
 }
@@ -377,6 +380,9 @@ QString AiTools::partReport(int part) const {
             QString s = QStringLiteral("%1. %2").arg(i + 1).arg(QString::fromStdString(geom::featureSummary(f)));
             if (f.kind == geom::FeatureKind::Extrude || f.kind == geom::FeatureKind::Revolve)
                 s += QStringLiteral(" (esquisse : %1)").arg(QString::fromStdString(f.sketchLabel));
+            QStringList links;   // paramètres liés à des cotes nommées
+            for (const auto& [key, expr] : f.exprs) links << QStringLiteral("%1 = %2").arg(QString::fromStdString(key), QString::fromStdString(expr));
+            if (!links.isEmpty()) s += QStringLiteral(" [liés : %1]").arg(links.join(QStringLiteral(", ")));
             h << s;
         }
         t += QStringLiteral("\n    historique : ") + h.join(QStringLiteral(" ; "));
@@ -391,6 +397,12 @@ QString AiTools::documentSummary() const {
     const int shown = std::min(m_doc.count(), 30);
     for (int i = 0; i < shown; ++i) t += QStringLiteral("\n") + partReport(i);
     if (shown < m_doc.count()) t += QStringLiteral("\n… %1 autres pièces (describe_part pour le détail).").arg(m_doc.count() - shown);
+    if (!m_doc.variables().empty()) {
+        t += QStringLiteral("\nCotes nommées :");
+        for (const geom::NamedValue& v : m_doc.variables())
+            t += QStringLiteral(" %1 = %2 (%3) ;").arg(QString::fromStdString(v.name), QString::fromStdString(v.expr), n(v.value));
+        t.chop(2);
+    }
     if (!m_doc.refPlanes().empty()) {
         t += QStringLiteral("\nPlans de référence :");
         for (const geom::RefPlane& rp : m_doc.refPlanes())
@@ -420,6 +432,8 @@ AiTools::Result AiTools::run(const QString& name, const QJsonObject& a) {
         if (name == "plane_info") return planeInfo(a);
         if (name == "create_extrusion") return createExtrusion(a);
         if (name == "create_revolution") return createRevolution(a);
+        if (name == "create_sweep") return createSweep(a);
+        if (name == "set_named_dimensions") return setNamedDimensions(a);
         if (name == "fillet_edges") return edgeFeature(a, false);
         if (name == "chamfer_edges") return edgeFeature(a, true);
         if (name == "shell") return shell(a);
@@ -507,7 +521,7 @@ AiTools::Result AiTools::applySolid(geom::Feature f, int part, const QString& ne
     // Ajout ou enlèvement sans effet (souvent : mauvais sens, la matière est de l'autre côté du plan) : refusé, pour que
     // l'IA corrige au lieu de croire la pièce modifiée.
     const geom::ShapeProps before = geom::computeProps(m_doc.part(part).shape), after = geom::computeProps(s);
-    const bool sketchSolid = f.kind == geom::FeatureKind::Extrude || f.kind == geom::FeatureKind::Revolve;
+    const bool sketchSolid = f.kind == geom::FeatureKind::Extrude || f.kind == geom::FeatureKind::Revolve || f.kind == geom::FeatureKind::Sweep;
     if (sketchSolid && (f.op == geom::FeatureOp::Add || f.op == geom::FeatureOp::Cut) && before.hasVolume && after.hasVolume &&
         std::abs(after.volume - before.volume) <= 1e-7 * std::max(1.0, before.volume)) {
         return error(f.op == geom::FeatureOp::Cut
@@ -582,6 +596,146 @@ AiTools::Result AiTools::createRevolution(const QJsonObject& a) {
     f.axisId = d.entities.back().id;
     f.angle = a.value("angle").toDouble(360);
     return applySolid(f, part, a.value("name").toString());
+}
+
+namespace {
+// Chemin d'un balayage : [{"type":"line","from","to"}, {"type":"arc","center","radius","start_angle","end_angle"},
+// {"type":"polyline","points"}, {"type":"circle","center","radius"}] en (u, v) du plan du chemin.
+bool buildPath(const QJsonArray& segs, geom::Drawing& d, QString& err) {
+    if (segs.isEmpty()) { err = QStringLiteral("« path » vide : liste de segments attendue."); return false; }
+    int k = 0;
+    for (const QJsonValue& sv : segs) {
+        ++k;
+        const QJsonObject o = sv.toObject();
+        const QString type = o.value("type").toString();
+        const QString where = QStringLiteral("segment %1 (%2) : ").arg(k).arg(type);
+        geom::Entity2D e;
+        e.layer = "CHEMIN";
+        if (type == "line") {
+            e.kind = geom::EntityKind::Line;
+            if (!readVec2(o.value("from"), e.a) || !readVec2(o.value("to"), e.b)) { err = where + "from et to : [u, v] attendus."; return false; }
+            d.entities.push_back(e);
+        } else if (type == "polyline") {
+            const QJsonArray pts = o.value("points").toArray();
+            if (pts.size() < 2) { err = where + "au moins 2 points [u, v]."; return false; }
+            std::vector<geom::Vec2> v;
+            for (const QJsonValue& q : pts) {
+                geom::Vec2 pt;
+                if (!readVec2(q, pt)) { err = where + "points : liste de [u, v]."; return false; }
+                v.push_back(pt);
+            }
+            for (size_t i = 0; i + 1 < v.size(); ++i) {
+                geom::Entity2D l = e;
+                l.kind = geom::EntityKind::Line;
+                l.a = v[i];
+                l.b = v[i + 1];
+                d.entities.push_back(l);
+            }
+        } else if (type == "arc" || type == "circle") {
+            if (!readVec2(o.value("center"), e.center)) { err = where + "center : [u, v] attendu."; return false; }
+            e.radius = o.value("radius").toDouble();
+            if (!(e.radius > 0)) { err = where + "radius positif attendu."; return false; }
+            if (type == "circle") {
+                e.kind = geom::EntityKind::Circle;
+            } else {
+                e.kind = geom::EntityKind::Arc;
+                e.startDeg = geom::normalizeDeg(o.value("start_angle").toDouble());
+                e.endDeg = geom::normalizeDeg(o.value("end_angle").toDouble());
+                if (std::abs(e.startDeg - e.endDeg) < 1e-9) { err = where + "start_angle et end_angle égaux."; return false; }
+            }
+            d.entities.push_back(e);
+        } else {
+            err = where + "type line, polyline, arc ou circle attendu.";
+            return false;
+        }
+    }
+    geom::ensureIds(d);
+    return true;
+}
+} // namespace
+
+AiTools::Result AiTools::createSweep(const QJsonObject& a) {
+    geom::Frame3 pathFrame;
+    QString label, err;
+    if (!resolvePlane(m_doc, a.value("plane"), pathFrame, label, err)) return error(err);
+    geom::Drawing path;
+    if (!buildPath(a.value("path").toArray(), path, err)) return error(err);
+    geom::Frame3 profileFrame;
+    if (geom::IoResult r = geom::sweepProfileFrame(path, pathFrame, profileFrame); !r.ok) return error(QString::fromStdString(r.message));
+    geom::Drawing profile;
+    if (!buildSketch(a.value("profiles").toArray(), profile, err)) return error(err);
+    geom::ensureIds(profile);
+    geom::FeatureOp op;
+    int part = -1;
+    if (!readOp(a, m_doc, op, part, err)) return error(err);
+    geom::Feature f;
+    f.kind = geom::FeatureKind::Sweep;
+    f.op = op;
+    f.sketch = profile;
+    f.frame = profileFrame;
+    f.sketchLabel = "plan perpendiculaire au chemin";
+    f.path = path;
+    f.pathFrame = pathFrame;
+    f.pathLabel = label.toStdString();
+    Result res = applySolid(f, part, a.value("name").toString());
+    if (res.ok) res.text += QStringLiteral("\nPlan du profil : %1.").arg(frameText(profileFrame));
+    else res.text += QStringLiteral(" (plan du profil : %1)").arg(frameText(profileFrame));
+    return res;
+}
+
+AiTools::Result AiTools::setNamedDimensions(const QJsonObject& a) {
+    std::vector<geom::NamedValue> vars = m_doc.variables();
+    auto find = [&](const QString& name) {
+        return std::find_if(vars.begin(), vars.end(), [&](const geom::NamedValue& v) {
+            return QString::fromStdString(v.name).compare(name, Qt::CaseInsensitive) == 0;
+        });
+    };
+    for (const QJsonValue& rv : a.value("remove").toArray()) {
+        const QString name = rv.toString().trimmed();
+        const auto it = find(name);
+        if (it == vars.end()) return error(QStringLiteral("cote nommée « %1 » inexistante.").arg(name));
+        vars.erase(it);
+    }
+    for (const QJsonValue& sv : a.value("set").toArray()) {
+        const QJsonObject o = sv.toObject();
+        const QString name = o.value("name").toString().trimmed();
+        const QJsonValue ev = o.value("expression");
+        const QString expr = ev.isDouble() ? QString::number(ev.toDouble(), 'g', 15) : ev.toString().trimmed();
+        QString why;
+        if (!core::isValidVariableName(name, &why)) return error(QStringLiteral("nom « %1 » refusé : %2.").arg(name, why));
+        if (expr.isEmpty()) return error(QStringLiteral("« %1 » : expression vide.").arg(name));
+        if (const auto it = find(name); it != vars.end()) it->expr = expr.toStdString();
+        else vars.push_back({name.toStdString(), expr.toStdString(), 0.0});
+    }
+    core::Variables table;
+    QString err;
+    if (!project::recomputeVariables(vars, table, &err)) return error(err + QStringLiteral(" (rien n'a changé)"));
+    // Toutes les pièces liées sont recalculées ; au moindre échec, rien ne change.
+    struct Update { int part; std::vector<geom::Feature> history; TopoDS_Shape shape; };
+    std::vector<Update> updates;
+    for (int i = 0; i < m_doc.count(); ++i) {
+        std::vector<geom::Feature> h = m_doc.part(i).history;
+        bool changed = false;
+        if (!project::applyExpressions(h, table, &changed, &err))
+            return error(QStringLiteral("pièce [%1] : %2 (rien n'a changé)").arg(i + 1).arg(err));
+        if (!changed) continue;
+        TopoDS_Shape s;
+        if (geom::IoResult r = geom::rebuildPart(h, s); !r.ok)
+            return error(QStringLiteral("pièce [%1] : %2 (rien n'a changé)").arg(i + 1).arg(QString::fromStdString(r.message)));
+        updates.push_back({i, std::move(h), s});
+    }
+    checkpoint();
+    m_doc.setVariables(vars);
+    QString t = QStringLiteral("Cotes nommées :");
+    for (const geom::NamedValue& v : vars)
+        t += QStringLiteral("\n  %1 = %2 → %3").arg(QString::fromStdString(v.name), QString::fromStdString(v.expr), n(v.value));
+    if (vars.empty()) t += QStringLiteral(" aucune.");
+    for (Update& u : updates) {
+        m_doc.replace(u.part, u.shape);
+        m_doc.setHistory(u.part, std::move(u.history));
+        t += QStringLiteral("\nRecalculée : ") + partReport(u.part);
+    }
+    return okText(t, true);
 }
 
 AiTools::Result AiTools::edgeFeature(const QJsonObject& a, bool chamfer) {
@@ -945,8 +1099,36 @@ AiTools::Result AiTools::editFeature(const QJsonObject& a) {
     if (k < 0 || k >= int(h.size())) return error(QStringLiteral("fonction %1 inexistante (la pièce en a %2).").arg(k + 1).arg(h.size()));
     geom::Feature& f = h[size_t(k)];
     bool any = false;
-    auto num = [&](const char* key, double& field) {
-        if (a.contains(key)) { field = a.value(key).toDouble(field); any = true; }
+    // Valeur : nombre (lien éventuel à une cote nommée retiré) ou texte citant des cotes nommées (« largeur / 2 »),
+    // gardé dans la fonction pour suivre la cote.
+    core::Variables vars;
+    {
+        std::vector<geom::NamedValue> copy = m_doc.variables();
+        project::recomputeVariables(copy, vars);
+    }
+    QString exprErr;
+    auto value = [&](const char* key, const char* exprKey, double& field, bool length) {
+        if (!a.contains(key) || !exprErr.isEmpty()) return;
+        const QJsonValue v = a.value(key);
+        any = true;
+        if (!v.isString()) {
+            field = v.toDouble(field);
+            f.exprs.erase(exprKey);
+            return;
+        }
+        const QString text = v.toString().trimmed();
+        QString e;
+        const std::optional<double> r = core::evaluateExpression(text, length, &e, &vars);
+        if (!r) { exprErr = QStringLiteral("%1 « %2 » : %3").arg(QString::fromUtf8(key), text, e); return; }
+        field = *r;
+        if (core::usesVariables(text)) f.exprs[exprKey] = text.toStdString();
+        else f.exprs.erase(exprKey);
+    };
+    auto num = [&](const char* key, double& field) { value(key, key, field, true); };
+    auto count = [&](const char* key, int& field) {
+        double d = field;
+        value(key, key, d, false);
+        field = int(std::lround(d));
     };
     switch (f.kind) {
     case geom::FeatureKind::Extrude:
@@ -959,26 +1141,34 @@ AiTools::Result AiTools::editFeature(const QJsonObject& a) {
         num("distance", f.distance);
         if (a.contains("reverse")) { f.reverse = a.value("reverse").toBool(); any = true; }
         break;
-    case geom::FeatureKind::Revolve: num("angle", f.angle); break;
+    case geom::FeatureKind::Revolve: value("angle", "angle", f.angle, false); break;
     case geom::FeatureKind::Fillet: num("radius", f.radius); break;
     case geom::FeatureKind::Chamfer: num("distance", f.distance); break;
     case geom::FeatureKind::Box: num("sx", f.sx); num("sy", f.sy); num("sz", f.sz); break;
     case geom::FeatureKind::Cylinder: num("radius", f.radius); num("height", f.height); break;
-    case geom::FeatureKind::Move: num("dx", f.mx); num("dy", f.my); num("dz", f.mz); break;
+    case geom::FeatureKind::Move:
+        value("dx", "mx", f.mx, true);
+        value("dy", "my", f.my, true);
+        value("dz", "mz", f.mz, true);
+        break;
     case geom::FeatureKind::Shell: num("thickness", f.distance); break;
     case geom::FeatureKind::LinearPattern:
         num("spacing", f.distance);
         num("spacing2", f.side2.distance);
-        if (a.contains("count")) { f.count1 = a.value("count").toInt(f.count1); any = true; }
-        if (a.contains("count2")) { f.count2 = a.value("count2").toInt(f.count2); any = true; }
+        count("count", f.count1);
+        count("count2", f.count2);
         break;
     case geom::FeatureKind::CircularPattern:
-        num("angle", f.angle);
-        if (a.contains("count")) { f.count1 = a.value("count").toInt(f.count1); any = true; }
+        value("angle", "angle", f.angle, false);
+        count("count", f.count1);
         break;
     default: return error(QStringLiteral("cette fonction (%1) n'a pas de paramètre modifiable ici.").arg(QString::fromStdString(f.name)));
     }
+    if (!exprErr.isEmpty()) return error(exprErr + QStringLiteral(" (set_named_dimensions pour créer la cote ; pièce inchangée)"));
     if (!any) return error(QStringLiteral("aucun paramètre reconnu pour « %1 ».").arg(QString::fromStdString(f.name)));
+    if ((f.kind == geom::FeatureKind::LinearPattern || f.kind == geom::FeatureKind::CircularPattern) &&
+        (f.count1 < 1 || f.count1 > 1000 || f.count2 < 1 || f.count2 > 1000))
+        return error(QStringLiteral("nombre de 1 à 1000 attendu (pièce inchangée)."));
     TopoDS_Shape s;
     size_t failed = 0;
     if (geom::IoResult r = geom::rebuildPart(h, s, &failed); !r.ok) return error(QString::fromStdString(r.message) + QStringLiteral(" (pièce inchangée)"));
@@ -1207,6 +1397,28 @@ QJsonArray AiTools::schemas() {
                   obj({{"plane", plane}, {"profiles", profiles}, {"axis", obj({{"type", "object"}, {"description", "{\"from\": [u,v], \"to\": [u,v]} dans le plan."}})},
                        {"angle", num("Degrés (défaut 360).")}, {"operation", operation}, {"part", part}, {"name", str("Nom de la nouvelle pièce.")}}),
                   {"plane", "profiles", "axis"}));
+    t.append(tool("create_sweep",
+                  "Balayage : un profil fermé suit un chemin (tube cintré, main courante, joint, rainure courbe). Le chemin est dans « plane » : "
+                  "lignes et arcs bout à bout (ouvert ou fermé) ou un cercle. Le profil est dessiné dans le plan perpendiculaire au départ du "
+                  "chemin : origine = premier point du chemin, axe u = normale du plan du chemin, normale = tangente au départ (le résultat "
+                  "donne ce repère). Tube : cercle centré [0, 0] (+ cercle intérieur pour un tube creux). Le profil doit tenir dans le plus "
+                  "petit arc du chemin (rayon).",
+                  obj({{"plane", plane},
+                       {"path", obj({{"type", "array"}, {"items", obj({{"type", "object"}})},
+                                     {"description", "Segments en (u, v) du plan : {\"type\":\"line\",\"from\":[u,v],\"to\":[u,v]}, "
+                                                     "{\"type\":\"polyline\",\"points\":[[u,v],...]}, {\"type\":\"arc\",\"center\":[u,v],\"radius\","
+                                                     "\"start_angle\",\"end_angle\"} (degrés, sens trigonométrique), {\"type\":\"circle\",\"center\",\"radius\"}. "
+                                                     "Le premier segment donne le départ."}})},
+                       {"profiles", profiles}, {"operation", operation}, {"part", part}, {"name", str("Nom de la nouvelle pièce.")}}),
+                  {"plane", "path", "profiles"}));
+    t.append(tool("set_named_dimensions",
+                  "Cotes nommées (paramètres du document, ex. epaisseur = 3, largeur = epaisseur * 12) : crée ou change (set) et supprime "
+                  "(remove). Les fonctions liées (edit_feature avec une valeur texte qui cite une cote) sont recalculées ; refus sans "
+                  "rien changer en cas de boucle, de cote inconnue ou d'échec d'une pièce. Noms : lettre puis lettres, chiffres, _.",
+                  obj({{"set", obj({{"type", "array"}, {"items", obj({{"type", "object"}})},
+                                    {"description", "[{\"name\": \"epaisseur\", \"expression\": \"3\"}, {\"name\": \"largeur\", \"expression\": \"epaisseur * 12\"}]"}})},
+                       {"remove", obj({{"type", "array"}, {"items", obj({{"type", "string"}})}, {"description", "Noms à supprimer (non utilisés)."}})}}),
+                  {}));
     t.append(tool("fillet_edges", "Congé de rayon donné sur des arêtes (numéros E de describe_part).",
                   obj({{"part", part}, {"edges", obj({{"type", "array"}, {"items", obj({{"type", "integer"}})}})}, {"radius", num("mm")}}),
                   {"part", "edges", "radius"}));
@@ -1263,7 +1475,8 @@ QJsonArray AiTools::schemas() {
     t.append(tool("edit_feature",
                   "Modifie une fonction de l'historique (numéro de describe_document) puis recalcule la pièce : extrusion (distance, end, reverse), "
                   "révolution (angle), congé (radius), chanfrein (distance), boîte (sx, sy, sz), cylindre (radius, height), déplacement (dx, dy, dz), "
-                  "coque (thickness), répétition linéaire (spacing, count, spacing2, count2), circulaire (angle, count).",
+                  "coque (thickness), répétition linéaire (spacing, count, spacing2, count2), circulaire (angle, count). Chaque valeur peut être un "
+                  "nombre ou un texte qui cite des cotes nommées (\"largeur / 2\") : la fonction reste alors liée et suit la cote.",
                   obj({{"part", part}, {"feature", integer("Numéro de la fonction (à partir de 1).")}, {"distance", num("mm")}, {"end", side},
                        {"reverse", boolean("")}, {"angle", num("degrés")}, {"radius", num("mm")}, {"sx", num("mm")}, {"sy", num("mm")}, {"sz", num("mm")},
                        {"height", num("mm")}, {"dx", num("mm")}, {"dy", num("mm")}, {"dz", num("mm")},
@@ -1313,6 +1526,9 @@ QString aiNotice() {
         "- Trous ou bossages répétés : un seul enlèvement / ajout, puis linear_pattern ou circular_pattern sur cette fonction (numéro de "
         "describe_document) ; pièce symétrique : en dessiner la moitié puis mirror whole_part (ou mirror des fonctions).\n"
         "- Boîtier, capot : shell avec la face à ouvrir (de préférence avant les bossages extérieurs, ou ouvert par-dessous).\n"
+        "- Tube cintré, main courante, joint torique, rainure courbe : create_sweep (chemin dans un plan, profil perpendiculaire au départ).\n"
+        "- Pièce paramétrée (« épaisseur 3, largeur 12 fois l'épaisseur ») : set_named_dimensions, puis edit_feature avec des valeurs texte "
+        "qui citent ces cotes ; changer la cote ensuite met tout à jour.\n"
         "- Modifier une cote existante : edit_feature (numéro de fonction dans l'historique) plutôt que reconstruire.\n"
         "- Après une construction, vérifie le résultat rendu (boîte englobante, volume) ; en cas d'ERREUR, corrige les arguments et réessaie "
         "une ou deux fois, sinon explique le problème.\n"

@@ -649,8 +649,11 @@ void SketchCanvas::drawList(QPainter& p, const std::vector<Entity2D>& list, cons
         const Entity2D& e = list[i];
         const bool sel = selectable && isSelected(static_cast<int>(i));
         const bool hidden = e.layer == "CACHE";   // arêtes cachées d'une projection : pointillés
-        const Qt::PenStyle st = sel ? Qt::SolidLine : (hidden ? Qt::DashLine : style);
-        p.setPen(QPen(sel ? selectedColor : (hidden ? hiddenColor : base), sel ? width + 1.0 : (hidden ? 1.0 : width), st));
+        const bool construction = geom::isConstruction(e);   // axe, repère : trait mixte, plus fin
+        const Qt::PenStyle st = construction ? Qt::DashDotLine : (sel ? Qt::SolidLine : (hidden ? Qt::DashLine : style));
+        QColor color = sel ? selectedColor : (hidden ? hiddenColor : base);
+        if (construction && !sel) color.setAlpha(std::min(color.alpha(), 170));
+        p.setPen(QPen(color, sel ? width + 1.0 : ((hidden || construction) ? 1.0 : width), st));
         p.setBrush(Qt::NoBrush);
         switch (e.kind) {
         case EntityKind::Line:
@@ -1341,6 +1344,7 @@ void SketchCanvas::drawConstraints(QPainter& p) {
         return e ? geom::entityPoint(*e, which) : std::nullopt;
     };
 
+    std::vector<QPointF> symDrawn;   // repères de symétrie déjà dessinés
     for (size_t ci = 0; ci < d.constraints.size(); ++ci) {
         const geom::SketchConstraint& c = d.constraints[ci];
         const Entity2D* e1 = geom::entityById(d, c.e1);
@@ -1438,9 +1442,78 @@ void SketchCanvas::drawConstraints(QPainter& p) {
             box(toScreen(e1->center) + QPointF(0, -14), sym, relBg, relFg, relBg);
             continue;
         }
+        if (c.type == ConstraintType::Symmetric) {   // un repère à chacun des deux points (un seul par point)
+            for (const auto& q : {pt(c.e1, c.p1), pt(c.e2, c.p2)}) {
+                if (!q) continue;
+                const QPointF at = toScreen(*q);
+                const bool seen = std::any_of(symDrawn.begin(), symDrawn.end(), [&](const QPointF& o) {
+                    return std::abs(o.x() - at.x()) + std::abs(o.y() - at.y()) < 3.0;
+                });
+                if (seen) continue;
+                symDrawn.push_back(at);
+                box(at + QPointF(12, -12), sym, relBg, relFg, relBg);
+            }
+            continue;
+        }
         box(anchor(*e1), sym, relBg, relFg, relBg);
         if (e2) box(anchor(*e2), sym, relBg, relFg, relBg);
     }
+}
+
+void SketchCanvas::mirrorSelection() {
+    const auto& ents = m_model.drawing().entities;
+    // Axe : la seule ligne de construction de la sélection, sinon la dernière entité sélectionnée.
+    int axis = -1;
+    for (int i : m_selection)
+        if (i >= 0 && size_t(i) < ents.size() && geom::isConstruction(ents[size_t(i)]) && ents[size_t(i)].kind == EntityKind::Line)
+            axis = axis == -1 ? i : -2;
+    if (axis < 0 && !m_selection.empty()) axis = m_selection.back();
+    if (m_selection.size() < 2 || axis < 0 || ents[size_t(axis)].kind != EntityKind::Line) {
+        emit status(vt("Symétrie : sélectionnez les entités à copier, puis la ligne d'axe en dernier (Ctrl+clic)."));
+        return;
+    }
+    std::vector<size_t> sel;
+    for (int i : m_selection)
+        if (i >= 0 && i != axis) sel.push_back(size_t(i));
+    geom::Drawing d = m_model.drawing();
+    geom::MirrorReport rep;
+    const geom::IoResult r = geom::mirrorEntities(d, sel, size_t(axis), &rep);
+    if (!r.ok) {
+        QMessageBox::information(this, vt("Symétrie"), qs(r.message));
+        return;
+    }
+    m_model.apply(std::move(d));
+    m_selection.assign(rep.added.begin(), rep.added.end());
+    m_selected = rep.added.empty() ? -1 : rep.added.back();
+    QString msg = vt("Symétrie : %1 entité(s) copiée(s), %2 liée(s) à l'original (modifier l'original déplace la copie).")
+                      .arg(rep.added.size()).arg(rep.linked);
+    if (rep.axisConverted) msg += vt(" L'axe devient une ligne de construction.");
+    if (rep.onAxis > 0) msg += vt(" %1 entité(s) sur l'axe non copiée(s).").arg(rep.onAxis);
+    emit status(msg);
+    emit changed();
+    update();
+}
+
+void SketchCanvas::toggleConstructionSelection() {
+    geom::Drawing d = m_model.drawing();
+    std::vector<int> idx;
+    for (int i : m_selection)
+        if (i >= 0 && size_t(i) < d.entities.size() && d.entities[size_t(i)].kind != EntityKind::Polyline &&
+            d.entities[size_t(i)].layer != "CACHE")
+            idx.push_back(i);
+    if (idx.empty()) {
+        emit status(vt("Construction : sélectionnez des lignes, cercles ou arcs (axe, repère) à exclure du profil."));
+        return;
+    }
+    // Tout devient construction, sauf si tout l'était déjà (alors retour en géométrie normale).
+    bool allConstruction = true;
+    for (int i : idx) allConstruction = allConstruction && geom::isConstruction(d.entities[size_t(i)]);
+    for (int i : idx) d.entities[size_t(i)].layer = allConstruction ? "0" : geom::kAxisLayer;
+    m_model.apply(std::move(d));
+    emit status(allConstruction ? vt("%1 entité(s) redevenue(s) géométrie normale (profil).").arg(idx.size())
+                                : vt("%1 entité(s) en géométrie de construction : trait mixte, hors profil, utilisable comme axe.").arg(idx.size()));
+    emit changed();
+    update();
 }
 
 void SketchCanvas::explodeSelectedPolylines() {

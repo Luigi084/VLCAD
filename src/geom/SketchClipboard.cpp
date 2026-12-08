@@ -20,7 +20,8 @@ Drawing copyEntities(const Drawing& d, const std::vector<int>& selection) {
     for (const SketchConstraint& c : d.constraints) {
         const bool in1 = ids.count(c.e1) > 0;
         const bool in2 = c.e2 == 0 || ids.count(c.e2) > 0;   // e2 = 0 : contrainte sur une seule entité
-        if (in1 && in2) clip.constraints.push_back(c);
+        const bool in3 = c.e3 == 0 || ids.count(c.e3) > 0;   // axe d'une symétrie
+        if (in1 && in2 && in3) clip.constraints.push_back(c);
     }
     return clip;
 }
@@ -47,6 +48,11 @@ std::vector<int> pasteEntities(Drawing& target, const Drawing& clip, double dx, 
             const auto b = remap.find(c.e2);
             if (b == remap.end()) continue;
             c.e2 = b->second;
+        }
+        if (c.e3) {
+            const auto x = remap.find(c.e3);
+            if (x == remap.end()) continue;
+            c.e3 = x->second;
         }
         target.constraints.push_back(c);
     }

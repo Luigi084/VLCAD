@@ -1,4 +1,5 @@
 #include "SketchEdit.h"
+#include "SketchSolver.h"
 #include "geom/Text.h"
 #include "NumFormat.h"
 
@@ -7,6 +8,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <map>
+#include <set>
 #include <utility>
 
 namespace cao::geom {
@@ -399,6 +401,112 @@ IoResult chamferAtCorner(Drawing& d, const Vec2& p, double tol, double distance)
     d.entities.insert(d.entities.begin() + static_cast<std::ptrdiff_t>(std::max(i, j) + 1), l);
     for (size_t k : {std::max(i, j), std::min(i, j)})
         if (lineLength(d.entities[k]) < 1e-9) d.entities.erase(d.entities.begin() + static_cast<std::ptrdiff_t>(k));
+    return ok();
+}
+
+Vec2 reflectPoint(const Vec2& p, const Vec2& a, const Vec2& b) {
+    const Vec2 d{b.x - a.x, b.y - a.y};
+    const double l2 = d.x * d.x + d.y * d.y;
+    if (l2 < 1e-300) return p;
+    const double t = ((p.x - a.x) * d.x + (p.y - a.y) * d.y) / l2;
+    return {2 * (a.x + t * d.x) - p.x, 2 * (a.y + t * d.y) - p.y};
+}
+
+IoResult mirrorEntities(Drawing& d, const std::vector<size_t>& selection, size_t axisIndex, MirrorReport* report) {
+    if (axisIndex >= d.entities.size() || d.entities[axisIndex].kind != EntityKind::Line)
+        return fail(tr("Symétrie : l'axe doit être une ligne."));
+    if (lineLength(d.entities[axisIndex]) < 1e-9) return fail(tr("Symétrie : l'axe est de longueur nulle."));
+    ensureIds(d);
+    Drawing work = d;
+    MirrorReport rep;
+    Entity2D& axisLine = work.entities[axisIndex];
+    if (axisLine.layer != kAxisLayer) {
+        axisLine.layer = kAxisLayer;
+        rep.axisConverted = true;
+    }
+    const Entity2D axis = axisLine;
+    const double phi = std::atan2(axis.b.y - axis.a.y, axis.b.x - axis.a.x) * 180.0 / kPi;
+    auto onAxis = [&](const Vec2& p) {
+        const Vec2 q = reflectPoint(p, axis.a, axis.b);
+        return std::hypot(q.x - p.x, q.y - p.y) <= 1e-7;
+    };
+    unsigned next = 0;
+    for (const Entity2D& e : work.entities) next = std::max(next, e.id);
+    // Points déjà liés (sur l'axe, ou symétriques) : une jonction de deux entités ne reçoit qu'un lien, sinon
+    // l'équation en double serait redondante (les extrémités confondues restent confondues d'elles-mêmes).
+    std::set<std::pair<long long, long long>> pinned, paired;
+    std::vector<size_t> sel = selection;
+    std::sort(sel.begin(), sel.end());
+    sel.erase(std::unique(sel.begin(), sel.end()), sel.end());
+    for (size_t i : sel) {
+        if (i >= d.entities.size() || i == axisIndex) continue;
+        const Entity2D& src = d.entities[i];
+        Entity2D m = src;
+        m.id = ++next;
+        bool allOnAxis = false;
+        switch (src.kind) {
+        case EntityKind::Line:
+            m.a = reflectPoint(src.a, axis.a, axis.b);
+            m.b = reflectPoint(src.b, axis.a, axis.b);
+            allOnAxis = onAxis(src.a) && onAxis(src.b);
+            break;
+        case EntityKind::Circle:
+            m.center = reflectPoint(src.center, axis.a, axis.b);
+            break;
+        case EntityKind::Arc:
+            // Le sens anti-horaire s'inverse : début et fin échangés.
+            m.center = reflectPoint(src.center, axis.a, axis.b);
+            m.startDeg = normalizeDeg(2 * phi - src.endDeg);
+            m.endDeg = normalizeDeg(2 * phi - src.startDeg);
+            break;
+        case EntityKind::Polyline:
+            allOnAxis = true;
+            for (Vec2& p : m.points) {
+                allOnAxis = allOnAxis && onAxis(p);
+                p = reflectPoint(p, axis.a, axis.b);
+            }
+            for (double& b : m.bulges) b = -b;
+            break;
+        }
+        if (allOnAxis) { ++rep.onAxis; continue; }
+        rep.added.push_back(int(work.entities.size()));
+        work.entities.push_back(m);
+        if (src.kind == EntityKind::Polyline) continue;   // non contraignable : copie seule
+        // Liens : paires de points symétriques ; un point déjà sur l'axe (confondu avec sa copie) y reste posé.
+        auto pair = [&](int p1, int p2) {
+            const Vec2 p = *entityPoint(src, p1);
+            const std::pair<long long, long long> key{std::llround(p.x * 1e6), std::llround(p.y * 1e6)};
+            if (onAxis(p)) {
+                if (pinned.insert(key).second) work.constraints.push_back({ConstraintType::PointOnEntity, axis.id, src.id, -1, p1, 0});
+                return;
+            }
+            if (p1 != 2 && !paired.insert(key).second) return;   // centre : jamais partagé
+            SketchConstraint c{ConstraintType::Symmetric, src.id, m.id, p1, p2, 0};
+            c.e3 = axis.id;
+            work.constraints.push_back(c);
+        };
+        if (src.kind == EntityKind::Line) {
+            pair(0, 0);
+            pair(1, 1);
+        } else if (src.kind == EntityKind::Circle) {
+            pair(2, 2);
+            work.constraints.push_back({ConstraintType::Equal, src.id, m.id, -1, -1, 0});
+        } else {
+            pair(0, 1);
+            pair(1, 0);
+            work.constraints.push_back({ConstraintType::Equal, src.id, m.id, -1, -1, 0});
+        }
+        ++rep.linked;
+    }
+    if (rep.added.empty())
+        return fail(rep.onAxis > 0 ? tr("Symétrie : les entités choisies sont sur l'axe, rien à copier.")
+                                   : tr("Symétrie : sélectionnez les entités à copier, puis la ligne d'axe en dernier."));
+    if (!work.constraints.empty()) {
+        const SolveResult r = solveSketch(work);
+        if (!r.ok) return fail(trf("Symétrie impossible : %1", {r.message}));
+    }
+    d = std::move(work);
+    if (report) *report = rep;
     return ok();
 }
 

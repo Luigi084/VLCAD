@@ -106,6 +106,9 @@ concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, d
   de la pièce.
 - Symétrie de fonctions, ou de toute la pièce (dessiner une moitié, la symétriser), par rapport à un plan de base, un
   plan de référence ou une face plane.
+- Symétrie d'esquisse : contrainte « Symétrique » (deux lignes, cercles ou arcs par rapport à une ligne d'axe) et
+  copie miroir liée des entités (dessiner une moitié, la symétriser) ; géométrie de construction (axes et repères en
+  trait mixte, hors profil) ; un demi-profil dessiné contre l'axe est refermé pour une révolution.
 - Balayage : un profil fermé suit un chemin dessiné dans une première esquisse (lignes et arcs bout à bout, ou un
   cercle) ; l'esquisse du profil s'ouvre perpendiculaire au début du chemin. Tubes cintrés, mains courantes, rainures
   circulaires ; profil et chemin modifiables depuis l'arbre.
@@ -137,6 +140,8 @@ concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, d
 - Vue en coupe : plan Face, Arrière, Dessus, Dessous, Gauche, Droite ou parallèle à une face plane (clic droit),
   déplacé au curseur, côté coupé inversable, coupe remplie en bleu. Propriétés de la section : aire (mm²), centre de gravité, moments quadratiques,
   par pièce et au total des pièces cochées, copiables.
+- Analyse des surfaces (Évaluer > Surfaces) : zébrures (bandes continues = raccord tangent, cassées = arête vive) ou
+  carte de courbure (couleur selon le plus petit rayon local, échelle logarithmique de R ≥ 1000 mm à R ≤ 1 mm).
 - Styles d'affichage : ombré avec arêtes, ombré, lignes cachées supprimées, lignes cachées en pointillés, filaire ;
   perspective ou projection parallèle ; fond en dégradé ou uni, couleurs au choix (modèles VLCAD, clair, SolidWorks,
   CATIA…) ; touche **Espace** : choix de l'orientation (6 vues, isométrique, normale à la face sélectionnée).
@@ -191,8 +196,9 @@ concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, d
 
 Feuille de route vers un modeleur paramétrique complet (ordre prévu) :
 
-1. ~~Contraintes d'esquisse et cotes pilotantes~~ : **disponibles depuis l'alpha 0.16**. Restent à venir : symétrie,
-   relations posées automatiquement pendant le tracé, déplacement à la souris d'une esquisse contrainte.
+1. ~~Contraintes d'esquisse et cotes pilotantes~~ : **disponibles depuis l'alpha 0.16** ; ~~symétrie~~ (**alpha 0.36**).
+   Restent à venir : relations posées automatiquement pendant le tracé, déplacement à la souris d'une esquisse
+   contrainte.
 2. ~~Historique paramétrique~~ : **premier niveau disponible depuis l'alpha 0.17** (arbre des fonctions modifiable).
    Reste : esquisses liées aux faces (suivi quand la pièce change).
 3. **Fonctions 3D** : ~~congés et chanfreins sur arêtes~~ (**disponibles depuis l'alpha 0.19**) ; ~~coque,

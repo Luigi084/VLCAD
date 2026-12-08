@@ -62,12 +62,14 @@ std::string mm(double v) {
     return s;
 }
 
-// Profil d'une esquisse sans les arêtes cachées d'une projection (ni l'entité « skip »).
-IoResult profileOf(const Drawing& sketch, unsigned skipId, ProfileResult& profile) {
+// Profil d'une esquisse sans les arêtes cachées d'une projection, la géométrie de construction ni l'entité « skip ».
+// Révolution (closeAxis) : un demi-profil ouvert contre l'axe est refermé le long de l'axe.
+IoResult profileOf(const Drawing& sketch, unsigned skipId, ProfileResult& profile, const Entity2D* closeAxis = nullptr) {
     Drawing d;
     for (const Entity2D& e : sketch.entities)
-        if (e.layer != kHiddenLayer && (skipId == 0 || e.id != skipId)) d.entities.push_back(e);
+        if (e.layer != kHiddenLayer && !isConstruction(e) && (skipId == 0 || e.id != skipId)) d.entities.push_back(e);
     if (d.entities.empty()) return fail(tr("L'esquisse est vide."));
+    if (closeAxis) closeOnAxis(d, closeAxis->a, closeAxis->b);
     return buildProfile(d, profile);
 }
 
@@ -615,7 +617,7 @@ IoResult featureSolidImpl(const Feature& f, const TopoDS_Shape& current, TopoDS_
             if (!axis || axis->kind != EntityKind::Line)
                 return fail(trf("« %1 » : la ligne d'axe a disparu de l'esquisse (choisissez de nouveau l'axe).", {f.name}));
             ProfileResult profile;
-            if (IoResult r = profileOf(f.sketch, f.axisId, profile); !r.ok) return fail(trf("« %1 » : %2", {f.name, r.message}));
+            if (IoResult r = profileOf(f.sketch, f.axisId, profile, axis); !r.ok) return fail(trf("« %1 » : %2", {f.name, r.message}));
             TopoDS_Shape solid;
             if (IoResult r = revolve(profile, axis->a, axis->b, f.angle, solid); !r.ok) return fail(trf("« %1 » : %2", {f.name, r.message}));
             out = placeOnFrame(solid, f.frame);

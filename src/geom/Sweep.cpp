@@ -68,7 +68,7 @@ IoResult pipeOf(const TopoDS_Wire& profile, const TopoDS_Wire& spine, TopoDS_Sha
 IoResult sweepPath(const Drawing& path, const Frame3& frame, SweepPathInfo& out) {
     Drawing d;
     for (const Entity2D& e : path.entities)
-        if (e.layer != kHiddenLayer && e.layer != "AXE") d.entities.push_back(e);
+        if (e.layer != kHiddenLayer && !isConstruction(e)) d.entities.push_back(e);
     if (d.entities.empty()) return fail(tr("Le chemin est vide : dessinez des lignes et des arcs bout à bout."));
     out = SweepPathInfo{};
     try {

@@ -102,7 +102,8 @@ enum class Eq {
     Angle,                   // ligne b1 -> ligne b2, angle value (rad) orienté par sign
     Distance,                // point(b1,w1) - point(b2,w2)
     PointLine,               // point(b2,w2) à la ligne b1 : sign * distance signée = value
-    ParamFix                 // paramètre index w1 du bloc b1 = value (entité fixe)
+    ParamFix,                // paramètre index w1 du bloc b1 = value (entité fixe)
+    SymMid, SymPerp          // points (b1,w1), (b2,w2) symétriques / ligne b3 : milieu sur l'axe, segment perpendiculaire
 };
 
 struct Block {
@@ -117,6 +118,7 @@ struct Equation {
     double value = 0, sign = 1;
     Vec2 p0;                 // point fixe (PointX / PointY sans second bloc)
     int source = -1;         // contrainte d'origine (indice dans la liste combinée), -1 = implicite
+    int b3 = -1;             // SymMid / SymPerp : ligne d'axe
 };
 
 struct System {
@@ -211,6 +213,14 @@ double residual(const System& s, const Equation& e) {
         return e.sign * cross(l.d, {q.x - l.a.x, q.y - l.a.y}) / l.len - e.value;
     }
     case Eq::ParamFix: return s.params(e.b1)[e.w1] - e.value;
+    case Eq::SymMid:
+    case Eq::SymPerp: {
+        const LineData l = lineOf(s, e.b3);
+        if (l.len < 1e-300) return 0;
+        const Vec2 p = s.point(e.b1, e.w1), q = s.point(e.b2, e.w2);
+        if (e.type == Eq::SymMid) return cross(l.d, {0.5 * (p.x + q.x) - l.a.x, 0.5 * (p.y + q.y) - l.a.y}) / l.len;
+        return dot(l.d, {q.x - p.x, q.y - p.y}) / l.len;
+    }
     }
     return 0;
 }
@@ -244,8 +254,8 @@ bool solveDense(std::vector<double>& A, std::vector<double>& b, size_t n) {
 }
 
 struct SparseRow {
-    int cols[10];
-    double vals[10];
+    int cols[16];
+    double vals[16];
     int n = 0;
 };
 
@@ -255,7 +265,7 @@ void jacobian(System& s, std::vector<SparseRow>& J) {
     for (size_t i = 0; i < s.eqs.size(); ++i) {
         const Equation& e = s.eqs[i];
         SparseRow& row = J[i];
-        for (int b : {e.b1, e.b2}) {
+        for (int b : {e.b1, e.b2, e.b3}) {
             if (b < 0) continue;
             const Block& blk = s.blocks[size_t(b)];
             const int np = paramCount(Entity2D{blk.kind});
@@ -264,7 +274,7 @@ void jacobian(System& s, std::vector<SparseRow>& J) {
                 if (s.frozen[size_t(col)]) continue;
                 bool dup = false;
                 for (int t = 0; t < row.n; ++t) dup = dup || row.cols[t] == col;
-                if (dup || row.n >= 10) continue;
+                if (dup || row.n >= 16) continue;
                 const double x0 = s.x[size_t(col)];
                 const double h = 1e-7 * std::max(1.0, std::abs(x0));
                 s.x[size_t(col)] = x0 + h;
@@ -404,6 +414,11 @@ bool validConstraint(const Drawing& d, const SketchConstraint& c) {
         return isRound(*a);
     case ConstraintType::Diameter:
         return isRound(*a);
+    case ConstraintType::Symmetric: {
+        const Entity2D* axis = c.e3 ? entityById(d, c.e3) : nullptr;
+        return b && isSolvable(*b) && hasPoint(a, c.p1) && hasPoint(b, c.p2) && axis && isLine(*axis) &&
+               c.e3 != c.e1 && c.e3 != c.e2 && !(c.e1 == c.e2 && c.p1 == c.p2);
+    }
     }
     return false;
 }
@@ -441,6 +456,7 @@ bool buildSystem(const Drawing& d, const std::vector<SketchConstraint>& all, Sys
     for (const SketchConstraint& c : all) {
         activate(c.e1);
         if (c.e2) activate(c.e2);
+        if (c.e3) activate(c.e3);
     }
     std::multimap<int, size_t> byEntity;   // entité -> indices dans ends
     for (size_t k = 0; k < ends.size(); ++k) byEntity.emplace(ends[k].entity, k);
@@ -571,6 +587,17 @@ bool buildSystem(const Drawing& d, const std::vector<SketchConstraint>& all, Sys
             const Vec2 q = s.point(b2, c.p2);
             const double side = l1.len > 0 ? cross(l1.d, {q.x - l1.a.x, q.y - l1.a.y}) : 1.0;
             eq(Eq::PointLine, b1, -1, b2, c.p2, c.value, side < 0 ? -1.0 : 1.0);
+            break;
+        }
+        case ConstraintType::Symmetric: {
+            const int i3 = indexOfId(d, c.e3);
+            const int b3 = i3 >= 0 ? blockOf[size_t(i3)] : -1;
+            if (b2 < 0 || b3 < 0) break;
+            for (Eq t : {Eq::SymMid, Eq::SymPerp}) {
+                Equation q{t, b1, c.p1, b2, c.p2, 0, 1, {}, int(ci)};
+                q.b3 = b3;
+                s.eqs.push_back(q);
+            }
             break;
         }
         }
@@ -791,10 +818,21 @@ double pointToEntity(const Entity2D& e, const Vec2& p) {
     return std::abs(dist(e.center, p) - e.radius);
 }
 
+// Symétrique du point p par rapport à la droite (a, b).
+Vec2 reflectAcross(const Vec2& p, const Vec2& a, const Vec2& b) {
+    const Vec2 d{b.x - a.x, b.y - a.y};
+    const double l2 = d.x * d.x + d.y * d.y;
+    if (l2 < 1e-300) return p;
+    const double t = ((p.x - a.x) * d.x + (p.y - a.y) * d.y) / l2;
+    const Vec2 foot{a.x + t * d.x, a.y + t * d.y};
+    return {2 * foot.x - p.x, 2 * foot.y - p.y};
+}
+
 bool sameConstraint(const SketchConstraint& a, const SketchConstraint& b) {
     if (a.type != b.type) return false;
     const bool direct = a.e1 == b.e1 && a.e2 == b.e2 && a.p1 == b.p1 && a.p2 == b.p2;
     const bool swapped = a.e1 == b.e2 && a.e2 == b.e1 && a.p1 == b.p2 && a.p2 == b.p1;
+    if (a.type == ConstraintType::Symmetric) return a.e3 == b.e3 && (direct || swapped);
     switch (a.type) {
     case ConstraintType::Parallel:
     case ConstraintType::Perpendicular:
@@ -830,6 +868,7 @@ std::string constraintName(ConstraintType t) {
     case ConstraintType::Angle: return tr("Cote d'angle");
     case ConstraintType::Distance: return tr("Cote de distance");
     case ConstraintType::PointLineDistance: return tr("Cote de distance");
+    case ConstraintType::Symmetric: return tr("Symétrique");
     }
     return "?";
 }
@@ -853,6 +892,7 @@ std::string constraintSymbol(const SketchConstraint& c) {
     case ConstraintType::Angle: return num(c.value, 1) + "°";
     case ConstraintType::Distance:
     case ConstraintType::PointLineDistance: return num(c.value);
+    case ConstraintType::Symmetric: return "↔";
     }
     return "?";
 }
@@ -974,6 +1014,54 @@ IoResult addConstraint(Drawing& d, ConstraintType type, const std::vector<size_t
         toAdd.push_back({type, es[0]->id, es[1]->id, pa, pb, value});
         break;
     }
+    case ConstraintType::Symmetric: {
+        // Axe : la seule ligne de construction de la sélection, sinon la dernière entité sélectionnée.
+        const std::string how = tr("Symétrique : sélectionnez deux lignes, deux cercles ou deux arcs, puis la ligne d'axe "
+                                   "(ou une ligne / un arc seul et l'axe : ses extrémités deviennent symétriques).");
+        if (es.size() < 2 || es.size() > 3) return fail(how);
+        int ax = -1;
+        for (size_t k = 0; k < es.size(); ++k)
+            if (isLine(*es[k]) && isConstruction(*es[k])) ax = ax == -1 ? int(k) : -2;
+        if (ax < 0) ax = int(es.size()) - 1;
+        const Entity2D* axis = es[size_t(ax)];
+        if (!isLine(*axis)) return fail(how);
+        std::vector<const Entity2D*> o;
+        for (size_t k = 0; k < es.size(); ++k)
+            if (int(k) != ax) o.push_back(es[k]);
+        // Paire de points : symétriques, ou posés sur l'axe s'ils sont déjà confondus (sur l'axe).
+        auto pair = [&](const Entity2D* e1, int p1, const Entity2D* e2, int p2) {
+            if (e1 != e2 && dist(*entityPoint(*e1, p1), *entityPoint(*e2, p2)) <= kJoinTol)
+                toAdd.push_back({ConstraintType::PointOnEntity, axis->id, e1->id, -1, p1, 0});
+            else {
+                SketchConstraint c{type, e1->id, e2->id, p1, p2, 0};
+                c.e3 = axis->id;
+                toAdd.push_back(c);
+            }
+        };
+        auto mismatch = [&](const Entity2D* e1, int p1, const Entity2D* e2, int p2) {
+            return dist(reflectAcross(*entityPoint(*e1, p1), axis->a, axis->b), *entityPoint(*e2, p2));
+        };
+        if (o.size() == 1) {
+            if (isRound(*o[0]) && o[0]->kind == EntityKind::Circle)
+                return fail(tr("Symétrique : un cercle seul n'a pas de symétrique ; sélectionnez deux cercles et l'axe."));
+            pair(o[0], 0, o[0], 1);
+            break;
+        }
+        const Entity2D* A = o[0];
+        const Entity2D* B = o[1];
+        if (A->kind != B->kind) return fail(tr("Symétrique : deux entités du même type (deux lignes, deux cercles ou deux arcs)."));
+        if (A->kind == EntityKind::Circle) {
+            pair(A, 2, B, 2);
+            toAdd.push_back({ConstraintType::Equal, A->id, B->id, -1, -1, 0});
+        } else {
+            // Extrémités appariées au plus près de la symétrie actuelle (un arc symétrique est parcouru en sens inverse).
+            const bool straight = mismatch(A, 0, B, 0) + mismatch(A, 1, B, 1) <= mismatch(A, 0, B, 1) + mismatch(A, 1, B, 0);
+            pair(A, 0, B, straight ? 0 : 1);
+            pair(A, 1, B, straight ? 1 : 0);
+            if (A->kind == EntityKind::Arc) toAdd.push_back({ConstraintType::Equal, A->id, B->id, -1, -1, 0});
+        }
+        break;
+    }
     case ConstraintType::PointLineDistance: {
         if (IoResult r = need(2); !r.ok) return r;
         int li = isLine(*es[0]) ? 0 : (isLine(*es[1]) ? 1 : -1);
@@ -1027,7 +1115,9 @@ size_t removeConstraintsOf(Drawing& d, const std::vector<size_t>& sel) {
         if (i < d.entities.size()) ids.insert(d.entities[i].id);
     const size_t before = d.constraints.size();
     d.constraints.erase(std::remove_if(d.constraints.begin(), d.constraints.end(),
-                                       [&](const SketchConstraint& c) { return ids.count(c.e1) || (c.e2 && ids.count(c.e2)); }),
+                                       [&](const SketchConstraint& c) {
+                                           return ids.count(c.e1) || (c.e2 && ids.count(c.e2)) || (c.e3 && ids.count(c.e3));
+                                       }),
                         d.constraints.end());
     return before - d.constraints.size();
 }

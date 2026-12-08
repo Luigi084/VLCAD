@@ -59,6 +59,13 @@
 #include <Prs3d_IsoAspect.hxx>
 #include <Prs3d_TypeOfHLR.hxx>
 #include <Graphic3d_Camera.hxx>
+#include <AIS_ColorScale.hxx>
+#include <AIS_Triangulation.hxx>
+#include <Graphic3d_ShaderObject.hxx>
+#include <Poly_Triangulation.hxx>
+#include <TColStd_HArray1OfInteger.hxx>
+#include <TColStd_SequenceOfExtendedString.hxx>
+#include "geom/Curvature.h"
 #include <Image_PixMap.hxx>
 #include <V3d_ImageDumpOptions.hxx>
 #include <cstring>
@@ -228,6 +235,7 @@ int OcctViewport::addShape(const TopoDS_Shape& shape) {
     styleShape(ais, -1, -1);
     displayShape(ais, true);
     m_centersValid = false;
+    if (m_analysis == SurfaceAnalysis::Curvature) updateCurvatureMap();
     if (m_explode > 1e-9) applyExplode();
     if (m_showPlanes) updatePlanes();
     if (!m_refPlanes.empty()) updateRefPlanes();
@@ -262,6 +270,7 @@ void OcctViewport::setParts(const std::vector<geom::Part>& parts) {
         displayShape(ais, p.visible);
     }
     m_centersValid = false;
+    if (m_analysis == SurfaceAnalysis::Curvature) updateCurvatureMap();
     if (m_explode > 1e-9) applyExplode();
     if (m_showPlanes) updatePlanes();
     updateRefPlanes();
@@ -275,6 +284,141 @@ void OcctViewport::setParts(const std::vector<geom::Part>& parts) {
 
 // Couleur unie sur un matériau satiné (le matériau par défaut, laiton, impose sa propre teinte).
 void OcctViewport::styleShape(const Handle(AIS_Shape)& ais, int rgb, int finish) {
+    styleShapeLook(ais, rgb, finish);
+    // Zébrures : programme GLSL sur les faces ; carte de courbure : faces de la pièce invisibles (la carte colorée
+    // est affichée à leur place), arêtes et sélection inchangées.
+    if (!ais->Attributes()->HasOwnShadingAspect()) ais->Attributes()->SetupOwnShadingAspect(m_ctx->DefaultDrawer());
+    ais->Attributes()->ShadingAspect()->Aspect()->SetShaderProgram(
+        m_analysis == SurfaceAnalysis::Zebra ? zebraProgram() : Handle(Graphic3d_ShaderProgram)());
+    if (m_analysis == SurfaceAnalysis::Curvature) ais->SetTransparency(1.0);
+    else if (ais->IsTransparent()) ais->UnsetTransparency();
+}
+
+Handle(Graphic3d_ShaderProgram) OcctViewport::zebraProgram() {
+    if (!m_zebraProgram.IsNull()) return m_zebraProgram;
+    // Reflet d'un environnement à bandes horizontales (latitude du rayon réfléchi), anticrénelé ; GLSL 1.10 à 1.50
+    // (macros d'OpenCASCADE pour les entrées / sorties, en-tête choisi par OpenCASCADE selon le contexte).
+    static const char* vs =
+        "THE_SHADER_OUT vec3 vNormalView;\n"
+        "THE_SHADER_OUT vec4 vPosView;\n"
+        "THE_SHADER_OUT vec4 vPosWorld;\n"
+        "void main()\n"
+        "{\n"
+        "  vPosWorld = occModelWorldMatrix * occVertex;\n"
+        "  vPosView = occWorldViewMatrix * vPosWorld;\n"
+        "  vNormalView = (occWorldViewMatrix * occModelWorldMatrix * vec4(occNormal, 0.0)).xyz;\n"
+        "  gl_Position = occProjectionMatrix * vPosView;\n"
+        "}\n";
+    static const char* fs =
+        "THE_SHADER_IN vec3 vNormalView;\n"
+        "THE_SHADER_IN vec4 vPosView;\n"
+        "THE_SHADER_IN vec4 vPosWorld;\n"
+        "void main()\n"
+        "{\n"
+        "#if defined(THE_MAX_CLIP_PLANES) && (THE_MAX_CLIP_PLANES > 0)\n"
+        "  for (int i = 0; i < THE_MAX_CLIP_PLANES; ++i)\n"
+        "  {\n"
+        "    if (i >= occClipPlaneCount) break;\n"
+        "    vec4 eq = occClipPlaneEquations[i];\n"
+        "    if (dot(eq.xyz, vPosWorld.xyz / vPosWorld.w) + eq.w < 0.0) discard;\n"
+        "  }\n"
+        "#endif\n"
+        "  vec3 n = normalize(vNormalView);\n"
+        "  if (!gl_FrontFacing) n = -n;\n"
+        "  vec3 v = occProjectionMatrix[3][3] > 0.5 ? vec3(0.0, 0.0, 1.0) : normalize(-vPosView.xyz);\n"
+        "  vec3 r = reflect(-v, n);\n"
+        "  float a = asin(clamp(r.y, -1.0, 1.0)) * 12.0 / 3.14159265;\n"
+        "  float d = abs(fract(a) - 0.5) - 0.25;\n"
+        "  float s = clamp(0.5 + d / max(fwidth(a), 1.0e-4), 0.0, 1.0);\n"
+        "  float shade = 0.78 + 0.22 * abs(n.z);\n"
+        "  occSetFragColor(vec4(mix(vec3(0.06), vec3(0.97), s) * shade, 1.0));\n"
+        "}\n";
+    m_zebraProgram = new Graphic3d_ShaderProgram();
+    m_zebraProgram->SetId("vlcad_zebra");
+    m_zebraProgram->SetNbLightsMax(0);
+    m_zebraProgram->SetNbClipPlanesMax(8);
+    m_zebraProgram->AttachShader(Graphic3d_ShaderObject::CreateFromSource(Graphic3d_TOS_VERTEX, vs));
+    m_zebraProgram->AttachShader(Graphic3d_ShaderObject::CreateFromSource(Graphic3d_TOS_FRAGMENT, fs));
+    return m_zebraProgram;
+}
+
+void OcctViewport::setSurfaceAnalysis(SurfaceAnalysis analysis) {
+    m_analysis = analysis;
+    if (!m_ready) return;
+    for (size_t i = 0; i < m_shapes.size(); ++i) {
+        styleShape(m_shapes[i], m_colors[i], m_finish[i]);
+        if (m_ctx->IsDisplayed(m_shapes[i])) m_ctx->Redisplay(m_shapes[i], Standard_False);
+    }
+    updateCurvatureMap();
+    m_ctx->UpdateCurrentViewer();
+}
+
+void OcctViewport::updateCurvatureMap() {
+    for (const auto& c : m_curvatureAis)
+        if (!c.IsNull()) m_ctx->Remove(c, Standard_False);
+    m_curvatureAis.clear();
+    if (!m_colorScale.IsNull()) {
+        m_ctx->Remove(m_colorScale, Standard_False);
+        m_colorScale.Nullify();
+    }
+    m_curvatureMeshFaces = 0;
+    if (!m_ready || m_analysis != SurfaceAnalysis::Curvature) return;
+    m_curvatureAis.resize(m_shapes.size());
+    for (size_t i = 0; i < m_shapes.size(); ++i) {
+        if (!m_visible[i]) continue;
+        geom::CurvatureMesh mesh;
+        if (!geom::curvatureMesh(m_shapes[i]->Shape(), mesh).ok) continue;
+        m_curvatureMeshFaces += mesh.meshFaces;
+        Handle(Poly_Triangulation) tri = new Poly_Triangulation(static_cast<int>(mesh.nodes.size()),
+                                                                static_cast<int>(mesh.triangles.size()), Standard_False);
+        Handle(TColStd_HArray1OfInteger) colors = new TColStd_HArray1OfInteger(1, static_cast<int>(mesh.nodes.size()));
+        for (size_t k = 0; k < mesh.nodes.size(); ++k) {
+            tri->SetNode(static_cast<int>(k) + 1, mesh.nodes[k]);
+            Quantity_Color c(0.55, 0.55, 0.57, Quantity_TOC_sRGB);   // courbure inconnue (face maillée) : gris
+            if (mesh.curvature[k] >= 0)
+                AIS_ColorScale::FindColor(geom::curvatureScale(mesh.curvature[k]), 0.0, geom::kCurvatureScaleMax, 256, c);
+            // AIS_Triangulation : 0xAABBGGRR
+            const auto byte = [](double v) { return static_cast<int>(std::lround(std::clamp(v, 0.0, 1.0) * 255.0)); };
+            colors->SetValue(static_cast<int>(k) + 1, byte(c.Red()) | (byte(c.Green()) << 8) | (byte(c.Blue()) << 16) | (0xFF << 24));
+        }
+        for (size_t t = 0; t < mesh.triangles.size(); ++t)
+            tri->SetTriangle(static_cast<int>(t) + 1, Poly_Triangle(mesh.triangles[t][0] + 1, mesh.triangles[t][1] + 1, mesh.triangles[t][2] + 1));
+        // Sans normales et sans éclairage : couleurs franches, celles de l'échelle ; les arêtes de la pièce, tracées
+        // par-dessus, gardent la lecture des formes.
+        Handle(AIS_Triangulation) map = new AIS_Triangulation(tri);
+        map->SetColors(colors);
+        map->Attributes()->SetupOwnShadingAspect(m_ctx->DefaultDrawer());
+        map->Attributes()->ShadingAspect()->Aspect()->SetShadingModel(Graphic3d_TypeOfShadingModel_Unlit);
+        if (m_shapes[i]->HasTransformation()) map->SetLocalTransformation(m_shapes[i]->LocalTransformation());
+        m_ctx->Display(map, 0, -1, Standard_False);   // mode 0 (seul dessiné par AIS_Triangulation), pas sélectionnable
+        m_curvatureAis[i] = map;
+    }
+    if (std::none_of(m_curvatureAis.begin(), m_curvatureAis.end(), [](const auto& c) { return !c.IsNull(); })) return;
+    // Échelle : rayon local, logarithmique, de R ≥ 1000 mm (bleu) à R ≤ 1 mm (rouge).
+    Handle(AIS_ColorScale) scale = new AIS_ColorScale();
+    scale->SetRange(0.0, geom::kCurvatureScaleMax);
+    scale->SetNumberOfIntervals(6);
+    scale->SetSmoothTransition(Standard_True);
+    scale->SetLabelType(Aspect_TOCSD_USER);
+    TColStd_SequenceOfExtendedString labels;
+    for (const char* l : {"≥ 1000", "316", "100", "32", "10", "3.2", "≤ 1"}) labels.Append(TCollection_ExtendedString(l, Standard_True));
+    scale->SetLabels(labels);
+    scale->SetTitle(TCollection_ExtendedString(vt("Rayon local (mm)").toUtf8().constData(), Standard_True));
+    scale->SetSize(28, 210);
+    scale->SetTextHeight(13);
+    {
+        Handle(Prs3d_TextAspect) text = new Prs3d_TextAspect();
+        text->SetColor(Quantity_NOC_WHITE);
+        text->Aspect()->SetFont(Font_NOF_SANS_SERIF);
+        scale->Attributes()->SetTextAspect(text);
+    }
+    scale->SetTransformPersistence(new Graphic3d_TransformPers(Graphic3d_TMF_2d, Aspect_TOTP_RIGHT_LOWER, Graphic3d_Vec2i(150, 20)));
+    scale->SetZLayer(Graphic3d_ZLayerId_TopOSD);
+    m_ctx->Display(scale, 0, -1, Standard_False);
+    m_colorScale = scale;
+}
+
+void OcctViewport::styleShapeLook(const Handle(AIS_Shape)& ais, int rgb, int finish) {
     const bool hlr = m_style == DisplayStyle::HiddenRemoved;
     if (hlr) {
         // Lignes cachées supprimées, valable sur tout l'assemblage : faces pleines unies (non éclairées) qui masquent
@@ -336,6 +480,7 @@ void OcctViewport::setShapeVisible(int index, bool on) {
     if (!m_ready || index < 0 || index >= static_cast<int>(m_shapes.size())) return;
     m_visible[static_cast<size_t>(index)] = on;
     displayShape(m_shapes[static_cast<size_t>(index)], on);
+    if (m_analysis == SurfaceAnalysis::Curvature) updateCurvatureMap();
     if (!on) {
         // un élément masqué ne doit pas rester dans la sélection de mesure
         const size_t before = m_measureSel.size();
@@ -350,6 +495,8 @@ void OcctViewport::clear() {
     endDragMove();
     cancelEdgePickFromView();
     m_ctx->RemoveAll(false);
+    m_curvatureAis.clear();
+    m_colorScale.Nullify();
     m_shapes.clear();
     m_visible.clear();
     m_colors.clear();
@@ -529,6 +676,7 @@ void OcctViewport::replaceShape(int index, const TopoDS_Shape& shape) {
     m_pickedIndex = -1;
     std::erase_if(m_measureSel, [index](const Picked& p) { return p.part == index; });
     m_centersValid = false;
+    if (m_analysis == SurfaceAnalysis::Curvature) updateCurvatureMap();
     if (m_explode > 1e-9) applyExplode();
     m_ctx->UpdateCurrentViewer();
 }
@@ -627,6 +775,11 @@ void OcctViewport::applyExplode() {
         gp_Trsf t;
         t.SetTranslation(gp_Vec(m_assemblyCenter, m_centers[i]) * m_explode);
         m_ctx->SetLocation(m_shapes[i], TopLoc_Location(t));
+    }
+    for (size_t i = 0; i < m_curvatureAis.size() && i < m_shapes.size(); ++i) {   // la carte suit sa pièce
+        if (m_curvatureAis[i].IsNull()) continue;
+        if (m_shapes[i]->HasTransformation()) m_ctx->SetLocation(m_curvatureAis[i], TopLoc_Location(m_shapes[i]->LocalTransformation()));
+        else m_ctx->ResetLocation(m_curvatureAis[i]);
     }
     if (m_tempDim && m_explode > 1e-9) {   // une cote provisoire ne correspond plus aux pièces déplacées
         m_ctx->Remove(m_tempDim, false);

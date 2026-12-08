@@ -1,5 +1,36 @@
 # Historique des versions de VLCAD
 
+## alpha 0.36 — 8 décembre 2026
+
+### Symétrie d'esquisse
+- **Contrainte « Symétrique »** (Esquisse > Contraintes, ruban) : sélectionner deux lignes, deux cercles ou deux arcs,
+  puis la ligne d'axe en dernier. Lignes : extrémités appariées au plus près ; cercles : centres symétriques et rayons
+  égaux ; arcs : extrémités symétriques (sens inversé) et rayons égaux. Une ligne ou un arc seul avec l'axe : ses
+  extrémités deviennent symétriques. L'axe peut lui-même bouger avec l'esquisse.
+- **Esquisse > Symétrie des entités sélectionnées** (ruban, groupe « Modifier ») : copie miroir des entités par
+  rapport à la dernière ligne sélectionnée, **liée** à l'original (modifier l'original déplace la copie). Les points
+  posés sur l'axe y restent ; les entités sur l'axe ne sont pas copiées ; les polylignes sont copiées sans lien.
+  Dessiner une moitié puis la symétriser donne un profil fermé.
+- **Géométrie de construction** (Esquisse > Géométrie de construction, ruban) : lignes, cercles et arcs en trait mixte,
+  hors des profils et des chemins de balayage ; ils servent d'axe ou de repère. L'axe d'une symétrie le devient
+  automatiquement.
+- **Révolution** : sans sélection, la seule ligne de construction de l'esquisse sert d'axe ; un demi-profil ouvert dont
+  les deux extrémités sont sur l'axe est refermé le long de l'axe (comme SolidWorks).
+- **Changement** : les entités du calque DXF « AXE » sont désormais de la géométrie de construction ; elles ne font plus
+  partie des profils (avant, seuls les chemins de balayage les ignoraient).
+
+### Analyse des surfaces
+- **Zébrures** (Évaluer > Surfaces, ou Vue > Analyse des surfaces) : reflets de bandes sur les faces, calculés par la
+  carte graphique. Bandes continues d'une face à l'autre : raccord tangent ; bandes cassées : arête vive. La vue en
+  coupe est respectée.
+- **Carte de courbure** : couleur selon le plus petit rayon local, du bleu (plat, R ≥ 1000 mm) au rouge (R ≤ 1 mm),
+  échelle logarithmique en bas à droite. Les faces maillées (STL, OBJ…) restent grises (courbure inconnue). Suit la
+  vue éclatée et la vue en coupe ; la sélection et les mesures restent sur la pièce.
+
+### Projets
+- La contrainte « Symétrique » est enregistrée avec son axe. Une alpha 0.35 ouvre ces projets en ignorant cette
+  contrainte (géométrie intacte) ; le format ne change pas.
+
 ## alpha 0.35 — 8 décembre 2026
 
 ### Balayage

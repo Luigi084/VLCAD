@@ -56,6 +56,10 @@ public:
     void dimensionSelection();
     // Supprime les contraintes des entités sélectionnées (toutes si rien n'est sélectionné, après confirmation).
     void removeSelectionConstraints();
+    // Symétrie (alpha 0.36) : copies symétriques de la sélection par rapport à la dernière ligne sélectionnée.
+    void mirrorSelection();
+    // Lignes / cercles / arcs sélectionnés : géométrie de construction <-> géométrie normale.
+    void toggleConstructionSelection();
     void setShowConstraints(bool on) { m_showConstraints = on; update(); }
 
 signals:

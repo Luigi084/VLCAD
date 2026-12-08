@@ -579,7 +579,7 @@ AiTools::Result AiTools::createRevolution(const QJsonObject& a) {
     if (!readVec2(ax.value("from"), p) || !readVec2(ax.value("to"), q)) return error(QStringLiteral("axis : {\"from\": [u, v], \"to\": [u, v]} attendu."));
     geom::Entity2D axis;
     axis.kind = geom::EntityKind::Line;
-    axis.layer = "AXE";
+    axis.layer = geom::kAxisLayer;
     axis.a = p;
     axis.b = q;
     d.entities.push_back(axis);

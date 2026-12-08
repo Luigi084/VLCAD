@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
-project(VLCAD VERSION 0.0.35 LANGUAGES CXX)
+project(VLCAD VERSION 0.0.36 LANGUAGES CXX)
 # Libellé affiché à l'utilisateur (titre, À propos, installateur).
-set(VLCAD_VERSION_LABEL "alpha 0.35")
+set(VLCAD_VERSION_LABEL "alpha 0.36")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -65,6 +65,7 @@ add_library(cao_geom STATIC
     src/geom/EdgeFeatures.cpp src/geom/EdgeFeatures.h
     src/geom/Pattern.cpp src/geom/Pattern.h
     src/geom/Sweep.cpp src/geom/Sweep.h
+    src/geom/Curvature.cpp src/geom/Curvature.h
     src/geom/Section.cpp src/geom/Section.h
     src/geom/RefGeometry.cpp src/geom/RefGeometry.h
     src/geom/Materials.cpp src/geom/Materials.h
@@ -224,6 +225,14 @@ add_test(NAME test_features COMMAND test_features)
 add_executable(test_pattern tests/test_pattern.cpp)
 target_link_libraries(test_pattern PRIVATE cao_geom Qt6::Test)
 add_test(NAME test_pattern COMMAND test_pattern)
+add_executable(test_curvature tests/test_curvature.cpp)
+target_link_libraries(test_curvature PRIVATE cao_geom Qt6::Test)
+add_test(NAME test_curvature COMMAND test_curvature)
+
+add_executable(test_symmetry tests/test_symmetry.cpp)
+target_link_libraries(test_symmetry PRIVATE cao_project Qt6::Test)
+add_test(NAME test_symmetry COMMAND test_symmetry)
+
 add_executable(test_sweep tests/test_sweep.cpp)
 target_link_libraries(test_sweep PRIVATE cao_project Qt6::Test)
 add_test(NAME test_sweep COMMAND test_sweep)

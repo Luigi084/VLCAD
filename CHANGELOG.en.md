@@ -3,6 +3,36 @@
 The complete history, since the first version, is in French in [CHANGELOG.md](CHANGELOG.md). This file holds the
 English release notes from alpha 0.33 onwards.
 
+## alpha 0.36 — 8 December 2026
+
+### Sketch symmetry
+- **"Symmetric" relation** (Sketch > Relations, ribbon): select two lines, two circles or two arcs, then the axis line
+  last. Lines: ends paired to the nearest; circles: symmetric centres and equal radii; arcs: symmetric ends (reversed
+  direction) and equal radii. A single line or arc with the axis: its ends become symmetric. The axis itself may move
+  with the sketch.
+- **Sketch > Mirror selected entities** (ribbon, "Modify" group): mirror copy of the entities about the last selected
+  line, **linked** to the original (changing the original moves the copy). Points lying on the axis stay on it;
+  entities on the axis are not copied; polylines are copied without a link. Drawing one half and mirroring it gives a
+  closed profile.
+- **Construction geometry** (Sketch > Construction geometry, ribbon): lines, circles and arcs drawn dash-dot, outside
+  profiles and sweep paths; they serve as axes or references. The axis of a mirror becomes one automatically.
+- **Revolve**: with nothing selected, the sketch's only construction line is the axis; an open half profile whose two
+  ends lie on the axis is closed along the axis (as in SolidWorks).
+- **Change**: entities on the DXF layer "AXE" are now construction geometry; they are no longer part of profiles
+  (before, only sweep paths ignored them).
+
+### Surface analysis
+- **Zebra stripes** (Evaluate > Surfaces, or View > Surface analysis): reflections of stripes on the faces, computed by
+  the graphics card. Stripes continuous from one face to the next: tangent blend; broken stripes: sharp edge. The
+  section view is respected.
+- **Curvature map**: colour by the smallest local radius, from blue (flat, R ≥ 1000 mm) to red (R ≤ 1 mm), logarithmic
+  scale at the bottom right. Mesh faces (STL, OBJ…) stay grey (curvature unknown). Follows the exploded view and the
+  section view; selection and measurements stay on the part.
+
+### Projects
+- The "Symmetric" relation is saved with its axis. An alpha 0.35 opens these projects ignoring this relation (geometry
+  intact); the format does not change.
+
 ## alpha 0.35 — 8 December 2026
 
 ### Sweep

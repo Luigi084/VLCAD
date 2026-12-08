@@ -137,6 +137,7 @@ const std::pair<geom::ConstraintType, const char*> kConstraintNames[] = {
     {geom::ConstraintType::Angle, "angle"},
     {geom::ConstraintType::Distance, "distance"},
     {geom::ConstraintType::PointLineDistance, "pointLineDistance"},
+    {geom::ConstraintType::Symmetric, "symmetric"},   // alpha 0.36 ; ignorée (type inconnu) par les versions précédentes
 };
 
 QJsonArray constraintsToJson(const geom::Drawing& d) {
@@ -147,6 +148,7 @@ QJsonArray constraintsToJson(const geom::Drawing& d) {
             if (t == c.type) o["type"] = QString::fromLatin1(n);
         o["e1"] = static_cast<qint64>(c.e1);
         if (c.e2) o["e2"] = static_cast<qint64>(c.e2);
+        if (c.e3) o["e3"] = static_cast<qint64>(c.e3);
         if (c.p1 >= 0) o["p1"] = c.p1;
         if (c.p2 >= 0) o["p2"] = c.p2;
         if (geom::isDimension(c.type)) o["value"] = c.value;
@@ -164,10 +166,11 @@ int constraintsFromJson(const QJsonValue& v, geom::Drawing& d) {   // renvoie le
         bool known = false;
         for (const auto& [t, n] : kConstraintNames)
             if (o.value("type").toString() == QLatin1String(n)) { c.type = t; known = true; }
-        const qint64 e1 = o.value("e1").toInteger(0), e2 = o.value("e2").toInteger(0);
-        if (!known || e1 <= 0 || e1 >= 0xFFFFFFFFLL || e2 < 0 || e2 >= 0xFFFFFFFFLL) { ++skipped; continue; }
+        const qint64 e1 = o.value("e1").toInteger(0), e2 = o.value("e2").toInteger(0), e3 = o.value("e3").toInteger(0);
+        if (!known || e1 <= 0 || e1 >= 0xFFFFFFFFLL || e2 < 0 || e2 >= 0xFFFFFFFFLL || e3 < 0 || e3 >= 0xFFFFFFFFLL) { ++skipped; continue; }
         c.e1 = static_cast<unsigned>(e1);
         c.e2 = static_cast<unsigned>(e2);
+        c.e3 = static_cast<unsigned>(e3);
         c.p1 = o.value("p1").toInt(-1);
         c.p2 = o.value("p2").toInt(-1);
         c.value = o.value("value").toDouble(0);

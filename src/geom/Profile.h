@@ -24,6 +24,11 @@ IoResult extrude(const ProfileResult& profile, double distance, TopoDS_Shape& ou
 // Échoue si un profil traverse l'axe (le solide serait invalide).
 IoResult revolve(const ProfileResult& profile, const Vec2& axisA, const Vec2& axisB, double angleDeg, TopoDS_Shape& out);
 
+// Demi-profil de révolution ouvert dont les deux seules extrémités libres sont sur l'axe (dessiné contre un axe de
+// construction, comme dans SolidWorks) : le segment d'axe qui les relie est ajouté et vrai est renvoyé ; sinon le
+// dessin est inchangé (alpha 0.36).
+bool closeOnAxis(Drawing& drawing, const Vec2& axisA, const Vec2& axisB, double tolerance = 0.01);
+
 // Place un solide construit dans le plan XY (z = direction d'extrusion) dans le repere d'esquisse donne.
 TopoDS_Shape placeOnFrame(const TopoDS_Shape& shape, const Frame3& frame);
 // Arêtes 3D d'un dessin placé dans un repère d'esquisse (pour afficher l'esquisse dans la vue 3D).

@@ -1,11 +1,11 @@
 # PROJECT_STATUS — VLCAD
 
-Version actuelle : **alpha 0.35** (CMake : 0.0.35). Historique détaillé : `CHANGELOG.md`.
+Version actuelle : **alpha 0.36** (CMake : 0.0.36). Historique détaillé : `CHANGELOG.md`.
 
 ## Architecture
 - `cao_core` : tâches en arrière-plan (`TaskScheduler`), registre des commandes texte, version générée (`core/Version.h`). Sans GUI, sans OpenCASCADE.
 - `cao_ai` : assistant IA sans GUI — outils sur le document (`AiTools`, notice), formats des API Anthropic / OpenAI / Ollama (`AiProtocol`), coffre des clés (`SecretStore`), IA personnalisée : client WebSocket RFC 6455 sur QSslSocket (`WsClient`) et protocole « VLCAD ↔ IA locale » v1 (`CustomAi` : adresses, déclarations et validation des outils, connexion, seq, reconnexion, fichiers). Panneau : `ui/AiPanel`.
-- `cao_geom` : géométrie sans GUI (OpenCASCADE) — document et historique, plans de référence (`RefGeometry`), import/export STEP/STL/DXF, import OBJ / 3MF (`MeshIO` : lecteurs, archive zip via zlib), esquisse 2D et modification des cotes (`SketchEdit`), contraintes et solveur d'esquisse (`SketchSolver`), historique de construction (`Feature` : fonctions + `rebuildPart`, identifiants stables, outils gardés pour les répétitions), coque / répétitions / symétrie (`Pattern` : `FaceRef`, `shellSolid`, transformations), balayage (`Sweep` : chemin d'un seul tenant, repère du profil, `MakePipeShell`), déplacement jusqu'au contact (`Contact` : rayons sur maillage fin, grille 2D), profils et extrusion, booléens, trous, mesures, projection 3D → 2D (`Projection`, HLR exact), grandeurs de chiffrage (`QuoteMetrics`).
+- `cao_geom` : géométrie sans GUI (OpenCASCADE) — document et historique, plans de référence (`RefGeometry`), import/export STEP/STL/DXF, import OBJ / 3MF (`MeshIO` : lecteurs, archive zip via zlib), esquisse 2D et modification des cotes (`SketchEdit`, copie miroir liée), contraintes et solveur d'esquisse (`SketchSolver`, symétrie à trois entités), carte de courbure (`Curvature` : courbure principale aux nœuds du maillage d'affichage), historique de construction (`Feature` : fonctions + `rebuildPart`, identifiants stables, outils gardés pour les répétitions), coque / répétitions / symétrie (`Pattern` : `FaceRef`, `shellSolid`, transformations), balayage (`Sweep` : chemin d'un seul tenant, repère du profil, `MakePipeShell`), déplacement jusqu'au contact (`Contact` : rayons sur maillage fin, grille 2D), profils et extrusion, booléens, trous, mesures, projection 3D → 2D (`Projection`, HLR exact), grandeurs de chiffrage (`QuoteMetrics`).
 - Projection rapide : `HLRBRep_PolyAlgo` sur des copies maillées + `CurveFit` (chaînage des segments, reconstruction droites / arcs / cercles avec garde-fou sur le pas angulaire).
 - Maillage d'affichage : `DisplayMesh` (une fois par géométrie partagée, jamais deux threads sur la même).
 - Calcul parallèle : `geom/Parallel.h` (`parallelFor`, threads standard). Projection : groupes de recouvrement + découpage par pièce (`Projection.cpp`), modèle de coût calibré (0,35).
@@ -60,6 +60,7 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Barre d'outils au clic sur face / arête, menu clic droit d'arête, mesure au survol, commandes grisées selon la sélection | **alpha 0.26** | essai GUI (M200) |
 | Assistant IA (Claude, ChatGPT, Ollama) : 17 outils sur le document (axes, points et fin jusqu'à une face en 0.30), notice, coffre des clés, plan d'abord, un Ctrl+Z par demande | **alpha 0.29** | 8 tests (`test_ai`) + essai GUI avec un faux serveur Ollama |
 | Axes de référence (arête, cercle, cylindre / cône, 2 points, 2 plans) et points (sommet, point cliqué, centre de cercle / face, milieu d'arête, coordonnées) ; plan perpendiculaire à un axe ; extrusion jusqu'à une face courbe prolongée | **alpha 0.30** | 4 tests (`test_refplanes`, `test_ai`) + essai GUI (tube Ø 40) |
+| Symétrie d'esquisse (contrainte « Symétrique », copie miroir liée, géométrie de construction, révolution d'un demi-profil refermé sur l'axe) ; zébrures (programme GLSL) et carte de courbure avec échelle | **alpha 0.36** | 10 tests (`test_symmetry`), 6 (`test_curvature`) + essai GUI (demi-profil symétrisé, révolution, zébrures, coupe, courbure) |
 | Balayage (chemin dans une esquisse, profil dans une esquisse perpendiculaire au départ, ajout / enlèvement, profil et chemin modifiables) ; cotes nommées (tableau, formules entre cotes, noms tapés dans les cases de valeur, liens aux cotes d'esquisse, recalcul de toutes les pièces liées) ; 2 outils IA | **alpha 0.35** | 4 tests (`test_sweep`), 2 (`test_equations`), `test_expression`, `test_ai` + essai GUI (tube cintré, boîte liée) |
 | Coque (faces retirées, intérieur / extérieur, creux fermé), répétitions linéaire (2 directions) et circulaire de fonctions, symétrie de fonctions ou de la pièce ; aperçu en direct, avertissement des copies hors pièce ; 4 outils IA | **alpha 0.34** | 9 tests (`test_pattern`), `test_project` (format 4), `test_ai` + essai GUI (plaque percée, boîtier) |
 | Interface en 5 langues (français, anglais, allemand, espagnol, italien) : 1 834 textes, catalogues JSON embarqués, langue choisie à l'installation Windows ou langue du système, menu Aide > Langue avec redémarrage ; README anglais / français | **alpha 0.33** | `test_i18n` (5 cas) + `test_i18n_catalogs` (vérification des 4 catalogues) + essai GUI dans les 5 langues |
@@ -71,9 +72,35 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Clic droit sur face / pièce (mesures, vue normale, esquisse, édition directe, masquer / isoler) | **alpha 0.16** | essai GUI Linux (M200 et 3MF) |
 | Import SVG dans l'esquisse (logos), courbes en segments + arcs | **alpha 0.11** | 12 tests + 1 500 SVG réels + essai GUI Linux (import puis extrusion) |
 
-## En préparation pour l'alpha 0.36
-- Proposé (reste de la ligne 0.24–0.25 du compte rendu du 3/12) : symétrie dans l'esquisse ; puis zébrures, courbure
-  et détection d'interférences.
+## En préparation pour l'alpha 0.37
+- Proposé (suite du compte rendu du 3/12) : détection d'interférences entre pièces, puis assemblages contraints ;
+  perçages normalisés (taraudages, lamages).
+
+## Vérifié pour l'alpha 0.36
+- `test_symmetry` (10 cas, nouveau) : symétrique d'un point ; deux lignes symétriques (extrémités appariées au plus
+  près, ligne tracée à l'envers), une cote sur l'original pilote la copie, doublon refusé, symétries retirées avec
+  l'axe ; axe pris en dernière sélection ; ligne seule (perpendiculaire, centrée), cercles (Ø piloté), arcs (sens
+  inversé, rayons égaux), refus (types mêlés, cercle seul, sélection incomplète) ; demi-profil (lignes + arc)
+  symétrisé : 4 copies liées, 3 symétries et 2 points sur l'axe (un lien par jonction, 0 contrainte redondante),
+  volume extrudé exact 2·(1050 + 50(π/2 − 1))·10, la copie suit une cote, projet relu (axe et calque gardés) ; cas
+  limites (entité sur l'axe, polyligne aux bombés inversés, axe invalide, copier-coller avec ou sans l'axe) ;
+  révolution d'un demi-profil ouvert contre un axe de construction (volume de Pappus 106 957,79 mm³),
+  `closeOnAxis` ; géométrie de construction hors profil (ligne touchant les sommets, cercle de construction).
+- `test_curvature` (6 cas, nouveau) : échelle (R 100 → 1, R 10 → 2, plafonds), boîte plate partout, cylindre R 10
+  (1/10 sur le côté, 0 sur les bouchons), sphère R 5 (1/5 partout, pôles compris), boîte percée Ø 8 et arêtes
+  R 1 (1, 1/4 et 0 présents), forme vide refusée.
+- Essai GUI (Xvfb) : demi-profil importé en DXF, Symétrie → 4 copies liées, axe en construction, extrusion de
+  **21 570,80 mm³** (exact), centre de gravité en X = 0 ; cote de l'original passée à 20 mm dans l'esquisse de la
+  fonction → la copie suit. Axe passé en construction, Révolution sans sélection → **106 957,79 mm³** (exact).
+  Contrainte « Symétrique » depuis le ruban sur deux cercles. Pièce STEP (trou, sphère, congés R 2) : zébrures
+  continues de la sphère au congé, plans unis, vue en coupe respectée ; carte de courbure (plans bleus, congés
+  R 2 orange, trou R 6 jaune, sphère R 10 jaune-vert, conforme à l'échelle) ; retour à l'affichage normal ; deux
+  pièces (copier-coller) : la carte suit la vue éclatée et la vue en coupe.
+- Corrigé pendant l'essai : carte de courbure invisible (mode d'affichage) puis assombrie par l'éclairage (rendu non
+  éclairé) ; message « 6 contraintes redondantes » après symétrie (un seul lien par jonction) ; libellé de l'axe de
+  révolution choisi automatiquement.
+- 2 033 textes traduits dans les 4 langues (`test_i18n_catalogs`).
+- 31 suites sur 31 (C et fr_FR).
 
 ## Vérifié pour l'alpha 0.35
 - `test_sweep` (4 cas, nouveau) : chemin (départ, tangente, longueur ; vide, morceaux séparés, deux cercles refusés)

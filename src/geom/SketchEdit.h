@@ -57,6 +57,21 @@ IoResult chamferAtCorner(Drawing& d, const Vec2& p, double tol, double distance)
 // Remplace une polyligne par des lignes et des arcs (bulges), pour pouvoir les modifier une à une.
 IoResult explodePolyline(Drawing& d, size_t i);
 
+// ---------- Symétrie d'esquisse (alpha 0.36) ----------
+// Symétrique d'un point par rapport à la droite (a, b).
+Vec2 reflectPoint(const Vec2& p, const Vec2& a, const Vec2& b);
+// Copies symétriques des entités « selection » (indices) par rapport à la ligne « axis », qui devient une ligne de
+// construction. Les copies des lignes, cercles et arcs restent liées aux originaux (contraintes « Symétrique »,
+// « Égale » pour les rayons ; un point déjà sur l'axe y reste) : modifier l'original déplace la copie. Les entités
+// posées sur l'axe ne sont pas copiées. Si l'esquisse ne se résout plus, d n'est pas modifié.
+struct MirrorReport {
+    std::vector<int> added;    // indices des copies
+    int linked = 0;            // copies liées par des contraintes
+    int onAxis = 0;            // entités sur l'axe, non copiées
+    bool axisConverted = false;
+};
+IoResult mirrorEntities(Drawing& d, const std::vector<size_t>& selection, size_t axis, MirrorReport* report = nullptr);
+
 // Cotes à afficher sur l'esquisse.
 struct SketchDimLabel {
     enum class Kind { Length, Diameter, Radius, Angle } kind = Kind::Length;

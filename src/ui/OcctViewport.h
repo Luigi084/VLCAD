@@ -20,6 +20,7 @@
 #include <AIS_Manipulator.hxx>
 #include <AIS_TextLabel.hxx>
 #include <Graphic3d_ClipPlane.hxx>
+#include <Graphic3d_ShaderProgram.hxx>
 #include <gp_Pln.hxx>
 
 #include "geom/Document.h"
@@ -73,6 +74,13 @@ public:
     void setStdView(StdView view);
     void setDisplayStyle(DisplayStyle style);
     DisplayStyle displayStyle() const { return m_style; }
+    // Analyse des surfaces (alpha 0.36), affichage seulement : zébrures (reflets d'un environnement rayé : bandes
+    // continues = surfaces tangentes, cassées = arête vive) ou carte de courbure (couleur selon le plus petit rayon
+    // local, échelle en bas à droite).
+    enum class SurfaceAnalysis { None, Zebra, Curvature };
+    void setSurfaceAnalysis(SurfaceAnalysis analysis);
+    SurfaceAnalysis surfaceAnalysis() const { return m_analysis; }
+    int curvatureMeshFaces() const { return m_curvatureMeshFaces; }   // faces sans surface exacte (STL) : courbure inconnue
     void setPerspective(bool on);              // faux : projection parallèle (isométrique / orthogonale)
     bool perspective() const { return m_perspective; }
     // Fond : dégradé vertical (haut → bas) ou couleur unie (couleur du haut). Couleurs 0xRRGGBB.
@@ -325,6 +333,14 @@ private:
     std::vector<int> m_colors;      // couleur de chaque pièce (-1 : défaut)
     std::vector<int> m_finish;      // aspect de chaque pièce : -1 standard, sinon geom::MaterialFinish (métal, plastique…)
     void styleShape(const Handle(AIS_Shape)& ais, int rgb, int finish);
+    void styleShapeLook(const Handle(AIS_Shape)& ais, int rgb, int finish);
+    void updateCurvatureMap();                      // carte de courbure des pièces visibles (ou retrait)
+    Handle(Graphic3d_ShaderProgram) zebraProgram();
+    SurfaceAnalysis m_analysis = SurfaceAnalysis::None;
+    Handle(Graphic3d_ShaderProgram) m_zebraProgram;
+    std::vector<Handle(AIS_InteractiveObject)> m_curvatureAis;   // une par pièce (nulle : masquée)
+    Handle(AIS_InteractiveObject) m_colorScale;
+    int m_curvatureMeshFaces = 0;
     Handle(AIS_Manipulator) m_manip;
     Handle(AIS_TextLabel) m_moveLabel;
     int m_dragMovePart = -1;

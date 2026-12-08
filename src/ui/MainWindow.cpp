@@ -607,6 +607,15 @@ void MainWindow::buildMenus() {
     m_sketchOnly << ic("revolution", add(sk, vt("&Révolution autour de la ligne sélectionnée…"), {}, [this] { revolveSketch(); }));
     m_sketchOnly << ic("balayage", add(sk, vt("&Balayage (chemin, puis profil)…"), {}, [this] { sweepSketch(); }));
     m_sketchOnly << ic("eclater-polylignes", add(sk, vt("É&clater les polylignes en lignes et arcs"), {}, [this] { m_canvas->explodeSelectedPolylines(); }));
+    QAction* mirrorAct = ic("symetrie-esquisse", add(sk, vt("Sy&métrie des entités sélectionnées (axe en dernier)"), {}, [this] { m_canvas->mirrorSelection(); }));
+    mirrorAct->setToolTip(vt("Symétrie : sélectionnez les entités, puis la ligne d'axe en dernier (Ctrl+clic). Les copies restent "
+                             "symétriques de l'original ; l'axe devient une ligne de construction. Dessinez une moitié, "
+                             "symétrisez : le profil se ferme sur l'axe."));
+    m_sketchOnly << mirrorAct;
+    QAction* constructionAct = ic("construction", add(sk, vt("Géométrie de constructi&on (axe, repère)"), {}, [this] { m_canvas->toggleConstructionSelection(); }));
+    constructionAct->setToolTip(vt("Construction : les entités sélectionnées passent en trait mixte, hors du profil (axe de symétrie "
+                                   "ou de révolution, repère). Encore une fois : retour en géométrie normale."));
+    m_sketchOnly << constructionAct;
     m_sketchOnly << ic("quitter-esquisse", add(sk, vt("&Quitter l'esquisse"), {}, [this] {
         if (m_sweepPath) {
             m_sweepPath.reset();
@@ -793,6 +802,40 @@ void MainWindow::buildMenus() {
         QAction* styleAction = setActionIcon(new QAction(vt("Style d'affichage"), this), QStringLiteral("style-affichage"));
         styleAction->setMenu(styles);
         styleAction->setToolTip(vt("Ombré avec ou sans arêtes, lignes cachées, filaire"));
+
+        // Analyse des surfaces (alpha 0.36, réunion du 03/12) : zébrures ou carte de courbure, l'une ou l'autre.
+        QMenu* analysis = view->addMenu(vt("A&nalyse des surfaces"));
+        QAction* zebra = ic("zebrures", analysis->addAction(vt("&Zébrures")));
+        QAction* curvature = ic("courbure", analysis->addAction(vt("Carte de &courbure")));
+        zebra->setCheckable(true);
+        curvature->setCheckable(true);
+        zebra->setToolTip(vt("Zébrures : reflets de bandes sur les faces. Bandes continues d'une face à l'autre : raccord "
+                             "tangent ; bandes cassées : arête vive. Tournez la vue pour faire défiler les reflets."));
+        curvature->setToolTip(vt("Carte de courbure : couleur selon le plus petit rayon local, du bleu (plat, R ≥ 1000 mm) au "
+                                 "rouge (R ≤ 1 mm) ; échelle en bas à droite de la vue."));
+        auto setAnalysis = [this, zebra, curvature](OcctViewport::SurfaceAnalysis a) {
+            const QSignalBlocker b1(zebra), b2(curvature);
+            zebra->setChecked(a == OcctViewport::SurfaceAnalysis::Zebra);
+            curvature->setChecked(a == OcctViewport::SurfaceAnalysis::Curvature);
+            m_viewport->setSurfaceAnalysis(a);
+            QString msg;
+            if (a == OcctViewport::SurfaceAnalysis::Zebra)
+                msg = vt("Zébrures : bandes continues = surfaces tangentes, bandes cassées = arête vive. Tournez la vue pour les faire défiler.");
+            else if (a == OcctViewport::SurfaceAnalysis::Curvature) {
+                msg = vt("Carte de courbure : bleu = plat ou grand rayon, rouge = petit rayon (échelle en bas à droite).");
+                if (m_viewport->curvatureMeshFaces() > 0)
+                    msg += vt(" %1 face(s) maillée(s) (STL, OBJ…) en gris : courbure inconnue.").arg(m_viewport->curvatureMeshFaces());
+            } else {
+                msg = vt("Analyse des surfaces désactivée.");
+            }
+            statusBar()->showMessage(msg, 8000);
+        };
+        connect(zebra, &QAction::toggled, this, [setAnalysis](bool on) {
+            setAnalysis(on ? OcctViewport::SurfaceAnalysis::Zebra : OcctViewport::SurfaceAnalysis::None);
+        });
+        connect(curvature, &QAction::toggled, this, [setAnalysis](bool on) {
+            setAnalysis(on ? OcctViewport::SurfaceAnalysis::Curvature : OcctViewport::SurfaceAnalysis::None);
+        });
 
         QAction* persp = ic("perspective", add(view, vt("&Perspective"), {}, [] {}));
         persp->setCheckable(true);
@@ -3207,7 +3250,7 @@ void MainWindow::buildRibbon() {
         {"nouveau", VT_NOOP("Nouveau")}, {"ouvrir", VT_NOOP("Ouvrir")}, {"enregistrer-sous", VT_NOOP("Enregistrer sous")},
         {"export-step", VT_NOOP("Export STEP")}, {"export-stl", VT_NOOP("Export STL")}, {"export-image", VT_NOOP("Export image")}, {"ajuster", VT_NOOP("Ajuster")},
         {"esquisse-plan", VT_NOOP("Sur le plan Dessus")}, {"esquisse-face", VT_NOOP("Sur une face")}, {"esquisse-contour", VT_NOOP("Contour d'une face")},
-        {"projection", VT_NOOP("Projection")}, {"eclater-polylignes", VT_NOOP("Éclater")}, {"import-dxf", VT_NOOP("Importer DXF")},
+        {"projection", VT_NOOP("Projection")}, {"eclater-polylignes", VT_NOOP("Éclater")}, {"symetrie-esquisse", VT_NOOP("Symétrie")}, {"construction", VT_NOOP("Construction")}, {"zebrures", VT_NOOP("Zébrures")}, {"courbure", VT_NOOP("Courbure")}, {"import-dxf", VT_NOOP("Importer DXF")},
         {"import-svg", VT_NOOP("Importer SVG")}, {"export-dxf", VT_NOOP("Exporter DXF")}, {"extruder", VT_NOOP("Extruder")},
         {"revolution", VT_NOOP("Révolution")}, {"balayage", VT_NOOP("Balayage")}, {"cotes-nommees", VT_NOOP("Cotes nommées")}, {"quitter-esquisse", VT_NOOP("Quitter")}, {"boite", VT_NOOP("Boîte")}, {"cylindre", VT_NOOP("Cylindre")},
         {"eclater-piece", VT_NOOP("Éclater en corps")}, {"supprimer", VT_NOOP("Supprimer")}, {"longueur", VT_NOOP("Longueur")},
@@ -3281,7 +3324,9 @@ void MainWindow::buildRibbon() {
         if (n == QLatin1String("conge") || n == QLatin1String("chanfrein")) g->addSmall(a);
     }
     g->addSmall(m_editSketchAction);
-    g->addLarge(A("eclater-polylignes"));
+    g->addSmall(A("symetrie-esquisse"));
+    g->addSmall(A("construction"));
+    g->addSmall(A("eclater-polylignes"));
     g = m_ribbon->addGroup(m_sketchTab, vt("Contraintes"));
     g->addLarge(m_dimensionAction);
     g->addIconGrid(m_constraintActions, 3);
@@ -3355,6 +3400,9 @@ void MainWindow::buildRibbon() {
     g = m_ribbon->addGroup(eval, vt("Coupe"));
     g->addLarge(A("coupe"));
     g->addLarge(A("section-props"));
+    g = m_ribbon->addGroup(eval, vt("Surfaces"));
+    g->addLarge(A("zebrures"));
+    g->addLarge(A("courbure"));
 
     const int drawing = m_ribbon->addTab(vt("Mise en plan"));
     g = m_ribbon->addGroup(drawing, vt("Plan"));
@@ -3443,6 +3491,7 @@ void MainWindow::buildSketchToolbar() {
         {VT_NOOP("Fixe"), "c-fixed", geom::ConstraintType::Fixed, VT_NOOP("entités qui ne doivent plus bouger")},
         {VT_NOOP("Milieu"), "c-midpoint", geom::ConstraintType::Midpoint, VT_NOOP("une ligne et l'entité dont un point ira en son milieu")},
         {VT_NOOP("Point sur"), "c-pointon", geom::ConstraintType::PointOnEntity, VT_NOOP("une entité et l'entité dont le point le plus proche ira dessus")},
+        {VT_NOOP("Symétrique"), "c-symmetric", geom::ConstraintType::Symmetric, VT_NOOP("deux lignes, deux cercles ou deux arcs, puis la ligne d'axe en dernier")},
     };
     QMenu* relMenu = nullptr;
     for (QAction* a : menuBar()->actions())
@@ -4234,7 +4283,7 @@ void MainWindow::finishSketch() {
     // Les arêtes cachées d'une projection (calque CACHE) ne font pas partie du profil.
     geom::Drawing d;
     for (const auto& e : m_canvas->drawing().entities)
-        if (e.layer != geom::kHiddenLayer) d.entities.push_back(e);
+        if (e.layer != geom::kHiddenLayer && !geom::isConstruction(e)) d.entities.push_back(e);
     if (d.entities.empty()) {
         QMessageBox::information(this, vt("Esquisse"), vt("L'esquisse est vide."));
         return;
@@ -4327,16 +4376,25 @@ void MainWindow::revolveSketch() {
     }
     const geom::Drawing& all = m_canvas->drawing();
     const auto& sel = m_canvas->selection();
-    if (sel.size() != 1 || all.entities[size_t(sel[0])].kind != geom::EntityKind::Line) {
+    // Axe : la ligne sélectionnée ; sans sélection, la seule ligne de construction de l'esquisse.
+    int axisIndex = sel.size() == 1 ? sel[0] : -1;
+    if (sel.empty()) {
+        for (size_t k = 0; k < all.entities.size(); ++k)
+            if (geom::isConstruction(all.entities[k]) && all.entities[k].kind == geom::EntityKind::Line)
+                axisIndex = axisIndex == -1 ? int(k) : -2;
+    }
+    if (axisIndex < 0 || all.entities[size_t(axisIndex)].kind != geom::EntityKind::Line) {
         QMessageBox::information(this, vt("Révolution"),
             vt("Sélectionnez d'abord la ligne qui sert d'axe (outil Sélection, un clic sur la ligne), puis relancez la révolution.\n"
                            "Le profil doit rester d'un seul côté de cet axe."));
         return;
     }
-    const geom::Entity2D axis = all.entities[size_t(sel[0])];
-    geom::Drawing d;   // profil : tout sauf l'axe et les arêtes cachées
+    const geom::Entity2D axis = all.entities[size_t(axisIndex)];
+    geom::Drawing d;   // profil : tout sauf l'axe, la géométrie de construction et les arêtes cachées
     for (size_t k = 0; k < all.entities.size(); ++k)
-        if (int(k) != sel[0] && all.entities[k].layer != geom::kHiddenLayer) d.entities.push_back(all.entities[k]);
+        if (int(k) != axisIndex && all.entities[k].layer != geom::kHiddenLayer && !geom::isConstruction(all.entities[k]))
+            d.entities.push_back(all.entities[k]);
+    geom::closeOnAxis(d, axis.a, axis.b);   // demi-profil ouvert contre l'axe : refermé le long de l'axe
     geom::ProfileResult profile;
     geom::IoResult r = geom::buildProfile(d, profile);
     if (!r.ok) {
@@ -4360,7 +4418,8 @@ void MainWindow::revolveSketch() {
         mode->addItem(vt("Enlever de « %1 »").arg(QString::fromStdString(m_doc.part(m_sketchTarget).name)));
     }
     form->addRow(vt("Opération"), mode);
-    form->addRow(new QLabel(vt("Axe : la ligne sélectionnée (%1 mm).").arg(num(geom::lineLength(axis))), &dlg));
+    form->addRow(new QLabel((sel.empty() ? vt("Axe : la ligne de construction (%1 mm).") : vt("Axe : la ligne sélectionnée (%1 mm)."))
+                                .arg(num(geom::lineLength(axis))), &dlg));
     auto* bb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
     form->addRow(bb);
     connect(bb, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
@@ -4428,7 +4487,7 @@ void MainWindow::sweepSketch() {
     // 2e étape : cette esquisse est le profil.
     geom::Drawing d;
     for (const auto& e : all.entities)
-        if (e.layer != geom::kHiddenLayer) d.entities.push_back(e);
+        if (e.layer != geom::kHiddenLayer && !geom::isConstruction(e)) d.entities.push_back(e);
     geom::ProfileResult profile;
     if (geom::IoResult r = geom::buildProfile(d, profile); !r.ok) {
         showError(vt("Balayage"), vt("Profil : %1").arg(QString::fromStdString(r.message)));

@@ -102,6 +102,42 @@ TopoDS_Face normalizeFace(const TopoDS_Face& f) {
 
 } // namespace
 
+bool closeOnAxis(Drawing& d, const Vec2& a, const Vec2& b, double tol) {
+    const double ax = b.x - a.x, ay = b.y - a.y, len = std::hypot(ax, ay);
+    if (len < 1e-12) return false;
+    std::vector<Vec2> ends;
+    for (const Entity2D& e : d.entities) {
+        if (e.kind == EntityKind::Line) {
+            ends.push_back(e.a);
+            ends.push_back(e.b);
+        } else if (e.kind == EntityKind::Arc) {
+            const double s = e.startDeg * M_PI_VALUE / 180.0, t = e.endDeg * M_PI_VALUE / 180.0;
+            ends.push_back({e.center.x + e.radius * std::cos(s), e.center.y + e.radius * std::sin(s)});
+            ends.push_back({e.center.x + e.radius * std::cos(t), e.center.y + e.radius * std::sin(t)});
+        } else if (e.kind == EntityKind::Polyline && !e.closed && e.points.size() >= 2) {
+            ends.push_back(e.points.front());
+            ends.push_back(e.points.back());
+        }
+    }
+    std::vector<Vec2> free;
+    for (size_t i = 0; i < ends.size(); ++i) {
+        int same = 0;
+        for (size_t j = 0; j < ends.size(); ++j)
+            if (i != j && std::hypot(ends[i].x - ends[j].x, ends[i].y - ends[j].y) <= tol) ++same;
+        if (same == 0) free.push_back(ends[i]);
+    }
+    if (free.size() != 2) return false;
+    for (const Vec2& p : free)
+        if (std::abs(ax * (p.y - a.y) - ay * (p.x - a.x)) / len > tol) return false;
+    if (std::hypot(free[0].x - free[1].x, free[0].y - free[1].y) <= tol) return false;
+    Entity2D closing;
+    closing.kind = EntityKind::Line;
+    closing.a = free[0];
+    closing.b = free[1];
+    d.entities.push_back(closing);
+    return true;
+}
+
 IoResult buildProfile(const Drawing& drawing, ProfileResult& out, double tol) {
     try {
         std::vector<Entity2D> circles;

@@ -103,6 +103,9 @@ The screenshots show the French interface; every label also exists in English, G
   the original updates the copies; live preview, with a warning when copies fall outside the part.
 - Mirror of features, or of the whole part (draw one half, mirror it), about a base plane, a reference plane or a
   flat face.
+- Sketch symmetry: "Symmetric" relation (two lines, circles or arcs about an axis line) and linked mirror copy of
+  entities (draw one half, mirror it); construction geometry (dash-dot axes and references, outside profiles); a half
+  profile drawn against the axis is closed for a revolve.
 - Sweep: a closed profile follows a path drawn in a first sketch (lines and arcs end to end, or a circle); the
   profile sketch opens perpendicular to the start of the path. Bent tubes, handrails, circular grooves; profile and
   path editable from the tree.
@@ -133,6 +136,8 @@ The screenshots show the French interface; every label also exists in English, G
 - Section view: Front, Back, Top, Bottom, Left, Right plane or parallel to a planar face (right-click), moved with a
   slider, cut side can be flipped, section filled in blue. Section properties: area (mm²), centre of gravity, second
   moments of area, per part and in total for the checked parts, copyable.
+- Surface analysis (Evaluate > Surfaces): zebra stripes (continuous stripes = tangent blend, broken = sharp edge) or
+  curvature map (colour by the smallest local radius, logarithmic scale from R ≥ 1000 mm to R ≤ 1 mm).
 - Display styles: shaded with edges, shaded, hidden lines removed, hidden lines dashed, wireframe; perspective or
   parallel projection; gradient or plain background, colours of your choice (VLCAD, light, SolidWorks, CATIA…
   presets); **Space** key: choice of orientation (6 views, isometric, normal to the selected face).
@@ -186,8 +191,8 @@ The screenshots show the French interface; every label also exists in English, G
 
 Roadmap towards a complete parametric modeller (planned order):
 
-1. ~~Sketch relations and driving dimensions~~: **available since alpha 0.16**. Still to come: symmetry,
-   relations added automatically while drawing, dragging a constrained sketch with the mouse.
+1. ~~Sketch relations and driving dimensions~~: **available since alpha 0.16**; ~~symmetry~~ (**alpha 0.36**).
+   Still to come: relations added automatically while drawing, dragging a constrained sketch with the mouse.
 2. ~~Parametric history~~: **first level available since alpha 0.17** (editable feature tree). Still to come:
    sketches linked to faces (followed when the part changes).
 3. **3D features**: ~~fillets and chamfers on edges~~ (**available since alpha 0.19**); ~~shell, linear and

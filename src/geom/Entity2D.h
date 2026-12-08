@@ -47,7 +47,8 @@ enum class ConstraintType {
     Diameter,       // cote : diamètre du cercle / de l'arc e1 = value
     Angle,          // cote : angle (degrés) de la ligne e1 vers la ligne e2 = value
     Distance,       // cote : distance point (e1, p1) - point (e2, p2) = value
-    PointLineDistance  // cote : distance du point (e2, p2) à la ligne e1 = value
+    PointLineDistance, // cote : distance du point (e2, p2) à la ligne e1 = value
+    Symmetric          // points (e1, p1) et (e2, p2) symétriques par rapport à la ligne e3 (alpha 0.36)
 };
 
 struct SketchConstraint {
@@ -56,7 +57,13 @@ struct SketchConstraint {
     int p1 = -1, p2 = -1;
     double value = 0;
     std::string expr;   // cote liée à une cote nommée (alpha 0.35), ex. "épaisseur * 2" ; vide sinon
+    unsigned e3 = 0;    // Symmetric : ligne d'axe (alpha 0.36) ; 0 sinon
 };
+
+// Géométrie de construction (calque « AXE », lu et écrit tel quel en DXF) : dessinée en trait mixte, sert d'axe
+// (symétrie, révolution) ou de repère, n'entre ni dans les profils ni dans les chemins de balayage.
+constexpr const char* kAxisLayer = "AXE";
+inline bool isConstruction(const Entity2D& e) { return e.layer == kAxisLayer; }
 
 // Repère 3D d'une esquisse : origine, normale (sens d'extrusion positif) et axe X local. Y local = normale ^ X.
 struct Frame3 {

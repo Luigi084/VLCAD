@@ -41,6 +41,8 @@
         <file>icons/ribbon/dark/c-pointon@2x.png</file>
         <file>icons/ribbon/dark/c-supprimer.png</file>
         <file>icons/ribbon/dark/c-supprimer@2x.png</file>
+        <file>icons/ribbon/dark/c-symmetric.png</file>
+        <file>icons/ribbon/dark/c-symmetric@2x.png</file>
         <file>icons/ribbon/dark/c-tangent.png</file>
         <file>icons/ribbon/dark/c-tangent@2x.png</file>
         <file>icons/ribbon/dark/c-vertical.png</file>
@@ -53,6 +55,8 @@
         <file>icons/ribbon/dark/coller@2x.png</file>
         <file>icons/ribbon/dark/conge.png</file>
         <file>icons/ribbon/dark/conge@2x.png</file>
+        <file>icons/ribbon/dark/construction.png</file>
+        <file>icons/ribbon/dark/construction@2x.png</file>
         <file>icons/ribbon/dark/contour-face-dxf.png</file>
         <file>icons/ribbon/dark/contour-face-dxf@2x.png</file>
         <file>icons/ribbon/dark/copier.png</file>
@@ -69,6 +73,8 @@
         <file>icons/ribbon/dark/cotes@2x.png</file>
         <file>icons/ribbon/dark/coupe.png</file>
         <file>icons/ribbon/dark/coupe@2x.png</file>
+        <file>icons/ribbon/dark/courbure.png</file>
+        <file>icons/ribbon/dark/courbure@2x.png</file>
         <file>icons/ribbon/dark/cylindre.png</file>
         <file>icons/ribbon/dark/cylindre@2x.png</file>
         <file>icons/ribbon/dark/deplacer-distance.png</file>
@@ -197,6 +203,8 @@
         <file>icons/ribbon/dark/style-affichage@2x.png</file>
         <file>icons/ribbon/dark/supprimer.png</file>
         <file>icons/ribbon/dark/supprimer@2x.png</file>
+        <file>icons/ribbon/dark/symetrie-esquisse.png</file>
+        <file>icons/ribbon/dark/symetrie-esquisse@2x.png</file>
         <file>icons/ribbon/dark/tarifs.png</file>
         <file>icons/ribbon/dark/tarifs@2x.png</file>
         <file>icons/ribbon/dark/tout-selectionner.png</file>
@@ -215,6 +223,8 @@
         <file>icons/ribbon/dark/vue-face@2x.png</file>
         <file>icons/ribbon/dark/vue-iso.png</file>
         <file>icons/ribbon/dark/vue-iso@2x.png</file>
+        <file>icons/ribbon/dark/zebrures.png</file>
+        <file>icons/ribbon/dark/zebrures@2x.png</file>
         <file>icons/ribbon/light/aide.png</file>
         <file>icons/ribbon/light/aide@2x.png</file>
         <file>icons/ribbon/light/ajuster.png</file>
@@ -255,6 +265,8 @@
         <file>icons/ribbon/light/c-pointon@2x.png</file>
         <file>icons/ribbon/light/c-supprimer.png</file>
         <file>icons/ribbon/light/c-supprimer@2x.png</file>
+        <file>icons/ribbon/light/c-symmetric.png</file>
+        <file>icons/ribbon/light/c-symmetric@2x.png</file>
         <file>icons/ribbon/light/c-tangent.png</file>
         <file>icons/ribbon/light/c-tangent@2x.png</file>
         <file>icons/ribbon/light/c-vertical.png</file>
@@ -267,6 +279,8 @@
         <file>icons/ribbon/light/coller@2x.png</file>
         <file>icons/ribbon/light/conge.png</file>
         <file>icons/ribbon/light/conge@2x.png</file>
+        <file>icons/ribbon/light/construction.png</file>
+        <file>icons/ribbon/light/construction@2x.png</file>
         <file>icons/ribbon/light/contour-face-dxf.png</file>
         <file>icons/ribbon/light/contour-face-dxf@2x.png</file>
         <file>icons/ribbon/light/copier.png</file>
@@ -283,6 +297,8 @@
         <file>icons/ribbon/light/cotes@2x.png</file>
         <file>icons/ribbon/light/coupe.png</file>
         <file>icons/ribbon/light/coupe@2x.png</file>
+        <file>icons/ribbon/light/courbure.png</file>
+        <file>icons/ribbon/light/courbure@2x.png</file>
         <file>icons/ribbon/light/cylindre.png</file>
         <file>icons/ribbon/light/cylindre@2x.png</file>
         <file>icons/ribbon/light/deplacer-distance.png</file>
@@ -411,6 +427,8 @@
         <file>icons/ribbon/light/style-affichage@2x.png</file>
         <file>icons/ribbon/light/supprimer.png</file>
         <file>icons/ribbon/light/supprimer@2x.png</file>
+        <file>icons/ribbon/light/symetrie-esquisse.png</file>
+        <file>icons/ribbon/light/symetrie-esquisse@2x.png</file>
         <file>icons/ribbon/light/tarifs.png</file>
         <file>icons/ribbon/light/tarifs@2x.png</file>
         <file>icons/ribbon/light/tout-selectionner.png</file>
@@ -429,5 +447,7 @@
         <file>icons/ribbon/light/vue-face@2x.png</file>
         <file>icons/ribbon/light/vue-iso.png</file>
         <file>icons/ribbon/light/vue-iso@2x.png</file>
+        <file>icons/ribbon/light/zebrures.png</file>
+        <file>icons/ribbon/light/zebrures@2x.png</file>
     </qresource>
 </RCC>

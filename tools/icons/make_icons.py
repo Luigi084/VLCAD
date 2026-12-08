@@ -295,6 +295,12 @@ def _():
 def _(): return L((4, 26), (28, 6)) + circ(16, 16, 3.2, "A", "A") + L((19, 22), (23, 26), c="A", w=1.6) + L((9, 10), (13, 14), c="A", w=1.6)
 @icon("c-pointon")
 def _(): return P("M4 26 A16 16 0 0 1 28 8", "S") + circ(13.4, 12.6, 3.2, "A", "A")
+@icon("c-symmetric")
+def _():
+    # deux points symétriques de part et d'autre d'un axe (trait mixte), flèche double
+    return (P("M16 3 V29", "S", 1.6).replace('stroke-linecap="round"', 'stroke-dasharray="5 2 1.5 2"') +
+            dot(6, 16, 3, "A") + dot(26, 16, 3, "A") + L((10, 16), (22, 16), c="A", w=1.6) +
+            L((12, 13), (9.5, 16), (12, 19), c="A", w=1.6) + L((20, 13), (22.5, 16), (20, 19), c="A", w=1.6))
 @icon("c-supprimer")
 def _(): return rect(4, 5, 16, 14, "A", "F", rx=2) + text(12, 16, "H", "A", 9) + L((18, 18), (28, 28), c="W", w=2.6) + L((28, 18), (18, 28), c="W", w=2.6)
 @icon("c-afficher")
@@ -499,6 +505,36 @@ def _():
             L((4, 18), (4, 26), c="S", w=1.4) + L((28, 18), (28, 26), c="S", w=1.4) +
             L((4, 22), (8, 20), c="S", w=1.4) + L((4, 22), (8, 24), c="S", w=1.4) +
             L((28, 22), (24, 20), c="S", w=1.4) + L((28, 22), (24, 24), c="S", w=1.4) + dot(26, 8, 2.4, "W"))
+
+@icon("symetrie-esquisse")
+def _():
+    # axe (trait mixte), demi-profil et sa copie symétrique
+    return (P("M16 3 V29", "S", 1.6).replace('stroke-linecap="round"', 'stroke-dasharray="5 2 1.5 2"') +
+            P("M16 6 H8 L4 12 V26 H16", "S", 2.2) + P("M16 6 H24 L28 12 V26 H16", "A", 2.2) +
+            dot(16, 6, 1.8, "S") + dot(16, 26, 1.8, "S"))
+
+@icon("construction")
+def _():
+    # ligne de construction (trait mixte) entre deux points, et un trait plein barré
+    return (P("M5 26 L27 6", "A", 2.2).replace('stroke-linecap="round"', 'stroke-dasharray="6 2.5 1.5 2.5"') +
+            dot(5, 26, 2.4, "A") + dot(27, 6, 2.4, "A") + L((5, 12), (13, 12), c="S", w=1.8) + L((19, 26), (27, 26), c="S", w=1.8))
+
+@icon("zebrures")
+def _():
+    # sphère éclairée par des bandes : reflets noirs et blancs courbés
+    stripe = lambda y: f'<path d="M2 {y} Q16 {y + 6} 30 {y} L30 {y + 4} Q16 {y + 10} 2 {y + 4} Z" fill="#1d1f24"/>'
+    return ('<clipPath id="zc"><circle cx="16" cy="16" r="12"/></clipPath>' +
+            '<circle cx="16" cy="16" r="12" fill="#f2f3f5"/>' +
+            '<g clip-path="url(#zc)">' + stripe(1) + stripe(9) + stripe(17) + stripe(25) + '</g>' +
+            circ(16, 16, 12, "A", "none", 1.8))
+
+@icon("courbure")
+def _():
+    # pièce arrondie colorée du bleu au rouge selon la courbure
+    return ('<defs><linearGradient id="cg" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#2f6fe0"/>'
+            '<stop offset="0.5" stop-color="#39c46a"/><stop offset="1" stop-color="#e24a3b"/></linearGradient></defs>' +
+            '<path d="M4 26 V12 H18 A8 8 0 0 1 26 20 V26 Z" fill="url(#cg)" stroke="{S}" stroke-width="1.6" stroke-linejoin="round"/>' +
+            rect(28, 6, 2.5, 20, "S", "none", rx=0.5, sw=1))
 
 @icon("point-ref")
 def _():

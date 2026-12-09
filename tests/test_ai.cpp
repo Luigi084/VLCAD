@@ -1,5 +1,7 @@
 // Assistant IA : outils sur le document et formats des API (sans réseau).
 #include <QtTest>
+#include <TopExp_Explorer.hxx>
+#include <TopoDS.hxx>
 #include <QJsonDocument>
 #include <cmath>
 
@@ -327,6 +329,37 @@ private slots:
         r = t.run("check_interferences", J(R"({"parts":[1,3]})"));
         QVERIFY(r.ok && r.text.contains("Aucune interférence"));
         QVERIFY(!t.run("check_interferences", J(R"({"parts":[1,9]})")).ok);
+    }
+
+    void matesInSummaryAndMove() {
+        // Contraintes d'assemblage (bêta 0.2) : décrites par describe_document, suivies par move_part.
+        geom::Document doc;
+        AiTools t(doc);
+        t.beginRequest();
+        for (const char* x : {"0", "60"})
+            QVERIFY(t.run("create_extrusion", J(QStringLiteral(R"({"plane":"Dessus","operation":"new","profiles":[{"type":"rectangle","x":%1,"y":0,"width":20,"height":20}],"end":{"type":"blind","distance":10}})")
+                                                     .arg(x).toUtf8().constData())).ok);
+        // Dessus de la 1re (z = 10, normale +Z) contre le dessous de la 2e (z = 0, normale -Z) : 10 mm d'écart.
+        geom::FaceRef top, bottom;
+        for (TopExp_Explorer ex(doc.part(0).shape, TopAbs_FACE); ex.More(); ex.Next()) {
+            const geom::FaceRef r = geom::faceRef(TopoDS::Face(ex.Current()));
+            if (r.type == 1 && r.dir.Z() > 0.9) top = r;
+        }
+        for (TopExp_Explorer ex(doc.part(1).shape, TopAbs_FACE); ex.More(); ex.Next()) {
+            const geom::FaceRef r = geom::faceRef(TopoDS::Face(ex.Current()));
+            if (r.type == 1 && r.dir.Z() < -0.9) bottom = r;
+        }
+        geom::Mate m;
+        m.type = geom::MateType::Coincident;
+        m.a = {doc.part(0).id, top};
+        m.b = {doc.part(1).id, bottom};
+        m.name = "Coïncidence 1";
+        doc.setMates({m});
+        QString s = t.run("describe_document", J("{}")).text;
+        QVERIFY2(s.contains("Contraintes d'assemblage") && s.contains("Coïncidence 1") && s.contains("non satisfaite (écart 10"), qPrintable(s));
+        QVERIFY(t.run("move_part", J(R"({"part":2,"dz":10})")).ok);   // la 2e se pose : la référence suit
+        s = t.run("describe_document", J("{}")).text;
+        QVERIFY2(s.contains("Coïncidence 1") && !s.contains("non satisfaite") && !s.contains("introuvable"), qPrintable(s));
     }
 
     void anthropicRequestAndReply() {

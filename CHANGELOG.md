@@ -1,5 +1,56 @@
 # Historique des versions de VLCAD
 
+## beta 0.2 — 9 décembre 2026
+
+### Perçages normalisés
+- **Esquisse > Perçage normalisé aux centres des cercles** (ruban Esquisse > Vers la 3D, et Fonctions > Perçage et
+  arêtes) : esquisse sur la face à percer, un cercle par trou (son centre donne la position, cotable par rapport aux
+  bords), puis « Perçage ». Hors esquisse, avec une face sélectionnée, la commande ouvre l'esquisse sur cette face.
+- Quatre types, tailles M3 à M20 (M3, M4, M5, M6, M8, M10, M12, M14, M16, M20), valeurs normalisées proposées et
+  toujours modifiables :
+  - **trou simple** : passage ISO 273 série fine ou moyenne, ou Ø libre ;
+  - **taraudé** : foret de taraudage usuel (≈ d − pas, ISO 2306 : M6 → Ø 5, M8 → Ø 6,8, M10 → Ø 8,5), borgne
+    2·d avec longueur filetée 1,5·d ; le filetage n'est pas modélisé (indiqué dans le nom de la fonction) ;
+  - **lamé pour vis CHC (ISO 4762)** : passage ISO 273, Ø de lamage DIN 974-1 rangée 1 (M6 → Ø 11, M8 → Ø 15,
+    M10 → Ø 18), profondeur = hauteur de tête k max (= d) : tête affleurante ;
+  - **fraisé pour vis FHC (ISO 10642)** : passage ISO 273, fraisure à 90° au Ø de tête théorique maximal
+    (M6 → Ø 13,44, M8 → Ø 17,92, M10 → Ø 22,4) : tête affleurante.
+- Débouchant (à travers tout) ou borgne (pointe de foret 118°, ou fond plat), sens de perçage inversable. Fonction
+  « Perçage » dans l'arbre : double-clic pour changer le type ou les cotes, esquisse modifiable (ajouter, déplacer ou
+  coter des cercles) ; diamètre et profondeur liables aux cotes nommées ; un perçage se répète (linéaire,
+  circulaire, symétrie) comme une extrusion.
+
+### Contraintes d'assemblage
+- Nouvel onglet **Assemblage** (et Outils > Assemblage) : **Coïncidence** (deux faces planes plaquées), **Distance**
+  (deux faces planes parallèles à une distance donnée), **Concentricité** (deux faces cylindriques ou coniques sur
+  le même axe). Cliquer la face de la pièce qui reste en place, puis celle de la pièce à placer : la pièce se
+  positionne aussitôt (translation et rotation), en bougeant le moins possible.
+- **Pièce fixe** (onglet Assemblage, ou clic droit sur la pièce) : les contraintes ne la déplacent pas ; sans pièce
+  fixe, la première pièce de chaque groupe reste en place.
+- Groupe « Contraintes d'assemblage » dans l'arbre : état de chaque contrainte (satisfaite ; écart restant ; face
+  introuvable après une modification de pièce), double-clic pour changer la distance ou retourner (faces alignées au
+  lieu d'être en vis-à-vis), suppression, **Résoudre** pour replacer les pièces. Des contraintes incompatibles sont
+  refusées avec leur nom et l'écart restant.
+- Le déplacement d'une pièce avec historique est une fonction **Déplacement**, qui peut maintenant contenir une
+  rotation (affichée dans l'arbre) ; tout s'annule avec Ctrl+Z. Une pièce déplacée à la main garde ses contraintes
+  (leurs faces la suivent).
+- Limites de ce premier niveau : pas encore de contrainte d'angle, de tangence ni de parallélisme ; les contraintes
+  se résolvent quand on les crée, les modifie ou clique « Résoudre » (pas automatiquement après la modification
+  d'une pièce).
+
+### Assistant IA
+- `describe_document` décrit les pièces fixes et les contraintes d'assemblage, avec leur état ; `move_part` garde
+  les contraintes de la pièce déplacée. Toujours 29 outils déclarés à l'IA personnalisée.
+
+### Projets
+- Format 6 (perçages, contraintes d'assemblage, pièces fixes, déplacements avec rotation) : une bêta 0.1 refuse ces
+  projets et demande la mise à jour. Les projets qui n'utilisent pas ces fonctions gardent leur format précédent.
+
+### Interface
+- Ruban Esquisse : Révolution, Balayage et Perçage en petits boutons et case de saisie un peu plus étroite :
+  l'onglet tient maintenant sur un écran de 1366 px de large dans les 5 langues (le bouton Quitter était coupé).
+  En allemand, « Extruder » s'affiche « Extrusion » dans le ruban, comme Rotation et Austragung.
+
 ## beta 0.1 — 8 décembre 2026
 
 ### Passage en bêta

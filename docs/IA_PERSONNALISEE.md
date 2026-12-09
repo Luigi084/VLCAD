@@ -53,13 +53,13 @@ Dans le panneau :
 
 ### `hello`
 
-- `client` : `{ "name": "VLCAD", "version": "0.1.0", "os": "<système>", "locale": "fr-FR" }`.
+- `client` : `{ "name": "VLCAD", "version": "0.2.0", "os": "<système>", "locale": "fr-FR" }`.
 - `tools` : 29 outils, déclarés à chaque connexion (§ 8.1).
 
 | Outil | `effect` | Confirmation | Rôle |
 |---|---|---|---|
 | `vlcad_notice` | read | non | Mode d'emploi de VLCAD : repère, plans, sens des extrusions, méthode. À lire au début d'une conversation. |
-| `describe_document` | read | non | Pièces numérotées, boîtes englobantes, volumes, matériaux, historique ; plans, axes et points de référence. |
+| `describe_document` | read | non | Pièces numérotées, boîtes englobantes, volumes, matériaux, historique ; plans, axes et points de référence ; pièces fixes et contraintes d'assemblage avec leur état (bêta 0.2). |
 | `describe_part` | read | non | Faces F1… et arêtes E1… d'une pièce, avec type, dimensions et coordonnées. |
 | `plane_info` | read | non | Repère d'un plan (origine, normale, axes u et v). |
 | `create_extrusion` | modify | non | Esquisse (rectangle, cercle, polygone, polygone régulier, oblong) puis extrusion : nouvelle pièce, ajout ou enlèvement ; fins borgne, à travers tout, plan milieu, jusqu'à un plan, jusqu'à une face (courbe comprise) ; 2e direction. |
@@ -73,7 +73,7 @@ Dans le panneau :
 | `create_reference_plane` / `_axis` / `_point` | modify | non | Géométrie de référence. |
 | `edit_feature` | modify | non | Modifie une fonction de l'historique (distance, angle, rayon…) et recalcule. Tient lieu de `set_parameter`. Depuis alpha 0.35, une valeur texte qui cite des cotes nommées (`"largeur / 2"`) lie le paramètre ; un nombre retire le lien. |
 | `set_material`, `list_materials` | modify / read | non | Matériaux industriels (masse). |
-| `modify_part`, `move_part` | modify | non | Renommer, masquer, supprimer, déplacer une pièce. |
+| `modify_part`, `move_part` | modify | non | Renommer, masquer, supprimer, déplacer une pièce (ses contraintes d'assemblage suivent, bêta 0.2). |
 | `measure`, `mass_properties` | read | non | Mesures ; volume, masse, centre de gravité. |
 | `check_interferences` | read | non | Interférences (bêta 0.1) : volume commun de chaque paire de pièces visibles (ou `parts`), zone, pièces en contact, pièces non vérifiables (maillage). Délai 120 s. |
 | `get_selection` | read | non | Pièces sélectionnées (`P2`) et face cliquée (`P2.F5`, type, Ø). |
@@ -90,7 +90,7 @@ une chaîne (« Dessus ») ou un objet (`{"part": 1, "face": 3}`).
   `solids`, `features`, `bbox_mm`, `material` (si toutes les pièces ont le même).
 - `selection` : `[{ "ref": "P1", "kind": "part", "part": 1, "label": "Bloc" }, { "ref": "P1.F5", "kind": "face/cylinder", "part": 1, "face": 5, "label": "Face F5 cylindrique Ø10 de « Bloc »" }]`.
 - `active_mode` : `part_design` ou `sketch`.
-- `app` : `{ "name": "VLCAD", "version": "0.1.0" }`.
+- `app` : `{ "name": "VLCAD", "version": "0.2.0" }`.
 - **`summary`** (§ 7.5, révision 4) : le texte lisible de `describe_document`, raccourci au besoin, que le serveur
   transmet au modèle. L'assistant « voit » ainsi les pièces sans appeler d'outil.
 

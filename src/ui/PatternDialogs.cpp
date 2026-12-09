@@ -123,6 +123,7 @@ QString iconFor(const geom::Feature& f) {
     case geom::FeatureKind::LinearPattern: return QStringLiteral("f-repetition-lineaire");
     case geom::FeatureKind::CircularPattern: return QStringLiteral("f-repetition-circulaire");
     case geom::FeatureKind::Mirror: return QStringLiteral("f-symetrie");
+    case geom::FeatureKind::Hole: return QStringLiteral("f-percage");
     default: return QStringLiteral("extruder");
     }
 }

@@ -15,7 +15,8 @@ namespace cao::project {
 // Un projet qui n'utilise pas ces options est encore écrit en version 1 (lisible par les versions précédentes).
 // Un fichier d'une version plus récente est refusé avec un message clair.
 // Version 3 (alpha 0.30) : extrusion « jusqu'à une face » (la face visée est enregistrée avec la géométrie).
-constexpr int kFormatVersion = 5;   // 4 : coque, répétitions, symétrie (alpha 0.34) ; 5 : balayage, cotes nommées (0.35)
+constexpr int kFormatVersion = 6;   // 4 : coque, répétitions, symétrie (alpha 0.34) ; 5 : balayage, cotes nommées (0.35) ;
+                                    // 6 : perçages, contraintes d'assemblage (bêta 0.2)
 inline const char* kExtension = "vlcad";
 
 struct SketchState {
@@ -35,6 +36,8 @@ struct ProjectData {
     std::vector<geom::RefAxis> refAxes;      // axes et points de référence (alpha 0.30)
     std::vector<geom::RefPoint> refPoints;
     std::vector<geom::NamedValue> variables;   // cotes nommées (alpha 0.35)
+    std::vector<geom::Mate> mates;             // contraintes d'assemblage (bêta 0.2)
+    int matesDropped = 0;            // lecture : contraintes illisibles ou citant une pièce absente (ignorées)
     SketchState sketch;
     int historyDropped = 0;          // lecture : pièces dont l'historique était illisible (formes conservées)
 };

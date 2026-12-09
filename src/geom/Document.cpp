@@ -1,15 +1,39 @@
 #include "Document.h"
+#include <set>
 #include <BRep_Builder.hxx>
 
 namespace cao::geom {
 
+void Document::ensurePartIds() {
+    unsigned next = 1;
+    for (const Part& p : m_parts) next = std::max(next, p.id + 1);
+    std::set<unsigned> seen;
+    for (Part& p : m_parts) {
+        if (p.id == 0 || !seen.insert(p.id).second) {   // sans identifiant, ou copie d'une autre pièce
+            p.id = next++;
+            seen.insert(p.id);
+        }
+    }
+}
+
+int Document::indexOfId(unsigned id) const {
+    for (size_t i = 0; i < m_parts.size(); ++i)
+        if (m_parts[i].id == id) return int(i);
+    return -1;
+}
+
 int Document::add(std::string name, TopoDS_Shape shape) {
-    m_parts.push_back({std::move(name), std::move(shape), true, {}});
+    Part p;
+    p.name = std::move(name);
+    p.shape = std::move(shape);
+    m_parts.push_back(std::move(p));
+    ensurePartIds();
     ++m_rev;
     return count() - 1;
 }
 
 void Document::remove(int index) {
+    dropMatesOf(m_mates, m_parts.at(size_t(index)).id);
     m_parts.erase(m_parts.begin() + index);
     ++m_rev;
 }
@@ -17,6 +41,19 @@ void Document::remove(int index) {
 void Document::insert(int index, Part part) {
     if (index < 0 || index > count()) index = count();
     m_parts.insert(m_parts.begin() + index, std::move(part));
+    ensurePartIds();
+    ++m_rev;
+}
+
+void Document::moveRigid(int index, const gp_Trsf& t, const std::string& moveName) {
+    Part& p = m_parts.at(size_t(index));
+    if (p.history.empty()) {
+        p.shape = rigidMoved(p.shape, t);
+    } else {
+        appendRigidMove(p.history, t, moveName);
+        p.shape = rigidMoved(p.shape, t);   // même résultat que le recalcul : le déplacement final s'applique à la forme
+    }
+    transformMateRefs(m_mates, p.id, t);
     ++m_rev;
 }
 
@@ -26,6 +63,7 @@ void Document::clear() {
     m_axes.clear();
     m_points.clear();
     m_vars.clear();
+    m_mates.clear();
     m_undo.clear();
     m_redo.clear();
     ++m_rev;
@@ -33,10 +71,12 @@ void Document::clear() {
 
 void Document::setParts(std::vector<Part> parts) {
     m_parts = std::move(parts);
+    ensurePartIds();
     m_planes.clear();
     m_axes.clear();
     m_points.clear();
     m_vars.clear();
+    m_mates.clear();
     m_undo.clear();
     m_redo.clear();
     ++m_rev;
@@ -52,19 +92,20 @@ TopoDS_Compound Document::asCompound(bool visibleOnly) const {
 }
 
 void Document::checkpoint() {
-    m_undo.push_back({m_parts, m_planes, m_axes, m_points, m_vars});
+    m_undo.push_back({m_parts, m_planes, m_axes, m_points, m_vars, m_mates});
     if (m_undo.size() > kMaxHistory) m_undo.erase(m_undo.begin());
     m_redo.clear();
 }
 
 bool Document::undo() {
     if (m_undo.empty()) return false;
-    m_redo.push_back({std::move(m_parts), std::move(m_planes), std::move(m_axes), std::move(m_points), std::move(m_vars)});
+    m_redo.push_back({std::move(m_parts), std::move(m_planes), std::move(m_axes), std::move(m_points), std::move(m_vars), std::move(m_mates)});
     m_parts = std::move(m_undo.back().parts);
     m_planes = std::move(m_undo.back().planes);
     m_axes = std::move(m_undo.back().axes);
     m_points = std::move(m_undo.back().points);
     m_vars = std::move(m_undo.back().vars);
+    m_mates = std::move(m_undo.back().mates);
     m_undo.pop_back();
     ++m_rev;
     return true;
@@ -72,12 +113,13 @@ bool Document::undo() {
 
 bool Document::redo() {
     if (m_redo.empty()) return false;
-    m_undo.push_back({std::move(m_parts), std::move(m_planes), std::move(m_axes), std::move(m_points), std::move(m_vars)});
+    m_undo.push_back({std::move(m_parts), std::move(m_planes), std::move(m_axes), std::move(m_points), std::move(m_vars), std::move(m_mates)});
     m_parts = std::move(m_redo.back().parts);
     m_planes = std::move(m_redo.back().planes);
     m_axes = std::move(m_redo.back().axes);
     m_points = std::move(m_redo.back().points);
     m_vars = std::move(m_redo.back().vars);
+    m_mates = std::move(m_redo.back().mates);
     m_redo.pop_back();
     ++m_rev;
     return true;

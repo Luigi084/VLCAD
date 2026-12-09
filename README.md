@@ -139,6 +139,9 @@ The screenshots show the French interface; every label also exists in English, G
   moments of area, per part and in total for the checked parts, copyable.
 - Interference detection (Evaluate > Assembly): common volume of each pair of visible parts in mm³, shown in red,
   touching parts listed separately.
+- Assembly mates (Assembly tab): coincident and distance between planar faces, concentric between cylindrical or
+  conical faces; click a face on each part and the part moves into place (translation and rotation); fixed parts,
+  mates listed in the tree with their status, Solve.
 - Surface analysis (Evaluate > Surfaces): zebra stripes (continuous stripes = tangent blend, broken = sharp edge) or
   curvature map (colour by the smallest local radius, logarithmic scale from R ≥ 1000 mm to R ≤ 1 mm).
 - Display styles: shaded with edges, shaded, hidden lines removed, hidden lines dashed, wireframe; perspective or
@@ -183,6 +186,9 @@ The screenshots show the French interface; every label also exists in English, G
   section view on the plane (inclined parts: sketch on an inclined plane, then extrusion).
 - Reference axes (edge, circle, cylinder or cone, 2 points, intersection of 2 planes) and points (vertex, clicked
   point, centre of a circle or face, midpoint of an edge, coordinates); plane perpendicular to an axis through a point.
+- Standard holes at the centers of the sketch circles: simple (ISO 273 clearance or free Ø), tapped (tap drill,
+  thread not modelled), counterbored for ISO 4762 screws (DIN 974-1), countersunk for ISO 10642 screws, M3 to M20,
+  through or blind; values suggested from the standards and editable.
 - Switching sketch ↔ 3D (F3), the sketch staying displayed in 3D in its place.
 
 **Drawings and manufacturing**
@@ -200,14 +206,15 @@ Roadmap towards a complete parametric modeller (planned order):
    sketches linked to faces (followed when the part changes).
 3. **3D features**: ~~fillets and chamfers on edges~~ (**available since alpha 0.19**); ~~shell, linear and
    circular patterns, mirror~~ (**available since alpha 0.34**); ~~sweep, named dimensions~~ (**available since
-   alpha 0.35**); coming: standard holes (tapping, counterbores).
+   alpha 0.35**); ~~standard holes (tapping, counterbores, countersinks)~~ (**available since beta 0.2**).
 
 After the meeting of 3 December 2026 with Vincent (SolidWorks / CATIA demonstration), the detailed order is in
 [docs/REUNION_2026-12-03.md](docs/REUNION_2026-12-03.md) (in French): shell, patterns, mirror, sweep, zebra stripes,
 interference detection, then constrained assemblies.
 
 4. **Complete drawings**: title block, dimensioning, printing and PDF; **bill of materials** linked to quotes.
-5. **Assemblies** with mates between parts (coaxial, face to face, distance…).
+5. **Assemblies** with mates between parts: ~~coincident, distance, concentric~~ (**first level available since
+   beta 0.2**); coming: angle, tangent, parallel, automatic solving after a part is modified.
 6. Later: sheet metal (bends, flat pattern), `.blend` import.
 
 ## Building from source

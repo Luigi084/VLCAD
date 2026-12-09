@@ -3,6 +3,54 @@
 The complete history, since the first version, is in French in [CHANGELOG.md](CHANGELOG.md). This file holds the
 English release notes from alpha 0.33 onwards.
 
+## beta 0.2 — 9 December 2026
+
+### Standard holes
+- **Sketch > Standard hole at the circle centers** (Sketch ribbon > To 3D, and Features > Holes and edges): sketch on
+  the face to drill, one circle per hole (its center gives the position and can be dimensioned from the edges), then
+  “Hole”. Outside a sketch, with a face selected, the command opens the sketch on that face.
+- Four types, sizes M3 to M20 (M3, M4, M5, M6, M8, M10, M12, M14, M16, M20), standard values suggested and always
+  editable:
+  - **simple hole**: ISO 273 clearance, fine or medium series, or free Ø;
+  - **tapped**: usual tap drill (≈ d − pitch, ISO 2306: M6 → Ø 5, M8 → Ø 6.8, M10 → Ø 8.5), blind 2·d with a thread
+    length of 1.5·d; the thread is not modelled (stated in the feature name);
+  - **counterbored for socket head cap screws (ISO 4762)**: ISO 273 clearance, DIN 974-1 row 1 counterbore Ø
+    (M6 → Ø 11, M8 → Ø 15, M10 → Ø 18), depth = maximum head height k (= d): flush head;
+  - **countersunk for socket countersunk screws (ISO 10642)**: ISO 273 clearance, 90° countersink at the theoretical
+    maximum head Ø (M6 → Ø 13.44, M8 → Ø 17.92, M10 → Ø 22.4): flush head.
+- Through (through all) or blind (118° drill point, or flat bottom), reversible drilling direction. “Hole” feature in
+  the tree: double-click to change the type or the dimensions, editable sketch (add, move or dimension circles);
+  diameter and depth can be linked to named dimensions; a hole can be patterned (linear, circular, mirror) like an
+  extrusion.
+
+### Assembly mates
+- New **Assembly** tab (and Tools > Assembly): **Coincident** (two planar faces against each other), **Distance**
+  (two parallel planar faces at a given distance), **Concentric** (two cylindrical or conical faces on the same
+  axis). Click the face of the part that stays in place, then the face of the part to position: the part moves at
+  once (translation and rotation), as little as possible.
+- **Fixed part** (Assembly tab, or right-click on the part): mates do not move it; without a fixed part, the first
+  part of each group stays in place.
+- “Mates” group in the tree: status of each mate (satisfied; remaining gap; face not found after a part was
+  modified), double-click to change the distance or to flip (aligned faces instead of facing each other), deletion,
+  **Solve** to reposition the parts. Conflicting mates are refused with their name and the remaining gap.
+- Moving a part that has a history creates a **Move** feature, which can now hold a rotation (shown in the tree);
+  everything can be undone with Ctrl+Z. A part moved by hand keeps its mates (their faces follow it).
+- Limits of this first level: no angle, tangent or parallel mate yet; mates are solved when they are created or
+  edited, or when “Solve” is clicked (not automatically after a part is modified).
+
+### AI assistant
+- `describe_document` lists the fixed parts and the assembly mates with their status; `move_part` keeps the mates of
+  the moved part. Still 29 tools declared to the custom AI.
+
+### Projects
+- Format 6 (holes, assembly mates, fixed parts, moves with a rotation): beta 0.1 refuses these projects and asks for
+  the update. Projects that do not use these features keep their previous format.
+
+### Interface
+- Sketch ribbon: Revolve, Sweep and Hole as small buttons and a slightly narrower input box: the tab now fits on a
+  1366 px wide screen in all 5 languages (the Quit button used to be cut off). In German, “Extrude” reads
+  “Extrusion” in the ribbon, like Rotation and Austragung.
+
 ## beta 0.1 — 8 December 2026
 
 ### Moving to beta

@@ -3,11 +3,13 @@
 #include <string>
 #include <vector>
 #include <TopoDS_Shape.hxx>
+#include <gp_Trsf.hxx>
 #include "Entity2D.h"
 #include "EdgeFeatures.h"
 #include "Pattern.h"
 #include "Sweep.h"
 #include "IoResult.h"
+#include "HoleWizard.h"
 
 namespace cao::geom {
 
@@ -36,7 +38,10 @@ enum class FeatureKind {
     Mirror,          // symétrie par rapport au plan « frame » (libellé sketchLabel) : des fonctions « sources », ou
                      // de toute la pièce si wholeBody
     // alpha 0.35
-    Sweep            // balayage : profil « sketch » (repère frame) le long du chemin « path » (repère pathFrame)
+    Sweep,           // balayage : profil « sketch » (repère frame) le long du chemin « path » (repère pathFrame)
+    // bêta 0.2
+    Hole             // perçage normalisé « hole » aux centres des cercles de « sketch » (repère frame), vers -normale
+                     // (vers +normale si reverse)
 };
 
 // Fonctions dont la matière peut être répétée ou symétrisée (outil d'union ou d'enlèvement) : extrusion,
@@ -100,8 +105,9 @@ struct Feature {
     // Primitives
     double sx = 50, sy = 30, sz = 20;
     double radius = 15, height = 40;
-    // Déplacement
+    // Déplacement : rotation « rot » (matrice 3 x 3 par lignes, bêta 0.2) puis translation (mx, my, mz)
     double mx = 0, my = 0, mz = 0;
+    double rot[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
     // Congé / chanfrein : arêtes désignées par milieu + longueur (retrouvées après recalcul)
     std::vector<EdgeRef> edges;
     // Base / Frozen
@@ -123,6 +129,8 @@ struct Feature {
     std::string dirLabel, dir2Label;          // « axe X », « arête de "Châssis" », « Axe 1 », « plan Dessus »… (affichage)
     // alpha 0.35 : paramètres liés à des cotes nommées (clé de paramètre -> expression, ex. "distance" -> "épaisseur * 2")
     std::map<std::string, std::string> exprs;
+    // bêta 0.2 : perçage
+    HoleSpec hole;
 };
 
 // Paramètres numériques d'une fonction qu'on peut lier à une cote nommée : clé, libellé (français, pour tr) et
@@ -148,6 +156,15 @@ std::vector<size_t> dropSourceId(std::vector<Feature>& history, unsigned id);
 bool isParametric(FeatureKind k);
 // Copie déplacée d'une forme (translation).
 TopoDS_Shape translated(const TopoDS_Shape& s, double dx, double dy, double dz);
+// Copie déplacée par un mouvement rigide (rotation + translation), géométrie partagée (bêta 0.2).
+TopoDS_Shape rigidMoved(const TopoDS_Shape& s, const gp_Trsf& t);
+// Fonction « Déplacement » : mouvement rigide complet, rotation éventuelle comprise.
+gp_Trsf moveTransform(const Feature& f);
+void setMoveTransform(Feature& f, const gp_Trsf& t);
+bool moveHasRotation(const Feature& f);
+// Ajoute un mouvement rigide en fin d'historique : fusionné avec une fonction « Déplacement » finale (retirée si le
+// total revient à l'identité), sinon nouvelle fonction nommée « name ».
+void appendRigidMove(std::vector<Feature>& history, const gp_Trsf& t, const std::string& name);
 // Libellé lisible : « Extrusion 1 — 10 mm », « Enlèvement — à travers tout »…
 std::string featureSummary(const Feature& f);
 

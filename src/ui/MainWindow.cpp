@@ -393,6 +393,10 @@ void MainWindow::buildLayout() {
             startSketchOnRefPlane(item->data(0, Qt::UserRole + 1).toInt());
             return;
         }
+        if (item && item->data(0, Qt::UserRole + 2).toInt() == 21) {   // contrainte d'assemblage
+            editMate(item->data(0, Qt::UserRole + 1).toInt());
+            return;
+        }
         if (!item || !item->parent()) return;
         const int part = item->data(0, Qt::UserRole).toInt(), feat = item->data(0, Qt::UserRole + 1).toInt();
         if (item->data(0, Qt::UserRole + 2).toInt() == 2) editFeatureSketch(part, feat);
@@ -606,6 +610,9 @@ void MainWindow::buildMenus() {
     m_sketchOnly << ic("extruder", add(sk, vt("&Terminer et extruder…"), QKeySequence(Qt::CTRL | Qt::Key_Return), [this] { finishSketch(); }));
     m_sketchOnly << ic("revolution", add(sk, vt("&Révolution autour de la ligne sélectionnée…"), {}, [this] { revolveSketch(); }));
     m_sketchOnly << ic("balayage", add(sk, vt("&Balayage (chemin, puis profil)…"), {}, [this] { sweepSketch(); }));
+    ic("f-percage", add(sk, vt("Perç&age normalisé aux centres des cercles…"), {}, [this] { holeCommand(); }))
+        ->setToolTip(vt("Perçage normalisé (simple, taraudé, lamé, fraisé) : esquisse sur la face à percer, un cercle par trou, "
+                        "puis « Perçage ». Hors esquisse, avec une face sélectionnée : ouvre l'esquisse sur cette face."));
     m_sketchOnly << ic("eclater-polylignes", add(sk, vt("É&clater les polylignes en lignes et arcs"), {}, [this] { m_canvas->explodeSelectedPolylines(); }));
     QAction* mirrorAct = ic("symetrie-esquisse", add(sk, vt("Sy&métrie des entités sélectionnées (axe en dernier)"), {}, [this] { m_canvas->mirrorSelection(); }));
     mirrorAct->setToolTip(vt("Symétrie : sélectionnez les entités, puis la ligne d'axe en dernier (Ctrl+clic). Les copies restent "
@@ -707,6 +714,25 @@ void MainWindow::buildMenus() {
     m_modelOnly << ic("materiau", add(tools, vt("&Matériau de la pièce…"), {}, [this] { materialDialog(currentPart()); }));
     m_modelOnly << ic("masse", add(tools, vt("Masse des pièces…"), {}, [this] { massDialog(); }));
     m_modelOnly << ic("interferences", add(tools, vt("Détection d'&interférences…"), {}, [this] { interferenceDialog(); }));
+    {   // Contraintes d'assemblage (bêta 0.2)
+        QMenu* asmMenu = tools->addMenu(vt("&Assemblage"));
+        m_modelOnly << ic("asm-coincidence", add(asmMenu, vt("&Coïncidence de deux faces planes"), {}, [this] { mateCommand(geom::MateType::Coincident); }));
+        m_modelOnly << ic("asm-distance", add(asmMenu, vt("&Distance entre deux faces planes…"), {}, [this] { mateCommand(geom::MateType::Distance); }));
+        m_modelOnly << ic("asm-concentrique", add(asmMenu, vt("C&oncentricité de deux faces cylindriques"), {}, [this] { mateCommand(geom::MateType::Concentric); }));
+        asmMenu->addSeparator();
+        m_modelOnly << ic("asm-resoudre", add(asmMenu, vt("&Résoudre l'assemblage"), {}, [this] { solveAssembly(); }));
+        QAction* fix = ic("asm-fixe", add(asmMenu, vt("Pièce &fixe"), {}, [this] {
+            const int p = currentPart();
+            if (p < 0) {
+                QMessageBox::information(this, vt("Pièce fixe"), vt("Sélectionnez d'abord la pièce dans l'arbre."));
+                return;
+            }
+            setPartFixed(p, !m_doc.part(p).fixed);
+        }));
+        fix->setToolTip(vt("Pièce fixe : les contraintes d'assemblage ne la déplacent pas (sans pièce fixe, la première de chaque "
+                           "groupe reste en place). Agit sur la pièce sélectionnée ; recliquez pour la libérer."));
+        m_modelOnly << fix;
+    }
     m_modelOnly << ic("deplacer", add(tools, vt("&Déplacer une pièce à la souris"), QKeySequence(Qt::Key_G), [this] {
         startDragMove(currentPart());
     }));
@@ -1709,6 +1735,7 @@ QString MainWindow::nextFeatureName(int part, geom::FeatureKind kind, geom::Feat
     case geom::FeatureKind::CircularPattern: base = vt("Répétition circulaire"); break;
     case geom::FeatureKind::Mirror: base = vt("Symétrie"); break;
     case geom::FeatureKind::Sweep: base = op == geom::FeatureOp::Cut ? vt("Enlèvement balayé") : vt("Balayage"); break;
+    case geom::FeatureKind::Hole: base = vt("Perçage"); break;
     default: base = vt("Fonction"); break;
     }
     int n = 1;
@@ -1888,6 +1915,23 @@ void MainWindow::editFeature(int part, int feature) {
     case geom::FeatureKind::Shell:
         shellDialog(part, feature);   // non modal : applique lui-même la modification
         return;
+    case geom::FeatureKind::Hole: {
+        const int n = int(geom::holeCenters(f.sketch).size());
+        for (;;) {   // en cas d'échec du recalcul, le dialogue revient avec les valeurs saisies
+            geom::Feature probe = f;
+            if (!askHole(title, probe, n)) return;
+            std::vector<geom::Feature> test = h;
+            test[size_t(feature)] = probe;
+            TopoDS_Shape shape;
+            QApplication::setOverrideCursor(Qt::WaitCursor);
+            const geom::IoResult rr = geom::rebuildPart(test, shape);
+            QApplication::restoreOverrideCursor();
+            f = probe;
+            if (rr.ok) break;
+            showError(title, QString::fromStdString(rr.message));
+        }
+        break;
+    }
     case geom::FeatureKind::LinearPattern:
     case geom::FeatureKind::CircularPattern:
     case geom::FeatureKind::Mirror:
@@ -1903,7 +1947,9 @@ void MainWindow::editFeatureSketch(int part, int feature, bool path) {
     const auto& h = m_doc.part(part).history;
     if (feature < 0 || feature >= int(h.size())) return;
     const geom::Feature& f = h[size_t(feature)];
-    if (f.kind != geom::FeatureKind::Extrude && f.kind != geom::FeatureKind::Revolve && f.kind != geom::FeatureKind::Sweep) return;
+    if (f.kind != geom::FeatureKind::Extrude && f.kind != geom::FeatureKind::Revolve && f.kind != geom::FeatureKind::Sweep &&
+        f.kind != geom::FeatureKind::Hole)
+        return;
     path = path && f.kind == geom::FeatureKind::Sweep;
     if (m_featEdit.part < 0 && !confirmReplaceSketch()) return;
     m_sweepPath.reset();
@@ -1918,7 +1964,10 @@ void MainWindow::editFeatureSketch(int part, int feature, bool path) {
     m_canvas->loadSketch(path ? f.path : f.sketch);
     m_hasSketch = true;
     setSketching(true);
-    const QString msg = (f.kind == geom::FeatureKind::Sweep
+    const QString msg = f.kind == geom::FeatureKind::Hole
+        ? vt("Modification de l'esquisse de « %1 » (%2) : un cercle par trou ; « Perçage » ou « Terminer » recalcule la pièce, "
+             "« Quitter » annule.").arg(QString::fromStdString(f.name), QString::fromStdString(m_doc.part(part).name))
+        : (f.kind == geom::FeatureKind::Sweep
                              ? vt("Modification de l'esquisse %1 de « %2 » (%3) : « Balayage » ou « Terminer » recalcule la pièce, "
                                   "« Quitter » annule.")
                                    .arg(path ? vt("du chemin") : vt("du profil"), QString::fromStdString(f.name),
@@ -2034,6 +2083,17 @@ void MainWindow::showTreeMenu(const QPoint& pos) {
         refAxisPointMenu(role, item->data(0, Qt::UserRole + 1).toInt(), m_tree->viewport()->mapToGlobal(pos));
         return;
     }
+    if (item->data(0, Qt::UserRole + 2).toInt() == 21) {
+        m_tree->setCurrentItem(item);
+        mateMenu(item->data(0, Qt::UserRole + 1).toInt(), m_tree->viewport()->mapToGlobal(pos));
+        return;
+    }
+    if (item->data(0, Qt::UserRole + 2).toInt() == 20) {
+        QMenu menu(this);
+        menu.addAction(ribbonIcon(QStringLiteral("asm-resoudre")), vt("Résoudre l'assemblage"), this, [this] { solveAssembly(); });
+        menu.exec(m_tree->viewport()->mapToGlobal(pos));
+        return;
+    }
     if (item->data(0, Qt::UserRole + 2).toInt() == 10) {
         QMenu menu(this);
         menu.addAction(ribbonIcon(QStringLiteral("plan-ref")), vt("Nouveau plan de référence…"), this, [this] { startRefPlane(RefPlaneMethod::Offset); });
@@ -2049,6 +2109,10 @@ void MainWindow::showTreeMenu(const QPoint& pos) {
         menu.addAction(ribbonIcon(QStringLiteral("materiau")), vt("Matériau…"), this, [this, part] { materialDialog(part); });
         menu.addAction(ribbonIcon(QStringLiteral("deplacer")), vt("Déplacer à la souris"), this, [this, part] { startDragMove(part); });
         menu.addAction(ribbonIcon(QStringLiteral("deplacer-distance")), vt("Déplacer d'une distance…"), this, [this, part] { movePartDialog(part); });
+        QAction* fixed = menu.addAction(ribbonIcon(QStringLiteral("asm-fixe")), vt("Pièce fixe (assemblage)"), this,
+                                        [this, part](bool on) { setPartFixed(part, on); });
+        fixed->setCheckable(true);
+        fixed->setChecked(m_doc.part(part).fixed);
         menu.addAction(vt("Renommer"), this, [this, item] { m_tree->editItem(item, 0); });
         menu.addAction(vt("Isoler (masquer les autres)"), this, [this, part] {
             for (int i = 0; i < m_doc.count(); ++i) setPartVisible(i, i == part);
@@ -2068,7 +2132,7 @@ void MainWindow::showTreeMenu(const QPoint& pos) {
         menu.addAction(ribbonIcon(QStringLiteral("cotes-nommees")), vt("Lier aux cotes nommées…"), this,
                        [this, part, feat] { linkDimensionsDialog(part, feat); })
             ->setEnabled(geom::isParametric(f.kind));
-        if (f.kind == geom::FeatureKind::Extrude || f.kind == geom::FeatureKind::Revolve)
+        if (f.kind == geom::FeatureKind::Extrude || f.kind == geom::FeatureKind::Revolve || f.kind == geom::FeatureKind::Hole)
             menu.addAction(ribbonIcon(QStringLiteral("mode-esquisse")), vt("Modifier l'esquisse"), this,
                            [this, part, feat] { editFeatureSketch(part, feat); });
         if (f.kind == geom::FeatureKind::Sweep) {
@@ -2164,10 +2228,21 @@ void MainWindow::applyPartMove(int part, const gp_Vec& v, const QString& message
     for (double& x : c)
         if (std::abs(x) < 1e-12) x = 0;
     std::vector<geom::Feature> h = m_doc.part(part).history;
+    // Contraintes d'assemblage : les références de la pièce suivent (après le point d'annulation).
+    const unsigned pid = m_doc.part(part).id;
+    auto followMates = [this, pid, &c] {
+        if (m_doc.mates().empty()) return;
+        gp_Trsf t;
+        t.SetTranslation(gp_Vec(c[0], c[1], c[2]));
+        std::vector<geom::Mate> m = m_doc.mates();
+        geom::transformMateRefs(m, pid, t);
+        m_doc.setMates(std::move(m));
+    };
     if (h.empty()) {
         const TopoDS_Shape moved = geom::translated(m_doc.part(part).shape, c[0], c[1], c[2]);
         m_doc.checkpoint();
         m_doc.replace(part, moved);
+        followMates();
         m_viewport->replaceShape(part, moved);
         m_viewport->clearMeasureSelection();
         rebuildTree(part);
@@ -2192,7 +2267,10 @@ void MainWindow::applyPartMove(int part, const gp_Vec& v, const QString& message
         mv.name = nextFeatureName(part, geom::FeatureKind::Move, geom::FeatureOp::Add).toStdString();
         h.push_back(mv);
     }
-    applyHistory(part, std::move(h), message);
+    if (applyHistory(part, std::move(h), message) && !m_doc.mates().empty()) {
+        followMates();
+        rebuildTree(part);
+    }
 }
 
 // ---------- Déplacement à la souris ----------
@@ -2604,6 +2682,7 @@ void MainWindow::openProjectFile(const QString& path) {
             m_doc.setRefAxes(data->refAxes);
             m_doc.setRefPoints(data->refPoints);
             m_doc.setVariables(data->variables);
+            m_doc.setMates(data->mates);
             syncFromDocument();
             m_viewport->fitAll();
             const project::SketchState& sk = data->sketch;
@@ -2624,6 +2703,9 @@ void MainWindow::openProjectFile(const QString& path) {
                 QMessageBox::warning(this, vt("Historique de construction"),
                     vt("L'historique de %1 pièce(s) n'a pas pu être lu (fichier d'une version plus récente ?) : "
                                    "ces pièces sont ouvertes telles quelles, sans arbre de fonctions.").arg(data->historyDropped));
+            if (data->matesDropped > 0)
+                QMessageBox::warning(this, vt("Contraintes d'assemblage"),
+                    vt("%1 contrainte(s) d'assemblage illisible(s) ou citant une pièce absente ont été ignorées.").arg(data->matesDropped));
             const QString msg = vt("Projet « %1 » ouvert : %2 pièce(s)%3.")
                 .arg(QFileInfo(path).fileName()).arg(data->parts.size())
                 .arg(sk.exists && !sk.drawing.entities.empty() ? vt(", esquisse (F3 pour la reprendre)") : QString());
@@ -2640,6 +2722,7 @@ bool MainWindow::writeProject(const QString& path) {
     data.refAxes = m_doc.refAxes();
     data.refPoints = m_doc.refPoints();
     data.variables = m_doc.variables();
+    data.mates = m_doc.mates();
     project::SketchState& sk = data.sketch;
     sk.exists = m_hasSketch;
     if (m_hasSketch) {
@@ -2921,6 +3004,10 @@ void MainWindow::rebuildTree(int current) {
             item->setIcon(0, QIcon(sw));
         }
         if (!p.visible) item->setForeground(0, m_tree->palette().color(QPalette::Disabled, QPalette::Text));
+        if (p.fixed) {   // pièce fixe de l'assemblage
+            if (p.color < 0) item->setIcon(0, ribbonIcon(QStringLiteral("asm-fixe")));
+            item->setToolTip(0, vt("Pièce fixe : les contraintes d'assemblage ne la déplacent pas."));
+        }
         if (i == current) cur = item;
         // Fonctions de construction (double-clic : modifier) ; l'esquisse en sous-élément.
         for (size_t k = 0; k < p.history.size(); ++k) {
@@ -2955,12 +3042,14 @@ void MainWindow::rebuildTree(int current) {
             case geom::FeatureKind::CircularPattern: icon = "f-repetition-circulaire"; break;
             case geom::FeatureKind::Mirror: icon = "f-symetrie"; break;
             case geom::FeatureKind::Sweep: icon = "balayage"; break;
+            case geom::FeatureKind::Hole: icon = "f-percage"; break;
             }
             fi->setIcon(0, ribbonIcon(QLatin1String(icon)));
             fi->setToolTip(0, geom::isParametric(f.kind) || f.kind == geom::FeatureKind::Move
                                   ? vt("Double-clic : modifier. Clic droit : autres actions.")
                                   : vt("Forme figée (pièce importée ou modification directe) : non modifiable."));
-            if (f.kind == geom::FeatureKind::Extrude || f.kind == geom::FeatureKind::Revolve || f.kind == geom::FeatureKind::Sweep) {
+            if (f.kind == geom::FeatureKind::Extrude || f.kind == geom::FeatureKind::Revolve || f.kind == geom::FeatureKind::Sweep ||
+                f.kind == geom::FeatureKind::Hole) {
                 const bool sweep = f.kind == geom::FeatureKind::Sweep;
                 const QString label = QString::fromStdString(f.sketchLabel.empty() ? geom::tr("plan") : f.sketchLabel);
                 auto* si = new QTreeWidgetItem(fi, {sweep ? vt("Profil (%1)").arg(label) : vt("Esquisse (%1)").arg(label)});
@@ -2969,7 +3058,9 @@ void MainWindow::rebuildTree(int current) {
                 si->setData(0, Qt::UserRole + 2, 2);
                 si->setIcon(0, ribbonIcon(QStringLiteral("mode-esquisse")));
                 si->setToolTip(0, sweep ? vt("Double-clic : modifier le profil, puis « Balayage » ou « Terminer » pour recalculer.")
-                                        : vt("Double-clic : modifier l'esquisse, puis « Extruder » ou « Terminer » pour recalculer."));
+                                  : f.kind == geom::FeatureKind::Hole
+                                      ? vt("Double-clic : modifier l'esquisse (un cercle par trou), puis « Perçage » ou « Terminer » pour recalculer.")
+                                      : vt("Double-clic : modifier l'esquisse, puis « Extruder » ou « Terminer » pour recalculer."));
                 if (sweep) {   // 2e esquisse : le chemin (rôle 3)
                     auto* pi = new QTreeWidgetItem(fi, {vt("Chemin (%1)").arg(QString::fromStdString(f.pathLabel.empty() ? geom::tr("plan") : f.pathLabel))});
                     pi->setData(0, Qt::UserRole, i);
@@ -2982,6 +3073,7 @@ void MainWindow::rebuildTree(int current) {
         }
         if (i == current && !p.history.empty()) item->setExpanded(true);
     }
+    addMateTreeItems();
     m_tree->setCurrentItem(cur);
     m_treeSync = false;
     m_viewport->select(cur ? current : -1);
@@ -3261,7 +3353,8 @@ void MainWindow::buildRibbon() {
         {"contour-face-dxf", VT_NOOP("Contour de face (DXF)")}, {"devis", VT_NOOP("Nouveau devis")}, {"tarifs", VT_NOOP("Tarifs")},
         {"dossier", VT_NOOP("Devis enregistrés")}, {"deplacer", VT_NOOP("Déplacer")}, {"f-conge", VT_NOOP("Congé")}, {"f-chanfrein", VT_NOOP("Chanfrein")},
         {"f-coque", VT_NOOP("Coque")}, {"f-repetition-lineaire", VT_NOOP("Linéaire")}, {"f-repetition-circulaire", VT_NOOP("Circulaire")},
-        {"f-symetrie", VT_NOOP("Symétrie")},
+        {"f-symetrie", VT_NOOP("Symétrie")}, {"f-percage", VT_NOOP("Perçage")}, {"asm-coincidence", VT_NOOP("Coïncidence")}, {"asm-distance", VT_NOOP("Distance")},
+        {"asm-concentrique", VT_NOOP("Concentricité")}, {"asm-resoudre", VT_NOOP("Résoudre")}, {"asm-fixe", VT_NOOP("Pièce fixe")},
         {"style-affichage", VT_NOOP("Style")}, {"coupe", VT_NOOP("Vue en coupe")}, {"section-props", VT_NOOP("Propriétés de section")},
         {"orientation", VT_NOOP("Orientation")}, {"perspective", VT_NOOP("Perspective")}, {"fond", VT_NOOP("Fond")},
         {"materiau", VT_NOOP("Matériau")}, {"masse", VT_NOOP("Masse")}, {"copier", VT_NOOP("Copier")}, {"coller", VT_NOOP("Coller")},
@@ -3341,8 +3434,9 @@ void MainWindow::buildRibbon() {
     g->addIconGrid({A("import-dxf"), A("import-svg"), A("export-dxf")}, 3);
     g = m_ribbon->addGroup(m_sketchTab, vt("Vers la 3D"));
     g->addLarge(A("extruder"));
-    g->addLarge(A("revolution"));
-    g->addLarge(A("balayage"));
+    g->addSmall(A("revolution"));
+    g->addSmall(A("balayage"));
+    g->addSmall(A("f-percage"));   // petits boutons : l'onglet Esquisse tient sur 1366 px
     g->addLarge(A("quitter-esquisse"));
 
     const int feat = m_ribbon->addTab(vt("Fonctions"));
@@ -3357,9 +3451,10 @@ void MainWindow::buildRibbon() {
     g->addSmall(A("plan-incline"));
     if (QToolButton* b = g->addLarge(A("axe-ref"))) b->setPopupMode(QToolButton::MenuButtonPopup);
     if (QToolButton* b = g->addLarge(A("point-ref"))) b->setPopupMode(QToolButton::MenuButtonPopup);
-    g = m_ribbon->addGroup(feat, vt("Arêtes"));
-    g->addLarge(A("f-conge"));
-    g->addLarge(A("f-chanfrein"));
+    g = m_ribbon->addGroup(feat, vt("Perçage et arêtes"));
+    g->addLarge(A("f-percage"));
+    g->addSmall(A("f-conge"));
+    g->addSmall(A("f-chanfrein"));
     g = m_ribbon->addGroup(feat, vt("Coque et répétitions"));
     g->addLarge(A("f-coque"));
     g->addSmall(A("f-repetition-lineaire"));
@@ -3406,6 +3501,19 @@ void MainWindow::buildRibbon() {
     g = m_ribbon->addGroup(eval, vt("Surfaces"));
     g->addLarge(A("zebrures"));
     g->addLarge(A("courbure"));
+
+    const int assembly = m_ribbon->addTab(vt("Assemblage"));
+    g = m_ribbon->addGroup(assembly, vt("Contraintes d'assemblage"));
+    g->addLarge(A("asm-coincidence"));
+    g->addLarge(A("asm-distance"));
+    g->addLarge(A("asm-concentrique"));
+    g = m_ribbon->addGroup(assembly, vt("Pièces"));
+    g->addLarge(A("asm-resoudre"));
+    g->addLarge(A("asm-fixe"));
+    g->addLarge(A("deplacer"));
+    g = m_ribbon->addGroup(assembly, vt("Contrôle"));
+    g->addLarge(A("interferences"));
+    g->addLarge(A("masse"));
 
     const int drawing = m_ribbon->addTab(vt("Mise en plan"));
     g = m_ribbon->addGroup(drawing, vt("Plan"));
@@ -3533,7 +3641,7 @@ void MainWindow::buildSketchToolbar() {
     m_valueEdit = new QLineEdit;
     m_valueEdit->setPlaceholderText(vt("Saisie : x;y, longueur;angle, rayon…"));
     m_valueEdit->setToolTip(vt("x;y = point ; longueur;angle = ligne ; largeur;hauteur = rectangle ; rayon = cercle, congé ; distance = chanfrein"));
-    m_valueEdit->setMinimumWidth(170);
+    m_valueEdit->setMinimumWidth(130);
     connect(m_valueEdit, &QLineEdit::returnPressed, this, [this] {
         m_canvas->enterValues(m_valueEdit->text());
         m_valueEdit->clear();
@@ -5898,6 +6006,9 @@ void MainWindow::updateActionStates() {
     // Document non vide requis.
     for (const char* n : {"export-step", "export-stl", "export-image", "coupe", "section-props", "masse", "interferences"})
         set(n, model && hasDoc);
+    for (const char* n : {"asm-coincidence", "asm-distance", "asm-concentrique"}) set(n, model && m_doc.count() >= 2);
+    set("asm-resoudre", model && !m_doc.mates().empty());
+    set("asm-fixe", model && hasSel);
     // Presse-papiers : copier = une sélection (ou des entités en esquisse) ; coller = quelque chose de copié.
     set("copier", m_sketching || hasSel);
     set("coller", m_sketching ? !m_sketchClip.entities.empty() : !m_partClip.empty());

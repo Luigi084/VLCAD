@@ -337,6 +337,7 @@ QString kindWord(geom::FeatureKind k, geom::FeatureOp op) {
     case geom::FeatureKind::CircularPattern: return QStringLiteral("Répétition circulaire");
     case geom::FeatureKind::Mirror: return QStringLiteral("Symétrie");
     case geom::FeatureKind::Sweep: return op == geom::FeatureOp::Cut ? QStringLiteral("Enlèvement balayé") : QStringLiteral("Balayage");
+    case geom::FeatureKind::Hole: return QStringLiteral("Perçage");
     default: return QStringLiteral("Fonction");
     }
 }
@@ -419,6 +420,26 @@ QString AiTools::documentSummary() const {
     if (!m_doc.refPoints().empty()) {
         t += QStringLiteral("\nPoints de référence :");
         for (const geom::RefPoint& rp : m_doc.refPoints()) t += QStringLiteral("\n  « %1 » %2").arg(QString::fromStdString(rp.name), p3(rp.x, rp.y, rp.z));
+    }
+    // Assemblage (bêta 0.2) : pièces fixes et contraintes, avec leur état.
+    QStringList fixedParts;
+    for (const geom::Part& p : m_doc.parts())
+        if (p.fixed) fixedParts << QStringLiteral("« %1 »").arg(QString::fromStdString(p.name));
+    if (!fixedParts.isEmpty()) t += QStringLiteral("\nPièces fixes (assemblage) : %1").arg(fixedParts.join(QStringLiteral(", ")));
+    if (!m_doc.mates().empty()) {
+        t += QStringLiteral("\nContraintes d'assemblage :");
+        auto name = [this](unsigned id) {
+            const int i = m_doc.indexOfId(id);
+            return i >= 0 ? QString::fromStdString(m_doc.part(i).name) : QStringLiteral("?");
+        };
+        for (const geom::Mate& m : m_doc.mates()) {
+            t += QStringLiteral("\n  « %1 » : « %2 » / « %3 »").arg(QString::fromStdString(m.name), name(m.a.part), name(m.b.part));
+            if (m.type == geom::MateType::Distance) t += QStringLiteral(", distance %1 mm").arg(n(m.value));
+            if (m.flip && m.type != geom::MateType::Concentric) t += QStringLiteral(", faces alignées");
+            const double err = geom::mateError(m_doc.parts(), m);
+            if (err < 0) t += QStringLiteral(" — face introuvable");
+            else if (err > 1e-6) t += QStringLiteral(" — non satisfaite (écart %1 mm)").arg(n(err));
+        }
     }
     return t;
 }
@@ -1259,16 +1280,28 @@ AiTools::Result AiTools::movePart(const QJsonObject& a) {
     if (!partIndex(m_doc, a.value("part"), part, err)) return error(err);
     const double dx = a.value("dx").toDouble(0), dy = a.value("dy").toDouble(0), dz = a.value("dz").toDouble(0);
     if (std::abs(dx) + std::abs(dy) + std::abs(dz) < 1e-12) return error(QStringLiteral("déplacement nul."));
+    const unsigned pid = m_doc.part(part).id;
+    auto followMates = [&] {   // contraintes d'assemblage : les références de la pièce suivent
+        if (m_doc.mates().empty()) return;
+        gp_Trsf t;
+        t.SetTranslation(gp_Vec(dx, dy, dz));
+        std::vector<geom::Mate> m = m_doc.mates();
+        geom::transformMateRefs(m, pid, t);
+        m_doc.setMates(std::move(m));
+    };
     if (m_doc.part(part).history.empty()) {
         checkpoint();
         m_doc.replace(part, geom::translated(m_doc.part(part).shape, dx, dy, dz));
+        followMates();
         return okText(QStringLiteral("Déplacée. ") + partReport(part), true);
     }
     geom::Feature f;
     f.kind = geom::FeatureKind::Move;
     f.op = geom::FeatureOp::Add;
     f.mx = dx; f.my = dy; f.mz = dz;
-    return applySolid(f, part, {});
+    Result r = applySolid(f, part, {});
+    if (r.ok) followMates();
+    return r;
 }
 
 AiTools::Result AiTools::measure(const QJsonObject& a) const {
@@ -1414,7 +1447,7 @@ QJsonArray AiTools::schemas() {
     const QJsonObject part = integer("Numéro de la pièce (à partir de 1).");
     const QJsonObject operation = enumStr({"new", "add", "cut"}, "new : nouvelle pièce ; add : ajout de matière à « part » ; cut : enlèvement dans « part ».");
     QJsonArray t;
-    t.append(tool("describe_document", "État du document : pièces (boîte englobante, volume, matériau, historique numéroté), plans de référence.", {}, {}));
+    t.append(tool("describe_document", "État du document : pièces (boîte englobante, volume, matériau, historique numéroté), plans de référence, contraintes d'assemblage.", {}, {}));
     t.append(tool("describe_part",
                   "Géométrie détaillée d'une pièce : faces F1… (plane avec normale extérieure, cylindrique concave = trou / convexe avec Ø et axe…) "
                   "et arêtes E1… (droite, cercle, arc avec coordonnées). Numéros valables jusqu'à la prochaine modification de la pièce.",

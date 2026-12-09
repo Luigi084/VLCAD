@@ -5,6 +5,7 @@
 #include <TopoDS_Shape.hxx>
 #include "Feature.h"
 #include "RefGeometry.h"
+#include "Assembly.h"
 
 namespace cao::geom {
 
@@ -15,6 +16,9 @@ struct Part {
     std::string material;   // nom de la matière (bibliothèque des tarifs), vide si non affectée
     std::vector<Feature> history;   // arbre de construction (vide : pièce importée sans historique)
     int color = -1;                 // couleur d'affichage 0xRRGGBB, -1 : couleur par défaut
+    // bêta 0.2 : assemblage
+    unsigned id = 0;                // identifiant stable dans le document (contraintes d'assemblage), 0 : à attribuer
+    bool fixed = false;             // pièce fixe : les contraintes d'assemblage ne la déplacent pas
 };
 
 // Document : liste de pièces, avec annulation / rétablissement des modifications.
@@ -31,6 +35,14 @@ public:
     void setVisible(int index, bool on) { m_parts.at(static_cast<size_t>(index)).visible = on; ++m_rev; }
     void setMaterial(int index, std::string m) { m_parts.at(static_cast<size_t>(index)).material = std::move(m); ++m_rev; }
     void setColor(int index, int rgb) { m_parts.at(static_cast<size_t>(index)).color = rgb; ++m_rev; }
+    void setFixed(int index, bool on) { m_parts.at(static_cast<size_t>(index)).fixed = on; ++m_rev; }
+    int indexOfId(unsigned id) const;
+    // Contraintes d'assemblage (bêta 0.2), annulables comme les pièces. Une pièce supprimée emporte les siennes.
+    const std::vector<Mate>& mates() const { return m_mates; }
+    void setMates(std::vector<Mate> m) { m_mates = std::move(m); ++m_rev; }
+    // Mouvement rigide d'une pièce (forme transformée, ou fonction « Déplacement » si elle a un historique) ;
+    // ses références de contraintes suivent. Ne fait pas de point d'annulation (appeler checkpoint() avant).
+    void moveRigid(int index, const gp_Trsf& t, const std::string& moveName);
     // Les fonctions sans identifiant en reçoivent un (désignation par les répétitions, alpha 0.34).
     void setHistory(int index, std::vector<Feature> h) {
         ensureFeatureIds(h);
@@ -78,12 +90,15 @@ private:
         std::vector<RefAxis> axes;
         std::vector<RefPoint> points;
         std::vector<NamedValue> vars;
+        std::vector<Mate> mates;
     };
+    void ensurePartIds();
     std::vector<Part> m_parts;
     std::vector<RefPlane> m_planes;
     std::vector<RefAxis> m_axes;
     std::vector<RefPoint> m_points;
     std::vector<NamedValue> m_vars;
+    std::vector<Mate> m_mates;
     std::vector<Snapshot> m_undo, m_redo;
     unsigned long long m_rev = 0;
     static constexpr size_t kMaxHistory = 100;

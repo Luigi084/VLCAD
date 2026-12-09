@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
-project(VLCAD VERSION 0.1.0 LANGUAGES CXX)
+project(VLCAD VERSION 0.2.0 LANGUAGES CXX)
 # Libellé affiché à l'utilisateur (titre, À propos, installateur).
-set(VLCAD_VERSION_LABEL "beta 0.1")
+set(VLCAD_VERSION_LABEL "beta 0.2")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -53,6 +53,7 @@ add_library(cao_geom STATIC
     src/geom/FaceOutline.cpp src/geom/FaceOutline.h
     src/geom/Boolean.cpp src/geom/Boolean.h
     src/geom/Hole.cpp src/geom/Hole.h
+    src/geom/HoleWizard.cpp src/geom/HoleWizard.h
     src/geom/Measure.cpp src/geom/Measure.h
     src/geom/EdgeConvert.cpp src/geom/EdgeConvert.h
     src/geom/Projection.cpp src/geom/Projection.h
@@ -67,6 +68,7 @@ add_library(cao_geom STATIC
     src/geom/Sweep.cpp src/geom/Sweep.h
     src/geom/Curvature.cpp src/geom/Curvature.h
     src/geom/Interference.cpp src/geom/Interference.h
+    src/geom/Assembly.cpp src/geom/Assembly.h
     src/geom/Section.cpp src/geom/Section.h
     src/geom/RefGeometry.cpp src/geom/RefGeometry.h
     src/geom/Materials.cpp src/geom/Materials.h
@@ -122,7 +124,7 @@ add_executable(vlcad WIN32 MACOSX_BUNDLE
     src/main.cpp
     src/ui/MainWindow.cpp src/ui/MainWindow.h
     src/ui/PatternDialogs.cpp
-    src/ui/EquationDialogs.cpp src/ui/InterferenceDialog.cpp
+    src/ui/EquationDialogs.cpp src/ui/InterferenceDialog.cpp src/ui/HoleDialog.cpp src/ui/AssemblyUi.cpp
     src/ui/AiPanel.cpp src/ui/AiPanel.h
     src/ui/OcctViewport.cpp src/ui/OcctViewport.h
     src/ui/SketchCanvas.cpp src/ui/SketchCanvas.h
@@ -229,6 +231,14 @@ add_test(NAME test_pattern COMMAND test_pattern)
 add_executable(test_interference tests/test_interference.cpp)
 target_link_libraries(test_interference PRIVATE cao_geom Qt6::Test)
 add_test(NAME test_interference COMMAND test_interference)
+
+add_executable(test_assembly tests/test_assembly.cpp)
+target_link_libraries(test_assembly PRIVATE cao_project cao_geom Qt6::Test)
+add_test(NAME test_assembly COMMAND test_assembly)
+
+add_executable(test_holes tests/test_holes.cpp)
+target_link_libraries(test_holes PRIVATE cao_project cao_geom Qt6::Test)
+add_test(NAME test_holes COMMAND test_holes)
 
 add_executable(test_curvature tests/test_curvature.cpp)
 target_link_libraries(test_curvature PRIVATE cao_geom Qt6::Test)

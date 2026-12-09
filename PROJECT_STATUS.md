@@ -1,11 +1,11 @@
 # PROJECT_STATUS — VLCAD
 
-Version actuelle : **beta 0.1** (CMake : 0.1.0), première bêta après 36 alpha. Historique détaillé : `CHANGELOG.md`.
+Version actuelle : **beta 0.2** (CMake : 0.2.0). Historique détaillé : `CHANGELOG.md`.
 
 ## Architecture
 - `cao_core` : tâches en arrière-plan (`TaskScheduler`), registre des commandes texte, version générée (`core/Version.h`). Sans GUI, sans OpenCASCADE.
 - `cao_ai` : assistant IA sans GUI — outils sur le document (`AiTools`, notice), formats des API Anthropic / OpenAI / Ollama (`AiProtocol`), coffre des clés (`SecretStore`), IA personnalisée : client WebSocket RFC 6455 sur QSslSocket (`WsClient`) et protocole « VLCAD ↔ IA locale » v1 (`CustomAi` : adresses, déclarations et validation des outils, connexion, seq, reconnexion, fichiers). Panneau : `ui/AiPanel`.
-- `cao_geom` : géométrie sans GUI (OpenCASCADE) — document et historique, plans de référence (`RefGeometry`), import/export STEP/STL/DXF, import OBJ / 3MF (`MeshIO` : lecteurs, archive zip via zlib), esquisse 2D et modification des cotes (`SketchEdit`, copie miroir liée), contraintes et solveur d'esquisse (`SketchSolver`, symétrie à trois entités), carte de courbure (`Curvature` : courbure principale aux nœuds du maillage d'affichage), interférences (`Interference` : volume commun par paire, contacts), historique de construction (`Feature` : fonctions + `rebuildPart`, identifiants stables, outils gardés pour les répétitions), coque / répétitions / symétrie (`Pattern` : `FaceRef`, `shellSolid`, transformations), balayage (`Sweep` : chemin d'un seul tenant, repère du profil, `MakePipeShell`), déplacement jusqu'au contact (`Contact` : rayons sur maillage fin, grille 2D), profils et extrusion, booléens, trous, mesures, projection 3D → 2D (`Projection`, HLR exact), grandeurs de chiffrage (`QuoteMetrics`).
+- `cao_geom` : géométrie sans GUI (OpenCASCADE) — document et historique, plans de référence (`RefGeometry`), import/export STEP/STL/DXF, import OBJ / 3MF (`MeshIO` : lecteurs, archive zip via zlib), esquisse 2D et modification des cotes (`SketchEdit`, copie miroir liée), contraintes et solveur d'esquisse (`SketchSolver`, symétrie à trois entités), carte de courbure (`Curvature` : courbure principale aux nœuds du maillage d'affichage), interférences (`Interference` : volume commun par paire, contacts), perçages normalisés (`HoleWizard` : table M3–M20, outil de révolution, volumes exacts), contraintes d'assemblage (`Assembly` : coïncidence, distance, concentricité, solveur de Levenberg-Marquardt sur les mouvements rigides, pas de norme minimale, deux sens essayés par concentricité), historique de construction (`Feature` : fonctions + `rebuildPart`, identifiants stables, outils gardés pour les répétitions), coque / répétitions / symétrie (`Pattern` : `FaceRef`, `shellSolid`, transformations), balayage (`Sweep` : chemin d'un seul tenant, repère du profil, `MakePipeShell`), déplacement jusqu'au contact (`Contact` : rayons sur maillage fin, grille 2D), profils et extrusion, booléens, trous, mesures, projection 3D → 2D (`Projection`, HLR exact), grandeurs de chiffrage (`QuoteMetrics`).
 - Projection rapide : `HLRBRep_PolyAlgo` sur des copies maillées + `CurveFit` (chaînage des segments, reconstruction droites / arcs / cercles avec garde-fou sur le pas angulaire).
 - Maillage d'affichage : `DisplayMesh` (une fois par géométrie partagée, jamais deux threads sur la même).
 - Calcul parallèle : `geom/Parallel.h` (`parallelFor`, threads standard). Projection : groupes de recouvrement + découpage par pièce (`Projection.cpp`), modèle de coût calibré (0,35).
@@ -60,6 +60,7 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Barre d'outils au clic sur face / arête, menu clic droit d'arête, mesure au survol, commandes grisées selon la sélection | **alpha 0.26** | essai GUI (M200) |
 | Assistant IA (Claude, ChatGPT, Ollama) : 17 outils sur le document (axes, points et fin jusqu'à une face en 0.30), notice, coffre des clés, plan d'abord, un Ctrl+Z par demande | **alpha 0.29** | 8 tests (`test_ai`) + essai GUI avec un faux serveur Ollama |
 | Axes de référence (arête, cercle, cylindre / cône, 2 points, 2 plans) et points (sommet, point cliqué, centre de cercle / face, milieu d'arête, coordonnées) ; plan perpendiculaire à un axe ; extrusion jusqu'à une face courbe prolongée | **alpha 0.30** | 4 tests (`test_refplanes`, `test_ai`) + essai GUI (tube Ø 40) |
+| Perçages normalisés (simple, taraudé, lamé ISO 4762, fraisé ISO 10642, M3–M20, débouchant / borgne, répétables) ; contraintes d'assemblage (coïncidence, distance, concentricité, pièce fixe, arbre, Résoudre) ; Déplacement avec rotation ; format 6 | **beta 0.2** | 9 tests (`test_holes`), 11 (`test_assembly`), `test_ai` + essai GUI (plaque percée, vis dans un alésage) |
 | Passage en bêta ; détection d'interférences (volumes communs en rouge, contacts, pièces non vérifiables) ; outil IA `check_interferences` ; .dmg réessayé | **beta 0.1** | 3 tests (`test_interference`), `test_ai`, `test_update` + essai GUI (deux boîtes, 4 000 mm³) |
 | Symétrie d'esquisse (contrainte « Symétrique », copie miroir liée, géométrie de construction, révolution d'un demi-profil refermé sur l'axe) ; zébrures (programme GLSL) et carte de courbure avec échelle | **alpha 0.36** | 10 tests (`test_symmetry`), 6 (`test_curvature`) + essai GUI (demi-profil symétrisé, révolution, zébrures, coupe, courbure) |
 | Balayage (chemin dans une esquisse, profil dans une esquisse perpendiculaire au départ, ajout / enlèvement, profil et chemin modifiables) ; cotes nommées (tableau, formules entre cotes, noms tapés dans les cases de valeur, liens aux cotes d'esquisse, recalcul de toutes les pièces liées) ; 2 outils IA | **alpha 0.35** | 4 tests (`test_sweep`), 2 (`test_equations`), `test_expression`, `test_ai` + essai GUI (tube cintré, boîte liée) |
@@ -73,10 +74,33 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Clic droit sur face / pièce (mesures, vue normale, esquisse, édition directe, masquer / isoler) | **alpha 0.16** | essai GUI Linux (M200 et 3MF) |
 | Import SVG dans l'esquisse (logos), courbes en segments + arcs | **alpha 0.11** | 12 tests + 1 500 SVG réels + essai GUI Linux (import puis extrusion) |
 
-## En préparation pour la bêta 0.2
-- Proposé (suite du compte rendu du 3/12) : assemblages contraints (coïncidence de faces, axes alignés), perçages
-  normalisés (taraudages, lamages).
-- Numérotation : bêta 0.2 = 0.2.0 ; une correction de la bêta 0.1 serait la bêta 0.1.1 (0.1.1).
+## En préparation pour la bêta 0.3
+- Proposé : contraintes d'assemblage d'angle, de tangence et de parallélisme, résolution automatique après la
+  modification d'une pièce ; filetage cosmétique dessiné ; nomenclature (BOM) et mise en plan cotée.
+- Numérotation : bêta 0.3 = 0.3.0 ; une correction de la bêta 0.2 serait la bêta 0.2.1 (0.2.1).
+
+## Vérifié pour la bêta 0.2
+- `test_holes` (9 cas, nouveau) : table normalisée (10 tailles, lamage plus grand que la tête ISO 4762, passage fin <
+  moyen, foret ≈ d − P à 0,05 près, profondeur de lamage = d) ; volumes exacts enlevés d'une boîte 40 × 40 × 20 :
+  simple débouchant Ø 10 (π·25·20), borgne 8 mm pointe 118° et fond plat, lamé M6 (π·3,3²·14 + π·5,5²·6), fraisé M6
+  (tronc de cône + cylindre), taraudé M6 (Ø 5, 12 mm, pointe), lamé borgne ; plusieurs cercles (centres confondus
+  fusionnés), sens inversé, plan d'esquisse à mi-épaisseur (rien d'enlevé au-dessus) ; répétition linéaire d'un
+  perçage (4 trous) ; erreurs (aucun cercle, valeurs incohérentes, lamage plus profond que la pièce) ; projet relu.
+- `test_assembly` (11 cas, nouveau) : identifiants de pièces (copie renumérotée, suppression qui emporte les
+  contraintes, annulation) ; coïncidence avec mouvement minimal (seule la hauteur change), distance 5 mm, pièce fixée ;
+  demi-tour (dessus contre dessus) et faces alignées ; vis Ø 10 dans une plaque percée (concentricité + tête sur la
+  plaque) ; 24 départs quelconques (rotations dans tous les sens, demi-tour exact) tous résolus ; concentricité seule
+  à 90° ; contraintes incompatibles refusées, face introuvable signalée ; Déplacement avec rotation (rejoué, fusionné,
+  retiré au retour) ; projet relu (rotation, pièce fixe, contrainte à pièce absente ignorée).
+- `test_ai` : `describe_document` liste la contrainte « non satisfaite (écart 10 mm) », puis satisfaite après
+  `move_part` (la référence suit la pièce).
+- Essai GUI (Xvfb) : boîte 60 × 40 × 20, 4 cercles, fraisé M6 → **44 610,448 mm³** (calcul : 44 610,4475) ; 2 cercles,
+  lamé M6 → **45 901,667 mm³** (exact) ; un 3e cercle ajouté dans l'esquisse de la fonction → **44 852,501 mm³**
+  (exact). Plaque percée Ø 10 et vis couchée : Concentricité → vis verticale dans l'axe, Coïncidence plaque / dessous
+  de tête → vis retournée, tête posée, tige dans le trou ; projet enregistré puis rouvert (contraintes satisfaites) ;
+  Retourner → faces alignées. Corrigé pendant l'essai : concentricité seule bloquée à 90° (écart d'axes sans point
+  plat, deux sens essayés), texte d'aide du dialogue coupé.
+- 2 159 textes traduits dans les 4 langues ; 34 suites sur 34 (C et fr_FR).
 
 ## Vérifié pour la bêta 0.1
 - `test_interference` (3 cas, nouveau) : deux boîtes qui se chevauchent (volume commun exact 2 000 mm³), une boîte

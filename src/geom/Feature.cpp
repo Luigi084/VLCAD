@@ -8,6 +8,8 @@
 #include <TopLoc_Location.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <gp_Trsf.hxx>
+#include <gp_Quaternion.hxx>
+#include <gp_Vec.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <BRepPrimAPI_MakePrism.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
@@ -337,7 +339,7 @@ bool isParametric(FeatureKind k) { return k != FeatureKind::Base && k != Feature
 
 bool isPatternable(FeatureKind k) {
     return k == FeatureKind::Extrude || k == FeatureKind::Revolve || k == FeatureKind::Box || k == FeatureKind::Cylinder || k == FeatureKind::Sweep ||
-           k == FeatureKind::LinearPattern || k == FeatureKind::CircularPattern || k == FeatureKind::Mirror;
+           k == FeatureKind::Hole || k == FeatureKind::LinearPattern || k == FeatureKind::CircularPattern || k == FeatureKind::Mirror;
 }
 
 std::vector<FeatureParam> featureParams(Feature& f) {
@@ -362,6 +364,11 @@ std::vector<FeatureParam> featureParams(Feature& f) {
         return p;
     }
     case FeatureKind::CircularPattern: return {{"angle", GT_NOOP("Angle"), &f.angle, true}};
+    case FeatureKind::Hole: {
+        std::vector<FeatureParam> p{{"diameter", GT_NOOP("Diamètre de perçage"), &f.hole.diameter}};
+        if (!f.hole.through) p.push_back({"depth", GT_NOOP("Profondeur"), &f.hole.depth});
+        return p;
+    }
     default: return {};
     }
 }
@@ -400,6 +407,59 @@ std::vector<size_t> dropSourceId(std::vector<Feature>& history, unsigned id) {
         if (f.sources.empty() && before > 0) empty.push_back(i);
     }
     return empty;
+}
+
+TopoDS_Shape rigidMoved(const TopoDS_Shape& s, const gp_Trsf& t) {
+    if (s.IsNull()) return s;
+    return s.Moved(TopLoc_Location(t));
+}
+
+gp_Trsf moveTransform(const Feature& f) {
+    gp_Trsf t;
+    const double* r = f.rot;
+    t.SetValues(r[0], r[1], r[2], f.mx, r[3], r[4], r[5], f.my, r[6], r[7], r[8], f.mz);
+    return t;
+}
+
+void setMoveTransform(Feature& f, const gp_Trsf& t) {
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j) {
+            double v = t.Value(i + 1, j + 1);
+            if (std::abs(v) < 1e-12) v = 0;
+            if (std::abs(v - 1) < 1e-12) v = 1;
+            if (std::abs(v + 1) < 1e-12) v = -1;
+            f.rot[i * 3 + j] = v;
+        }
+    double* m[3] = {&f.mx, &f.my, &f.mz};
+    for (int i = 0; i < 3; ++i) {
+        const double v = t.Value(i + 1, 4);
+        *m[i] = std::abs(v) < 1e-9 ? 0 : v;
+    }
+}
+
+bool moveHasRotation(const Feature& f) {
+    static const double id[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    for (int k = 0; k < 9; ++k)
+        if (std::abs(f.rot[k] - id[k]) > 1e-12) return true;
+    return false;
+}
+
+void appendRigidMove(std::vector<Feature>& h, const gp_Trsf& t, const std::string& name) {
+    if (!h.empty() && h.back().kind == FeatureKind::Move) {
+        Feature& last = h.back();
+        gp_Trsf total = t;
+        total.Multiply(moveTransform(last));   // d'abord l'ancien déplacement, puis le nouveau
+        setMoveTransform(last, total);
+        if (!moveHasRotation(last) && last.mx == 0 && last.my == 0 && last.mz == 0) h.pop_back();   // retour au départ
+        return;
+    }
+    Feature mv;
+    mv.kind = FeatureKind::Move;
+    mv.op = FeatureOp::Add;
+    mv.name = name;
+    setMoveTransform(mv, t);
+    if (!moveHasRotation(mv) && mv.mx == 0 && mv.my == 0 && mv.mz == 0) return;
+    h.push_back(mv);
 }
 
 TopoDS_Shape translated(const TopoDS_Shape& s, double dx, double dy, double dz) {
@@ -453,6 +513,10 @@ std::string featureSummary(const Feature& f) {
         return f.name + " — " + f.sketchLabel + (f.wholeBody ? tr(", toute la pièce") : std::string());
     case FeatureKind::Sweep:
         return trf("%1 — le long de %2", {f.name, f.pathLabel.empty() ? tr("un chemin") : f.pathLabel});
+    case FeatureKind::Hole: {
+        const size_t n = holeCenters(f.sketch).size();
+        return f.name + " — " + holeDescription(f.hole) + (n > 1 ? " — " + std::to_string(n) + " x" : std::string());
+    }
     case FeatureKind::Move: {
         std::string t;
         auto add = [&](const char* axis, double v) {
@@ -463,7 +527,15 @@ std::string featureSummary(const Feature& f) {
         add("X", f.mx);
         add("Y", f.my);
         add("Z", f.mz);
-        return f.name + " — " + (t.empty() ? std::string("0") : t) + " mm";
+        std::string s = f.name + " — " + (t.empty() ? std::string("0") : t) + " mm";
+        if (moveHasRotation(f)) {
+            gp_Vec axis;
+            double angle = 0;
+            moveTransform(f).GetRotation().GetVectorAndAngle(axis, angle);
+            s += trf(", rotation %1° autour de (%2 ; %3 ; %4)", {mm(angle * 180.0 / 3.14159265358979323846), fixedNumber(axis.X(), 3),
+                                                                fixedNumber(axis.Y(), 3), fixedNumber(axis.Z(), 3)});
+        }
+        return s;
     }
     }
     return f.name;
@@ -534,7 +606,7 @@ IoResult featureSolidImpl(const Feature& f, const TopoDS_Shape& current, TopoDS_
         switch (f.kind) {
         case FeatureKind::Move:
             if (current.IsNull()) return fail(trf("« %1 » : rien à déplacer.", {f.name}));
-            out = translated(current, f.mx, f.my, f.mz);
+            out = moveHasRotation(f) ? rigidMoved(current, moveTransform(f)) : translated(current, f.mx, f.my, f.mz);
             return ok();
         case FeatureKind::Fillet:
         case FeatureKind::Chamfer: {
@@ -586,6 +658,49 @@ IoResult featureSolidImpl(const Feature& f, const TopoDS_Shape& current, TopoDS_
             IoResult r = sweepFaces(faces, path.wire, out);
             if (!r.ok) r.message = trf("« %1 » : %2", {f.name, r.message});
             return r;
+        }
+        case FeatureKind::Hole: {
+            const std::vector<Vec2> centers = holeCenters(f.sketch);
+            if (centers.empty())
+                return fail(trf("« %1 » : aucun cercle dans l'esquisse (un cercle par trou, son centre donne la position).", {f.name}));
+            Frame3 fr = f.frame;
+            if (!normalizeFrame(fr)) return fail(trf("« %1 » : repère d'esquisse invalide.", {f.name}));
+            const gp_Dir xd(fr.xx, fr.xy, fr.xz), n0(fr.nx, fr.ny, fr.nz);
+            const gp_Dir yd = n0.Crossed(xd);   // Y de l'esquisse
+            if (f.reverse) {   // perçage vers +normale : repère retourné (X conservé)
+                fr.nx = -fr.nx; fr.ny = -fr.ny; fr.nz = -fr.nz;
+            }
+            // Débouchant : jusqu'au point de la pièce le plus loin sous le plan d'esquisse.
+            double through = 0;
+            if (f.hole.through) {
+                if (current.IsNull()) return fail(trf("« %1 » : pas de pièce à percer.", {f.name}));
+                Bnd_Box bb;
+                BRepBndLib::Add(current, bb);
+                if (bb.IsVoid()) return fail(trf("« %1 » : pas de pièce à percer.", {f.name}));
+                double x0, y0, z0, x1, y1, z1;
+                bb.Get(x0, y0, z0, x1, y1, z1);
+                for (double x : {x0, x1})
+                    for (double y : {y0, y1})
+                        for (double z : {z0, z1})
+                            through = std::max(through, -((x - fr.ox) * fr.nx + (y - fr.oy) * fr.ny + (z - fr.oz) * fr.nz));
+                if (through <= 1e-9) return fail(trf("« %1 » : aucune matière sous l'esquisse (essayez « Inverser le sens de perçage »).", {f.name}));
+                through += 1.0;
+            }
+            TopoDS_Shape tool;
+            if (IoResult r = holeTool(f.hole, through, tool); !r.ok) return fail(trf("« %1 » : %2", {f.name, r.message}));
+            // Un trou par centre (repère local : X, Y de l'esquisse, Z = normale de perçage, sortant de la matière).
+            BRep_Builder bld;
+            TopoDS_Compound all;
+            bld.MakeCompound(all);
+            for (const Vec2& c : centers) {
+                const gp_Pnt o(fr.ox + c.x * xd.X() + c.y * yd.X(), fr.oy + c.x * xd.Y() + c.y * yd.Y(),
+                               fr.oz + c.x * xd.Z() + c.y * yd.Z());
+                gp_Trsf t;
+                t.SetTransformation(gp_Ax3(o, gp_Dir(fr.nx, fr.ny, fr.nz), xd), gp_Ax3());
+                bld.Add(all, BRepBuilderAPI_Transform(tool, t, true).Shape());
+            }
+            out = all;
+            return ok();
         }
         case FeatureKind::LinearPattern:
         case FeatureKind::CircularPattern:
@@ -774,7 +889,8 @@ IoResult rebuildPart(const std::vector<Feature>& history, TopoDS_Shape& out, siz
                 if (!r.ok) break;
                 if (f.kind == FeatureKind::Move) {   // les outils suivent la pièce déplacée
                     for (auto& [id, list] : tools)
-                        for (Tool& t : list) t.shape = translated(t.shape, f.mx, f.my, f.mz);
+                        for (Tool& t : list)
+                            t.shape = moveHasRotation(f) ? rigidMoved(t.shape, moveTransform(f)) : translated(t.shape, f.mx, f.my, f.mz);
                 } else if (isPatternable(f.kind)) {
                     tools[f.id] = {Tool{solid, f.op == FeatureOp::Cut}};
                 }

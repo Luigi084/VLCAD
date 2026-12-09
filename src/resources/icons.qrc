@@ -11,6 +11,16 @@
         <file>icons/ribbon/dark/arc@2x.png</file>
         <file>icons/ribbon/dark/arrondi-rayon.png</file>
         <file>icons/ribbon/dark/arrondi-rayon@2x.png</file>
+        <file>icons/ribbon/dark/asm-coincidence.png</file>
+        <file>icons/ribbon/dark/asm-coincidence@2x.png</file>
+        <file>icons/ribbon/dark/asm-concentrique.png</file>
+        <file>icons/ribbon/dark/asm-concentrique@2x.png</file>
+        <file>icons/ribbon/dark/asm-distance.png</file>
+        <file>icons/ribbon/dark/asm-distance@2x.png</file>
+        <file>icons/ribbon/dark/asm-fixe.png</file>
+        <file>icons/ribbon/dark/asm-fixe@2x.png</file>
+        <file>icons/ribbon/dark/asm-resoudre.png</file>
+        <file>icons/ribbon/dark/asm-resoudre@2x.png</file>
         <file>icons/ribbon/dark/assistant-ia.png</file>
         <file>icons/ribbon/dark/assistant-ia@2x.png</file>
         <file>icons/ribbon/dark/axe-ref.png</file>
@@ -119,6 +129,8 @@
         <file>icons/ribbon/dark/f-coque@2x.png</file>
         <file>icons/ribbon/dark/f-enlevement.png</file>
         <file>icons/ribbon/dark/f-enlevement@2x.png</file>
+        <file>icons/ribbon/dark/f-percage.png</file>
+        <file>icons/ribbon/dark/f-percage@2x.png</file>
         <file>icons/ribbon/dark/f-repetition-circulaire.png</file>
         <file>icons/ribbon/dark/f-repetition-circulaire@2x.png</file>
         <file>icons/ribbon/dark/f-repetition-lineaire.png</file>
@@ -237,6 +249,16 @@
         <file>icons/ribbon/light/arc@2x.png</file>
         <file>icons/ribbon/light/arrondi-rayon.png</file>
         <file>icons/ribbon/light/arrondi-rayon@2x.png</file>
+        <file>icons/ribbon/light/asm-coincidence.png</file>
+        <file>icons/ribbon/light/asm-coincidence@2x.png</file>
+        <file>icons/ribbon/light/asm-concentrique.png</file>
+        <file>icons/ribbon/light/asm-concentrique@2x.png</file>
+        <file>icons/ribbon/light/asm-distance.png</file>
+        <file>icons/ribbon/light/asm-distance@2x.png</file>
+        <file>icons/ribbon/light/asm-fixe.png</file>
+        <file>icons/ribbon/light/asm-fixe@2x.png</file>
+        <file>icons/ribbon/light/asm-resoudre.png</file>
+        <file>icons/ribbon/light/asm-resoudre@2x.png</file>
         <file>icons/ribbon/light/assistant-ia.png</file>
         <file>icons/ribbon/light/assistant-ia@2x.png</file>
         <file>icons/ribbon/light/axe-ref.png</file>
@@ -345,6 +367,8 @@
         <file>icons/ribbon/light/f-coque@2x.png</file>
         <file>icons/ribbon/light/f-enlevement.png</file>
         <file>icons/ribbon/light/f-enlevement@2x.png</file>
+        <file>icons/ribbon/light/f-percage.png</file>
+        <file>icons/ribbon/light/f-percage@2x.png</file>
         <file>icons/ribbon/light/f-repetition-circulaire.png</file>
         <file>icons/ribbon/light/f-repetition-circulaire@2x.png</file>
         <file>icons/ribbon/light/f-repetition-lineaire.png</file>

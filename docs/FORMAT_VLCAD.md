@@ -139,6 +139,44 @@ Une contrainte d'un type inconnu est ignorée ; une contrainte qui désigne une 
 L'esquisse de travail (pas encore extrudée) : `label`, `placed`, `onFace`, `target` (indice de pièce ou −1),
 `frame`, `entities`, `constraints`, `reference` (contour de face affiché en pointillés).
 
+## Extensions de la bêta 0.2 (`formatVersion` 6)
+
+Un fichier passe au format 6 seulement s'il utilise l'une de ces données ; sinon il garde son format précédent.
+
+**Pièces** : `id` (entier > 0, identifiant stable dans le document, cité par les contraintes d'assemblage) et
+`fixed` (`true` : pièce fixe de l'assemblage). Tous deux facultatifs.
+
+**Fonction `hole`** (perçage normalisé) : `sketch` (comme une extrusion ; un trou au centre de chaque cercle de
+l'esquisse), `reverse` (perçage vers +normale au lieu de −normale), et `hole` :
+
+```json
+{ "type": "counterbore", "size": "M6", "fit": "medium", "diameter": 6.6, "through": true, "depth": 12,
+  "tipAngle": 118, "counterbore": [11, 6] }
+```
+
+`type` : `"simple"`, `"tapped"`, `"counterbore"`, `"countersink"` ; `size` : `"M3"` … `"M20"` (absent : Ø libre) ;
+`fit` : `"fine"` ou `"medium"` (série de passage ISO 273) ; `diameter` : Ø de perçage ; `through` : débouchant ;
+`depth` : profondeur de la partie cylindrique depuis le plan d'esquisse (trou borgne) ; `tipAngle` : angle de pointe
+(0 = fond plat). Selon le type : `counterbore` = `[Ø, profondeur]`, `countersink` = `[Ø, angle]`,
+`thread` = `[pas, longueur filetée]` (le filetage n'est pas modélisé). L'opération est toujours `"cut"`.
+
+**Fonction `move`** : `rotation` facultative, matrice 3 × 3 par lignes (rotation propre, déterminant 1), appliquée
+avant la translation `vector` : `x' = R·x + vector`.
+
+**Contraintes d'assemblage** (`mates`, à la racine) :
+
+```json
+{ "type": "coincident", "name": "Coïncidence 1", "flip": false, "value": 0,
+  "a": { "part": 1, "face": [cx, cy, cz, aire, type, dx, dy, dz] },
+  "b": { "part": 2, "face": [ … ] } }
+```
+
+`type` : `"coincident"`, `"distance"` (`value` en mm, le long de la normale de la face `a`), `"concentric"` ;
+`flip` : faces planes alignées (normales de même sens) au lieu d'être en vis-à-vis. `part` : `id` de la pièce ;
+`face` : signature de la face en coordonnées absolues (centre de gravité, aire, type de surface 1 = plan,
+2 = cylindre, 3 = cône, normale extérieure ou axe), retrouvée comme les faces d'une coque. Une contrainte qui cite
+une pièce absente est ignorée à la lecture.
+
 ## Compatibilité
 
 - Un VLCAD antérieur à l'alpha 0.16 ouvre le projet sans les contraintes ; antérieur à l'alpha 0.17, sans

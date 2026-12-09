@@ -1,4 +1,5 @@
 #include "Project.h"
+#include <algorithm>
 #include <cstring>
 #include "core/I18n.h"
 #include "geom/SketchSolver.h"
@@ -193,8 +194,10 @@ const std::pair<geom::FeatureKind, const char*> kFeatureKinds[] = {
     {geom::FeatureKind::Chamfer, "chamfer"},
     {geom::FeatureKind::Shell, "shell"},       {geom::FeatureKind::LinearPattern, "linearPattern"},
     {geom::FeatureKind::CircularPattern, "circularPattern"}, {geom::FeatureKind::Mirror, "mirror"},
-    {geom::FeatureKind::Sweep, "sweep"},
+    {geom::FeatureKind::Sweep, "sweep"},       {geom::FeatureKind::Hole, "hole"},
 };
+const char* kHoleTypes[] = {"simple", "tapped", "counterbore", "countersink"};
+const char* kMateTypes[] = {"coincident", "distance", "concentric"};
 const char* kOpNames[] = {"new", "add", "cut"};
 
 const char* kEndNames[] = {"blind", "throughAll", "midPlane", "upToPlane", "upToFace"};
@@ -256,7 +259,8 @@ QJsonObject featureToJson(const geom::Feature& f, std::vector<TopoDS_Shape>& sha
         break;
     case geom::FeatureKind::Extrude:
     case geom::FeatureKind::Revolve:
-    case geom::FeatureKind::Sweep: {
+    case geom::FeatureKind::Sweep:
+    case geom::FeatureKind::Hole: {
         QJsonObject sk;
         sk["label"] = QString::fromStdString(f.sketchLabel);
         sk["frame"] = frameToJson(f.frame);
@@ -270,6 +274,21 @@ QJsonObject featureToJson(const geom::Feature& f, std::vector<TopoDS_Shape>& sha
             pa["entities"] = drawingToJson(f.path);
             if (!f.path.constraints.empty()) pa["constraints"] = constraintsToJson(f.path);
             o["path"] = pa;
+        } else if (f.kind == geom::FeatureKind::Hole) {
+            const geom::HoleSpec& h = f.hole;
+            QJsonObject ho;
+            ho["type"] = QString::fromLatin1(kHoleTypes[static_cast<int>(h.type)]);
+            if (!h.size.empty()) ho["size"] = QString::fromStdString(h.size);
+            ho["fit"] = h.fit == geom::HoleFit::Fine ? "fine" : "medium";
+            ho["diameter"] = h.diameter;
+            ho["through"] = h.through;
+            ho["depth"] = h.depth;
+            ho["tipAngle"] = h.tipAngle;
+            if (h.type == geom::HoleType::Counterbore) ho["counterbore"] = QJsonArray{h.cboreDiameter, h.cboreDepth};
+            if (h.type == geom::HoleType::Countersink) ho["countersink"] = QJsonArray{h.cskDiameter, h.cskAngle};
+            if (h.type == geom::HoleType::Tapped) ho["thread"] = QJsonArray{h.threadPitch, h.threadDepth};
+            o["hole"] = ho;
+            o["reverse"] = f.reverse;
         } else if (f.kind == geom::FeatureKind::Extrude) {
             o["distance"] = f.distance;
             o["reverse"] = f.reverse;
@@ -291,6 +310,11 @@ QJsonObject featureToJson(const geom::Feature& f, std::vector<TopoDS_Shape>& sha
         break;
     case geom::FeatureKind::Move:
         o["vector"] = QJsonArray{f.mx, f.my, f.mz};
+        if (geom::moveHasRotation(f)) {   // bêta 0.2 : matrice de rotation par lignes, appliquée avant la translation
+            QJsonArray r;
+            for (double v : f.rot) r.append(v);
+            o["rotation"] = r;
+        }
         break;
     case geom::FeatureKind::Fillet:
     case geom::FeatureKind::Chamfer: {
@@ -389,7 +413,8 @@ bool featureFromJson(const QJsonObject& o, const std::vector<TopoDS_Shape>& shap
     }
     case geom::FeatureKind::Extrude:
     case geom::FeatureKind::Revolve:
-    case geom::FeatureKind::Sweep: {
+    case geom::FeatureKind::Sweep:
+    case geom::FeatureKind::Hole: {
         const QJsonObject sk = o.value("sketch").toObject();
         f.sketchLabel = sk.value("label").toString().toStdString();
         if (!frameFromJson(sk.value("frame").toObject(), f.frame)) return false;
@@ -401,6 +426,32 @@ bool featureFromJson(const QJsonObject& o, const std::vector<TopoDS_Shape>& shap
             if (!frameFromJson(pa.value("frame").toObject(), f.pathFrame)) return false;
             if (drawingFromJson(pa.value("entities"), f.path) > 0) return false;
             constraintsFromJson(pa.value("constraints"), f.path);
+        } else if (f.kind == geom::FeatureKind::Hole) {
+            const QJsonObject ho = o.value("hole").toObject();
+            geom::HoleSpec& h = f.hole;
+            bool typeKnown = false;
+            for (int k = 0; k < 4; ++k)
+                if (ho.value("type").toString() == QLatin1String(kHoleTypes[k])) { h.type = static_cast<geom::HoleType>(k); typeKnown = true; }
+            if (!typeKnown) return false;
+            h.size = ho.value("size").toString().toStdString();
+            h.fit = ho.value("fit").toString() == QLatin1String("fine") ? geom::HoleFit::Fine : geom::HoleFit::Medium;
+            h.diameter = ho.value("diameter").toDouble(0);
+            h.through = ho.value("through").toBool(true);
+            h.depth = ho.value("depth").toDouble(h.depth);
+            h.tipAngle = ho.value("tipAngle").toDouble(118);
+            auto pair = [&ho](const char* key, double& a, double& b) {
+                const QJsonArray v = ho.value(QLatin1String(key)).toArray();
+                if (v.size() != 2) return false;
+                a = v[0].toDouble();
+                b = v[1].toDouble();
+                return true;
+            };
+            if (h.type == geom::HoleType::Counterbore && !pair("counterbore", h.cboreDiameter, h.cboreDepth)) return false;
+            if (h.type == geom::HoleType::Countersink && !pair("countersink", h.cskDiameter, h.cskAngle)) return false;
+            if (h.type == geom::HoleType::Tapped && !pair("thread", h.threadPitch, h.threadDepth)) return false;
+            if (!geom::validateHole(h).ok) return false;
+            f.reverse = o.value("reverse").toBool(false);
+            f.op = geom::FeatureOp::Cut;
         } else if (f.kind == geom::FeatureKind::Extrude) {
             f.distance = o.value("distance").toDouble(10);
             f.reverse = o.value("reverse").toBool(false);
@@ -435,6 +486,15 @@ bool featureFromJson(const QJsonObject& o, const std::vector<TopoDS_Shape>& shap
         const QJsonArray a = o.value("vector").toArray();
         if (a.size() != 3) return false;
         f.mx = a[0].toDouble(); f.my = a[1].toDouble(); f.mz = a[2].toDouble();
+        if (o.contains("rotation")) {
+            const QJsonArray r = o.value("rotation").toArray();
+            if (r.size() != 9) return false;
+            for (int k = 0; k < 9; ++k) f.rot[k] = r[k].toDouble();
+            // Rotation propre attendue (orthonormée, déterminant 1).
+            const double* m = f.rot;
+            const double det = m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6]) + m[2] * (m[3] * m[7] - m[4] * m[6]);
+            if (std::abs(det - 1) > 1e-6) return false;
+        }
         return true;
     }
     case geom::FeatureKind::Fillet:
@@ -546,7 +606,7 @@ QByteArray projectToJson(const ProjectData& data, const QString& createdBy) {
     QJsonObject root;
     root["format"] = "VLCAD";
     {   // version 2 seulement si nécessaire : le projet reste lisible par les versions précédentes sinon
-        bool extended = false, face = false, patterns = false, sweep = false;
+        bool extended = false, face = false, patterns = false, sweep = false, beta2 = false;
         for (const geom::Part& p : data.parts)
             for (const geom::Feature& f : p.history) {
                 extended = extended || geom::usesExtendedExtrude(f);
@@ -554,9 +614,12 @@ QByteArray projectToJson(const ProjectData& data, const QString& createdBy) {
                 patterns = patterns || f.kind == geom::FeatureKind::Shell || f.kind == geom::FeatureKind::LinearPattern ||
                            f.kind == geom::FeatureKind::CircularPattern || f.kind == geom::FeatureKind::Mirror;
                 sweep = sweep || f.kind == geom::FeatureKind::Sweep || !f.exprs.empty();
+                beta2 = beta2 || f.kind == geom::FeatureKind::Hole || (f.kind == geom::FeatureKind::Move && geom::moveHasRotation(f));
             }
         sweep = sweep || !data.variables.empty();
-        root["formatVersion"] = sweep ? 5 : patterns ? 4 : face ? 3 : extended ? 2 : 1;
+        beta2 = beta2 || !data.mates.empty();
+        for (const geom::Part& p : data.parts) beta2 = beta2 || p.fixed;
+        root["formatVersion"] = beta2 ? 6 : sweep ? 5 : patterns ? 4 : face ? 3 : extended ? 2 : 1;
     }
     if (!createdBy.isEmpty()) root["createdBy"] = createdBy;
     root["savedAt"] = QDateTime::currentDateTime().toString(Qt::ISODate);
@@ -574,6 +637,8 @@ QByteArray projectToJson(const ProjectData& data, const QString& createdBy) {
         o["visible"] = p.visible;
         if (!p.material.empty()) o["material"] = QString::fromStdString(p.material);
         if (p.color >= 0) o["color"] = QStringLiteral("#%1").arg(p.color & 0xFFFFFF, 6, 16, QLatin1Char('0'));
+        if (p.id) o["id"] = static_cast<qint64>(p.id);
+        if (p.fixed) o["fixed"] = true;
         if (!p.history.empty()) {
             QJsonArray h;
             for (const geom::Feature& f : p.history) h.append(featureToJson(f, historyShapes));
@@ -621,6 +686,25 @@ QByteArray projectToJson(const ProjectData& data, const QString& createdBy) {
         for (const geom::NamedValue& v : data.variables)
             vars.append(QJsonObject{{"name", QString::fromStdString(v.name)}, {"expr", QString::fromStdString(v.expr)}, {"value", v.value}});
         root["variables"] = vars;
+    }
+    if (!data.mates.empty()) {   // bêta 0.2
+        auto ref = [](const geom::MateRef& r) {
+            const geom::FaceRef& f = r.face;
+            return QJsonObject{{"part", static_cast<qint64>(r.part)},
+                               {"face", QJsonArray{f.center.X(), f.center.Y(), f.center.Z(), f.area, double(f.type), f.dir.X(), f.dir.Y(), f.dir.Z()}}};
+        };
+        QJsonArray mates;
+        for (const geom::Mate& m : data.mates) {
+            QJsonObject o;
+            o["type"] = QString::fromLatin1(kMateTypes[static_cast<int>(m.type)]);
+            o["name"] = QString::fromStdString(m.name);
+            if (m.type == geom::MateType::Distance) o["value"] = m.value;
+            if (m.flip) o["flip"] = true;
+            o["a"] = ref(m.a);
+            o["b"] = ref(m.b);
+            mates.append(o);
+        }
+        root["mates"] = mates;
     }
     const std::string bytes = geom::shapeToBytes(all);
     QJsonObject geo;
@@ -717,6 +801,8 @@ ProjectResult projectFromJson(const QByteArray& json, ProjectData& out) {
                 const int rgb = c.size() == 7 && c.startsWith(QLatin1Char('#')) ? c.mid(1).toInt(&ok, 16) : -1;
                 p.color = ok ? rgb : -1;
             }
+            if (const qint64 id = o.value("id").toInteger(0); id > 0 && id < 0xFFFFFFFFLL) p.id = static_cast<unsigned>(id);
+            p.fixed = o.value("fixed").toBool(false);
             p.shape = shapes[static_cast<size_t>(i)];
             // Historique : tout ou rien par pièce (une fonction illisible -> pièce sans historique, forme intacte).
             if (historyReadable && o.contains("history")) {
@@ -780,6 +866,37 @@ ProjectResult projectFromJson(const QByteArray& json, ProjectData& out) {
         nv.expr = o.value("expr").toString().toStdString();
         nv.value = o.value("value").toDouble(0);
         if (!nv.name.empty()) data.variables.push_back(std::move(nv));
+    }
+    // Contraintes d'assemblage (bêta 0.2) : une contrainte illisible ou qui cite une pièce absente est ignorée.
+    for (const QJsonValue& v : root.value("mates").toArray()) {
+        const QJsonObject o = v.toObject();
+        geom::Mate m;
+        bool known = false;
+        for (int k = 0; k < 3; ++k)
+            if (o.value("type").toString() == QLatin1String(kMateTypes[k])) { m.type = static_cast<geom::MateType>(k); known = true; }
+        auto ref = [&data](const QJsonObject& r, geom::MateRef& out) {
+            const qint64 id = r.value("part").toInteger(0);
+            if (id <= 0 || id >= 0xFFFFFFFFLL) return false;
+            out.part = static_cast<unsigned>(id);
+            if (std::none_of(data.parts.begin(), data.parts.end(), [&out](const geom::Part& p) { return p.id == out.part; })) return false;
+            const QJsonArray a = r.value("face").toArray();
+            if (a.size() != 8) return false;
+            out.face.center.SetCoord(a[0].toDouble(), a[1].toDouble(), a[2].toDouble());
+            out.face.area = a[3].toDouble();
+            out.face.type = a[4].toInt();
+            const gp_XYZ d(a[5].toDouble(), a[6].toDouble(), a[7].toDouble());
+            if (d.Modulus() < 1e-12) return false;
+            out.face.dir = gp_Dir(d);
+            return true;
+        };
+        m.name = o.value("name").toString().toStdString();
+        m.value = o.value("value").toDouble(0);
+        m.flip = o.value("flip").toBool(false);
+        if (!known || !ref(o.value("a").toObject(), m.a) || !ref(o.value("b").toObject(), m.b) || m.a.part == m.b.part) {
+            ++data.matesDropped;
+            continue;
+        }
+        data.mates.push_back(std::move(m));
     }
 
     if (root.contains("sketch") && root.value("sketch").isObject()) {

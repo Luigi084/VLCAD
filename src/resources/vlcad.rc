@@ -3,8 +3,8 @@
 IDI_ICON1 ICON "icons/vlcad.ico"
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 0,1,0,0
- PRODUCTVERSION 0,1,0,0
+ FILEVERSION 0,2,0,0
+ PRODUCTVERSION 0,2,0,0
  FILEFLAGSMASK 0x3fL
  FILEFLAGS 0x0L
  FILEOS VOS_NT_WINDOWS32
@@ -16,11 +16,11 @@ BEGIN
         BLOCK "040c04b0"
         BEGIN
             VALUE "FileDescription", "VLCAD - CAO polyvalente pour l'industrie et l'impression 3D"
-            VALUE "FileVersion", "0.1.0.0"
+            VALUE "FileVersion", "0.2.0.0"
             VALUE "InternalName", "vlcad"
             VALUE "OriginalFilename", "vlcad.exe"
             VALUE "ProductName", "VLCAD"
-            VALUE "ProductVersion", "beta 0.1"
+            VALUE "ProductVersion", "beta 0.2"
         END
     END
     BLOCK "VarFileInfo"

@@ -18,6 +18,8 @@
 #include "core/Expression.h"
 #include "geom/Measure.h"
 #include "geom/Document.h"
+#include "geom/Feature.h"
+#include "geom/HoleWizard.h"
 #include "geom/MoveSnap.h"
 #include "geom/Entity2D.h"
 #include "geom/ShapeIO.h"
@@ -131,6 +133,20 @@ private:
     QPointer<QDialog> m_sectionDlg;
     QPointer<QDialog> m_interferenceDlg;
     void interferenceDialog();   // alpha 0.37 (InterferenceDialog.cpp)
+    // Contraintes d'assemblage (bêta 0.2, AssemblyUi.cpp)
+    void mateCommand(geom::MateType type);
+    void solveAssembly();
+    void setPartFixed(int part, bool on);
+    void editMate(int k);
+    void deleteMate(int k);
+    void mateMenu(int k, const QPoint& globalPos);
+    void addMateTreeItems();
+    QString mateLabel(const geom::Mate& m) const;
+    bool applyMates(std::vector<geom::Mate> mates, const QString& title, const QString& okMessage);
+    // Perçages normalisés (bêta 0.2, HoleDialog.cpp)
+    void holeCommand();
+    bool askHole(const QString& title, geom::Feature& f, int positions);
+    geom::HoleSpec m_lastHole = geom::standardHole(geom::HoleType::Counterbore, "M6");
     void backgroundDialog();           // couleurs du fond de la vue 3D (dégradé haut / bas ou uni)
     void showOrientationMenu();        // touche Espace : choix de l'orientation de la vue
     // Barre d'outils contextuelle (comme SolidWorks) : au clic sur une face ou une arête, quelques icônes à côté du

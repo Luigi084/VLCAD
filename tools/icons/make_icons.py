@@ -548,6 +548,41 @@ def _():
     return (L((16, 6), (16, 26), c="A", w=2.2) + L((6, 16), (26, 16), c="A", w=2.2) + L((9, 9), (23, 23), c="A", w=1.6) +
             L((23, 9), (9, 23), c="A", w=1.6) + dot(16, 16, 3, "W"))
 
+@icon("f-percage")
+def _():
+    # coupe d'une plaque avec un trou lamé et un axe
+    return (P("M3 9 H10 V14 H13 V27 H3 Z", "S", 1.6, "F") + P("M29 9 H22 V14 H19 V27 H29 Z", "S", 1.6, "F") +
+            L((16, 4), (16, 30), c="A", w=1.4) + L((13, 9), (19, 9), c="W", w=1.2))
+
+@icon("asm-coincidence")
+def _():
+    # deux blocs plaqués face contre face
+    return (rect(4, 6, 11, 20, "S", "F", rx=1.2, sw=1.8) + rect(17, 6, 11, 20, "S", "none", rx=1.2, sw=1.8) +
+            L((16, 3), (16, 29), c="A", w=2.2))
+
+@icon("asm-distance")
+def _():
+    return (rect(3, 8, 9, 18, "S", "F", rx=1.2, sw=1.8) + rect(20, 8, 9, 18, "S", "none", rx=1.2, sw=1.8) +
+            L((13, 17), (19, 17), c="A", w=1.6) + L((15, 15), (13, 17), (15, 19), c="A", w=1.6) +
+            L((17, 15), (19, 17), (17, 19), c="A", w=1.6))
+
+@icon("asm-concentrique")
+def _():
+    return circ(16, 16, 11, "S", "F", 1.8) + circ(16, 16, 5.5, "S", "none", 1.8) + dot(16, 16, 2.2, "A") + \
+        L((16, 2), (16, 7), c="A", w=1.4) + L((16, 25), (16, 30), c="A", w=1.4)
+
+@icon("asm-fixe")
+def _():
+    # pièce posée sur un bâti hachuré (encastrement)
+    return (rect(9, 6, 14, 14, "S", "F", rx=1.2, sw=1.8) + L((4, 22), (28, 22), c="A", w=2.2) +
+            L((7, 27), (10, 22), c="A", w=1.4) + L((13, 27), (16, 22), c="A", w=1.4) +
+            L((19, 27), (22, 22), c="A", w=1.4) + L((25, 27), (28, 22), c="A", w=1.4))
+
+@icon("asm-resoudre")
+def _():
+    return (rect(4, 12, 10, 14, "S", "F", rx=1.2, sw=1.8) + rect(18, 6, 10, 14, "S", "none", rx=1.2, sw=1.8) +
+            P("M9 9 A8 8 0 0 1 21 3", "A", 1.8) + L((18, 2.5), (21, 3), (20, 6), c="A", w=1.8))
+
 def main():
     import shutil
     if shutil.which("rsvg-convert") is None:

@@ -143,6 +143,9 @@ concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, d
   par pièce et au total des pièces cochées, copiables.
 - Détection d'interférences (Évaluer > Assemblage) : volume commun de chaque paire de pièces visibles en mm³, en
   rouge, pièces en contact listées à part.
+- Contraintes d'assemblage (onglet Assemblage) : coïncidence et distance entre faces planes, concentricité entre faces
+  cylindriques ou coniques ; un clic sur une face de chaque pièce et la pièce se place (translation et rotation) ;
+  pièces fixes, contraintes dans l'arbre avec leur état, Résoudre.
 - Analyse des surfaces (Évaluer > Surfaces) : zébrures (bandes continues = raccord tangent, cassées = arête vive) ou
   carte de courbure (couleur selon le plus petit rayon local, échelle logarithmique de R ≥ 1000 mm à R ≤ 1 mm).
 - Styles d'affichage : ombré avec arêtes, ombré, lignes cachées supprimées, lignes cachées en pointillés, filaire ;
@@ -188,6 +191,9 @@ concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, d
   vue en coupe sur le plan (pièces inclinées : esquisse sur un plan incliné, puis extrusion).
 - Axes de référence (arête, cercle, cylindre ou cône, 2 points, intersection de 2 plans) et points (sommet, point
   cliqué, centre de cercle ou de face, milieu d'arête, coordonnées) ; plan perpendiculaire à un axe par un point.
+- Perçages normalisés aux centres des cercles de l'esquisse : simple (passage ISO 273 ou Ø libre), taraudé (foret de
+  taraudage, filetage non modélisé), lamé pour vis ISO 4762 (DIN 974-1), fraisé pour vis ISO 10642, de M3 à M20,
+  débouchant ou borgne ; valeurs proposées d'après les normes, modifiables.
 - Passage esquisse ↔ 3D (F3), l'esquisse restant affichée en 3D à sa place.
 
 **Plans et fabrication**
@@ -206,14 +212,17 @@ Feuille de route vers un modeleur paramétrique complet (ordre prévu) :
    Reste : esquisses liées aux faces (suivi quand la pièce change).
 3. **Fonctions 3D** : ~~congés et chanfreins sur arêtes~~ (**disponibles depuis l'alpha 0.19**) ; ~~coque,
    répétitions linéaires et circulaires, symétrie~~ (**disponibles depuis l'alpha 0.34**) ; ~~balayage, cotes
-   nommées~~ (**disponibles depuis l'alpha 0.35**) ; à venir : perçages normalisés (taraudages, lamages).
+   nommées~~ (**disponibles depuis l'alpha 0.35**) ; ~~perçages normalisés (taraudages, lamages, fraisages)~~
+   (**disponibles depuis la bêta 0.2**).
 Après la réunion du 3 décembre 2026 avec Vincent (démonstration SolidWorks / CATIA), l'ordre détaillé des
 versions 0.21 à 0.27 est dans [docs/REUNION_2026-12-03.md](docs/REUNION_2026-12-03.md) : copier-coller, matériaux
 et masse par pièce, plans de référence, coque, répétitions, symétrie, balayage, zébrures, interférences, puis
 assemblages contraints.
 
 4. **Mise en plan complète** : cartouche, cotation, impression et PDF ; **nomenclature** (BOM) reliée aux devis.
-5. **Assemblages** avec contraintes entre pièces (coaxial, plan sur plan, distance…).
+5. **Assemblages** avec contraintes entre pièces : ~~coïncidence, distance, concentricité~~ (**premier niveau
+   disponible depuis la bêta 0.2**) ; à venir : angle, tangence, parallélisme, résolution automatique après la
+   modification d'une pièce.
 6. Plus tard : tôlerie (plis, mise à plat), import `.blend`.
 
 ## Compiler depuis les sources

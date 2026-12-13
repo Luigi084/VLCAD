@@ -202,6 +202,7 @@ void MainWindow::namedDimensionsDialog() {
         const QString msg = vt("Cotes nommées enregistrées : %1 pièce(s) recalculée(s).").arg(updates.size());
         statusBar()->showMessage(msg + vt(" (Ctrl+Z pour annuler)"), 8000);
         log(msg);
+        if (!updates.empty()) autoSolveMates(-1);
         dlg.accept();
     });
     recompute();

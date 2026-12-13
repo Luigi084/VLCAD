@@ -3,6 +3,25 @@
 The complete history, since the first version, is in French in [CHANGELOG.md](CHANGELOG.md). This file holds the
 English release notes from alpha 0.33 onwards.
 
+## beta 0.3 — 13 December 2026
+
+### Assembly mates, second level
+- **Parallel**: two planar faces, two axes (cylindrical or conical faces), or an axis parallel to a planar face.
+- **Angle**: angle between the normals of two planar faces, or between two axes, from 0 to 180° (the current angle
+  is suggested; editable by double-clicking in the tree).
+- **Tangent**: cylinder resting on a planar face (on the outer side of the face, or on the other side with “Flip”),
+  or two cylinders tangent externally (center distance = sum of the radii) or internally (difference of the radii).
+- **Automatic repositioning** (Assembly tab, on by default, remembered): after a mated part is modified (dimension,
+  feature, sketch, named dimensions, direct editing, AI assistant) or moved, the mates are solved again, in the same
+  undo step (a single Ctrl+Z). A moved part keeps the motion its mates allow and returns on the others. The
+  reference faces are updated after each repositioning so that later modifications still find them.
+- The solver gets out of starting positions where the directions are identical or opposite while another angle is
+  aimed at (for example a 90° angle between two faces that start parallel).
+
+### Projects
+- Format 7 if the project uses parallel, angle or tangent mates (beta 0.2 refuses it and asks for the update);
+  otherwise the format stays the same as in beta 0.2.
+
 ## beta 0.2 — 9 December 2026
 
 ### Standard holes

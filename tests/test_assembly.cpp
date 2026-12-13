@@ -241,6 +241,128 @@ private slots:
         }
     }
 
+    void parallelAndAngle() {
+        // Plaque B posée n'importe comment : parallélisme de son dessus avec le dessus de A.
+        Document d;
+        d.add("A", box(0, 0, 0, 40, 40, 10));
+        gp_Trsf t;
+        t.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(1, 2, 3)), 0.7);
+        d.add("B", rigidMoved(box(60, 0, 0, 20, 20, 5), t));
+        gp_Dir up = gp::DZ();
+        up.Transform(t);
+        TopoDS_Face bTop;
+        for (TopExp_Explorer ex(d.part(1).shape, TopAbs_FACE); ex.More(); ex.Next()) {
+            const FaceRef r = faceRef(TopoDS::Face(ex.Current()));
+            if (r.type == 1 && r.dir.IsEqual(up, 1e-9)) bTop = TopoDS::Face(ex.Current());
+        }
+        QVERIFY(!bTop.IsNull());
+        const TopoDS_Face aTop = planeFace(d.part(0).shape, gp::DZ(), 10);
+        d.setMates({mate(MateType::Parallel, d, 0, aTop, 1, bTop)});
+        QVERIFY(solveApply(d));
+        QVERIFY(near(mateError(d.parts(), d.mates()[0]), 0, 1e-6));
+        // Angle de 30° entre les deux normales.
+        std::vector<Mate> m = d.mates();
+        m[0].type = MateType::Angle;
+        m[0].value = 30;
+        d.setMates(m);
+        QVERIFY(solveApply(d));
+        QVERIFY(near(mateError(d.parts(), d.mates()[0]), 0, 1e-6));
+        // Départ sur un point plat (normales confondues) vers 90°, puis 180° - 1° ; et axes à 45°.
+        for (double ang : {90.0, 179.0, 45.0}) {
+            Document e;
+            e.add("A", box(0, 0, 0, 40, 40, 10));
+            e.add("B", box(60, 0, 0, 20, 20, 5));
+            e.setMates({mate(MateType::Angle, e, 0, planeFace(e.part(0).shape, gp::DZ(), 10), 1,
+                             planeFace(e.part(1).shape, gp::DZ(), 5), ang)});
+            QVERIFY2(solveApply(e), qPrintable(QString::number(ang)));
+            QVERIFY(near(mateError(e.parts(), e.mates()[0]), 0, 1e-6));
+            QVERIFY(near(currentMateAngle(planeFace(e.part(0).shape, gp::DZ(), 10),
+                                          TopoDS::Face(findFaces(e.part(1).shape, {e.mates()[0].b.face})[0])), ang, 1e-6));
+        }
+        // Axe parallèle à un plan : tige verticale couchée parallèlement au dessus de A.
+        Document f;
+        f.add("A", box(0, 0, 0, 40, 40, 10));
+        f.add("Tige", BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(60, 0, 0), gp::DZ()), 4, 30).Shape());
+        f.setMates({mate(MateType::Parallel, f, 0, planeFace(f.part(0).shape, gp::DZ(), 10), 1, cylFace(f.part(1).shape, 4))});
+        QVERIFY(solveApply(f));
+        QVERIFY(near(mateError(f.parts(), f.mates()[0]), 0, 1e-6));
+        BRepAdaptor_Surface cs(cylFace(f.part(1).shape, 4));
+        QVERIFY(std::abs(cs.Cylinder().Axis().Direction().Z()) < 1e-6);
+        // Angle entre un plan et un axe : refusé.
+        QVERIFY(!checkMatePair(MateType::Angle, planeFace(f.part(0).shape, gp::DZ(), 10), cylFace(f.part(1).shape, 4)).ok);
+    }
+
+    void tangency() {
+        // Rouleau Ø 10 couché sur le dessus d'une plaque : axe à 5 mm au-dessus de la face, parallèle à elle.
+        Document d;
+        d.add("Plaque", box(0, 0, 0, 60, 40, 10));
+        d.add("Rouleau", BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(80, 10, 30), gp::DZ()), 5, 40).Shape());
+        d.setMates({mate(MateType::Tangent, d, 0, planeFace(d.part(0).shape, gp::DZ(), 10), 1, cylFace(d.part(1).shape, 5))});
+        QVERIFY(solveApply(d));
+        QVERIFY(near(mateError(d.parts(), d.mates()[0]), 0, 1e-6));
+        double b[6];
+        Bnd_Box bb;
+        BRepBndLib::AddOptimal(d.part(1).shape, bb, false, false);
+        bb.Get(b[0], b[1], b[2], b[3], b[4], b[5]);
+        QVERIFY(near(b[2], 10, 1e-4) && near(b[5], 20, 1e-4));   // posé sur la plaque, dessus à 20
+        // Intérieur (flip) : l'axe passe à 5 mm sous la face.
+        std::vector<Mate> m = d.mates();
+        m[0].flip = true;
+        d.setMates(m);
+        QVERIFY(solveApply(d));
+        BRepAdaptor_Surface cs(cylFace(d.part(1).shape, 5));
+        gp_Pnt c = cs.Cylinder().Axis().Location();
+        QVERIFY(near(c.Z(), 5, 1e-6));
+        // Deux cylindres : Ø 20 fixe et Ø 10, tangents extérieurement (entraxe 15) puis intérieurement (entraxe 5).
+        Document e;
+        e.add("Grand", BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, 0), gp::DZ()), 10, 20).Shape());
+        e.add("Petit", BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(40, 30, 5), gp::DX()), 5, 20).Shape());
+        e.setMates({mate(MateType::Tangent, e, 0, cylFace(e.part(0).shape, 10), 1, cylFace(e.part(1).shape, 5))});
+        for (bool inside : {false, true}) {
+            std::vector<Mate> mm = e.mates();
+            mm[0].flip = inside;
+            e.setMates(mm);
+            QVERIFY(solveApply(e));
+            QVERIFY(near(mateError(e.parts(), e.mates()[0]), 0, 1e-6));
+            const gp_Ax1 ax = BRepAdaptor_Surface(cylFace(e.part(1).shape, 5)).Cylinder().Axis();
+            QVERIFY(std::abs(std::abs(ax.Direction().Z()) - 1) < 1e-9);
+            QVERIFY(near(std::hypot(ax.Location().X(), ax.Location().Y()), inside ? 5 : 15, 1e-6));
+        }
+        QVERIFY(!checkMatePair(MateType::Tangent, planeFace(d.part(0).shape, gp::DZ(), 10),
+                               planeFace(d.part(0).shape, -gp::DZ(), 0)).ok);
+    }
+
+    void followsPartEdit() {
+        // Socle avec historique : sa hauteur passe de 20 à 35 ; la référence est retrouvée, le cube remonte.
+        Feature fb;
+        fb.kind = FeatureKind::Box;
+        fb.sx = 40; fb.sy = 40; fb.sz = 20;
+        fb.name = "Boîte";
+        std::vector<Feature> h{fb};
+        TopoDS_Shape s;
+        QVERIFY(rebuildPart(h, s).ok);
+        Document d;
+        d.add("Socle", s);
+        d.setHistory(0, h);
+        d.add("Cube", box(50, 0, 0, 10, 10, 10));
+        d.setMates({mate(MateType::Coincident, d, 0, planeFace(d.part(0).shape, gp::DZ(), 20), 1,
+                         planeFace(d.part(1).shape, -gp::DZ(), 0))});
+        QVERIFY(solveApply(d));
+        h[0].sz = 35;
+        QVERIFY(rebuildPart(h, s).ok);
+        d.replace(0, s);
+        d.setHistory(0, h);
+        QVERIFY(mateError(d.parts(), d.mates()[0]) > 14);
+        QVERIFY(solveApply(d));
+        double b[6];
+        bounds(d.part(1).shape, b);
+        QVERIFY(near(b[2], 35));
+        std::vector<Mate> m = d.mates();
+        QCOMPARE(refreshMateRefs(d.parts(), m), 1);   // le dessus du socle est maintenant à z = 35
+        QVERIFY(near(m[0].a.face.center.Z(), 35));
+        QCOMPARE(refreshMateRefs(d.parts(), m), 0);
+    }
+
     void incompatible() {
         Document d;
         d.add("A", box(0, 0, 0, 40, 40, 20));
@@ -330,6 +452,21 @@ private slots:
         bounds(again, b1);
         bounds(d.part(1).shape, b2);
         for (int i = 0; i < 6; ++i) QVERIFY(near(b1[i], b2[i]));
+        // Angle (bêta 0.3) : format 7, valeur relue ; angle hors de 0..180 refusé à la lecture.
+        {
+            cao::project::ProjectData a7 = data;
+            a7.mates[0].type = MateType::Angle;
+            a7.mates[0].value = 30;
+            const QByteArray j7 = cao::project::projectToJson(a7);
+            QVERIFY(j7.contains("\"formatVersion\": 7"));
+            cao::project::ProjectData r7;
+            QVERIFY(cao::project::projectFromJson(j7, r7).ok);
+            QCOMPARE(int(r7.mates.at(0).type), int(MateType::Angle));
+            QCOMPARE(r7.mates[0].value, 30.0);
+            a7.mates[0].value = 200;
+            QVERIFY(cao::project::projectFromJson(cao::project::projectToJson(a7), r7).ok);
+            QCOMPARE(r7.matesDropped, 1);
+        }
         // Contrainte qui cite une pièce absente : ignorée à la lecture.
         data.mates[0].b.part = 99;
         cao::project::ProjectData bad;

@@ -303,6 +303,7 @@ void MainWindow::buildLayout() {
         bool wasEmpty = true;   // aucune pièce affichée avant : cadrer sur la première construction
         for (int i = 0; i < m_tree->topLevelItemCount(); ++i) wasEmpty = wasEmpty && m_tree->topLevelItem(i)->data(0, Qt::UserRole).toInt() < 0;
         syncFromDocument();
+        autoSolveMates(-1);
         if (wasEmpty) QTimer::singleShot(80, this, [this] { m_viewport->fitAll(); });   // après la mise en page du panneau
         updateActionStates();
     });
@@ -719,6 +720,9 @@ void MainWindow::buildMenus() {
         m_modelOnly << ic("asm-coincidence", add(asmMenu, vt("&Coïncidence de deux faces planes"), {}, [this] { mateCommand(geom::MateType::Coincident); }));
         m_modelOnly << ic("asm-distance", add(asmMenu, vt("&Distance entre deux faces planes…"), {}, [this] { mateCommand(geom::MateType::Distance); }));
         m_modelOnly << ic("asm-concentrique", add(asmMenu, vt("C&oncentricité de deux faces cylindriques"), {}, [this] { mateCommand(geom::MateType::Concentric); }));
+        m_modelOnly << ic("asm-parallele", add(asmMenu, vt("&Parallélisme (plans, axes, axe et plan)"), {}, [this] { mateCommand(geom::MateType::Parallel); }));
+        m_modelOnly << ic("asm-angle", add(asmMenu, vt("A&ngle entre deux faces…"), {}, [this] { mateCommand(geom::MateType::Angle); }));
+        m_modelOnly << ic("asm-tangence", add(asmMenu, vt("&Tangence (cylindre et plan, deux cylindres)"), {}, [this] { mateCommand(geom::MateType::Tangent); }));
         asmMenu->addSeparator();
         m_modelOnly << ic("asm-resoudre", add(asmMenu, vt("&Résoudre l'assemblage"), {}, [this] { solveAssembly(); }));
         QAction* fix = ic("asm-fixe", add(asmMenu, vt("Pièce &fixe"), {}, [this] {
@@ -732,6 +736,18 @@ void MainWindow::buildMenus() {
         fix->setToolTip(vt("Pièce fixe : les contraintes d'assemblage ne la déplacent pas (sans pièce fixe, la première de chaque "
                            "groupe reste en place). Agit sur la pièce sélectionnée ; recliquez pour la libérer."));
         m_modelOnly << fix;
+        QAction* autoSolve = ic("asm-auto", add(asmMenu, vt("Recalage &automatique"), {}, [this](bool on) {
+            m_autoSolve = on;
+            QSettings().setValue(QStringLiteral("assembly/autoSolve"), on);
+            statusBar()->showMessage(on ? vt("Recalage automatique : l'assemblage suit les modifications et les déplacements des pièces.")
+                                        : vt("Recalage automatique désactivé : « Résoudre » replace les pièces."), 6000);
+            if (on) autoSolveMates(-1);
+        }));
+        autoSolve->setCheckable(true);
+        m_autoSolve = QSettings().value(QStringLiteral("assembly/autoSolve"), true).toBool();
+        autoSolve->setChecked(m_autoSolve);
+        autoSolve->setToolTip(vt("Recalage automatique : après la modification ou le déplacement d'une pièce contrainte, les "
+                                 "contraintes d'assemblage sont résolues à nouveau (même étape d'annulation)."));
     }
     m_modelOnly << ic("deplacer", add(tools, vt("&Déplacer une pièce à la souris"), QKeySequence(Qt::Key_G), [this] {
         startDragMove(currentPart());
@@ -1098,6 +1114,7 @@ void MainWindow::applyPartEdit(int part, const TopoDS_Shape& result, const QStri
     rebuildTree(part);
     statusBar()->showMessage(message + vt(" (Ctrl+Z pour annuler)"), 8000);
     log(message);
+    autoSolveMates(part);
 }
 
 namespace {
@@ -1770,6 +1787,7 @@ bool MainWindow::applyHistory(int part, std::vector<geom::Feature> h, const QStr
     rebuildTree(part);
     statusBar()->showMessage(message + vt(" (Ctrl+Z pour annuler)"), 8000);
     log(message);
+    autoSolveMates(part);
     return true;
 }
 
@@ -2248,6 +2266,7 @@ void MainWindow::applyPartMove(int part, const gp_Vec& v, const QString& message
         rebuildTree(part);
         statusBar()->showMessage(message + vt(" (Ctrl+Z pour annuler)"), 8000);
         log(message);
+        autoSolveMates(part);   // après l'affichage du déplacement : le recalage remplace la forme affichée
         return;
     }
     if (h.back().kind == geom::FeatureKind::Move) {
@@ -2267,9 +2286,13 @@ void MainWindow::applyPartMove(int part, const gp_Vec& v, const QString& message
         mv.name = nextFeatureName(part, geom::FeatureKind::Move, geom::FeatureOp::Add).toStdString();
         h.push_back(mv);
     }
-    if (applyHistory(part, std::move(h), message) && !m_doc.mates().empty()) {
+    m_autoSolveSuspended = true;   // les références doivent d'abord suivre la pièce
+    const bool moved = applyHistory(part, std::move(h), message);
+    m_autoSolveSuspended = false;
+    if (moved && !m_doc.mates().empty()) {
         followMates();
         rebuildTree(part);
+        autoSolveMates(part);
     }
 }
 
@@ -3355,6 +3378,8 @@ void MainWindow::buildRibbon() {
         {"f-coque", VT_NOOP("Coque")}, {"f-repetition-lineaire", VT_NOOP("Linéaire")}, {"f-repetition-circulaire", VT_NOOP("Circulaire")},
         {"f-symetrie", VT_NOOP("Symétrie")}, {"f-percage", VT_NOOP("Perçage")}, {"asm-coincidence", VT_NOOP("Coïncidence")}, {"asm-distance", VT_NOOP("Distance")},
         {"asm-concentrique", VT_NOOP("Concentricité")}, {"asm-resoudre", VT_NOOP("Résoudre")}, {"asm-fixe", VT_NOOP("Pièce fixe")},
+        {"asm-parallele", VT_NOOP("Parallélisme")}, {"asm-angle", VT_NOOP("Angle")}, {"asm-tangence", VT_NOOP("Tangence")},
+        {"asm-auto", VT_NOOP("Recalage auto")},
         {"style-affichage", VT_NOOP("Style")}, {"coupe", VT_NOOP("Vue en coupe")}, {"section-props", VT_NOOP("Propriétés de section")},
         {"orientation", VT_NOOP("Orientation")}, {"perspective", VT_NOOP("Perspective")}, {"fond", VT_NOOP("Fond")},
         {"materiau", VT_NOOP("Matériau")}, {"masse", VT_NOOP("Masse")}, {"copier", VT_NOOP("Copier")}, {"coller", VT_NOOP("Coller")},
@@ -3507,9 +3532,13 @@ void MainWindow::buildRibbon() {
     g->addLarge(A("asm-coincidence"));
     g->addLarge(A("asm-distance"));
     g->addLarge(A("asm-concentrique"));
+    g->addSmall(A("asm-parallele"));
+    g->addSmall(A("asm-angle"));
+    g->addSmall(A("asm-tangence"));
     g = m_ribbon->addGroup(assembly, vt("Pièces"));
     g->addLarge(A("asm-resoudre"));
     g->addLarge(A("asm-fixe"));
+    g->addSmall(A("asm-auto"));
     g->addLarge(A("deplacer"));
     g = m_ribbon->addGroup(assembly, vt("Contrôle"));
     g->addLarge(A("interferences"));
@@ -4472,6 +4501,7 @@ bool MainWindow::applySketchSolid(const TopoDS_Shape& solid, int mode, const QSt
         setSketching(false);
         showProps(idx);
         statusBar()->showMessage(vt("« %1 » modifiée.").arg(QString::fromStdString(m_doc.part(idx).name)), 6000);
+        autoSolveMates(idx);
     }
     m_viewport->setSketchOverlay(TopoDS_Shape());   // l'esquisse est devenue de la matière : on ne la superpose plus
     // L'esquisse est conservée dans la fonction (arbre : double-clic pour la modifier) : la suivante repart de zéro.
@@ -6006,7 +6036,8 @@ void MainWindow::updateActionStates() {
     // Document non vide requis.
     for (const char* n : {"export-step", "export-stl", "export-image", "coupe", "section-props", "masse", "interferences"})
         set(n, model && hasDoc);
-    for (const char* n : {"asm-coincidence", "asm-distance", "asm-concentrique"}) set(n, model && m_doc.count() >= 2);
+    for (const char* n : {"asm-coincidence", "asm-distance", "asm-concentrique", "asm-parallele", "asm-angle", "asm-tangence"})
+        set(n, model && m_doc.count() >= 2);
     set("asm-resoudre", model && !m_doc.mates().empty());
     set("asm-fixe", model && hasSel);
     // Presse-papiers : copier = une sélection (ou des entités en esquisse) ; coller = quelque chose de copié.

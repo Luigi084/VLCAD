@@ -143,6 +143,11 @@ private:
     void addMateTreeItems();
     QString mateLabel(const geom::Mate& m) const;
     bool applyMates(std::vector<geom::Mate> mates, const QString& title, const QString& okMessage);
+    // Bêta 0.3 : après la modification ou le déplacement d'une pièce contrainte (part, -1 : n'importe laquelle),
+    // l'assemblage est recalé dans la même étape d'annulation. Désactivable (onglet Assemblage).
+    void autoSolveMates(int part);
+    bool m_autoSolve = true;
+    bool m_autoSolveSuspended = false;
     // Perçages normalisés (bêta 0.2, HoleDialog.cpp)
     void holeCommand();
     bool askHole(const QString& title, geom::Feature& f, int positions);

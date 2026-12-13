@@ -197,7 +197,8 @@ const std::pair<geom::FeatureKind, const char*> kFeatureKinds[] = {
     {geom::FeatureKind::Sweep, "sweep"},       {geom::FeatureKind::Hole, "hole"},
 };
 const char* kHoleTypes[] = {"simple", "tapped", "counterbore", "countersink"};
-const char* kMateTypes[] = {"coincident", "distance", "concentric"};
+const char* kMateTypes[] = {"coincident", "distance", "concentric", "parallel", "angle", "tangent"};
+static_assert(sizeof(kMateTypes) / sizeof(kMateTypes[0]) == geom::kMateTypeCount);
 const char* kOpNames[] = {"new", "add", "cut"};
 
 const char* kEndNames[] = {"blind", "throughAll", "midPlane", "upToPlane", "upToFace"};
@@ -619,7 +620,9 @@ QByteArray projectToJson(const ProjectData& data, const QString& createdBy) {
         sweep = sweep || !data.variables.empty();
         beta2 = beta2 || !data.mates.empty();
         for (const geom::Part& p : data.parts) beta2 = beta2 || p.fixed;
-        root["formatVersion"] = beta2 ? 6 : sweep ? 5 : patterns ? 4 : face ? 3 : extended ? 2 : 1;
+        bool beta3 = false;   // contraintes de parallélisme, d'angle, de tangence
+        for (const geom::Mate& m : data.mates) beta3 = beta3 || static_cast<int>(m.type) >= static_cast<int>(geom::MateType::Parallel);
+        root["formatVersion"] = beta3 ? 7 : beta2 ? 6 : sweep ? 5 : patterns ? 4 : face ? 3 : extended ? 2 : 1;
     }
     if (!createdBy.isEmpty()) root["createdBy"] = createdBy;
     root["savedAt"] = QDateTime::currentDateTime().toString(Qt::ISODate);
@@ -698,7 +701,7 @@ QByteArray projectToJson(const ProjectData& data, const QString& createdBy) {
             QJsonObject o;
             o["type"] = QString::fromLatin1(kMateTypes[static_cast<int>(m.type)]);
             o["name"] = QString::fromStdString(m.name);
-            if (m.type == geom::MateType::Distance) o["value"] = m.value;
+            if (m.type == geom::MateType::Distance || m.type == geom::MateType::Angle) o["value"] = m.value;
             if (m.flip) o["flip"] = true;
             o["a"] = ref(m.a);
             o["b"] = ref(m.b);
@@ -872,7 +875,7 @@ ProjectResult projectFromJson(const QByteArray& json, ProjectData& out) {
         const QJsonObject o = v.toObject();
         geom::Mate m;
         bool known = false;
-        for (int k = 0; k < 3; ++k)
+        for (int k = 0; k < geom::kMateTypeCount; ++k)
             if (o.value("type").toString() == QLatin1String(kMateTypes[k])) { m.type = static_cast<geom::MateType>(k); known = true; }
         auto ref = [&data](const QJsonObject& r, geom::MateRef& out) {
             const qint64 id = r.value("part").toInteger(0);
@@ -892,6 +895,7 @@ ProjectResult projectFromJson(const QByteArray& json, ProjectData& out) {
         m.name = o.value("name").toString().toStdString();
         m.value = o.value("value").toDouble(0);
         m.flip = o.value("flip").toBool(false);
+        if (m.type == geom::MateType::Angle && !(m.value >= 0 && m.value <= 180)) known = false;
         if (!known || !ref(o.value("a").toObject(), m.a) || !ref(o.value("b").toObject(), m.b) || m.a.part == m.b.part) {
             ++data.matesDropped;
             continue;

@@ -144,8 +144,9 @@ concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, d
 - Détection d'interférences (Évaluer > Assemblage) : volume commun de chaque paire de pièces visibles en mm³, en
   rouge, pièces en contact listées à part.
 - Contraintes d'assemblage (onglet Assemblage) : coïncidence et distance entre faces planes, concentricité entre faces
-  cylindriques ou coniques ; un clic sur une face de chaque pièce et la pièce se place (translation et rotation) ;
-  pièces fixes, contraintes dans l'arbre avec leur état, Résoudre.
+  cylindriques ou coniques, parallélisme, angle, tangence (cylindre sur plan, deux cylindres) ; un clic sur une face
+  de chaque pièce et la pièce se place (translation et rotation) ; pièces fixes, contraintes dans l'arbre avec leur
+  état, recalage automatique après la modification ou le déplacement d'une pièce.
 - Analyse des surfaces (Évaluer > Surfaces) : zébrures (bandes continues = raccord tangent, cassées = arête vive) ou
   carte de courbure (couleur selon le plus petit rayon local, échelle logarithmique de R ≥ 1000 mm à R ≤ 1 mm).
 - Styles d'affichage : ombré avec arêtes, ombré, lignes cachées supprimées, lignes cachées en pointillés, filaire ;
@@ -220,9 +221,9 @@ et masse par pièce, plans de référence, coque, répétitions, symétrie, bala
 assemblages contraints.
 
 4. **Mise en plan complète** : cartouche, cotation, impression et PDF ; **nomenclature** (BOM) reliée aux devis.
-5. **Assemblages** avec contraintes entre pièces : ~~coïncidence, distance, concentricité~~ (**premier niveau
-   disponible depuis la bêta 0.2**) ; à venir : angle, tangence, parallélisme, résolution automatique après la
-   modification d'une pièce.
+5. **Assemblages** avec contraintes entre pièces : ~~coïncidence, distance, concentricité~~ (**disponibles depuis la
+   bêta 0.2**) ; ~~parallélisme, angle, tangence, recalage automatique~~ (**disponibles depuis la bêta 0.3**) ; à
+   venir : assemblages de fichiers de pièces séparés.
 6. Plus tard : tôlerie (plis, mise à plat), import `.blend`.
 
 ## Compiler depuis les sources

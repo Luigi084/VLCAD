@@ -571,6 +571,30 @@ def _():
     return circ(16, 16, 11, "S", "F", 1.8) + circ(16, 16, 5.5, "S", "none", 1.8) + dot(16, 16, 2.2, "A") + \
         L((16, 2), (16, 7), c="A", w=1.4) + L((16, 25), (16, 30), c="A", w=1.4)
 
+@icon("asm-parallele")
+def _():
+    # deux plaques parallèles et le symbole //
+    return (rect(4, 5, 24, 6, "S", "F", rx=1.2, sw=1.8) + rect(4, 21, 24, 6, "S", "none", rx=1.2, sw=1.8) +
+            L((13, 19), (16, 13), c="A", w=1.8) + L((17, 19), (20, 13), c="A", w=1.8))
+
+@icon("asm-angle")
+def _():
+    # deux plaques formant un angle, arc d'angle
+    return (P("M4 26 L28 26 L28 22 L8 22 Z", "S", 1.6, "F") + P("M4 26 L18 6 L21.3 8.3 L8 26 Z", "S", 1.6, "none") +
+            P("M17 26 A13 13 0 0 0 11.5 15.5", "A", 1.8))
+
+@icon("asm-tangence")
+def _():
+    # rouleau posé sur une plaque
+    return rect(3, 21, 26, 7, "S", "F", rx=1.2, sw=1.8) + circ(16, 13, 8, "S", "none", 1.8) + dot(16, 21, 2.4, "A")
+
+@icon("asm-auto")
+def _():
+    # pièce et flèches circulaires : recalage automatique
+    return (rect(10, 10, 12, 12, "S", "F", rx=1.2, sw=1.8) + P("M5 13 A11 11 0 0 1 22 5", "A", 1.8) +
+            L((19, 3), (22, 5), (20, 8), c="A", w=1.8) + P("M27 19 A11 11 0 0 1 10 27", "A", 1.8) +
+            L((13, 29), (10, 27), (12, 24), c="A", w=1.8))
+
 @icon("asm-fixe")
 def _():
     # pièce posée sur un bâti hachuré (encastrement)

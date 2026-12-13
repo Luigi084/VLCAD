@@ -31,38 +31,38 @@ int indexOfPart(const std::vector<Part>& parts, unsigned id) {
     return -1;
 }
 
-// Géométrie d'une face désignée : plan (point, normale extérieure) ou axe (point, direction).
+// Géométrie d'une face désignée : plan (point, normale extérieure) ou axe (point, direction ; rayon d'un cylindre).
+enum class GeoKind { Plane, Cylinder, Cone };
 struct Geo {
-    bool axis = false;
+    GeoKind kind = GeoKind::Plane;
     gp_XYZ p;
     gp_XYZ d;
+    double r = 0;
+    bool axis() const { return kind != GeoKind::Plane; }
 };
 
-bool resolve(const Part& part, const FaceRef& ref, Geo& out) {
-    if (part.shape.IsNull()) return false;
-    int missing = 0;
-    const std::vector<TopoDS_Face> faces = findFaces(part.shape, {ref}, &missing);
-    if (missing || faces.size() != 1) return false;
+bool geoOfFace(const TopoDS_Face& f, Geo& out) {
     try {
-        BRepAdaptor_Surface s(faces[0], true);
+        BRepAdaptor_Surface s(f, true);
         switch (s.GetType()) {
         case GeomAbs_Plane: {
-            const FaceRef r = faceRef(faces[0]);
-            out.axis = false;
+            const FaceRef r = faceRef(f);
+            out.kind = GeoKind::Plane;
             out.p = r.center.XYZ();
             out.d = r.dir.XYZ();
             return true;
         }
         case GeomAbs_Cylinder: {
-            const gp_Ax1 a = s.Cylinder().Axis();
-            out.axis = true;
-            out.p = a.Location().XYZ();
-            out.d = a.Direction().XYZ();
+            const gp_Cylinder c = s.Cylinder();
+            out.kind = GeoKind::Cylinder;
+            out.p = c.Axis().Location().XYZ();
+            out.d = c.Axis().Direction().XYZ();
+            out.r = c.Radius();
             return true;
         }
         case GeomAbs_Cone: {
             const gp_Ax1 a = s.Cone().Axis();
-            out.axis = true;
+            out.kind = GeoKind::Cone;
             out.p = a.Location().XYZ();
             out.d = a.Direction().XYZ();
             return true;
@@ -74,22 +74,103 @@ bool resolve(const Part& part, const FaceRef& ref, Geo& out) {
     }
 }
 
-bool fits(MateType t, const Geo& g) { return t == MateType::Concentric ? g.axis : !g.axis; }
+bool resolveFace(const Part& part, const FaceRef& ref, TopoDS_Face& face) {
+    if (part.shape.IsNull()) return false;
+    int missing = 0;
+    const std::vector<TopoDS_Face> faces = findFaces(part.shape, {ref}, &missing);
+    if (missing || faces.size() != 1) return false;
+    face = faces[0];
+    return true;
+}
 
-// Écarts d'une contrainte (en mm ; directions multipliées par la longueur L de l'ensemble). Concentricité : sens
-// des axes « sgn » (+1 / -1), choisi au départ d'après leur angle ; l'écart d_b - sgn d_a n'a pas de point plat à 90°
+bool resolve(const Part& part, const FaceRef& ref, Geo& out) {
+    TopoDS_Face f;
+    return resolveFace(part, ref, f) && geoOfFace(f, out);
+}
+
+// La paire de géométries convient-elle au type ?
+bool fits(MateType t, const Geo& a, const Geo& b) {
+    switch (t) {
+    case MateType::Coincident:
+    case MateType::Distance: return !a.axis() && !b.axis();
+    case MateType::Concentric: return a.axis() && b.axis();
+    case MateType::Parallel: return true;
+    case MateType::Angle: return a.axis() == b.axis();
+    case MateType::Tangent:
+        return (a.kind == GeoKind::Cylinder && b.kind == GeoKind::Cylinder) || (a.kind == GeoKind::Plane && b.kind == GeoKind::Cylinder) ||
+               (a.kind == GeoKind::Cylinder && b.kind == GeoKind::Plane);
+    }
+    return false;
+}
+
+// Sens indéterminé (deux solutions d'orientation) : les deux sont essayés par le solveur.
+bool ambiguous(MateType t, const Geo& a, const Geo& b) {
+    switch (t) {
+    case MateType::Concentric: return true;
+    case MateType::Parallel: return a.axis() == b.axis();
+    case MateType::Angle: return a.axis();
+    case MateType::Tangent: return a.axis() && b.axis();
+    default: return false;
+    }
+}
+
+// Écarts d'une contrainte (en mm ; directions multipliées par la longueur L de l'ensemble). « sgn » (+1 / -1) :
+// sens retenu des directions quand il est indéterminé ; l'écart d_b - sgn d_a n'a pas de point plat à 90°
 // (contrairement au produit vectoriel).
 void residuals(MateType type, double value, bool flip, const Geo& a, const Geo& b, double L, std::vector<double>& r,
                double sgn = 1) {
-    if (type == MateType::Concentric) {
-        const gp_XYZ c = (b.d - a.d * sgn) * L;
-        const gp_XYZ off = (b.p - a.p).Crossed(a.d);
-        for (double v : {c.X(), c.Y(), c.Z(), off.X(), off.Y(), off.Z()}) r.push_back(v);
+    auto push3 = [&r](const gp_XYZ& v) {
+        r.push_back(v.X());
+        r.push_back(v.Y());
+        r.push_back(v.Z());
+    };
+    switch (type) {
+    case MateType::Concentric:
+        push3((b.d - a.d * sgn) * L);
+        push3((b.p - a.p).Crossed(a.d));
+        return;
+    case MateType::Parallel:
+        if (a.axis() == b.axis()) push3((b.d - a.d * sgn) * L);
+        else r.push_back(a.d.Dot(b.d) * L);   // axe parallèle au plan : perpendiculaire à sa normale
+        return;
+    case MateType::Angle:
+        r.push_back((sgn * a.d.Dot(b.d) - std::cos(value * kPi / 180.0)) * L);
+        return;
+    case MateType::Tangent: {
+        if (a.axis() && b.axis()) {   // deux cylindres : axes parallèles, entraxe = somme (ou différence) des rayons
+            push3((b.d - a.d * sgn) * L);
+            const double gap = (b.p - a.p).Crossed(a.d).Modulus();
+            r.push_back(gap - (flip ? std::abs(a.r - b.r) : a.r + b.r));
+            return;
+        }
+        const Geo& pl = a.axis() ? b : a;
+        const Geo& cy = a.axis() ? a : b;
+        r.push_back(cy.d.Dot(pl.d) * L);   // axe parallèle au plan
+        r.push_back((cy.p - pl.p).Dot(pl.d) - (flip ? -cy.r : cy.r));
         return;
     }
-    const gp_XYZ n = flip ? (a.d - b.d) * L : (a.d + b.d) * L;
-    const double dist = (b.p - a.p).Dot(a.d) - (type == MateType::Distance ? value : 0.0);
-    for (double v : {n.X(), n.Y(), n.Z(), dist}) r.push_back(v);
+    case MateType::Coincident:
+    case MateType::Distance:
+        break;
+    }
+    push3(flip ? (a.d - b.d) * L : (a.d + b.d) * L);
+    r.push_back((b.p - a.p).Dot(a.d) - (type == MateType::Distance ? value : 0.0));
+}
+
+// Angle visé (radians) entre les directions, quand la contrainte en impose un ; -1 sinon. Sert à sortir d'un départ
+// sur un point plat (directions confondues ou opposées, où la dérivée de l'écart d'orientation est nulle).
+double targetAngle(MateType type, double value, bool flip, const Geo& a, const Geo& b, double sgn) {
+    switch (type) {
+    case MateType::Coincident:
+    case MateType::Distance: return flip ? 0.0 : kPi;
+    case MateType::Parallel: return a.axis() != b.axis() ? kPi / 2 : -1;
+    case MateType::Tangent: return a.axis() != b.axis() ? kPi / 2 : -1;
+    case MateType::Angle: {
+        const double al = value * kPi / 180.0;
+        return sgn > 0 ? al : kPi - al;
+    }
+    default: return -1;
+    }
 }
 
 // Rotation de vecteur w (angle = |w|, formule de Rodrigues).
@@ -157,6 +238,9 @@ const char* mateTypeName(MateType t) {
     case MateType::Coincident: return GT_NOOP("Coïncidence");
     case MateType::Distance: return GT_NOOP("Distance");
     case MateType::Concentric: return GT_NOOP("Concentricité");
+    case MateType::Parallel: return GT_NOOP("Parallélisme");
+    case MateType::Angle: return GT_NOOP("Angle");
+    case MateType::Tangent: return GT_NOOP("Tangence");
     }
     return "?";
 }
@@ -165,16 +249,62 @@ IoResult checkMateFace(MateType t, const TopoDS_Face& face) {
     try {
         BRepAdaptor_Surface s(face, true);
         const GeomAbs_SurfaceType k = s.GetType();
-        if (t == MateType::Concentric) {
+        switch (t) {
+        case MateType::Concentric:
             if (k != GeomAbs_Cylinder && k != GeomAbs_Cone)
                 return fail(tr("Concentricité : choisissez une face cylindrique ou conique (alésage, arbre, perçage)."));
-        } else if (k != GeomAbs_Plane) {
-            return fail(tr("Coïncidence et distance : choisissez une face plane."));
+            break;
+        case MateType::Coincident:
+        case MateType::Distance:
+            if (k != GeomAbs_Plane) return fail(tr("Coïncidence et distance : choisissez une face plane."));
+            break;
+        case MateType::Parallel:
+        case MateType::Angle:
+            if (k != GeomAbs_Plane && k != GeomAbs_Cylinder && k != GeomAbs_Cone)
+                return fail(tr("Parallélisme et angle : choisissez une face plane, cylindrique ou conique."));
+            break;
+        case MateType::Tangent:
+            if (k != GeomAbs_Plane && k != GeomAbs_Cylinder)
+                return fail(tr("Tangence : choisissez une face plane ou cylindrique."));
+            break;
         }
     } catch (const Standard_Failure&) {
         return fail(tr("Face illisible."));
     }
     return ok();
+}
+
+IoResult checkMatePair(MateType t, const TopoDS_Face& fa, const TopoDS_Face& fb) {
+    for (const TopoDS_Face* f : {&fa, &fb})
+        if (IoResult r = checkMateFace(t, *f); !r.ok) return r;
+    Geo a, b;
+    if (!geoOfFace(fa, a) || !geoOfFace(fb, b)) return fail(tr("Face illisible."));
+    if (fits(t, a, b)) return ok();
+    if (t == MateType::Angle) return fail(tr("Angle : choisissez deux faces planes, ou deux faces cylindriques ou coniques."));
+    if (t == MateType::Tangent) return fail(tr("Tangence : il faut au moins une face cylindrique (cylindre sur plan, ou deux cylindres)."));
+    return fail(tr("Ces deux faces ne conviennent pas à cette contrainte."));
+}
+
+double currentMateAngle(const TopoDS_Face& fa, const TopoDS_Face& fb) {
+    Geo a, b;
+    if (!geoOfFace(fa, a) || !geoOfFace(fb, b)) return -1;
+    return std::acos(std::clamp(a.d.Dot(b.d), -1.0, 1.0)) * 180.0 / kPi;
+}
+
+int refreshMateRefs(const std::vector<Part>& parts, std::vector<Mate>& mates) {
+    int n = 0;
+    for (Mate& m : mates)
+        for (MateRef* r : {&m.a, &m.b}) {
+            const int i = indexOfPart(parts, r->part);
+            TopoDS_Face f;
+            if (i < 0 || !resolveFace(parts[size_t(i)], r->face, f)) continue;
+            const FaceRef now = faceRef(f);
+            if (now.center.Distance(r->face.center) > 1e-9 || std::abs(now.area - r->face.area) > 1e-9 || !now.dir.IsEqual(r->face.dir, 1e-12)) {
+                r->face = now;
+                ++n;
+            }
+        }
+    return n;
 }
 
 FaceRef transformedRef(const FaceRef& r, const gp_Trsf& t) {
@@ -213,10 +343,16 @@ double mateError(const std::vector<Part>& parts, const Mate& m) {
     if (ia < 0 || ib < 0) return -1;
     Geo a, b;
     if (!resolve(parts[size_t(ia)], m.a.face, a) || !resolve(parts[size_t(ib)], m.b.face, b)) return -1;
-    if (!fits(m.type, a) || !fits(m.type, b)) return -1;
-    std::vector<double> r;
-    residuals(m.type, m.value, m.flip, a, b, assemblySize(parts, {ia, ib}), r, a.d.Dot(b.d) >= 0 ? 1 : -1);
-    return maxAbs(r);
+    if (!fits(m.type, a, b)) return -1;
+    const double L = assemblySize(parts, {ia, ib});
+    double best = 1e300;
+    for (double sgn : {1.0, -1.0}) {   // sens indéterminé : le meilleur des deux
+        if (sgn < 0 && !ambiguous(m.type, a, b)) break;
+        std::vector<double> r;
+        residuals(m.type, m.value, m.flip, a, b, L, r, sgn);
+        best = std::min(best, maxAbs(r));
+    }
+    return best;
 }
 
 IoResult solveMates(const std::vector<Part>& parts, const std::vector<Mate>& mates, MateSolve& out) {
@@ -225,18 +361,18 @@ IoResult solveMates(const std::vector<Part>& parts, const std::vector<Mate>& mat
     struct Eq {
         int mate, pa, pb;
         Geo a, b;
-        double sgn = 1;   // concentricité : axes de même sens (+1) ou opposés (-1), d'après la position de départ
+        double sgn = 1;   // sens indéterminé (concentricité…) : directions de même sens (+1) ou opposées (-1)
     };
     std::vector<Eq> eqs;
     for (size_t k = 0; k < mates.size(); ++k) {
         const Mate& m = mates[k];
         Eq e{int(k), indexOfPart(parts, m.a.part), indexOfPart(parts, m.b.part), {}, {}, 1};
         if (e.pa < 0 || e.pb < 0 || e.pa == e.pb || !resolve(parts[size_t(e.pa)], m.a.face, e.a) ||
-            !resolve(parts[size_t(e.pb)], m.b.face, e.b) || !fits(m.type, e.a) || !fits(m.type, e.b)) {
+            !resolve(parts[size_t(e.pb)], m.b.face, e.b) || !fits(m.type, e.a, e.b)) {
             out.broken.push_back(int(k));
             continue;
         }
-        e.sgn = e.a.d.Dot(e.b.d) >= 0 ? 1 : -1;
+        e.sgn = ambiguous(m.type, e.a, e.b) && e.a.d.Dot(e.b.d) < 0 ? -1 : 1;
         eqs.push_back(e);
     }
     if (eqs.empty()) return ok();
@@ -313,19 +449,24 @@ IoResult solveMates(const std::vector<Part>& parts, const std::vector<Mate>& mat
     };
     auto run = [&]() {
         std::vector<double> X(size_t(n), 0.0);
-        // Faces planes à retourner d'un demi-tour : départ tourné de 180° (sinon point d'équilibre instable).
+        // Départ sur un point plat (directions confondues ou opposées alors qu'un autre angle est visé, par exemple
+        // faces à retourner d'un demi-tour) : la pièce est tournée d'abord de l'écart d'angle, autour d'une
+        // perpendiculaire.
         for (const Eq& e : eqs) {
             const Mate& m = mates[size_t(e.mate)];
-            if (m.type == MateType::Concentric) continue;
             const Geo a = place(X, e.pa, e.a), b = place(X, e.pb, e.b);
+            const double target = targetAngle(m.type, m.value, m.flip, a, b, e.sgn);
+            if (target < 0) continue;
             const double dot = a.d.Dot(b.d);
-            if (m.flip ? dot > -0.999 : dot < 0.999) continue;
+            if (std::abs(dot) < 0.999) continue;
+            const double now = dot > 0 ? 0.0 : kPi;
+            if (std::abs(now - target) < 1e-3) continue;
             const int p = var[size_t(e.pb)] >= 0 ? e.pb : e.pa;
             const int v = var[size_t(p)];
             if (v < 0) continue;
             const size_t o = size_t(6 * v);
             if (X[o] != 0 || X[o + 1] != 0 || X[o + 2] != 0) continue;
-            const gp_XYZ w = perpendicular(b.d) * (kPi * L);
+            const gp_XYZ w = perpendicular(p == e.pb ? b.d : a.d) * (std::abs(target - now) * L);
             X[o] = w.X(); X[o + 1] = w.Y(); X[o + 2] = w.Z();
         }
 
@@ -384,7 +525,7 @@ IoResult solveMates(const std::vector<Part>& parts, const std::vector<Mate>& mat
     // de la tête décide) ; on garde la solution qui satisfait tout en bougeant le moins (au plus 2^5 essais).
     std::vector<size_t> conc;
     for (size_t k = 0; k < eqs.size(); ++k)
-        if (mates[size_t(eqs[k].mate)].type == MateType::Concentric && conc.size() < 5) conc.push_back(k);
+        if (ambiguous(mates[size_t(eqs[k].mate)].type, eqs[k].a, eqs[k].b) && conc.size() < 5) conc.push_back(k);
     std::vector<double> start(conc.size());
     for (size_t j = 0; j < conc.size(); ++j) start[j] = eqs[conc[j]].sgn;
     Run best;

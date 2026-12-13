@@ -171,7 +171,9 @@ avant la translation `vector` : `x' = R·x + vector`.
   "b": { "part": 2, "face": [ … ] } }
 ```
 
-`type` : `"coincident"`, `"distance"` (`value` en mm, le long de la normale de la face `a`), `"concentric"` ;
+`type` : `"coincident"`, `"distance"` (`value` en mm, le long de la normale de la face `a`), `"concentric"`, et
+depuis la bêta 0.3 (`formatVersion` 7) `"parallel"`, `"angle"` (`value` en degrés, 0 à 180, entre les normales ou les
+axes) et `"tangent"` (`flip` : tangence intérieure) ;
 `flip` : faces planes alignées (normales de même sens) au lieu d'être en vis-à-vis. `part` : `id` de la pièce ;
 `face` : signature de la face en coordonnées absolues (centre de gravité, aire, type de surface 1 = plan,
 2 = cylindre, 3 = cône, normale extérieure ou axe), retrouvée comme les faces d'une coque. Une contrainte qui cite

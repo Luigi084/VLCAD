@@ -435,7 +435,9 @@ QString AiTools::documentSummary() const {
         for (const geom::Mate& m : m_doc.mates()) {
             t += QStringLiteral("\n  « %1 » : « %2 » / « %3 »").arg(QString::fromStdString(m.name), name(m.a.part), name(m.b.part));
             if (m.type == geom::MateType::Distance) t += QStringLiteral(", distance %1 mm").arg(n(m.value));
-            if (m.flip && m.type != geom::MateType::Concentric) t += QStringLiteral(", faces alignées");
+            if (m.type == geom::MateType::Angle) t += QStringLiteral(", angle %1°").arg(n(m.value));
+            if (m.flip && (m.type == geom::MateType::Coincident || m.type == geom::MateType::Distance)) t += QStringLiteral(", faces alignées");
+            if (m.flip && m.type == geom::MateType::Tangent) t += QStringLiteral(", tangence intérieure");
             const double err = geom::mateError(m_doc.parts(), m);
             if (err < 0) t += QStringLiteral(" — face introuvable");
             else if (err > 1e-6) t += QStringLiteral(" — non satisfaite (écart %1 mm)").arg(n(err));

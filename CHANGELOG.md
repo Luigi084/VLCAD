@@ -1,5 +1,27 @@
 # Historique des versions de VLCAD
 
+## beta 0.3 — 13 décembre 2026
+
+### Contraintes d'assemblage, deuxième niveau
+- **Parallélisme** : deux faces planes, deux axes (faces cylindriques ou coniques), ou un axe parallèle à une face
+  plane.
+- **Angle** : angle entre les normales de deux faces planes, ou entre deux axes, de 0 à 180° (l'angle actuel est
+  proposé ; modifiable par double-clic dans l'arbre).
+- **Tangence** : cylindre posé sur une face plane (du côté extérieur de la face, ou de l'autre côté avec
+  « Retourner »), ou deux cylindres tangents extérieurement (entraxe = somme des rayons) ou intérieurement
+  (différence des rayons).
+- **Recalage automatique** (onglet Assemblage, activé par défaut, mémorisé) : après la modification d'une pièce
+  contrainte (cote, fonction, esquisse, cotes nommées, édition directe, assistant IA) ou son déplacement, les
+  contraintes sont résolues à nouveau, dans la même étape d'annulation (un seul Ctrl+Z). Une pièce déplacée garde
+  le déplacement permis par ses contraintes et revient sur les autres. Les faces de référence sont mises à jour
+  après chaque recalage, pour être retrouvées aux modifications suivantes.
+- Le solveur sort des positions de départ où les directions sont confondues ou opposées alors qu'un autre angle est
+  visé (par exemple un angle de 90° entre deux faces parallèles au départ).
+
+### Projets
+- Format 7 si le projet utilise le parallélisme, l'angle ou la tangence (une bêta 0.2 le refuse et demande la mise à
+  jour) ; sinon le format reste le même qu'en bêta 0.2.
+
 ## beta 0.2 — 9 décembre 2026
 
 ### Perçages normalisés

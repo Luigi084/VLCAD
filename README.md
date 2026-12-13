@@ -140,8 +140,9 @@ The screenshots show the French interface; every label also exists in English, G
 - Interference detection (Evaluate > Assembly): common volume of each pair of visible parts in mm³, shown in red,
   touching parts listed separately.
 - Assembly mates (Assembly tab): coincident and distance between planar faces, concentric between cylindrical or
-  conical faces; click a face on each part and the part moves into place (translation and rotation); fixed parts,
-  mates listed in the tree with their status, Solve.
+  conical faces, parallel, angle, tangent (cylinder on plane, two cylinders); click a face on each part and the
+  part moves into place (translation and rotation); fixed parts, mates listed in the tree with their status,
+  automatic repositioning after a part is modified or moved.
 - Surface analysis (Evaluate > Surfaces): zebra stripes (continuous stripes = tangent blend, broken = sharp edge) or
   curvature map (colour by the smallest local radius, logarithmic scale from R ≥ 1000 mm to R ≤ 1 mm).
 - Display styles: shaded with edges, shaded, hidden lines removed, hidden lines dashed, wireframe; perspective or
@@ -213,8 +214,9 @@ After the meeting of 3 December 2026 with Vincent (SolidWorks / CATIA demonstrat
 interference detection, then constrained assemblies.
 
 4. **Complete drawings**: title block, dimensioning, printing and PDF; **bill of materials** linked to quotes.
-5. **Assemblies** with mates between parts: ~~coincident, distance, concentric~~ (**first level available since
-   beta 0.2**); coming: angle, tangent, parallel, automatic solving after a part is modified.
+5. **Assemblies** with mates between parts: ~~coincident, distance, concentric~~ (**available since beta 0.2**);
+   ~~parallel, angle, tangent, automatic repositioning~~ (**available since beta 0.3**); coming: assemblies made
+   of separate part files.
 6. Later: sheet metal (bends, flat pattern), `.blend` import.
 
 ## Building from source

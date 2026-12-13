@@ -11,6 +11,10 @@
         <file>icons/ribbon/dark/arc@2x.png</file>
         <file>icons/ribbon/dark/arrondi-rayon.png</file>
         <file>icons/ribbon/dark/arrondi-rayon@2x.png</file>
+        <file>icons/ribbon/dark/asm-angle.png</file>
+        <file>icons/ribbon/dark/asm-angle@2x.png</file>
+        <file>icons/ribbon/dark/asm-auto.png</file>
+        <file>icons/ribbon/dark/asm-auto@2x.png</file>
         <file>icons/ribbon/dark/asm-coincidence.png</file>
         <file>icons/ribbon/dark/asm-coincidence@2x.png</file>
         <file>icons/ribbon/dark/asm-concentrique.png</file>
@@ -19,8 +23,12 @@
         <file>icons/ribbon/dark/asm-distance@2x.png</file>
         <file>icons/ribbon/dark/asm-fixe.png</file>
         <file>icons/ribbon/dark/asm-fixe@2x.png</file>
+        <file>icons/ribbon/dark/asm-parallele.png</file>
+        <file>icons/ribbon/dark/asm-parallele@2x.png</file>
         <file>icons/ribbon/dark/asm-resoudre.png</file>
         <file>icons/ribbon/dark/asm-resoudre@2x.png</file>
+        <file>icons/ribbon/dark/asm-tangence.png</file>
+        <file>icons/ribbon/dark/asm-tangence@2x.png</file>
         <file>icons/ribbon/dark/assistant-ia.png</file>
         <file>icons/ribbon/dark/assistant-ia@2x.png</file>
         <file>icons/ribbon/dark/axe-ref.png</file>
@@ -249,6 +257,10 @@
         <file>icons/ribbon/light/arc@2x.png</file>
         <file>icons/ribbon/light/arrondi-rayon.png</file>
         <file>icons/ribbon/light/arrondi-rayon@2x.png</file>
+        <file>icons/ribbon/light/asm-angle.png</file>
+        <file>icons/ribbon/light/asm-angle@2x.png</file>
+        <file>icons/ribbon/light/asm-auto.png</file>
+        <file>icons/ribbon/light/asm-auto@2x.png</file>
         <file>icons/ribbon/light/asm-coincidence.png</file>
         <file>icons/ribbon/light/asm-coincidence@2x.png</file>
         <file>icons/ribbon/light/asm-concentrique.png</file>
@@ -257,8 +269,12 @@
         <file>icons/ribbon/light/asm-distance@2x.png</file>
         <file>icons/ribbon/light/asm-fixe.png</file>
         <file>icons/ribbon/light/asm-fixe@2x.png</file>
+        <file>icons/ribbon/light/asm-parallele.png</file>
+        <file>icons/ribbon/light/asm-parallele@2x.png</file>
         <file>icons/ribbon/light/asm-resoudre.png</file>
         <file>icons/ribbon/light/asm-resoudre@2x.png</file>
+        <file>icons/ribbon/light/asm-tangence.png</file>
+        <file>icons/ribbon/light/asm-tangence@2x.png</file>
         <file>icons/ribbon/light/assistant-ia.png</file>
         <file>icons/ribbon/light/assistant-ia@2x.png</file>
         <file>icons/ribbon/light/axe-ref.png</file>

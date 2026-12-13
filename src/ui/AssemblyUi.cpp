@@ -6,6 +6,9 @@
 #include "geom/Assembly.h"
 #include "ui/Ribbon.h"
 
+#include <algorithm>
+#include <cmath>
+
 #include <QApplication>
 #include <QCheckBox>
 #include <QDialog>
@@ -24,6 +27,18 @@ namespace cao::ui {
 
 namespace {
 QString mateWord(geom::MateType t) { return vt(geom::mateTypeName(t)); }
+bool alignable(geom::MateType t) { return t == geom::MateType::Coincident || t == geom::MateType::Distance; }
+const char* mateIcon(geom::MateType t) {
+    switch (t) {
+    case geom::MateType::Coincident: return "asm-coincidence";
+    case geom::MateType::Distance: return "asm-distance";
+    case geom::MateType::Concentric: return "asm-concentrique";
+    case geom::MateType::Parallel: return "asm-parallele";
+    case geom::MateType::Angle: return "asm-angle";
+    case geom::MateType::Tangent: return "asm-tangence";
+    }
+    return "asm-coincidence";
+}
 } // namespace
 
 QString MainWindow::mateLabel(const geom::Mate& m) const {
@@ -33,7 +48,9 @@ QString MainWindow::mateLabel(const geom::Mate& m) const {
     };
     QString t = vt("%1 — « %2 » / « %3 »").arg(QString::fromStdString(m.name), partName(m.a.part), partName(m.b.part));
     if (m.type == geom::MateType::Distance) t += QStringLiteral(" — %1 mm").arg(QLocale().toString(m.value, 'g', 6));
-    if (m.flip && m.type != geom::MateType::Concentric) t += vt(" (alignées)");
+    if (m.type == geom::MateType::Angle) t += QStringLiteral(" — %1°").arg(QLocale().toString(m.value, 'g', 6));
+    if (m.flip && alignable(m.type)) t += vt(" (alignées)");
+    if (m.flip && m.type == geom::MateType::Tangent) t += vt(" (intérieure)");
     return t;
 }
 
@@ -48,6 +65,7 @@ bool MainWindow::applyMates(std::vector<geom::Mate> mates, const QString& title,
     }
     if (m_explodeAction && m_explodeAction->isChecked()) setExploded(false, false);
     m_doc.checkpoint();
+    geom::refreshMateRefs(m_doc.parts(), mates);
     m_doc.setMates(std::move(mates));
     for (const auto& [i, t] : s.moves) {
         m_doc.moveRigid(i, t, nextFeatureName(i, geom::FeatureKind::Move, geom::FeatureOp::Add).toStdString());
@@ -65,6 +83,44 @@ bool MainWindow::applyMates(std::vector<geom::Mate> mates, const QString& title,
     return true;
 }
 
+void MainWindow::autoSolveMates(int part) {
+    if (!m_autoSolve || m_autoSolveSuspended || m_doc.mates().empty()) return;
+    if (part >= 0) {
+        if (part >= m_doc.count()) return;
+        const unsigned id = m_doc.part(part).id;
+        if (std::none_of(m_doc.mates().begin(), m_doc.mates().end(), [id](const geom::Mate& m) { return m.a.part == id || m.b.part == id; }))
+            return;
+    }
+    geom::MateSolve s;
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const geom::IoResult r = geom::solveMates(m_doc.parts(), m_doc.mates(), s);
+    QApplication::restoreOverrideCursor();
+    if (!r.ok) {   // la modification reste ; l'arbre montre les contraintes non satisfaites
+        const QString msg = vt("Assemblage non recalé : %1").arg(QString::fromStdString(r.message));
+        statusBar()->showMessage(msg, 12000);
+        log(msg);
+        rebuildTree(currentPart());
+        return;
+    }
+    // Même étape d'annulation que la modification qui a déclenché le recalage (pas de nouveau point).
+    for (const auto& [i, t] : s.moves) {
+        m_doc.moveRigid(i, t, nextFeatureName(i, geom::FeatureKind::Move, geom::FeatureOp::Add).toStdString());
+        m_viewport->replaceShape(i, m_doc.part(i).shape);
+    }
+    std::vector<geom::Mate> mates = m_doc.mates();
+    const int refreshed = geom::refreshMateRefs(m_doc.parts(), mates);
+    if (refreshed > 0) m_doc.setMates(std::move(mates));
+    if (s.moves.empty() && refreshed == 0 && s.broken.empty()) return;
+    rebuildTree(currentPart());
+    if (!s.moves.empty()) {
+        QString msg = vt("Assemblage recalé : %1 pièce(s) déplacée(s).").arg(s.moves.size());
+        if (!s.broken.empty()) msg += QLatin1Char(' ') + vt("%1 contrainte(s) ignorée(s) : face introuvable (pièce modifiée) — supprimez-les ou refaites-les.")
+                                                             .arg(s.broken.size());
+        statusBar()->showMessage(msg + vt(" (Ctrl+Z pour annuler)"), 8000);
+        log(msg);
+    }
+}
+
 void MainWindow::mateCommand(geom::MateType type) {
     if (m_sketching) return;
     if (m_doc.count() < 2) {
@@ -72,7 +128,14 @@ void MainWindow::mateCommand(geom::MateType type) {
         return;
     }
     if (m_explodeAction && m_explodeAction->isChecked()) setExploded(false, false);   // faces en position réelle
-    const QString what = type == geom::MateType::Concentric ? vt("une face cylindrique ou conique") : vt("une face plane");
+    QString what;
+    switch (type) {
+    case geom::MateType::Concentric: what = vt("une face cylindrique ou conique"); break;
+    case geom::MateType::Parallel: what = vt("une face plane, cylindrique ou conique"); break;
+    case geom::MateType::Angle: what = vt("une face plane (ou cylindrique)"); break;
+    case geom::MateType::Tangent: what = vt("une face plane ou cylindrique"); break;
+    default: what = vt("une face plane"); break;
+    }
     m_refPickHandler = [this, type](const std::vector<OcctViewport::RefPick>& picks) {
         if (picks.size() != 2) return;
         const OcctViewport::RefPick &pa = picks[0], &pb = picks[1];
@@ -82,11 +145,10 @@ void MainWindow::mateCommand(geom::MateType type) {
             showError(title, vt("Les deux faces sont sur la même pièce : choisissez une face sur chacune des deux pièces."));
             return;
         }
-        for (const auto* p : {&pa, &pb})
-            if (const geom::IoResult r = geom::checkMateFace(type, p->face); !r.ok) {
-                showError(title, QString::fromStdString(r.message));
-                return;
-            }
+        if (const geom::IoResult r = geom::checkMatePair(type, pa.face, pb.face); !r.ok) {
+            showError(title, QString::fromStdString(r.message));
+            return;
+        }
         geom::Mate m;
         m.type = type;
         m.a = {m_doc.part(pa.part).id, geom::faceRef(pa.face)};
@@ -97,6 +159,13 @@ void MainWindow::mateCommand(geom::MateType type) {
             bool ok = false;
             m.value = QInputDialog::getDouble(this, title, vt("Distance entre les faces (mm) :"), std::abs(now) < 1e-9 ? 10.0 : std::abs(now),
                                               -100000, 100000, 3, &ok);
+            if (!ok) return;
+        }
+        if (type == geom::MateType::Angle) {   // angle actuel proposé
+            const double now = geom::currentMateAngle(pa.face, pb.face);
+            bool ok = false;
+            m.value = QInputDialog::getDouble(this, title, vt("Angle entre les normales (ou les axes), en degrés :"),
+                                              now >= 0 ? std::round(now * 1000) / 1000 : 90.0, 0, 180, 3, &ok);
             if (!ok) return;
         }
         int n = 1;
@@ -152,9 +221,19 @@ void MainWindow::editMate(int k) {
         value->setValue(m.value);
         form->addRow(vt("Distance"), value);
     }
+    if (m.type == geom::MateType::Angle) {
+        value = new ExprSpinBox(&dlg);
+        value->setRange(0, 180);
+        value->setDecimals(3);
+        value->setSuffix(QStringLiteral(" °"));
+        value->setValue(m.value);
+        form->addRow(vt("Angle"), value);
+    }
     QCheckBox* flip = nullptr;
-    if (m.type != geom::MateType::Concentric) {
-        flip = new QCheckBox(vt("Faces alignées (normales de même sens) au lieu d'être en vis-à-vis"), &dlg);
+    if (alignable(m.type) || m.type == geom::MateType::Tangent) {
+        flip = new QCheckBox(m.type == geom::MateType::Tangent
+                                 ? vt("Tangence intérieure (cylindre de l'autre côté du plan, ou dans l'autre cylindre)")
+                                 : vt("Faces alignées (normales de même sens) au lieu d'être en vis-à-vis"), &dlg);
         flip->setChecked(m.flip);
         form->addRow(flip);
     }
@@ -184,8 +263,9 @@ void MainWindow::mateMenu(int k, const QPoint& globalPos) {
     const geom::Mate& m = m_doc.mates()[size_t(k)];
     QMenu menu(this);
     menu.addAction(vt("Modifier « %1 »…").arg(QString::fromStdString(m.name)), this, [this, k] { editMate(k); });
-    if (m.type != geom::MateType::Concentric)
-        menu.addAction(vt("Retourner (faces alignées / en vis-à-vis)"), this, [this, k] {
+    if (alignable(m.type) || m.type == geom::MateType::Tangent)
+        menu.addAction(m.type == geom::MateType::Tangent ? vt("Retourner (tangence intérieure / extérieure)")
+                                                         : vt("Retourner (faces alignées / en vis-à-vis)"), this, [this, k] {
             std::vector<geom::Mate> all = m_doc.mates();
             all[size_t(k)].flip = !all[size_t(k)].flip;
             const QString title = QString::fromStdString(all[size_t(k)].name);
@@ -214,9 +294,7 @@ void MainWindow::addMateTreeItems() {
         it->setData(0, Qt::UserRole + 1, int(k));
         it->setData(0, Qt::UserRole + 2, 21);
         it->setFlags(it->flags() & ~Qt::ItemIsEditable);
-        it->setIcon(0, ribbonIcon(QLatin1String(m.type == geom::MateType::Coincident ? "asm-coincidence"
-                                                : m.type == geom::MateType::Distance ? "asm-distance"
-                                                                                     : "asm-concentrique")));
+        it->setIcon(0, ribbonIcon(QLatin1String(mateIcon(m.type))));
         const double err = geom::mateError(m_doc.parts(), m);
         if (err < 0) {
             it->setForeground(0, QColor(0xe0, 0x70, 0x00));

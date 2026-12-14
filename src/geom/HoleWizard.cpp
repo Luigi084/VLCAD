@@ -184,7 +184,7 @@ IoResult holeTool(const HoleSpec& s, double throughLength, TopoDS_Shape& out) {
         ThreadSpec t;
         if (holeThreadSpec(s, throughLength, t)) {   // taraudage modélisé : perçage + creux du filet, un seul outil
             TopoDS_Shape ridge;
-            if (IoResult r = threadTool(t, ridge); !r.ok) return r;
+            if (IoResult r = threadTool(t, ridge, s.diameter); !r.ok) return r;   // fond du filet sur le perçage
             BRepAlgoAPI_Fuse fuse(out, ridge);
             if (!fuse.IsDone()) return fail(tr("Assemblage du filet et du perçage impossible."));
             out = fuse.Shape();

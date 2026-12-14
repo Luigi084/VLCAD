@@ -2256,5 +2256,11 @@
  "Filetage / taraudage": "Gewinde",
  "Cliquez d'abord la face cylindrique à fileter (arbre) ou à tarauder (trou) : menu Sélection > Sélectionner des faces, puis clic sur la face ; ou clic droit sur la face.": "Klicken Sie zuerst die Zylinderfläche, die ein Gewinde erhalten soll (Welle oder Bohrung): Menü Auswahl > Flächen auswählen, dann auf die Fläche klicken; oder Rechtsklick auf die Fläche.",
  "Taraudage": "Innengewinde",
- "« %1 » : %2.": "„%1“: %2."
+ "« %1 » : %2.": "„%1“: %2.",
+ "%1, prof. %2": "%1, Tiefe %2",
+ "%1, lamage %2 × %3": "%1, Flachsenkung %2 × %3",
+ "%1, fraisure %2 × %3°": "%1, Kegelsenkung %2 × %3°",
+ "Mise en plan cotée (DXF : encombrement, perçages « 4 × M6 » et leurs positions, axes, filetages selon ISO 6410)": "Bemaßte Zeichnung (DXF: Außenmaße, Bohrungsangaben „4 × M6“ und ihre Lage, Mittellinien, Gewinde nach ISO 6410)",
+ "Taraudages modélisés recalculés avec le profil corrigé (la bêta 0.5 donnait des flancs à 51° au lieu de 60°) : %1. Enregistrez le projet pour garder la correction.": "Modellierte Innengewinde mit korrigiertem Profil neu berechnet (Beta 0.5 ergab Flanken mit 51° statt 60°): %1. Speichern Sie das Projekt, um die Korrektur zu behalten.",
+ "Taraudages corrigés": "Innengewinde korrigiert"
 }

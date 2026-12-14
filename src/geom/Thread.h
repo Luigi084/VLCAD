@@ -55,13 +55,21 @@ IoResult validateThread(const ThreadSpec& spec);
 // Le volume enlevé à l'intérieur de la matière vient de l'outil seul : pour un taraudage, le trou doit déjà être
 // percé (Ø ≥ D1) ; l'outil commence un peu à l'intérieur de D1 et s'arrête à D. Pour un filetage, l'arbre doit avoir
 // le Ø nominal ; l'outil va de d3 à un peu au-delà de d.
-IoResult threadTool(const ThreadSpec& spec, TopoDS_Shape& out);
+// contactDiameter (bêta 0.6) : Ø de la face cylindrique de la pièce (perçage, arbre) s'il convient (checkThreadFits) :
+// le fond (taraudage) ou le sommet (filetage) de l'outil est alors posé sur la même surface analytique, ce qui évite
+// au booléen de calculer les hélices d'intersection (2 à 3 fois plus rapide). 0 : outil débordant de 5 % du pas.
+IoResult threadTool(const ThreadSpec& spec, TopoDS_Shape& out, double contactDiameter = 0);
+// Ø de la face cylindrique de la pièce, coaxiale à l'axe (start, dir), qui convient au filetage (le plus proche du
+// foret usuel ou du Ø nominal) ; 0 s'il n'y en a pas.
+double coaxialCylinderDiameter(const TopoDS_Shape& part, const gp_Pnt& start, const gp_Dir& dir, const ThreadSpec& spec);
 
 // Filet hélicoïdal à section trapézoïdale dans un plan axial : largeur wIn au rayon rIn, wOut au rayon rOut,
 // centré sur l'hélice z = z0 + pitch · t / 2π (t de 0 à 2π · turns, filet à droite), extrémités planes.
-// Volume exact : turns · 2π · aire · rayon du centre de gravité de la section.
+// Volume exact : turns · 2π · aire · rayon du centre de gravité de la section. analytic : bit 1, fond sur la surface
+// cylindrique analytique de rayon rIn ; bit 2, sommet sur celle de rayon rOut (sinon surfaces réglées).
+// Spires construites en parallèle.
 IoResult helicalRidge(double rIn, double wIn, double rOut, double wOut, double pitch, double z0, double turns,
-                      TopoDS_Shape& out);
+                      TopoDS_Shape& out, int analytic = 0);
 
 // Le filetage convient-il au cylindre existant de diamètre faceDiameter ? Le filet doit garder au moins la moitié de
 // sa hauteur (le perçage usuel d − P et l'arbre au Ø nominal en sont loin) :

@@ -137,6 +137,8 @@ The screenshots show the French interface; every label also exists in English, G
 - Section view: Front, Back, Top, Bottom, Left, Right plane or parallel to a planar face (right-click), moved with a
   slider, cut side can be flipped, section filled in blue. Section properties: area (mm²), centre of gravity, second
   moments of area, per part and in total for the checked parts, copyable.
+- Dimensioned drawings (2D drawing as DXF): overall dimensions, grouped hole callouts (“4 × M6”, counterbores,
+  countersinks), hole position dimensions, centre lines, threads drawn per ISO 6410.
 - Modelled threads (Features > Thread, or right-click a cylindrical face): real helical external threads on shafts
   and internal threads in holes, ISO 261 / 262 sizes from M1.6 to M30 with coarse and fine pitches, or any diameter
   and pitch; left-hand threads; tapped holes of the hole wizard can be modelled too.
@@ -219,8 +221,9 @@ After the meeting of 3 December 2026 with Vincent (SolidWorks / CATIA demonstrat
 [docs/REUNION_2026-12-03.md](docs/REUNION_2026-12-03.md) (in French): shell, patterns, mirror, sweep, zebra stripes,
 interference detection, then constrained assemblies.
 
-4. **Complete drawings**: title block, dimensioning, printing and PDF; ~~bill of materials~~ (**available since
-   beta 0.4**, link to quotes still to come).
+4. **Complete drawings**: title block, printing and PDF; ~~bill of materials~~ (**available since beta 0.4**, link to
+   quotes still to come); ~~automatic dimensioning, hole callouts, ISO 6410 threads~~ (**available since beta 0.6**,
+   manual dimensioning still to come).
 5. **Assemblies** with mates between parts: ~~coincident, distance, concentric~~ (**available since beta 0.2**);
    ~~parallel, angle, tangent, automatic repositioning~~ (**available since beta 0.3**); coming: assemblies made
    of separate part files.

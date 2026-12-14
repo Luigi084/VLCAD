@@ -813,6 +813,7 @@ ProjectResult projectFromJson(const QByteArray& json, ProjectData& out) {
         return fail(vt("Projet abîmé : nombre de pièces incohérent."));
 
     ProjectData data;
+    data.createdBy = root.value("createdBy").toString();
     // Formes de l'historique (facultatives).
     std::vector<TopoDS_Shape> historyShapes;
     bool historyReadable = true;

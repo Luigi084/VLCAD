@@ -2256,5 +2256,11 @@
  "Filetage / taraudage": "Rosca",
  "Cliquez d'abord la face cylindrique à fileter (arbre) ou à tarauder (trou) : menu Sélection > Sélectionner des faces, puis clic sur la face ; ou clic droit sur la face.": "Haga clic primero en la cara cilíndrica que roscar (eje o agujero): menú Selección > Seleccionar caras, luego clic en la cara; o clic derecho en la cara.",
  "Taraudage": "Rosca interior",
- "« %1 » : %2.": "«%1»: %2."
+ "« %1 » : %2.": "«%1»: %2.",
+ "%1, prof. %2": "%1, prof. %2",
+ "%1, lamage %2 × %3": "%1, abocardado %2 × %3",
+ "%1, fraisure %2 × %3°": "%1, avellanado %2 × %3°",
+ "Mise en plan cotée (DXF : encombrement, perçages « 4 × M6 » et leurs positions, axes, filetages selon ISO 6410)": "Plano acotado (DXF: dimensiones generales, taladros «4 × M6» y sus posiciones, ejes, roscas según ISO 6410)",
+ "Taraudages modélisés recalculés avec le profil corrigé (la bêta 0.5 donnait des flancs à 51° au lieu de 60°) : %1. Enregistrez le projet pour garder la correction.": "Roscas interiores modeladas recalculadas con el perfil corregido (la beta 0.5 daba flancos de 51° en lugar de 60°): %1. Guarde el proyecto para conservar la corrección.",
+ "Taraudages corrigés": "Roscas interiores corregidas"
 }

@@ -16,6 +16,8 @@ struct DxfText {
     double x = 0, y = 0, height = 3.5;
     std::string text;              // UTF-8 ; les caractères non ASCII sont écrits en « barre oblique inverse U+XXXX » (lu par AutoCAD, ZWCAD, LibreCAD)
     std::string layer = "TEXTE";
+    double rotation = 0;           // degrés (bêta 0.6 : cotes verticales)
+    int halign = 0;                // 0 : (x, y) = début de la ligne de base ; 1 : milieu ; 2 : fin
 };
 
 // Écrit un DXF ASCII (format R12, très largement compatible : AutoCAD, ZWCAD, LibreCAD...).

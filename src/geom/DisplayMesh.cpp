@@ -16,7 +16,7 @@ namespace cao::geom {
 
 namespace {
 
-void meshOne(const TopoDS_Shape& s) {
+void meshOne(const TopoDS_Shape& s, bool parallel = false) {
     try {
         bool exact = false;
         for (TopExp_Explorer ex(s, TopAbs_EDGE); ex.More() && !exact; ex.Next()) exact = true;
@@ -27,7 +27,7 @@ void meshOne(const TopoDS_Shape& s) {
         double x0, y0, z0, x1, y1, z1;
         b.Get(x0, y0, z0, x1, y1, z1);
         const double defl = std::max({x1 - x0, y1 - y0, z1 - z0}) * 0.001 * 4.0;   // = Prs3d::GetDeflection
-        BRepMesh_IncrementalMesh(s, defl, false, 0.3490658503988659 /* 20° */, false);
+        BRepMesh_IncrementalMesh(s, defl, false, 0.3490658503988659 /* 20° */, parallel);
     } catch (...) {
         // en cas d'échec, la vue 3D maillera elle-même la pièce
     }
@@ -61,8 +61,10 @@ void prepareDisplayMesh(const std::vector<TopoDS_Shape>& shapes, int threads) {
     std::vector<TopoDS_Shape> independent, shared;
     for (size_t i = 0; i < unique.size(); ++i) (conflict[i] ? shared : independent).push_back(unique[i]);
 
-    parallelFor(static_cast<int>(independent.size()), [&](int i) { meshOne(independent[static_cast<size_t>(i)]); }, threads);
-    for (const TopoDS_Shape& s : shared) meshOne(s);
+    // Une seule pièce : ses faces sont maillées en parallèle (gros filetages : des centaines de faces).
+    if (independent.size() == 1) meshOne(independent.front(), true);
+    else parallelFor(static_cast<int>(independent.size()), [&](int i) { meshOne(independent[static_cast<size_t>(i)]); }, threads);
+    for (const TopoDS_Shape& s : shared) meshOne(s, true);   // une par une : parallèle à l'intérieur
 }
 
 } // namespace cao::geom

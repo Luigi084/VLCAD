@@ -1,9 +1,12 @@
 #include "Thread.h"
 #include "NumFormat.h"
 #include "geom/Text.h"
+#include "Parallel.h"
 #include "Hole.h"
 
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <cmath>
 
 #include <BRepBuilderAPI_MakeEdge.hxx>
@@ -15,7 +18,11 @@
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepFill.hxx>
 #include <BRepLib.hxx>
+#include <BRepAdaptor_Surface.hxx>
+#include <BRepBuilderAPI_MakeWire.hxx>
+#include <GCE2d_MakeSegment.hxx>
 #include <Geom2d_Line.hxx>
+#include <ShapeFix_Face.hxx>
 #include <Geom_CylindricalSurface.hxx>
 #include <ShapeFix_Solid.hxx>
 #include <Standard_Failure.hxx>
@@ -24,6 +31,8 @@
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Shell.hxx>
 #include <gp_Ax3.hxx>
+#include <gp_Cylinder.hxx>
+#include <gp_Lin.hxx>
 #include <gp_Dir2d.hxx>
 #include <gp_Pnt2d.hxx>
 
@@ -53,12 +62,24 @@ std::string num(double v, bool comma) {
 struct ToolProfile {
     double rIn, wIn, rOut, wOut;
 };
+// Largeur du creux au rayon r (profil de base, prolongé linéairement).
+double grooveWidth(const ThreadSpec& s, double r) {
+    const double P = s.pitch;
+    if (s.internal) {
+        const double r1 = threadMinorInternal(s.diameter, P) / 2.0, r2 = s.diameter / 2.0;
+        return 0.75 * P + (r - r1) * (P / 8.0 - 0.75 * P) / (r2 - r1);
+    }
+    const double r3 = threadMinorExternal(s.diameter, P) / 2.0, r2 = s.diameter / 2.0;
+    return P / 6.0 + (r - r3) * (7.0 * P / 8.0 - P / 6.0) / (r2 - r3);
+}
+
 ToolProfile toolProfile(const ThreadSpec& s) {
     const double P = s.pitch, e = kOver * P;
     if (s.internal) {
-        // Creux du taraudage = dent de la vis de base : 3P/4 à D1, P/8 à D.
+        // Creux du taraudage = dent de la vis de base : 3P/4 à D1, P/8 à D ; plus large encore sous D1 (flancs à 60°
+        // prolongés). La bêta 0.5 le rétrécissait (signe inversé) : flancs à 51° environ.
         const double r1 = threadMinorInternal(s.diameter, P) / 2.0;
-        return {r1 - e, 0.75 * P - 2 * e * kTan30, s.diameter / 2.0, P / 8.0};
+        return {r1 - e, 0.75 * P + 2 * e * kTan30, s.diameter / 2.0, P / 8.0};
     }
     // Creux du filetage : P/6 à d3, 7P/8 à d.
     return {threadMinorExternal(s.diameter, P) / 2.0, P / 6.0, s.diameter / 2.0 + e, 7.0 * P / 8.0 + 2 * e * kTan30};
@@ -68,12 +89,29 @@ ToolProfile toolProfile(const ThreadSpec& s) {
 // (angle, z)), courbe 3D construite à 1e-7 près. Le paramètre ne dépend pas du rayon : les surfaces réglées entre deux
 // hélices ont leurs génératrices dans un plan axial.
 TopoDS_Edge helixEdge(double r, double pitch, double z0, double t0, double t1) {
-    Handle(Geom_CylindricalSurface) cyl = new Geom_CylindricalSurface(gp_Ax3(gp::XOY()), r);
+    const Handle(Geom_CylindricalSurface) cyl = new Geom_CylindricalSurface(gp_Ax3(gp::XOY()), r);
     const double perTurn = std::hypot(2 * kPi, pitch);
     Handle(Geom2d_Line) line = new Geom2d_Line(gp_Pnt2d(0, z0), gp_Dir2d(2 * kPi, pitch));
     TopoDS_Edge e = BRepBuilderAPI_MakeEdge(line, cyl, t0 / (2 * kPi) * perTurn, t1 / (2 * kPi) * perTurn);
     BRepLib::BuildCurves3d(e, 1e-7, GeomAbs_C1, 14, 1000);
     return e;
+}
+// Bande hélicoïdale (une spire au plus) sur la surface cylindrique analytique de rayon r, entre les hélices
+// z0 ± w/2 : même surface que la face cylindrique de la pièce, si bien que les booléens n'ont pas à calculer les
+// hélices d'intersection (elles sont les bords de la bande).
+TopoDS_Face helicalBand(double r, double pitch, double z0, double w, double t0, double t1) {
+    const Handle(Geom_CylindricalSurface) cyl = new Geom_CylindricalSurface(gp_Ax3(gp::XOY()), r);
+    const double s = pitch / (2 * kPi);
+    const gp_Pnt2d a(t0, z0 - w / 2 + s * t0), b(t1, z0 - w / 2 + s * t1), c(t1, z0 + w / 2 + s * t1), d(t0, z0 + w / 2 + s * t0);
+    auto seg = [&](const gp_Pnt2d& p, const gp_Pnt2d& q) {
+        TopoDS_Edge e = BRepBuilderAPI_MakeEdge(GCE2d_MakeSegment(p, q).Value(), cyl);
+        BRepLib::BuildCurves3d(e, 1e-7, GeomAbs_C1, 14, 1000);
+        return e;
+    };
+    BRepBuilderAPI_MakeWire w2(seg(a, b), seg(b, c), seg(c, d), seg(d, a));
+    ShapeFix_Face fix(BRepBuilderAPI_MakeFace(cyl, w2.Wire(), true).Face());
+    fix.Perform();
+    return fix.Face();
 }
 } // namespace
 
@@ -121,7 +159,7 @@ IoResult validateThread(const ThreadSpec& s) {
 }
 
 IoResult helicalRidge(double rIn, double wIn, double rOut, double wOut, double pitch, double z0, double turns,
-                      TopoDS_Shape& out) {
+                      TopoDS_Shape& out, int analytic) {
     if (!(rIn > 0 && rOut > rIn && wIn > 0 && wOut > 0 && pitch > 0 && turns > 0))
         return fail(tr("Profil de filet incorrect."));
     if (std::max(wIn, wOut) >= pitch) return fail(tr("Profil de filet plus large que le pas."));
@@ -130,18 +168,32 @@ IoResult helicalRidge(double rIn, double wIn, double rOut, double wOut, double p
         // Une face par spire et par côté (la dernière spire peut être partielle). Une seule face sur toutes les spires
         // est valide, mais les booléens d'OpenCASCADE n'y trouvent plus d'intersection (rien n'est coupé, sans erreur).
         // Les faces voisines d'une spire à l'autre sont sur la même hélicoïde : combine() interdit de les refondre.
+        // Spires construites en parallèle (indépendantes), cousues ensuite.
         const int n = static_cast<int>(std::ceil(turns - 1e-9));
-        for (int k = 0; k < n; ++k) {
-            const double t0 = 2 * kPi * k, t1 = 2 * kPi * std::min<double>(k + 1, turns);
-            const TopoDS_Edge a = helixEdge(rIn, pitch, z0 - wIn / 2, t0, t1);
-            const TopoDS_Edge b = helixEdge(rIn, pitch, z0 + wIn / 2, t0, t1);
-            const TopoDS_Edge c = helixEdge(rOut, pitch, z0 - wOut / 2, t0, t1);
-            const TopoDS_Edge d = helixEdge(rOut, pitch, z0 + wOut / 2, t0, t1);
-            sew.Add(BRepFill::Face(a, b));   // fond (cylindre rIn)
-            sew.Add(BRepFill::Face(c, d));   // sommet (cylindre rOut)
-            sew.Add(BRepFill::Face(a, c));   // flanc inférieur
-            sew.Add(BRepFill::Face(b, d));   // flanc supérieur
-        }
+        std::vector<std::array<TopoDS_Face, 4>> faces(static_cast<size_t>(n));
+        std::atomic_bool failed{false};
+        parallelFor(n, [&](int k) {
+            try {
+                // Spire k décrite dans la première période du cylindre (angle de 0 à 2π, hauteur décalée de k pas) :
+                // des coordonnées paramétriques au-delà de 2π trompent le classement des points d'OpenCASCADE.
+                const double t1 = 2 * kPi * (std::min<double>(k + 1, turns) - k), zk = z0 + pitch * k;
+                const TopoDS_Edge a = helixEdge(rIn, pitch, zk - wIn / 2, 0, t1);
+                const TopoDS_Edge b = helixEdge(rIn, pitch, zk + wIn / 2, 0, t1);
+                const TopoDS_Edge c = helixEdge(rOut, pitch, zk - wOut / 2, 0, t1);
+                const TopoDS_Edge d = helixEdge(rOut, pitch, zk + wOut / 2, 0, t1);
+                std::array<TopoDS_Face, 4>& f = faces[static_cast<size_t>(k)];
+                // fond (cylindre rIn) et sommet (cylindre rOut) : bande sur la surface analytique ou surface réglée
+                f[0] = (analytic & 1) ? helicalBand(rIn, pitch, zk, wIn, 0, t1) : BRepFill::Face(a, b);
+                f[1] = (analytic & 2) ? helicalBand(rOut, pitch, zk, wOut, 0, t1) : BRepFill::Face(c, d);
+                f[2] = BRepFill::Face(a, c);   // flanc inférieur
+                f[3] = BRepFill::Face(b, d);   // flanc supérieur
+            } catch (...) {
+                failed = true;
+            }
+        });
+        if (failed) return fail(tr("Construction du filet impossible."));
+        for (const auto& f : faces)
+            for (const TopoDS_Face& face : f) sew.Add(face);
         auto cap = [&](double t) {
             const double zc = z0 + pitch * t / (2 * kPi), co = std::cos(t), si = std::sin(t);
             BRepBuilderAPI_MakePolygon p(gp_Pnt(rIn * co, rIn * si, zc - wIn / 2), gp_Pnt(rOut * co, rOut * si, zc - wOut / 2),
@@ -170,16 +222,40 @@ IoResult helicalRidge(double rIn, double wIn, double rOut, double wOut, double p
     }
 }
 
-IoResult threadTool(const ThreadSpec& spec, TopoDS_Shape& out) {
+IoResult threadTool(const ThreadSpec& spec, TopoDS_Shape& out, double contactDiameter) {
     if (IoResult r = validateThread(spec); !r.ok) return r;
-    const ToolProfile p = toolProfile(spec);
+    ToolProfile p = toolProfile(spec);
+    // Contact avec la face cylindrique de la pièce : sommet (filetage) ou fond (taraudage) de l'outil posé sur la
+    // même surface analytique. Les hélices d'intersection sont alors connues : booléen 2 à 3 fois plus rapide.
+    int analytic = 0;
+    const double rc = contactDiameter / 2.0;
+    if (contactDiameter > 0 && checkThreadFits(spec, contactDiameter).ok) {
+        if (spec.internal && rc > p.rIn - 1e-9 && rc < p.rOut - 1e-6) {
+            p.rIn = rc;
+            p.wIn = grooveWidth(spec, rc);
+            analytic = 1;
+        } else if (!spec.internal && rc > p.rIn + 1e-6 && rc < p.rOut + 1e-9) {
+            p.rOut = rc;
+            p.wOut = grooveWidth(spec, rc);
+            analytic = 2;
+        }
+    }
     const double wMax = std::max(p.wIn, p.wOut);
     // Point le plus bas de l'outil exactement en z = −length ; en haut, l'outil dépasse la face d'un pas.
     const double zStart = -spec.length + wMax / 2.0;
     const double zEnd = spec.pitch + wMax / 2.0;
     const double turns = (zEnd - zStart) / spec.pitch;
     TopoDS_Shape ridge;
-    if (IoResult r = helicalRidge(p.rIn, p.wIn, p.rOut, p.wOut, spec.pitch, zStart, turns, ridge); !r.ok) return r;
+    if (IoResult r = helicalRidge(p.rIn, p.wIn, p.rOut, p.wOut, spec.pitch, zStart, turns, ridge, analytic); !r.ok) return r;
+    // Phase fixe (bêta 0.6) : l'hélice médiane du creux passe en z = 0 (filetage) ou z = P/2 (taraudage) dans le
+    // demi-plan XZ (x > 0). Une vis et un taraudage de même désignation, partis du même plan dans le même sens,
+    // s'emboîtent alors exactement (la dent de la vis est au milieu du creux du taraudage).
+    {
+        const double zRef = spec.internal ? spec.pitch / 2.0 : 0.0;
+        gp_Trsf rot;
+        rot.SetRotation(gp::OZ(), 2 * kPi * (zStart - zRef) / spec.pitch);
+        ridge = BRepBuilderAPI_Transform(ridge, rot, true).Shape();
+    }
     if (spec.leftHand) {   // symétrie par rapport au plan XZ : hélice à gauche
         gp_Trsf m;
         m.SetMirror(gp_Ax2(gp::Origin(), gp::DY()));
@@ -231,6 +307,25 @@ bool suggestThread(double D, bool internal, double& d, double& pitch) {
         }
     }
     return found;
+}
+
+double coaxialCylinderDiameter(const TopoDS_Shape& part, const gp_Pnt& start, const gp_Dir& dir, const ThreadSpec& spec) {
+    double best = 0, bestGap = 1e9;
+    const double nominal = spec.internal ? spec.diameter - spec.pitch : spec.diameter;
+    for (TopExp_Explorer ex(part, TopAbs_FACE); ex.More(); ex.Next()) {
+        BRepAdaptor_Surface s(TopoDS::Face(ex.Current()), false);
+        if (s.GetType() != GeomAbs_Cylinder) continue;
+        const gp_Cylinder c = s.Cylinder();
+        if (!c.Axis().Direction().IsParallel(dir, 1e-9)) continue;
+        if (gp_Lin(c.Axis()).Distance(start) > 1e-7) continue;
+        const double d = 2.0 * c.Radius();
+        if (!checkThreadFits(spec, d).ok) continue;
+        if (std::abs(d - nominal) < bestGap) {
+            bestGap = std::abs(d - nominal);
+            best = d;
+        }
+    }
+    return best;
 }
 
 IoResult threadPlacement(const TopoDS_Shape& part, const TopoDS_Face& face, bool otherEnd, ThreadPlacement& out) {

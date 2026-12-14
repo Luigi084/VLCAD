@@ -357,13 +357,16 @@ IoResult projectParts(const std::vector<NamedShape>& parts, ProjView view, ProjL
                       const ProjOptions& opt, Drawing& out, ProjReport* report, const ProjControl* ctl) {
     out.entities.clear();
     std::vector<NamedShape> usable;
-    for (const auto& p : parts) {
+    std::vector<int> usableIndex;   // indice dans « parts »
+    for (size_t k = 0; k < parts.size(); ++k) {
+        const auto& p = parts[k];
         if (p.shape.IsNull()) continue;
         if (!hasExactGeometry(p.shape)) {
             if (report) report->skipped.push_back(p.name);
             continue;
         }
         usable.push_back(p);
+        usableIndex.push_back(static_cast<int>(k));
     }
     if (usable.empty()) return fail(tr("Aucune pièce projetable (les maillages STL n'ont pas d'arêtes exactes)."));
     const int n = static_cast<int>(usable.size());
@@ -476,9 +479,18 @@ IoResult projectParts(const std::vector<NamedShape>& parts, ProjView view, ProjL
         return d;
     };
 
+    // Place des vues sur le plan (cotation).
+    auto place = [&](ProjView v, int part, double dx, double dy, const Drawing& d) {
+        if (!report) return;
+        const Bounds2D b = boundsOf(d);
+        if (!b.valid) return;
+        report->placements.push_back({v, part, dx, dy, b.xmin, b.ymin, b.xmax, b.ymax});
+    };
+
     if (layout == ProjLayout::Together) {
         out = merged(0);
         if (out.entities.empty()) return fail(tr("La projection n'a produit aucune arête."));
+        place(views[0], -1, 0, 0, out);
         return {true, {}};
     }
 
@@ -488,15 +500,25 @@ IoResult projectParts(const std::vector<NamedShape>& parts, ProjView view, ProjL
         const Bounds2D bf = boundsOf(front), bt = boundsOf(top), bl = boundsOf(left);
         const Bounds2D bb = boundsOf(bottom), br = boundsOf(right), bk = boundsOf(back);
         // Méthode européenne (1er dièdre). Les vues restent alignées sur la vue de face.
-        translate(top, 0, (bf.ymin - gap) - bt.ymax);        // vue de dessus : sous la face
-        translate(bottom, 0, (bf.ymax + gap) - bb.ymin);     // vue de dessous : au-dessus
-        translate(left, (bf.xmax + gap) - bl.xmin, 0);       // vue de gauche : à droite
-        translate(right, (bf.xmin - gap) - br.xmax, 0);      // vue de droite : à gauche
+        const double tTop = (bf.ymin - gap) - bt.ymax, tBottom = (bf.ymax + gap) - bb.ymin;
+        const double tLeft = (bf.xmax + gap) - bl.xmin, tRight = (bf.xmin - gap) - br.xmax;
+        translate(top, 0, tTop);        // vue de dessus : sous la face
+        translate(bottom, 0, tBottom);  // vue de dessous : au-dessus
+        translate(left, tLeft, 0);      // vue de gauche : à droite
+        translate(right, tRight, 0);    // vue de droite : à gauche
         const Bounds2D bl2 = boundsOf(left);
-        translate(back, (bl2.xmax + gap) - bk.xmin, 0);      // vue arrière : à droite de la vue de gauche
+        const double tBack = (bl2.xmax + gap) - bk.xmin;
+        translate(back, tBack, 0);      // vue arrière : à droite de la vue de gauche
         for (Drawing* d : {&front, &top, &bottom, &left, &right, &back}) append(out, *d);
         const Bounds2D ball = boundsOf(out);
-        if (ball.valid) translate(out, -ball.xmin, -ball.ymin);
+        const double gx = ball.valid ? -ball.xmin : 0, gy = ball.valid ? -ball.ymin : 0;
+        if (ball.valid) translate(out, gx, gy);
+        const std::pair<double, double> shift[6] = {{0, 0}, {0, tTop}, {tLeft, 0}, {0, tBottom}, {tRight, 0}, {tBack, 0}};
+        Drawing* ds[6] = {&front, &top, &left, &bottom, &right, &back};
+        for (int k = 0; k < 6; ++k) {
+            translate(*ds[k], gx, gy);
+            place(views[static_cast<size_t>(k)], -1, shift[k].first + gx, shift[k].second + gy, *ds[k]);
+        }
         return {true, {}};
     }
 
@@ -506,25 +528,36 @@ IoResult projectParts(const std::vector<NamedShape>& parts, ProjView view, ProjL
         const Bounds2D bf = boundsOf(front), bt = boundsOf(top), bl = boundsOf(left);
         // Méthode européenne : vue de dessus SOUS la vue de face, vue de gauche À DROITE.
         // Les vues restent alignées (même X pour face / dessus, même Z pour face / gauche).
-        translate(top, 0, (bf.ymin - gap) - bt.ymax);
-        translate(left, (bf.xmax + gap) - bl.xmin, 0);
+        const double tTop = (bf.ymin - gap) - bt.ymax, tLeft = (bf.xmax + gap) - bl.xmin;
+        translate(top, 0, tTop);
+        translate(left, tLeft, 0);
         append(out, front);
         append(out, top);
         append(out, left);
         const Bounds2D ball = boundsOf(out);
-        if (ball.valid) translate(out, -ball.xmin, -ball.ymin);
+        const double gx = ball.valid ? -ball.xmin : 0, gy = ball.valid ? -ball.ymin : 0;
+        if (ball.valid) translate(out, gx, gy);
+        translate(front, gx, gy);
+        translate(top, gx, gy);
+        translate(left, gx, gy);
+        place(ProjView::Front, -1, gx, gy, front);
+        place(ProjView::Top, -1, gx, tTop + gy, top);
+        place(ProjView::Left, -1, tLeft + gx, gy, left);
         return {true, {}};
     }
 
     // Côte à côte : une vue par pièce, calée en bas, un calque par pièce.
     const double gap = opt.gap > 0 ? opt.gap : autoGap(results);
     double cursor = 0;
-    for (auto& d : results) {
+    for (size_t i = 0; i < results.size(); ++i) {
+        Drawing& d = results[i];
         const Bounds2D bd = boundsOf(d);
         if (!bd.valid) continue;
-        translate(d, cursor - bd.xmin, -bd.ymin);
+        const double dx = cursor - bd.xmin, dy = -bd.ymin;
+        translate(d, dx, dy);
         cursor += (bd.xmax - bd.xmin) + gap;
         append(out, d);
+        place(views[0], usableIndex[i], dx, dy, d);
     }
     return {true, {}};
 }

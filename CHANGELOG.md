@@ -1,5 +1,46 @@
 # Historique des versions de VLCAD
 
+## beta 0.6 — 14 décembre 2026
+
+### Mise en plan cotée
+- **Plan 2D (DXF)** : nouvelle option « Mise en plan cotée » (cochée par défaut, mémorisée). Le plan reçoit :
+  - les **cotes d'encombrement**, chacune une seule fois : en 3 ou 6 vues, largeur au-dessus de la vue la plus haute
+    de la colonne de la face, hauteur à droite de la vue la plus à droite de sa rangée, profondeur à gauche de la vue
+    de dessus ; une vue seule ou chaque pièce côte à côte reçoit largeur et hauteur, du côté où il n'y a pas de
+    pièce voisine ;
+  - les **repères de perçage** regroupés : « 4 × M6 », « M8 × 1, prof. 9 », « 2 × Ø9, lamage Ø15 × 8 »,
+    « Ø6,6, fraisure Ø13,44 × 90° », dans la première vue où les trous sont des cercles, de préférence côté
+    entrée ; désignations tirées de l'historique (assistant de perçage, filetages), « Øx » sinon ; les copies d'une
+    répétition gardent le libellé de leur perçage ;
+  - les **cotes de position** des centres des trous, en parallèle depuis le bord gauche et le bord bas de la vue ;
+  - les **axes** : croix sur les trous vus de bout, trait d'axe des trous vus de côté (lamage compris) ;
+  - les **filetages selon ISO 6410** au lieu des hélices modélisées : vus de bout, trois quarts de cercle fin au
+    fond du filet ; vus de côté, traits fins au fond du filet et trait fort de fin de filetage (vis), traits
+    interrompus (taraudage) ; repère « M8 » d'un filetage extérieur. Les taraudages cosmétiques sont représentés
+    de la même façon.
+- Cotes ISO 129 : texte de 3,5 mm, flèches fermées à 15°, lignes d'attache à 1 mm du contour et dépassant de 2 mm,
+  cotes courtes à flèches extérieures, cotes verticales lisibles de la droite ; virgule décimale si le système est
+  en français ou en allemand. Calques COTES (vert), AXES (trait mixte, rouge), FILETAGE (bleu).
+- DXF : textes tournés et centrés (codes 50 et 72), type de trait mixte CENTER.
+
+### Filetages plus rapides
+- Le sommet de l'outil (filetage) ou son fond (taraudage) est posé sur la surface cylindrique de la pièce : le
+  booléen n'a plus à calculer les hélices d'intersection. Coupe d'un M24 × 1,5 sur 200 mm : 4,5 s au lieu de 7,4 s
+  sur 2 cœurs. Les spires de l'outil sont construites en parallèle.
+- Volume, masse et centre de gravité des pièces filetées calculés face par face sur tous les cœurs (4 fois plus
+  vite) ; maillage d'affichage d'une pièce seule réparti sur les cœurs. Le reste du booléen d'OpenCASCADE est en
+  partie séquentiel.
+
+### Corrections
+- **Taraudages modélisés de la bêta 0.5** : sous D1, l'outil rétrécissait le creux au lieu de l'élargir (signe
+  inversé). Les flancs faisaient environ 51° au lieu de 60°, et le creux mesurait 0,64 P au lieu de 0,75 P à D1 :
+  une vis modélisée de même désignation aurait interféré. Un projet enregistré par la bêta 0.5 est corrigé à
+  l'ouverture : les pièces qui ont un taraudage modélisé sont recalculées, un message les nomme, et il reste à
+  enregistrer le projet. Les filetages des arbres n'étaient pas touchés.
+- Phase des filets fixée : une vis et un taraudage de même désignation, partis du même plan dans le même sens,
+  s'emboîtent exactement (vérifié point par point).
+- Les faces de maillage (STL, OBJ, 3MF) ne sont plus prises pour des surfaces gauches dans le calcul des volumes.
+
 ## beta 0.5 — 14 décembre 2026
 
 ### Filetages et taraudages modélisés

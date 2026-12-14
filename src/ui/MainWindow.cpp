@@ -1,4 +1,5 @@
 #include "MainWindow.h"
+#include "geom/Drafting.h"
 #include "ExprSpinBox.h"
 #include "core/I18n.h"
 #include "geom/Text.h"
@@ -93,6 +94,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenuBar>
+#include <QLocale>
 #include <QMessageBox>
 #include <QPalette>
 #include <QElapsedTimer>
@@ -2715,12 +2717,27 @@ void MainWindow::openProjectFile(const QString& path) {
     core::TaskScheduler::instance().submit([this, path](const core::CancelToken&) {
         auto data = std::make_shared<project::ProjectData>();
         const project::ProjectResult r = project::loadProject(path, *data);
+        auto fixed = std::make_shared<QStringList>();
+        if (r.ok && data->createdBy == QStringLiteral("VLCAD beta 0.5")) {
+            // Bêta 0.5 : profil des taraudages modélisés faux sous D1 (flancs à 51°) ; pièces concernées recalculées.
+            for (geom::Part& p : data->parts) {
+                bool tapped = false;
+                for (const geom::Feature& f : p.history)
+                    tapped = tapped || (f.kind == geom::FeatureKind::Thread && f.thread.internal) ||
+                             (f.kind == geom::FeatureKind::Hole && f.hole.threadModeled);
+                TopoDS_Shape s;
+                if (tapped && geom::rebuildPart(p.history, s).ok && !s.IsNull()) {
+                    p.shape = s;
+                    fixed->append(QString::fromStdString(p.name));
+                }
+            }
+        }
         if (r.ok) {
             std::vector<TopoDS_Shape> shapes;
             for (const auto& p : data->parts) shapes.push_back(p.shape);
             geom::prepareDisplayMesh(shapes);   // déjà maillé à l'enregistrement : rapide
         }
-        QMetaObject::invokeMethod(this, [this, path, data, r] {
+        QMetaObject::invokeMethod(this, [this, path, data, r, fixed] {
             endBusy();
             if (!r.ok) {
                 statusBar()->clearMessage();
@@ -2758,6 +2775,15 @@ void MainWindow::openProjectFile(const QString& path) {
             if (data->matesDropped > 0)
                 QMessageBox::warning(this, vt("Contraintes d'assemblage"),
                     vt("%1 contrainte(s) d'assemblage illisible(s) ou citant une pièce absente ont été ignorées.").arg(data->matesDropped));
+            if (!fixed->isEmpty()) {
+                --m_savedDocRev;   // document modifié (révision passée) : « * » dans le titre, enregistrement proposé
+                updateTitle();
+                const QString fixMsg = vt("Taraudages modélisés recalculés avec le profil corrigé (la bêta 0.5 donnait des flancs "
+                                          "à 51° au lieu de 60°) : %1. Enregistrez le projet pour garder la correction.")
+                                           .arg(fixed->join(QStringLiteral(", ")));
+                log(fixMsg);
+                QMessageBox::information(this, vt("Taraudages corrigés"), fixMsg);
+            }
             const QString msg = vt("Projet « %1 » ouvert : %2 pièce(s)%3.")
                 .arg(QFileInfo(path).fileName()).arg(data->parts.size())
                 .arg(sk.exists && !sk.drawing.entities.empty() ? vt(", esquisse (F3 pour la reprendre)") : QString());
@@ -5234,6 +5260,7 @@ struct ProjectionChoice {
     bool selectedOnly = false;
     bool toSketch = true;
     bool bom = false;   // DXF : nomenclature sous le plan (bêta 0.4)
+    bool dims = false;  // DXF : mise en plan cotée, filetages ISO 6410 (bêta 0.6)
 };
 
 bool askProjection(QWidget* parent, bool hasSelection, ProjectionChoice& c) {
@@ -5284,7 +5311,14 @@ bool askProjection(QWidget* parent, bool hasSelection, ProjectionChoice& c) {
     auto* bom = new QCheckBox(vt("Nomenclature sous le plan (DXF : repère, quantité, désignation, matériau, masse)"), &dlg);
     bom->setChecked(QSettings().value(QStringLiteral("drawing/bom"), true).toBool());
     form->addRow(QString(), bom);
-    auto bomState = [bom, dest] { bom->setEnabled(dest->currentIndex() == 1); };
+    auto* dims = new QCheckBox(vt("Mise en plan cotée (DXF : encombrement, perçages « 4 × M6 » et leurs positions, axes, "
+                                  "filetages selon ISO 6410)"), &dlg);
+    dims->setChecked(QSettings().value(QStringLiteral("drawing/dims"), true).toBool());
+    form->addRow(QString(), dims);
+    auto bomState = [bom, dims, dest] {
+        bom->setEnabled(dest->currentIndex() == 1);
+        dims->setEnabled(dest->currentIndex() == 1);
+    };
     QObject::connect(dest, &QComboBox::currentIndexChanged, bom, bomState);
     bomState();
     auto multi = [view, three, six] { view->setEnabled(!three->isChecked() && !six->isChecked()); };
@@ -5306,7 +5340,11 @@ bool askProjection(QWidget* parent, bool hasSelection, ProjectionChoice& c) {
     c.selectedOnly = which->currentIndex() == 1;
     c.toSketch = dest->currentIndex() == 0;
     c.bom = !c.toSketch && bom->isChecked();
-    if (!c.toSketch) QSettings().setValue(QStringLiteral("drawing/bom"), bom->isChecked());
+    c.dims = !c.toSketch && dims->isChecked();
+    if (!c.toSketch) {
+        QSettings().setValue(QStringLiteral("drawing/bom"), bom->isChecked());
+        QSettings().setValue(QStringLiteral("drawing/dims"), dims->isChecked());
+    }
     return true;
 }
 
@@ -5324,12 +5362,15 @@ void MainWindow::projectTo2D(bool toSketch) {
 
     std::vector<geom::NamedShape> parts;
     std::vector<int> projected;
+    std::vector<std::vector<geom::Feature>> histories;   // mise en plan cotée : désignations des trous et des filets
     for (int i = 0; i < m_doc.count(); ++i) {
         const geom::Part& p = m_doc.part(i);
         if (c.selectedOnly ? i != cur : !p.visible) continue;
         parts.push_back({p.name, BRepBuilderAPI_Copy(p.shape, true, false).Shape()});   // copie : calcul en arrière-plan
         projected.push_back(i);
+        histories.push_back(c.dims ? p.history : std::vector<geom::Feature>{});
     }
+    const bool comma = QLocale().decimalPoint() == QLatin1Char(',');
     if (parts.empty()) {
         QMessageBox::information(this, vt("Projection 2D"), vt("Aucune pièce visible à projeter."));
         return;
@@ -5367,7 +5408,14 @@ void MainWindow::projectTo2D(bool toSketch) {
     timer->start();
     beginBusy(vt("Projection en cours…"));
     const int threads = core::TaskScheduler::instance().threadCount();
-    core::TaskScheduler::instance().submit([this, parts, c, dxfPath, cancel, dlg, timer, threads, bom, bomHead](const core::CancelToken&) {
+    core::TaskScheduler::instance().submit([this, parts, c, dxfPath, cancel, dlg, timer, threads, bom, bomHead, histories,
+                                            comma](const core::CancelToken&) mutable {
+        // Mise en plan cotée : filets modélisés retirés du dessin (représentés ensuite selon ISO 6410).
+        if (c.dims)
+            for (size_t i = 0; i < parts.size(); ++i) {
+                TopoDS_Shape plain;
+                if (!histories[i].empty() && geom::drawingShape(histories[i], plain)) parts[i].shape = plain;
+            }
         geom::Drawing d;
         geom::ProjReport rep;
         geom::ProjControl ctl;
@@ -5385,6 +5433,14 @@ void MainWindow::projectTo2D(bool toSketch) {
         geom::IoResult r = geom::projectParts(parts, c.view, c.layout, c.opt, d, &rep, &ctl);
         if (r.ok && !c.toSketch) {
             std::vector<geom::DxfText> texts;
+            if (c.dims) {
+                std::vector<geom::DraftPart> drafts;
+                for (size_t i = 0; i < parts.size(); ++i) drafts.push_back(geom::draftInfo(parts[i].shape, histories[i], comma));
+                geom::DraftOptions dopt;
+                dopt.hiddenLines = c.opt.hiddenLines;
+                dopt.decimalComma = comma;
+                geom::annotateDrawing(rep.placements, c.layout, drafts, dopt, d, texts);
+            }
             if (!bom.empty()) {
                 // Bord droit aligné sur le plan, 10 mm sous lui ; texte de 3,5 mm (ISO 3098), rangées de 7 mm.
                 const geom::Bounds2D b = geom::boundsOf(d);

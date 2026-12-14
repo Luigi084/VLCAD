@@ -2256,5 +2256,11 @@
  "Filetage / taraudage": "Thread",
  "Cliquez d'abord la face cylindrique à fileter (arbre) ou à tarauder (trou) : menu Sélection > Sélectionner des faces, puis clic sur la face ; ou clic droit sur la face.": "First click the cylindrical face to thread (shaft) or to tap (hole): Selection menu > Select faces, then click the face; or right-click the face.",
  "Taraudage": "Internal thread",
- "« %1 » : %2.": "“%1”: %2."
+ "« %1 » : %2.": "“%1”: %2.",
+ "%1, prof. %2": "%1, %2 deep",
+ "%1, lamage %2 × %3": "%1, counterbore %2 × %3",
+ "%1, fraisure %2 × %3°": "%1, countersink %2 × %3°",
+ "Mise en plan cotée (DXF : encombrement, perçages « 4 × M6 » et leurs positions, axes, filetages selon ISO 6410)": "Dimensioned drawing (DXF: overall size, “4 × M6” hole callouts and their positions, centre lines, threads per ISO 6410)",
+ "Taraudages modélisés recalculés avec le profil corrigé (la bêta 0.5 donnait des flancs à 51° au lieu de 60°) : %1. Enregistrez le projet pour garder la correction.": "Modelled internal threads recomputed with the corrected profile (beta 0.5 gave 51° flanks instead of 60°): %1. Save the project to keep the fix.",
+ "Taraudages corrigés": "Internal threads corrected"
 }

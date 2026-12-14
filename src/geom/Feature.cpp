@@ -746,7 +746,9 @@ IoResult featureSolidImpl(const Feature& f, const TopoDS_Shape& current, TopoDS_
             const gp_XYZ d(f.dir1x, f.dir1y, f.dir1z);
             if (d.Modulus() < 1e-12) return fail(trf("« %1 » : direction de l'axe nulle.", {f.name}));
             TopoDS_Shape tool;
-            if (IoResult r = threadTool(f.thread, tool); !r.ok) return fail(trf("« %1 » : %2", {f.name, r.message}));
+            // Face cylindrique actuelle de la pièce (le Ø a pu changer depuis la création) : contact analytique.
+            const double contact = coaxialCylinderDiameter(current, gp_Pnt(f.axisX, f.axisY, f.axisZ), gp_Dir(d), f.thread);
+            if (IoResult r = threadTool(f.thread, tool, contact); !r.ok) return fail(trf("« %1 » : %2", {f.name, r.message}));
             // Outil : départ en z = 0, matière en z < 0 ; Z local = sens opposé à l'avance du filet.
             gp_Trsf t;
             t.SetTransformation(gp_Ax3(gp_Pnt(f.axisX, f.axisY, f.axisZ), gp_Dir(d).Reversed()), gp_Ax3());

@@ -1,6 +1,6 @@
 # PROJECT_STATUS — VLCAD
 
-Version actuelle : **beta 0.5** (CMake : 0.5.0). Historique détaillé : `CHANGELOG.md`.
+Version actuelle : **beta 0.6** (CMake : 0.6.0). Historique détaillé : `CHANGELOG.md`.
 
 ## Architecture
 - `cao_core` : tâches en arrière-plan (`TaskScheduler`), registre des commandes texte, version générée (`core/Version.h`). Sans GUI, sans OpenCASCADE.
@@ -60,6 +60,7 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Barre d'outils au clic sur face / arête, menu clic droit d'arête, mesure au survol, commandes grisées selon la sélection | **alpha 0.26** | essai GUI (M200) |
 | Assistant IA (Claude, ChatGPT, Ollama) : 17 outils sur le document (axes, points et fin jusqu'à une face en 0.30), notice, coffre des clés, plan d'abord, un Ctrl+Z par demande | **alpha 0.29** | 8 tests (`test_ai`) + essai GUI avec un faux serveur Ollama |
 | Axes de référence (arête, cercle, cylindre / cône, 2 points, 2 plans) et points (sommet, point cliqué, centre de cercle / face, milieu d'arête, coordonnées) ; plan perpendiculaire à un axe ; extrusion jusqu'à une face courbe prolongée | **alpha 0.30** | 4 tests (`test_refplanes`, `test_ai`) + essai GUI (tube Ø 40) |
+| Mise en plan cotée (encombrement, repères de perçage « 4 × M6 », positions, axes, filetages ISO 6410) ; filetages plus rapides (contact analytique, calculs en parallèle) ; profil des taraudages corrigé | **beta 0.6** | 5 tests (`test_drafting`), 13 tests (`test_thread`) + plans DXF relus par ezdxf + essai GUI (Plan 2D coté en 3 vues, projet de la bêta 0.5 corrigé à l'ouverture) |
 | Filetages et taraudages modélisés (hélice réelle, ISO 261 / 262 M1,6 à M30, pas gros / fins / libres, à gauche) : fonction Filetage, perçage taraudé modélisé, outil IA `create_thread` ; volumes précis des surfaces gauches | **beta 0.5** | 11 tests (`test_thread`), `test_ai`, `test_customai` + essai GUI (taraudage d'un trou Ø 6,8 → M8, perçage passé en M8 × 1 à gauche, volumes égaux au calcul à la main) |
 | Nomenclature (regroupement des pièces identiques, masses, encombrement, CSV, tableau dans le plan DXF, outil IA) ; onglets Accueil et Fonctions à 1366 px | **beta 0.4** | 5 tests (`test_bom`), `test_ai`, `test_customai` + essai GUI (5 pièces, CSV, plan DXF relu par ezdxf) |
 | Contraintes de parallélisme, d'angle et de tangence ; recalage automatique après modification ou déplacement (même étape d'annulation) ; format 7 | **beta 0.3** | 14 tests (`test_assembly`) + essai GUI (rouleau tangent à une plaque) |
@@ -77,13 +78,37 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Clic droit sur face / pièce (mesures, vue normale, esquisse, édition directe, masquer / isoler) | **alpha 0.16** | essai GUI Linux (M200 et 3MF) |
 | Import SVG dans l'esquisse (logos), courbes en segments + arcs | **alpha 0.11** | 12 tests + 1 500 SVG réels + essai GUI Linux (import puis extrusion) |
 
-## En préparation pour la bêta 0.6
+## En préparation pour la bêta 0.7
 - Proposé : assistant IA au niveau de la révision 9 du protocole (attente `turn.queued` / `turn.dequeued` et
   changement de modèle, `message.edit` / `conversation.truncated`, `display_name`, `message.complement` /
   `user.complement`) ; VLCAD en est à la révision 5 sans l'attente.
-- Proposé : mise en plan cotée (repères de perçage « 4 × M6 »), représentation normalisée des filetages en plan
-  (ISO 6410 : trait fin au fond de filet) au lieu des hélices dessinées.
-- Numérotation : bêta 0.6 = 0.6.0 ; une correction de la bêta 0.5 serait la bêta 0.5.1 (0.5.1).
+- Proposé : cotation manuelle sur le plan, cartouche, impression PDF du plan.
+- Limites connues de la cotation automatique : cotes de position depuis les bords de la vue seulement (pas de cotes
+  entre trous, pas de cotes de trous obliques) ; repères des trous qui ne sont des cercles dans aucune vue omis ;
+  phase des filets fixée par l'axe X du repère du filetage (une vis et un taraudage partis de plans différents ne
+  sont pas forcément en phase, comme dans la réalité).
+- Numérotation : bêta 0.7 = 0.7.0 ; une correction de la bêta 0.6 serait la bêta 0.6.1 (0.6.1).
+
+## Vérifié pour la bêta 0.6
+- `test_drafting` (5 cas, nouveau) : textes de cote (« 60 », « 6,6 », « 12.26 », pas de « -0 »), indépendants de la
+  langue du système (« 60, » corrigé : le test en français l'a révélé) ; plaque 60 × 40 × 10 à 4 taraudages M6
+  borgnes : 4 trous Ø 5, profondeur 8, libellé « M6, prof. 6 », 4 filets ; tige à filetage modélisé : forme dessinée
+  sans filet (volume du cylindre plein), repère « M8 », longueur 20, filet reporté après un déplacement de la pièce ;
+  lamage : un repère « Ø6,6, lamage Ø11 × 6 », « Ø6.6 » sans historique ; 3 vues : places des vues (60 × 10, 60 × 40),
+  « 60 » et « 40 » une fois, positions 10 / 50 / 10 / 30, un repère « 4 × M6, prof. 6 » dans le dessus, 4 trois-quarts
+  de cercle à r = 3, 24 traits cachés de taraudage, 16 traits d'axe ; tige en vue de face : traits fins à d3 / 2 sur
+  20 mm, trait fort de fin de filetage à z = 20 sur 8 mm, repère « M8 » ; en vue de dessus : trois-quarts de cercle à
+  d3 / 2 ; DXF : codes 50 / 72, type de trait CENTER, calques COTES, AXES, FILETAGE, relu.
+- `test_thread` (13 cas) : flancs à 60,000° mesurés sur le volume enlevé (taraudage et filetage) et largeur 3P/4 à D1 ;
+  vis M6 et taraudage M6 du même plan : chaque point de la couronne Ø 5,02 à 5,98 dans une seule des deux pièces, à
+  droite et à gauche (au plus 0,2 % d'erreurs du classement d'OpenCASCADE, mesuré aussi sans contact) ; tests de la
+  bêta 0.5 repris avec le contact analytique.
+- Mesures (2 cœurs) : coupe M24 × 1,5 sur 200 mm 7,4 → 4,5 s ; M30 × 2 sur 300 mm 8,1 → 3,8 s ; propriétés 1,0 → 0,25 s ;
+  maillage d'affichage 0,6 → 0,3 s.
+- Plans DXF générés (bride 80 × 50 × 15 à 4 × M6 modélisés et 2 lamages M8, tige M8) relus et dessinés par ezdxf : 3 vues,
+  côte à côte, cotes du côté libre, repère M8 éloigné de la cote de hauteur.
+- Essai GUI (Xvfb) : Plan 2D en 3 vues avec « Mise en plan cotée » et nomenclature ; projet marqué « VLCAD beta 0.5 »
+  ouvert : bride recalculée, message, titre marqué modifié.
 
 ## Vérifié pour la bêta 0.5
 - `test_thread` (11 cas, nouveau) : table ISO (pas gros M6 1, M8 1,25, M10 1,5, M12 1,75, M20 2,5, M24 3, M30 3,5 ;

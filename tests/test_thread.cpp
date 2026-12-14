@@ -3,6 +3,7 @@
 #include <cmath>
 
 #include <BRepAlgoAPI_Cut.hxx>
+#include <BRepClass3d_SolidClassifier.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepGProp.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
@@ -98,6 +99,72 @@ private slots:
         QCOMPARE(QString::fromStdString(threadDesignation(2.5, 0.45, true)), QString::fromUtf8("M2,5"));
     }
 
+    void flankAngle() {
+        // Flancs à 60° (ISO 68-1) : la largeur du creux varie de 2 · tan 30° par mm de rayon, pour le taraudage comme
+        // pour le filetage (la bêta 0.5 donnait 51° au taraudage). Mesure sur le volume enlevé par mm de hauteur, dans
+        // deux couronnes minces : V/h = 2π/P · w(r) · r · dr.
+        for (bool internal : {true, false}) {
+            ThreadSpec s;
+            s.diameter = 10;
+            s.pitch = 1.5;
+            s.internal = internal;
+            const double r1 = (internal ? threadMinorInternal(10, 1.5) : threadMinorExternal(10, 1.5)) / 2.0 + 0.05;
+            const double r2 = 4.95, dr = 1e-4;
+            const double w1 = threadToolVolume(s, r1, r1 + dr, 1) * 1.5 / (2 * kPi * (r1 + dr / 2) * dr);
+            const double w2 = threadToolVolume(s, r2, r2 + dr, 1) * 1.5 / (2 * kPi * (r2 + dr / 2) * dr);
+            const double halfAngle = std::atan(std::abs(w2 - w1) / (r2 - r1) / 2.0) * 180.0 / kPi;
+            QVERIFY2(std::abs(halfAngle - 30.0) < 1e-3, qPrintable(QString::number(halfAngle)));
+            // Largeurs ISO : taraudage 3P/4 à D1 et P/8 à D ; filetage 7P/8 à d.
+            if (internal) {
+                const double rD1 = threadMinorInternal(10, 1.5) / 2.0;
+                QVERIFY(std::abs(threadToolVolume(s, rD1, rD1 + dr, 1) * 1.5 / (2 * kPi * (rD1 + dr / 2) * dr) - 0.75 * 1.5) < 1e-4);
+            }
+        }
+    }
+
+    void screwFitsNut() {
+        // Vis M6 et taraudage M6 partis du même plan (z = 0), dans le même sens : dans la couronne D1 < r < d, chaque
+        // point est dans l'une des deux pièces et une seule (la dent de la vis remplit le creux du taraudage).
+        ThreadSpec ext;
+        ext.diameter = 6;
+        ext.pitch = 1;
+        ext.length = 20;
+        ThreadSpec in = ext;
+        in.internal = true;
+        in.length = 21;
+        TopoDS_Shape screw = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, -20), gp_Dir(0, 0, 1)), 3, 20).Shape();
+        TopoDS_Shape nut = BRepPrimAPI_MakeBox(gp_Pnt(-8, -8, -20), gp_Pnt(8, 8, 0)).Shape();
+        nut = BRepAlgoAPI_Cut(nut, BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, -21), gp_Dir(0, 0, 1)), 2.5, 22).Shape()).Shape();
+        for (bool left : {false, true}) {
+            ext.leftHand = in.leftHand = left;
+            TopoDS_Shape te, ti;
+            QVERIFY(threadTool(ext, te, 6).ok);
+            QVERIFY(threadTool(in, ti, 5).ok);
+            const TopoDS_Shape s = BRepAlgoAPI_Cut(screw, te).Shape(), n = BRepAlgoAPI_Cut(nut, ti).Shape();
+            BRepClass3d_SolidClassifier cs(s), cn(n);
+            int both = 0, none = 0, total = 0;
+            for (int i = 0; i < 1500; ++i) {
+                // points pseudo-aléatoires (suite de Weyl) dans 2,51 < r < 2,99 (au-delà du perçage Ø 5), −15 < z < −5
+                const double u = std::fmod(i * 0.6180339887, 1.0), v = std::fmod(i * 0.7548776662, 1.0),
+                             w = std::fmod(i * 0.5698402910, 1.0);
+                const double r = 2.51 + 0.48 * u, a = 2 * kPi * v, z = -15 + 10 * w;
+                const gp_Pnt p(r * std::cos(a), r * std::sin(a), z);
+                cs.Perform(p, 1e-7);
+                cn.Perform(p, 1e-7);
+                const bool inS = cs.State() == TopAbs_IN, inN = cn.State() == TopAbs_IN;
+                if (cs.State() == TopAbs_ON || cn.State() == TopAbs_ON) continue;
+                ++total;
+                if (inS && inN) ++both;
+                if (!inS && !inN) ++none;
+            }
+            // Le classement d'OpenCASCADE (lancer de rayon) se trompe sur environ 1 point sur 1 500 près des surfaces
+            // gauches, avec ou sans filet en contact (vérifié contre la géométrie exacte) : seuil de 0,2 %.
+            QVERIFY(total > 1450);
+            QVERIFY2(both + none <= total / 500, qPrintable(QStringLiteral("gauche %1 : dans les deux %2, dans aucune %3 sur %4")
+                                                           .arg(left).arg(both).arg(none).arg(total)));
+        }
+    }
+
     void validation() {
         ThreadSpec s;
         QVERIFY(validateThread(s).ok);
@@ -173,7 +240,7 @@ private slots:
         QCOMPARE(t.diameter, 6.0);
         const double drill = kPi * 2.5 * 2.5 * 12;
         const double perMm = threadToolVolume(t, 2.5, 10, 1);
-        QVERIFY(removed > drill + perMm * (9 - 1.0) && removed < drill + perMm * 9);
+        QVERIFY2(removed > drill + perMm * (9 - 1.0) && removed < drill + perMm * 9, qPrintable(QStringLiteral("%1 %2 %3").arg(removed - drill).arg(perMm * 8).arg(perMm * 9)));
         // Pas fin : M6 × 0,75, perçage d − P = 5,25.
         h.threadPitch = 0.75;
         h.diameter = 5.25;

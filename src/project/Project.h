@@ -42,6 +42,7 @@ struct ProjectData {
     int matesDropped = 0;            // lecture : contraintes illisibles ou citant une pièce absente (ignorées)
     SketchState sketch;
     int historyDropped = 0;          // lecture : pièces dont l'historique était illisible (formes conservées)
+    QString createdBy;               // lecture : « VLCAD beta 0.5 »… (vide si le fichier ne le dit pas)
 };
 
 struct ProjectResult {

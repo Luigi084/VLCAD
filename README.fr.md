@@ -141,6 +141,8 @@ concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, d
 - Vue en coupe : plan Face, Arrière, Dessus, Dessous, Gauche, Droite ou parallèle à une face plane (clic droit),
   déplacé au curseur, côté coupé inversable, coupe remplie en bleu. Propriétés de la section : aire (mm²), centre de gravité, moments quadratiques,
   par pièce et au total des pièces cochées, copiables.
+- Mise en plan cotée (Plan 2D en DXF) : cotes d'encombrement, repères de perçage regroupés (« 4 × M6 », lamages,
+  fraisures), cotes de position des trous, axes, filetages dessinés selon ISO 6410.
 - Filetages modélisés (Fonctions > Filetage, ou clic droit sur une face cylindrique) : filet hélicoïdal réel sur un
   arbre ou dans un trou, désignations ISO 261 / 262 de M1,6 à M30 en pas gros et fins, ou diamètre et pas libres ;
   filet à gauche ; les taraudages de l'assistant de perçage peuvent aussi être modélisés.
@@ -225,8 +227,9 @@ versions 0.21 à 0.27 est dans [docs/REUNION_2026-12-03.md](docs/REUNION_2026-12
 et masse par pièce, plans de référence, coque, répétitions, symétrie, balayage, zébrures, interférences, puis
 assemblages contraints.
 
-4. **Mise en plan complète** : cartouche, cotation, impression et PDF ; ~~nomenclature (BOM)~~ (**disponible depuis la
-   bêta 0.4**, liaison aux devis à venir).
+4. **Mise en plan complète** : cartouche, impression et PDF ; ~~nomenclature (BOM)~~ (**disponible depuis la
+   bêta 0.4**, liaison aux devis à venir) ; ~~cotation automatique, repères de perçage, filetages ISO 6410~~
+   (**disponibles depuis la bêta 0.6**, cotation manuelle à venir).
 5. **Assemblages** avec contraintes entre pièces : ~~coïncidence, distance, concentricité~~ (**disponibles depuis la
    bêta 0.2**) ; ~~parallélisme, angle, tangence, recalage automatique~~ (**disponibles depuis la bêta 0.3**) ; à
    venir : assemblages de fichiers de pièces séparés.

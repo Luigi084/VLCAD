@@ -158,19 +158,25 @@ IoResult writeDxf(const std::string& path, const Drawing& d, const std::vector<D
     put(o, 0, std::string("ENDSEC"));
 
     put(o, 0, std::string("SECTION")); put(o, 2, std::string("TABLES"));
-    put(o, 0, std::string("TABLE")); put(o, 2, std::string("LTYPE")); put(o, 70, 2);
+    put(o, 0, std::string("TABLE")); put(o, 2, std::string("LTYPE")); put(o, 70, 3);
     put(o, 0, std::string("LTYPE")); put(o, 2, std::string("CONTINUOUS")); put(o, 70, 0);
     put(o, 3, std::string("Solid line")); put(o, 72, 65); put(o, 73, 0); put(o, 40, 0.0);
     // Pointillés pour les arêtes cachées (calque CACHE)
     put(o, 0, std::string("LTYPE")); put(o, 2, std::string("DASHED")); put(o, 70, 0);
     put(o, 3, std::string("Dashed __ __ __")); put(o, 72, 65); put(o, 73, 2); put(o, 40, 4.5);
     put(o, 49, 3.0); put(o, 49, -1.5);
+    // Trait mixte fin pour les axes (calque AXES, ISO 128 : tiret long, espace, point, espace)
+    put(o, 0, std::string("LTYPE")); put(o, 2, std::string("CENTER")); put(o, 70, 0);
+    put(o, 3, std::string("Center ____ _ ____ _")); put(o, 72, 65); put(o, 73, 4); put(o, 40, 20.0);
+    put(o, 49, 12.5); put(o, 49, -2.5); put(o, 49, 2.5); put(o, 49, -2.5);
     put(o, 0, std::string("ENDTAB"));
     put(o, 0, std::string("TABLE")); put(o, 2, std::string("LAYER")); put(o, 70, static_cast<int>(layers.size()));
     for (const std::string& l : layers) {
-        const bool hidden = (l == "CACHE");
+        const bool hidden = (l == "CACHE"), axes = (l == "AXES");
+        // Couleurs : cachées gris (8), axes rouge (1), cotes vert (3), filets fins bleu (5), le reste blanc / noir (7).
+        const int color = hidden ? 8 : axes ? 1 : l == "COTES" ? 3 : l == "FILETAGE" ? 5 : 7;
         put(o, 0, std::string("LAYER")); put(o, 2, l); put(o, 70, 0);
-        put(o, 62, hidden ? 8 : 7); put(o, 6, std::string(hidden ? "DASHED" : "CONTINUOUS"));
+        put(o, 62, color); put(o, 6, std::string(hidden ? "DASHED" : axes ? "CENTER" : "CONTINUOUS"));
     }
     put(o, 0, std::string("ENDTAB"));
     put(o, 0, std::string("ENDSEC"));
@@ -186,6 +192,11 @@ IoResult writeDxf(const std::string& path, const Drawing& d, const std::vector<D
         put(o, 10, t.x); put(o, 20, t.y); put(o, 30, 0.0);
         put(o, 40, t.height);
         put(o, 1, dxfEscape(t.text));
+        if (t.rotation != 0) put(o, 50, t.rotation);
+        if (t.halign > 0) {   // justification : point d'alignement (11, 21, 31)
+            put(o, 72, t.halign);
+            put(o, 11, t.x); put(o, 21, t.y); put(o, 31, 0.0);
+        }
     }
     put(o, 0, std::string("ENDSEC"));
     put(o, 0, std::string("EOF"));

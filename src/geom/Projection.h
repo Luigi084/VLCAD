@@ -35,9 +35,19 @@ struct ProjOptions {
     bool exact = true;
 };
 
+// Place d'une vue sur le plan (bêta 0.6, cotation) : un point 3D P de la vue est dessiné en
+// (P · X + dx, P · Y + dy), X et Y étant les axes de la vue (viewFrame : X = axe x, Y = normale × X).
+struct ViewPlacement {
+    ProjView view = ProjView::Front;
+    int part = -1;          // pièce (indice dans la liste fournie) ; -1 : toutes les pièces de la vue
+    double dx = 0, dy = 0;
+    double xmin = 0, ymin = 0, xmax = 0, ymax = 0;   // emprise de la vue sur le plan
+};
+
 struct ProjReport {
     int visible = 0, hidden = 0;
     std::vector<std::string> skipped;   // pièces sans géométrie exacte (maillages STL) ignorées
+    std::vector<ViewPlacement> placements;
 };
 
 constexpr const char* kHiddenLayer = "CACHE";

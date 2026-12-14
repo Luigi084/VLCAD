@@ -2256,5 +2256,11 @@
  "Filetage / taraudage": "Filettatura",
  "Cliquez d'abord la face cylindrique à fileter (arbre) ou à tarauder (trou) : menu Sélection > Sélectionner des faces, puis clic sur la face ; ou clic droit sur la face.": "Fare prima clic sulla faccia cilindrica da filettare (albero) o da maschiare (foro): menu Selezione > Seleziona facce, poi clic sulla faccia; oppure clic destro sulla faccia.",
  "Taraudage": "Filettatura interna",
- "« %1 » : %2.": "«%1»: %2."
+ "« %1 » : %2.": "«%1»: %2.",
+ "%1, prof. %2": "%1, prof. %2",
+ "%1, lamage %2 × %3": "%1, lamatura %2 × %3",
+ "%1, fraisure %2 × %3°": "%1, svasatura %2 × %3°",
+ "Mise en plan cotée (DXF : encombrement, perçages « 4 × M6 » et leurs positions, axes, filetages selon ISO 6410)": "Disegno quotato (DXF: ingombro, fori «4 × M6» e loro posizioni, assi, filettature secondo ISO 6410)",
+ "Taraudages modélisés recalculés avec le profil corrigé (la bêta 0.5 donnait des flancs à 51° au lieu de 60°) : %1. Enregistrez le projet pour garder la correction.": "Filettature interne modellate ricalcolate con il profilo corretto (la beta 0.5 dava fianchi a 51° invece di 60°): %1. Salvare il progetto per mantenere la correzione.",
+ "Taraudages corrigés": "Filettature interne corrette"
 }

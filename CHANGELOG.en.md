@@ -3,6 +3,43 @@
 The complete history, since the first version, is in French in [CHANGELOG.md](CHANGELOG.md). This file holds the
 English release notes from alpha 0.33 onwards.
 
+## beta 0.6 — 14 December 2026
+
+### Dimensioned drawings
+- **2D drawing (DXF)**: new “Dimensioned drawing” option (checked by default, remembered). The drawing gets:
+  - **overall dimensions**, each only once: in 3 or 6 views, width above the highest view of the front column,
+    height to the right of the rightmost view of its row, depth to the left of the top view; a single view or each
+    part side by side gets width and height, on the side free of neighbouring parts;
+  - grouped **hole callouts**: “4 × M6”, “M8 × 1, 9 deep”, “2 × Ø9, counterbore Ø15 × 8”, “Ø6.6, countersink
+    Ø13.44 × 90°”, in the first view where the holes are circles, preferably on the entry side; sizes taken from the
+    history (hole wizard, threads), “Øx” otherwise; pattern copies keep the label of their hole;
+  - **position dimensions** of the hole centres, baseline from the left and bottom edges of the view;
+  - **centre lines**: crosses on holes seen end-on, axis of holes seen from the side (counterbore included);
+  - **threads per ISO 6410** instead of the modelled helices: seen end-on, a thin three-quarter circle at the thread
+    root; seen from the side, thin lines at the root and a thick thread end line (screw), dashed lines (internal
+    thread); “M8” callout on an external thread. Cosmetic tapped holes are shown the same way.
+- ISO 129 dimensions: 3.5 mm text, closed 15° arrows, extension lines 1 mm from the outline and 2 mm past the
+  dimension line, outside arrows on short dimensions, vertical dimensions readable from the right; decimal comma when
+  the system is set to French or German. Layers COTES (green), AXES (chain line, red), FILETAGE (blue).
+- DXF: rotated and centred texts (codes 50 and 72), CENTER chain line type.
+
+### Faster threads
+- The crest of the tool (external thread) or its root (internal thread) lies on the cylindrical surface of the
+  part: the boolean no longer has to compute the intersection helices. Cutting an M24 × 1.5 over 200 mm: 4.5 s
+  instead of 7.4 s on 2 cores. The turns of the tool are built in parallel.
+- Volume, mass and centre of gravity of threaded parts computed face by face on all cores (4 times faster); display
+  meshing of a single part spread over the cores. The rest of OpenCASCADE's boolean is partly sequential.
+
+### Fixes
+- **Modelled internal threads of beta 0.5**: below D1, the tool narrowed the groove instead of widening it (sign
+  error). The flanks were about 51° instead of 60°, and the groove was 0.64 P instead of 0.75 P wide at D1: a
+  modelled screw of the same size would have interfered. A project saved by beta 0.5 is fixed when opened: parts
+  with a modelled internal thread are recomputed, a message names them, and the project only needs to be saved.
+  External threads on shafts were not affected.
+- Fixed thread phase: a screw and an internal thread of the same size, started from the same plane in the same
+  direction, fit exactly (checked point by point).
+- Mesh faces (STL, OBJ, 3MF) are no longer taken for free-form surfaces when computing volumes.
+
 ## beta 0.5 — 14 December 2026
 
 ### Modelled external and internal threads

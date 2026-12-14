@@ -65,7 +65,7 @@ private:
     void stop(const QString& why = {});
     void clearConversation();
     void setBusy(bool on);
-    void appendUser(const QString& t);
+    void appendUser(const QString& t, const QString& editKey = {});   // editKey : lien « modifier » (IA personnalisée)
     void appendAssistant(const QString& t);
     void appendInfo(const QString& t, const QString& color = QStringLiteral("gray"));
     void appendHtml(const QString& html);
@@ -99,6 +99,12 @@ private:
     void flushTurnNotes();
     void startBubble();
     void writeLog(const QString& line);
+    // Révisions 5 à 9 du protocole : modification d'un message, compléments, effacement de la suite.
+    void startEdit(const QString& key);
+    void cancelEdit();
+    void updatePending();
+    void truncateFrom(qint64 fromSeq);
+    int docEnd() const;
 
     geom::Document& m_doc;
     ai::AiTools m_tools;
@@ -147,6 +153,20 @@ private:
     bool m_listWanted = false;
     bool m_sessionExpired = false;        // jeton refusé : « Session expirée » jusqu'à la prochaine connexion
     long long m_promptTokens = 0, m_completionTokens = 0;
+    // Révision 7 : modification d'un message envoyé.
+    QLabel* m_editBanner = nullptr;
+    QString m_editTurnId, m_editRequest, m_editRequestText;
+    std::map<QString, QString> m_editText;    // clé du lien « modifier » (t:<tour> ou r:<request_id>) -> texte
+    std::map<QString, QString> m_ridTurn;     // clé locale d'un message envoyé -> turn_id (tours lancés par ce panneau)
+    QString m_sendKey;                        // clé locale du dernier message envoyé (attend son turn.started)
+    int m_sendCount = 0;
+    std::map<qint64, int> m_seqPos;           // seq -> position du texte affiché à partir de cet événement
+    int m_sendPos = -1;                       // position avant « Vous : » du dernier message envoyé
+    // Révision 9 : compléments en attente (clé : request_id puis complement_id), affichés au-dessus de la saisie.
+    QLabel* m_pendingLabel = nullptr;
+    std::vector<std::pair<QString, QString>> m_pending;
+    QString m_turnPrefix;                     // réponse déjà affichée avant un complément lu (même tour)
+    std::map<QString, qint64> m_turnSeq;      // turn_id -> premier seq affiché (conversation.truncated sans from_seq)
 };
 
 // Réglages : fournisseur, modèle, clé API (coffre du système), adresse et identifiants facultatifs d'Ollama,

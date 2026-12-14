@@ -66,6 +66,7 @@ struct Ann {
     Drawing& d;
     std::vector<DxfText>& t;
     const DraftOptions& o;
+    double u = 1;   // mm du modèle par mm du papier (échelle 1:2 -> 2) : flèches, jours, écarts et textes à taille papier
 };
 
 void line(Ann& a, Vec2 p, Vec2 q, const char* layer = kDimLayer) {
@@ -79,7 +80,7 @@ void line(Ann& a, Vec2 p, Vec2 q, const char* layer = kDimLayer) {
 
 // Flèche fermée (ISO 129 : 15°), pointe en tip, dirigée selon u (unitaire).
 void arrow(Ann& a, Vec2 tip, Vec2 u) {
-    const double len = 2.5, half = len * std::tan(15.0 * kPi / 180.0);
+    const double len = 2.5 * a.u, half = len * std::tan(15.0 * kPi / 180.0);
     const Vec2 base{tip.x - u.x * len, tip.y - u.y * len};
     Entity2D e;
     e.kind = EntityKind::Polyline;
@@ -94,7 +95,7 @@ void text(Ann& a, double x, double y, const std::string& s, double rot = 0, int 
     DxfText t;
     t.x = x;
     t.y = y;
-    t.height = a.o.textHeight;
+    t.height = a.o.textHeight * a.u;
     t.text = s;
     t.layer = kDimLayer;
     t.rotation = rot;
@@ -115,19 +116,20 @@ void hDim(Ann& a, double x1, double y1, double x2, double y2, double yLine) {
     if (std::abs(x2 - x1) < 1e-3) return;
     if (x2 < x1) { std::swap(x1, x2); std::swap(y1, y2); }
     const double s1 = yLine > y1 ? 1 : -1, s2 = yLine > y2 ? 1 : -1;
-    line(a, {x1, y1 + s1 * 1.0}, {x1, yLine + s1 * 2.0});   // jour de 1 mm, dépassement de 2 mm (ISO 129)
-    line(a, {x2, y2 + s2 * 1.0}, {x2, yLine + s2 * 2.0});
+    const double u = a.u;
+    line(a, {x1, y1 + s1 * 1.0 * u}, {x1, yLine + s1 * 2.0 * u});   // jour de 1 mm, dépassement de 2 mm (ISO 129)
+    line(a, {x2, y2 + s2 * 1.0 * u}, {x2, yLine + s2 * 2.0 * u});
     const std::string v = dimText(x2 - x1, a.o.decimalComma);
-    if (x2 - x1 >= 8) {   // flèches intérieures
+    if (x2 - x1 >= 8 * u) {   // flèches intérieures
         line(a, {x1, yLine}, {x2, yLine});
         arrow(a, {x1, yLine}, {-1, 0});
         arrow(a, {x2, yLine}, {1, 0});
     } else {              // cote courte : flèches extérieures
-        line(a, {x1 - 6, yLine}, {x2 + 6, yLine});
+        line(a, {x1 - 6 * u, yLine}, {x2 + 6 * u, yLine});
         arrow(a, {x1, yLine}, {1, 0});
         arrow(a, {x2, yLine}, {-1, 0});
     }
-    text(a, (x1 + x2) / 2.0, yLine + 1.0, v, 0, 1);
+    text(a, (x1 + x2) / 2.0, yLine + 1.0 * u, v, 0, 1);
 }
 
 // Cote verticale de y1 à y2, lignes d'attache depuis (x1, y1) et (x2, y2), ligne de cote en xLine ; texte tourné de
@@ -136,31 +138,33 @@ void vDim(Ann& a, double x1, double y1, double x2, double y2, double xLine) {
     if (std::abs(y2 - y1) < 1e-3) return;
     if (y2 < y1) { std::swap(x1, x2); std::swap(y1, y2); }
     const double s1 = xLine > x1 ? 1 : -1, s2 = xLine > x2 ? 1 : -1;
-    line(a, {x1 + s1 * 1.0, y1}, {xLine + s1 * 2.0, y1});
-    line(a, {x2 + s2 * 1.0, y2}, {xLine + s2 * 2.0, y2});
+    const double u = a.u;
+    line(a, {x1 + s1 * 1.0 * u, y1}, {xLine + s1 * 2.0 * u, y1});
+    line(a, {x2 + s2 * 1.0 * u, y2}, {xLine + s2 * 2.0 * u, y2});
     const std::string v = dimText(y2 - y1, a.o.decimalComma);
-    if (y2 - y1 >= 8) {
+    if (y2 - y1 >= 8 * u) {
         line(a, {xLine, y1}, {xLine, y2});
         arrow(a, {xLine, y1}, {0, -1});
         arrow(a, {xLine, y2}, {0, 1});
     } else {
-        line(a, {xLine, y1 - 6}, {xLine, y2 + 6});
+        line(a, {xLine, y1 - 6 * u}, {xLine, y2 + 6 * u});
         arrow(a, {xLine, y1}, {0, 1});
         arrow(a, {xLine, y2}, {0, -1});
     }
-    text(a, xLine - 1.0, (y1 + y2) / 2.0, v, 90, 1);
+    text(a, xLine - 1.0 * u, (y1 + y2) / 2.0, v, 90, 1);
 }
 
 // Repère à ligne de rappel : flèche sur le contour en p0, coude à 45° vers le haut à droite, épaulement et texte.
 void callout(Ann& a, Vec2 p0, Vec2 out, const std::string& s) {
-    const Vec2 p1{p0.x + out.x * 7, p0.y + out.y * 7};
-    const double w = textWidth(s, a.o.textHeight);
+    const double u = a.u;
+    const Vec2 p1{p0.x + out.x * 7 * u, p0.y + out.y * 7 * u};
+    const double w = textWidth(s, a.o.textHeight * u);
     const double sign = out.x >= 0 ? 1 : -1;
-    const Vec2 p2{p1.x + sign * (w + 2), p1.y};
+    const Vec2 p2{p1.x + sign * (w + 2 * u), p1.y};
     line(a, p0, p1);
     line(a, p1, p2);
     arrow(a, p0, {-out.x, -out.y});
-    text(a, sign > 0 ? p1.x + 1 : p2.x + 1, p1.y + 0.8, s);
+    text(a, sign > 0 ? p1.x + 1 * u : p2.x + 1 * u, p1.y + 0.8 * u, s);
 }
 
 Entity2D arc(Vec2 c, double r, double a0, double a1, const char* layer) {
@@ -365,7 +369,7 @@ bool drawingShape(const std::vector<Feature>& history, TopoDS_Shape& out) {
 
 void annotateDrawing(const std::vector<ViewPlacement>& views, ProjLayout layout, const std::vector<DraftPart>& parts,
                      const DraftOptions& opt, Drawing& lines, std::vector<DxfText>& texts) {
-    Ann a{lines, texts, opt};
+    Ann a{lines, texts, opt, opt.paperScale > 0 ? opt.paperScale : 1.0};
     struct Axes {
         gp_Dir n, x, y;
     };
@@ -424,12 +428,12 @@ void annotateDrawing(const std::vector<ViewPlacement>& views, ProjLayout layout,
         const ViewPlacement& p = views[i];
         const int k = rows[i][static_cast<size_t>(side)]++;
         hDim(a, x1, side == 0 ? std::min(y1, p.ymin) : y1, x2, side == 0 ? y2 : y2,
-             side == 0 ? p.ymin - 10 - 7 * k : p.ymax + 10 + 7 * k);
+             side == 0 ? p.ymin - (10 + 7 * k) * a.u : p.ymax + (10 + 7 * k) * a.u);
     };
     auto vDimSide = [&](size_t i, int side, double x1, double y1, double x2, double y2) {
         const ViewPlacement& p = views[i];
         const int k = rows[i][static_cast<size_t>(side)]++;
-        vDim(a, x1, y1, x2, y2, side == 2 ? p.xmin - 10 - 7 * k : p.xmax + 10 + 7 * k);
+        vDim(a, x1, y1, x2, y2, side == 2 ? p.xmin - (10 + 7 * k) * a.u : p.xmax + (10 + 7 * k) * a.u);
     };
     // Cotes d'encombrement.
     if (opt.overall && !views.empty()) {
@@ -499,7 +503,7 @@ void annotateDrawing(const std::vector<ViewPlacement>& views, ProjLayout layout,
                 circles.push_back({map(p, ax, h.start), h.diameter / 2.0, h.label});
             }
             for (const Circle& c : circles) {   // traits d'axe dépassant de 2 mm
-                const double e = c.r + 2;
+                const double e = c.r + 2 * a.u;
                 line(a, {c.c.x - e, c.c.y}, {c.c.x + e, c.c.y}, kCenterLayer);
                 line(a, {c.c.x, c.c.y - e}, {c.c.x, c.c.y + e}, kCenterLayer);
             }
@@ -564,7 +568,8 @@ void annotateDrawing(const std::vector<ViewPlacement>& views, ProjLayout layout,
                     const double len = std::hypot(e.x - s.x, e.y - s.y);
                     if (len < 1e-6) continue;
                     const Vec2 u{(e.x - s.x) / len, (e.y - s.y) / len};
-                    line(a, {s.x - 2 * u.x, s.y - 2 * u.y}, {e.x + 2 * u.x, e.y + 2 * u.y}, kCenterLayer);
+                    const double x2 = 2 * a.u;
+                    line(a, {s.x - x2 * u.x, s.y - x2 * u.y}, {e.x + x2 * u.x, e.y + x2 * u.y}, kCenterLayer);
                 }
             }
         }

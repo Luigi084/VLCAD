@@ -59,7 +59,7 @@ concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, d
 | ![Vue 3D d'un assemblage STEP](docs/images/vue-3d.png) | ![Vue éclatée](docs/images/vue-eclatee.png) |
 | **Assemblage STEP** ouvert en quelques secondes, une pièce par élément, propriétés et masse. | **Vue éclatée** animée, à activer à tout moment pour découvrir un assemblage inconnu. |
 | ![Mise en plan 3 vues](docs/images/mise-en-plan.png) | ![Édition directe](docs/images/edition-directe.png) |
-| **Mise en plan** automatique (1, 3 ou 6 vues, méthode européenne, arêtes cachées) vers une esquisse modifiable ou un DXF. | **Clic droit sur une face** : mesures, vue normale, esquisse, édition directe (longueur, alésage, rayon…), pièce. |
+| **Mise en plan** automatique (1, 3 ou 6 vues, méthode européenne, arêtes cachées) vers une esquisse modifiable, un DXF ou un PDF à l'échelle avec cartouche. | **Clic droit sur une face** : mesures, vue normale, esquisse, édition directe (longueur, alésage, rayon…), pièce. |
 | ![Devis](docs/images/devis.png) | ![Logo SVG extrudé](docs/images/import-svg.png) |
 | **Devis** calculé depuis la géométrie (matière, procédé, quantités), export PDF et CSV. | **Import SVG** d'un logo dans l'esquisse, puis extrusion en solide. |
 | ![Contraintes d'esquisse](docs/images/contraintes.png) | ![Thème clair](docs/images/theme-clair.png) |
@@ -143,11 +143,14 @@ concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, d
   par pièce et au total des pièces cochées, copiables.
 - Mise en plan cotée (Plan 2D en DXF) : cotes d'encombrement, repères de perçage regroupés (« 4 × M6 », lamages,
   fraisures), cotes de position des trous, axes, filetages dessinés selon ISO 6410.
+- Plan imprimable : PDF vectoriel à l'échelle (et / ou DXF) sur une feuille ISO 5457 de l'A4 à l'A0, échelle ISO 5455
+  automatique ou imposée, cartouche ISO 7200 (titre, numéro, auteur, société, matériau, échelle, masse, date, symbole
+  de projection européenne), nomenclature au-dessus du cartouche.
 - Filetages modélisés (Fonctions > Filetage, ou clic droit sur une face cylindrique) : filet hélicoïdal réel sur un
   arbre ou dans un trou, désignations ISO 261 / 262 de M1,6 à M30 en pas gros et fins, ou diamètre et pas libres ;
   filet à gauche ; les taraudages de l'assistant de perçage peuvent aussi être modélisés.
 - Nomenclature (Outils > Nomenclature) : pièces identiques regroupées avec leur quantité, matériau, masses unitaire et
-  totale, encombrement ; export CSV et tableau sous le plan 2D DXF.
+  totale, encombrement ; export CSV et tableau sur le plan 2D.
 - Détection d'interférences (Évaluer > Assemblage) : volume commun de chaque paire de pièces visibles en mm³, en
   rouge, pièces en contact listées à part.
 - Contraintes d'assemblage (onglet Assemblage) : coïncidence et distance entre faces planes, concentricité entre faces
@@ -172,7 +175,8 @@ concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, d
 - Barre d'outils au clic sur une face ou une arête (fonctions possibles à côté du curseur), menu clic droit d'arête
   (congé, chanfrein, mesure), mesure au survol en mode Mesure, commandes grisées quand elles ne s'appliquent pas.
 - Assistant IA : Claude (API Anthropic), ChatGPT (API OpenAI), serveur Ollama ou **IA personnalisée** (votre
-  serveur, protocole « VLCAD ↔ IA locale » v1 : connexion par identifiant, fichiers, capture de la vue, historique) ;
+  serveur, protocole « VLCAD ↔ IA locale » v1 révision 9 : connexion par identifiant, fichiers, capture de la vue,
+  historique, compléments pendant la réponse, modification d'un message envoyé, file d'attente) ;
   clés et jetons dans le coffre du système ; l'IA lit le modèle et construit (esquisses, extrusions, révolutions,
   congés, coques, répétitions, symétries, balayages, cotes nommées, plans, axes, points, matériaux, mesures) ;
   un Ctrl+Z annule toute une demande.
@@ -227,7 +231,7 @@ versions 0.21 à 0.27 est dans [docs/REUNION_2026-12-03.md](docs/REUNION_2026-12
 et masse par pièce, plans de référence, coque, répétitions, symétrie, balayage, zébrures, interférences, puis
 assemblages contraints.
 
-4. **Mise en plan complète** : cartouche, impression et PDF ; ~~nomenclature (BOM)~~ (**disponible depuis la
+4. **Mise en plan complète** : ~~cartouche, PDF à l'échelle à imprimer~~ (**disponibles depuis la bêta 0.7**) ; ~~nomenclature (BOM)~~ (**disponible depuis la
    bêta 0.4**, liaison aux devis à venir) ; ~~cotation automatique, repères de perçage, filetages ISO 6410~~
    (**disponibles depuis la bêta 0.6**, cotation manuelle à venir).
 5. **Assemblages** avec contraintes entre pièces : ~~coïncidence, distance, concentricité~~ (**disponibles depuis la

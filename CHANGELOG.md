@@ -1,5 +1,40 @@
 # Historique des versions de VLCAD
 
+## beta 0.7 — 14 décembre 2026
+
+### Plan imprimable : cartouche et PDF
+- **Plan 2D** : deux nouvelles destinations, « Enregistrer en PDF (plan à imprimer, à l'échelle) » et « Enregistrer en
+  DXF et en PDF » (le PDF à côté du DXF, même nom).
+- **Feuille ISO 5457** : formats A4 vertical ou horizontal, A3, A2, A1, A0 ; bord de la feuille, cadre à 20 mm à
+  gauche et 10 mm ailleurs, repères de centrage.
+- **Échelle normalisée ISO 5455** (5:1, 2:1, 1:1, 1:2, 1:5, 1:10, 1:20, 1:50, 1:100 ; 10:1 sur demande). En
+  automatique : le plus petit format où le plan tient à l'échelle la plus grande, au moins 1:1 ; sinon la plus grande
+  réduction qui tient sur A3, puis sur un format plus grand. Format et échelle peuvent être imposés.
+- **Cartouche ISO 7200** (180 × 30 mm, coin bas droit) : titre, n° de plan, dessiné par, société, matériau (prérempli
+  s'il est unique), échelle, format, masse (somme de la nomenclature si toutes les masses sont connues), date
+  (AAAA-MM-JJ), feuille, symbole de projection européenne (ISO 5456-2). Titre et n° prérempli avec le nom du projet ;
+  auteur et société mémorisés.
+- Nomenclature posée au-dessus du cartouche (ISO 7573), à sa largeur papier.
+- Les cotes gardent leur taille papier quelle que soit l'échelle : texte de 3,5 mm, flèches de 2,5 mm, rangées à
+  10 mm puis 7 mm du dessin, une fois imprimé. Les valeurs restent les vraies cotes.
+- **PDF vectoriel** à la taille exacte de la feuille, à imprimer à 100 % : contours 0,5 mm, cadre 0,7 mm, traits fins
+  0,25 mm (cotes, axes en trait mixte, arêtes cachées en traits interrompus, filets), flèches pleines, police
+  embarquée.
+- **DXF** : la feuille et le cartouche entourent le plan en vraie grandeur (cadre agrandi de 1 / échelle), calques
+  CADRE et CARTOUCHE. Option « Cadre et cartouche dans le DXF ».
+- Dialogue de projection plus bas (cartouche sur deux colonnes) pour les écrans de 768 px.
+
+### Assistant IA : révision 9 du protocole
+- **Compléter** pendant une réponse : le bouton Envoyer devient « Compléter ». Le complément s'affiche en attente
+  au-dessus de la saisie, puis dans la conversation à l'endroit où le modèle l'a lu, et la suite de la réponse
+  s'affiche dessous. Un complément non lu (tour arrêté avant) est marqué.
+- **Modifier un message envoyé** : lien « modifier » à côté de chaque message. Le texte revient dans la saisie
+  (Échap annule) ; à l'envoi, le serveur efface ce message et toute la suite, et VLCAD les retire de l'affichage avant
+  la nouvelle réponse.
+- **File d'attente** du serveur partagé : « En attente : 2 demande(s) avant la vôtre… », « votre demande passe juste
+  après celle en cours », « changement de modèle en cours sur le serveur… ».
+- État de la connexion avec le nom de l'utilisateur (« Connecté (Luigi Laplace, modèle …) »).
+
 ## beta 0.6 — 14 décembre 2026
 
 ### Mise en plan cotée

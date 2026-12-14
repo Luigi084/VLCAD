@@ -57,7 +57,7 @@ The screenshots show the French interface; every label also exists in English, G
 | ![3D view of a STEP assembly](docs/images/vue-3d.png) | ![Exploded view](docs/images/vue-eclatee.png) |
 | **STEP assembly** opened in seconds, one part per item, properties and mass. | Animated **exploded view**, available at any time to discover an unknown assembly. |
 | ![3-view drawing](docs/images/mise-en-plan.png) | ![Direct editing](docs/images/edition-directe.png) |
-| Automatic **drawings** (1, 3 or 6 views, first-angle projection, hidden edges) to an editable sketch or a DXF. | **Right-click a face**: measurements, normal view, sketch, direct editing (length, bore, radius…), part. |
+| Automatic **drawings** (1, 3 or 6 views, first-angle projection, hidden edges) to an editable sketch, a DXF or a PDF to scale with title block. | **Right-click a face**: measurements, normal view, sketch, direct editing (length, bore, radius…), part. |
 | ![Quote](docs/images/devis.png) | ![Extruded SVG logo](docs/images/import-svg.png) |
 | **Quote** computed from the geometry (material, process, quantities), PDF and CSV export. | **SVG import** of a logo into the sketch, then extrusion into a solid. |
 | ![Sketch relations](docs/images/contraintes.png) | ![Light theme](docs/images/theme-clair.png) |
@@ -139,11 +139,14 @@ The screenshots show the French interface; every label also exists in English, G
   moments of area, per part and in total for the checked parts, copyable.
 - Dimensioned drawings (2D drawing as DXF): overall dimensions, grouped hole callouts (“4 × M6”, counterbores,
   countersinks), hole position dimensions, centre lines, threads drawn per ISO 6410.
+- Printable drawing: vector PDF to scale (and/or DXF) on an ISO 5457 sheet from A4 to A0, automatic or forced
+  ISO 5455 scale, ISO 7200 title block (title, number, author, company, material, scale, mass, date, first-angle
+  symbol), bill of materials above the title block.
 - Modelled threads (Features > Thread, or right-click a cylindrical face): real helical external threads on shafts
   and internal threads in holes, ISO 261 / 262 sizes from M1.6 to M30 with coarse and fine pitches, or any diameter
   and pitch; left-hand threads; tapped holes of the hole wizard can be modelled too.
 - Bill of materials (Tools > Bill of materials): identical parts grouped with their quantity, material, unit and
-  total mass, overall size; CSV export and a table below the 2D DXF drawing.
+  total mass, overall size; CSV export and a table on the 2D drawing.
 - Interference detection (Evaluate > Assembly): common volume of each pair of visible parts in mm³, shown in red,
   touching parts listed separately.
 - Assembly mates (Assembly tab): coincident and distance between planar faces, concentric between cylindrical or
@@ -168,7 +171,8 @@ The screenshots show the French interface; every label also exists in English, G
 - Toolbar on click on a face or an edge (possible features next to the cursor), edge right-click menu (fillet,
   chamfer, measure), measure on hover in Measure mode, commands greyed out when they do not apply.
 - AI assistant: Claude (Anthropic API), ChatGPT (OpenAI API), Ollama server or **custom AI** (your own server,
-  “VLCAD ↔ local AI” protocol v1: sign-in with user name, files, view capture, history); keys and tokens in the
+  “VLCAD ↔ local AI” protocol v1 revision 9: sign-in with user name, files, view capture, history, follow-ups during
+  a reply, editing a sent message, server queue); keys and tokens in the
   system's secret store; the AI reads the model and builds (sketches, extrusions, revolves, fillets, shells,
   patterns, mirrors, sweeps, named dimensions, planes, axes, points, materials, measurements); one Ctrl+Z undoes a
   whole request.
@@ -221,7 +225,7 @@ After the meeting of 3 December 2026 with Vincent (SolidWorks / CATIA demonstrat
 [docs/REUNION_2026-12-03.md](docs/REUNION_2026-12-03.md) (in French): shell, patterns, mirror, sweep, zebra stripes,
 interference detection, then constrained assemblies.
 
-4. **Complete drawings**: title block, printing and PDF; ~~bill of materials~~ (**available since beta 0.4**, link to
+4. **Complete drawings**: ~~title block, printable PDF to scale~~ (**available since beta 0.7**); ~~bill of materials~~ (**available since beta 0.4**, link to
    quotes still to come); ~~automatic dimensioning, hole callouts, ISO 6410 threads~~ (**available since beta 0.6**,
    manual dimensioning still to come).
 5. **Assemblies** with mates between parts: ~~coincident, distance, concentric~~ (**available since beta 0.2**);

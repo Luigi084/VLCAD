@@ -91,6 +91,11 @@ public:
     bool sendMessage(const QString& conversationId, const QString& text, const QJsonObject& context,
                      const QJsonArray& attachments, QString* requestId = nullptr);
     void cancelTurn(const QString& conversationId, const QString& turnId);
+    // Révision 7 : remplacer le texte d'un message déjà envoyé (tour turnId) ; le serveur efface ce tour et la suite
+    // (conversation.truncated) puis relance un tour. Faux si non connecté.
+    bool editMessage(const QString& conversationId, const QString& turnId, const QString& text, QString* requestId = nullptr);
+    // Révision 9 : compléter la demande pendant que l'assistant travaille (message.complement.result, user.complement).
+    bool sendComplement(const QString& conversationId, const QString& text, QString* requestId = nullptr);
     // Exactement un résultat par appel. Résultat après coup (appel annulé, coupure) : envoyé quand même, le serveur l'ignore.
     void sendToolResult(const QString& callId, const QJsonObject& result);
 
@@ -110,8 +115,9 @@ signals:
     void welcomed(const QJsonObject& welcome);
     void conversationReady(const QJsonObject& msg);
     void conversationList(const QJsonArray& conversations);
-    // Événement de conversation (turn.started, assistant.delta, activity, assistant.message, file.available,
-    // turn.finished, tool.cancel) dans l'ordre, sans doublon. replay : rejoué après une reprise.
+    // Événement de conversation (turn.started, user.message, turn.queued, turn.dequeued, assistant.thinking,
+    // assistant.delta, activity, assistant.message, file.available, turn.finished, tool.cancel, conversation.truncated,
+    // user.complement, message.complement.result) dans l'ordre, sans doublon. replay : rejoué après une reprise.
     void conversationEvent(const QJsonObject& msg, bool replay);
     void toolCall(const QJsonObject& call);   // à exécuter (reçu en direct, jamais rejoué)
     void serverError(const QJsonObject& msg);

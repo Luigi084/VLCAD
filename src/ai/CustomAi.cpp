@@ -549,6 +549,18 @@ bool CustomAiClient::sendMessage(const QString& conversationId, const QString& t
     return sendJson(m);
 }
 
+bool CustomAiClient::editMessage(const QString& conversationId, const QString& turnId, const QString& text, QString* requestId) {
+    const QString id = newRequestId();
+    if (requestId) *requestId = id;
+    return sendJson(jobj({{"type", "message.edit"}, {"request_id", id}, {"conversation_id", conversationId}, {"turn_id", turnId}, {"text", text}}));
+}
+
+bool CustomAiClient::sendComplement(const QString& conversationId, const QString& text, QString* requestId) {
+    const QString id = newRequestId();
+    if (requestId) *requestId = id;
+    return sendJson(jobj({{"type", "message.complement"}, {"request_id", id}, {"conversation_id", conversationId}, {"text", text}}));
+}
+
 void CustomAiClient::cancelTurn(const QString& conversationId, const QString& turnId) {
     sendJson(jobj({{"type", "turn.cancel"}, {"request_id", newRequestId()}, {"conversation_id", conversationId}, {"turn_id", turnId}}));
 }

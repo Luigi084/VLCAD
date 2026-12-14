@@ -1,5 +1,7 @@
 #include "MainWindow.h"
 #include "geom/Drafting.h"
+#include "geom/Sheet.h"
+#include "print/DrawingPdf.h"
 #include "ExprSpinBox.h"
 #include "core/I18n.h"
 #include "geom/Text.h"
@@ -89,6 +91,8 @@
 #include <QSettings>
 #include <QTimer>
 #include <QFileDialog>
+#include <map>
+#include <QDate>
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QLabel>
@@ -122,6 +126,7 @@
 #include <QTreeWidget>
 #include <QTreeWidgetItemIterator>
 #include <QHBoxLayout>
+#include <QGridLayout>
 #include <QGroupBox>
 #include <QVBoxLayout>
 
@@ -527,7 +532,7 @@ void MainWindow::buildMenus() {
     file->addSeparator();
     add(file, vt("Importer un profil &DXF et l'extruder…"), {}, [this] { importDxfExtrude(); });
     ic("contour-face-dxf", add(file, vt("Exporter le contour de la &face sélectionnée (DXF)…"), {}, [this] { exportFaceDxf(); }));
-    m_modelOnly << ic("plan-2d", add(file, vt("Exporter les pièces en plan &2D (DXF, projection)…"), {}, [this] { projectTo2D(false); }));
+    m_modelOnly << ic("plan-2d", add(file, vt("Exporter les pièces en plan &2D (DXF, PDF, projection)…"), {}, [this] { projectTo2D(false); }));
     file->addSeparator();
     add(file, vt("&Quitter"), QKeySequence::Quit, [this] { close(); });
 
@@ -1067,7 +1072,7 @@ void MainWindow::registerCommands() {
         [this](const QStringList&) { openQuote(); return core::CommandResult{true, QString()}; });
     m_commands.add(QStringLiteral("tarifs"), vt("Ouvre les tarifs et matériaux"),
         [this](const QStringList&) { editTariffs(); return core::CommandResult{true, QString()}; });
-    m_commands.add(QStringLiteral("plan2d"), vt("Projette les pièces en 2D (esquisse ou DXF)"),
+    m_commands.add(QStringLiteral("plan2d"), vt("Projette les pièces en 2D (esquisse, DXF ou PDF)"),
         [this](const QStringList&) { projectTo2D(true); return core::CommandResult{true, QString()}; });
     m_commands.add(QStringLiteral("version"), vt("Affiche la version de VLCAD"),
         [](const QStringList&) {
@@ -5261,11 +5266,17 @@ struct ProjectionChoice {
     bool toSketch = true;
     bool bom = false;   // DXF : nomenclature sous le plan (bêta 0.4)
     bool dims = false;  // DXF : mise en plan cotée, filetages ISO 6410 (bêta 0.6)
+    // Bêta 0.7 : feuille (cadre, cartouche, échelle normalisée) et PDF imprimable.
+    bool dxf = true, pdf = false;
+    bool sheet = false;
+    int paper = -1;          // -1 : automatique, sinon geom::paperFormat
+    double scale = 0;        // 0 : automatique
+    geom::TitleBlock title;
 };
 
 bool askProjection(QWidget* parent, bool hasSelection, ProjectionChoice& c) {
     QDialog dlg(parent);
-    dlg.setWindowTitle(c.toSketch ? vt("Esquisse depuis les pièces 3D") : vt("Exporter les pièces en plan 2D (DXF)"));
+    dlg.setWindowTitle(c.toSketch ? vt("Esquisse depuis les pièces 3D") : vt("Exporter les pièces en plan 2D (DXF, PDF)"));
     auto* form = new QFormLayout(&dlg);
     auto* view = new QComboBox(&dlg);
     const QList<QPair<QString, geom::ProjView>> views = {
@@ -5306,20 +5317,64 @@ bool askProjection(QWidget* parent, bool hasSelection, ProjectionChoice& c) {
     auto* dest = new QComboBox(&dlg);
     dest->addItem(vt("Ouvrir dans l'esquisse (modifiable, puis export DXF ou extrusion)"));
     dest->addItem(vt("Enregistrer directement en DXF"));
-    dest->setCurrentIndex(c.toSketch ? 0 : 1);
+    dest->addItem(vt("Enregistrer en PDF (plan à imprimer, à l'échelle)"));
+    dest->addItem(vt("Enregistrer en DXF et en PDF"));
+    QSettings st;
+    dest->setCurrentIndex(c.toSketch ? 0 : std::clamp(st.value(QStringLiteral("drawing/dest"), 1).toInt(), 1, 3));
     form->addRow(vt("Destination"), dest);
-    auto* bom = new QCheckBox(vt("Nomenclature sous le plan (DXF : repère, quantité, désignation, matériau, masse)"), &dlg);
+    auto* bom = new QCheckBox(vt("Nomenclature (repère, quantité, désignation, matériau, masse) ; au-dessus du cartouche"), &dlg);
     bom->setChecked(QSettings().value(QStringLiteral("drawing/bom"), true).toBool());
     form->addRow(QString(), bom);
-    auto* dims = new QCheckBox(vt("Mise en plan cotée (DXF : encombrement, perçages « 4 × M6 » et leurs positions, axes, "
+    auto* dims = new QCheckBox(vt("Mise en plan cotée (encombrement, perçages « 4 × M6 » et leurs positions, axes, "
                                   "filetages selon ISO 6410)"), &dlg);
     dims->setChecked(QSettings().value(QStringLiteral("drawing/dims"), true).toBool());
     form->addRow(QString(), dims);
-    auto bomState = [bom, dims, dest] {
-        bom->setEnabled(dest->currentIndex() == 1);
-        dims->setEnabled(dest->currentIndex() == 1);
+    // Feuille : format, échelle, cartouche (ISO 5457, 5455, 7200).
+    auto* sheet = new QCheckBox(vt("Cadre et cartouche dans le DXF (toujours dans un PDF)"), &dlg);
+    sheet->setChecked(st.value(QStringLiteral("drawing/sheet"), true).toBool());
+    form->addRow(QString(), sheet);
+    auto* sheetBox = new QGroupBox(vt("Cartouche"), &dlg);
+    auto* sf = new QGridLayout(sheetBox);   // deux colonnes : la boîte reste basse (écrans de 768 px)
+    auto* paper = new QComboBox(sheetBox);
+    paper->addItem(vt("Automatique"), -1);
+    for (int i = 0; i < geom::paperCount(); ++i) {
+        const geom::PaperFormat& f = geom::paperFormat(i);
+        const QString name = QString::fromLatin1(f.name);
+        paper->addItem(i == 0 ? vt("%1 vertical").arg(name) : i == 1 ? vt("%1 horizontal").arg(name) : name, i);
+    }
+    paper->setCurrentIndex(std::max(0, paper->findData(st.value(QStringLiteral("drawing/paper"), -1).toInt())));
+    auto cellRow = [sf, sheetBox](int row, int col, const QString& label, QWidget* w) {
+        sf->addWidget(new QLabel(label, sheetBox), row, col * 2);
+        sf->addWidget(w, row, col * 2 + 1);
+    };
+    cellRow(0, 0, vt("Format"), paper);
+    auto* scale = new QComboBox(sheetBox);
+    scale->addItem(vt("Automatique"), 0.0);
+    for (double v : geom::standardScales()) scale->addItem(QString::fromStdString(geom::scaleText(v)), v);
+    cellRow(0, 1, vt("Échelle"), scale);
+    auto* title = new QLineEdit(QString::fromStdString(c.title.title), sheetBox);
+    auto* number = new QLineEdit(QString::fromStdString(c.title.drawingNumber), sheetBox);
+    auto* author = new QLineEdit(st.value(QStringLiteral("drawing/author")).toString(), sheetBox);
+    auto* company = new QLineEdit(st.value(QStringLiteral("drawing/company")).toString(), sheetBox);
+    auto* material = new QLineEdit(QString::fromStdString(c.title.material), sheetBox);
+    material->setPlaceholderText(vt("matériau des pièces, s'il est unique"));
+    cellRow(1, 0, vt("Titre"), title);
+    cellRow(1, 1, vt("N° de plan"), number);
+    cellRow(2, 0, vt("Dessiné par"), author);
+    cellRow(2, 1, vt("Société"), company);
+    cellRow(3, 0, vt("Matériau"), material);
+    sf->setColumnStretch(1, 1);
+    sf->setColumnStretch(3, 1);
+    form->addRow(sheetBox);
+    auto bomState = [bom, dims, dest, sheet, sheetBox] {
+        const int d = dest->currentIndex();
+        bom->setEnabled(d >= 1);
+        dims->setEnabled(d >= 1);
+        sheet->setEnabled(d == 1);   // PDF : toujours une feuille
+        sheetBox->setEnabled(d >= 2 || (d == 1 && sheet->isChecked()));
     };
     QObject::connect(dest, &QComboBox::currentIndexChanged, bom, bomState);
+    QObject::connect(sheet, &QCheckBox::toggled, bom, bomState);
     bomState();
     auto multi = [view, three, six] { view->setEnabled(!three->isChecked() && !six->isChecked()); };
     QObject::connect(three, &QRadioButton::toggled, view, multi);
@@ -5341,9 +5396,24 @@ bool askProjection(QWidget* parent, bool hasSelection, ProjectionChoice& c) {
     c.toSketch = dest->currentIndex() == 0;
     c.bom = !c.toSketch && bom->isChecked();
     c.dims = !c.toSketch && dims->isChecked();
+    c.dxf = dest->currentIndex() == 1 || dest->currentIndex() == 3;
+    c.pdf = dest->currentIndex() >= 2;
+    c.sheet = c.pdf || (c.dxf && sheet->isChecked());
+    c.paper = paper->currentData().toInt();
+    c.scale = scale->currentData().toDouble();
+    c.title.title = title->text().trimmed().toStdString();
+    c.title.drawingNumber = number->text().trimmed().toStdString();
+    c.title.author = author->text().trimmed().toStdString();
+    c.title.company = company->text().trimmed().toStdString();
+    c.title.material = material->text().trimmed().toStdString();
     if (!c.toSketch) {
-        QSettings().setValue(QStringLiteral("drawing/bom"), bom->isChecked());
-        QSettings().setValue(QStringLiteral("drawing/dims"), dims->isChecked());
+        st.setValue(QStringLiteral("drawing/bom"), bom->isChecked());
+        st.setValue(QStringLiteral("drawing/dims"), dims->isChecked());
+        st.setValue(QStringLiteral("drawing/dest"), dest->currentIndex());
+        st.setValue(QStringLiteral("drawing/sheet"), sheet->isChecked());
+        st.setValue(QStringLiteral("drawing/paper"), c.paper);
+        st.setValue(QStringLiteral("drawing/author"), author->text().trimmed());
+        st.setValue(QStringLiteral("drawing/company"), company->text().trimmed());
     }
     return true;
 }
@@ -5358,6 +5428,20 @@ void MainWindow::projectTo2D(bool toSketch) {
     const int cur = currentPart();
     ProjectionChoice c;
     c.toSketch = toSketch;
+    {
+        // Cartouche prérempli : nom du projet (sinon de la pièce), numéro = nom du fichier, matériau s'il est unique.
+        const QString base = QFileInfo(m_projectPath).completeBaseName();
+        c.title.title = (!base.isEmpty() ? base : QString::fromStdString(m_doc.part(cur >= 0 ? cur : 0).name)).toStdString();
+        c.title.drawingNumber = base.toStdString();
+        std::string mat;
+        bool unique = true;
+        for (const geom::Part& p : m_doc.parts()) {
+            if (!p.visible) continue;
+            if (mat.empty()) mat = p.material;
+            else if (p.material != mat) unique = false;
+        }
+        if (unique) c.title.material = mat;
+    }
     if (!askProjection(this, cur >= 0, c)) return;
 
     std::vector<geom::NamedShape> parts;
@@ -5375,20 +5459,50 @@ void MainWindow::projectTo2D(bool toSketch) {
         QMessageBox::information(this, vt("Projection 2D"), vt("Aucune pièce visible à projeter."));
         return;
     }
-    QString dxfPath;
+    QString dxfPath, pdfPath;
     if (c.toSketch) {
         if (!confirmReplaceSketch()) return;
     } else {
-        dxfPath = QFileDialog::getSaveFileName(this, vt("Enregistrer le plan DXF"),
-                                               inLastDir(DirKind::Save, QString::fromStdString(parts.size() == 1 ? parts[0].name : std::string("plan"))),
-                                               vt("DXF (*.dxf)"));
-        if (dxfPath.isEmpty()) return;
-        rememberDir(DirKind::Save, dxfPath);
-        if (!dxfPath.endsWith(QStringLiteral(".dxf"), Qt::CaseInsensitive)) dxfPath += QStringLiteral(".dxf");
+        const QString suggested = inLastDir(DirKind::Save, QString::fromStdString(parts.size() == 1 ? parts[0].name : std::string("plan")));
+        if (c.dxf) {
+            dxfPath = QFileDialog::getSaveFileName(this, vt("Enregistrer le plan DXF"), suggested, vt("DXF (*.dxf)"));
+            if (dxfPath.isEmpty()) return;
+            rememberDir(DirKind::Save, dxfPath);
+            if (!dxfPath.endsWith(QStringLiteral(".dxf"), Qt::CaseInsensitive)) dxfPath += QStringLiteral(".dxf");
+            if (c.pdf) pdfPath = dxfPath.left(dxfPath.size() - 4) + QStringLiteral(".pdf");   // à côté du DXF
+        } else {
+            pdfPath = QFileDialog::getSaveFileName(this, vt("Enregistrer le plan PDF"), suggested, vt("PDF (*.pdf)"));
+            if (pdfPath.isEmpty()) return;
+            rememberDir(DirKind::Save, pdfPath);
+            if (!pdfPath.endsWith(QStringLiteral(".pdf"), Qt::CaseInsensitive)) pdfPath += QStringLiteral(".pdf");
+        }
     }
+    // Libellés du cartouche dans la langue de l'interface ; date ISO 8601 (ISO 7200).
+    c.title.lTitle = vt("Titre").toStdString();
+    c.title.lNumber = vt("N° de plan").toStdString();
+    c.title.lAuthor = vt("Dessiné par").toStdString();
+    c.title.lCompany = vt("Société").toStdString();
+    c.title.lMaterial = vt("Matériau").toStdString();
+    c.title.lDate = vt("Date").toStdString();
+    c.title.lScale = vt("Échelle").toStdString();
+    c.title.lFormat = vt("Format").toStdString();
+    c.title.lMass = vt("Masse").toStdString();
+    c.title.lSheet = vt("Feuille").toStdString();
+    c.title.date = QDate::currentDate().toString(Qt::ISODate).toStdString();
     // Nomenclature des pièces projetées, calculée ici (formes du document) ; placée sous le plan après la projection.
     std::vector<geom::BomLine> bom;
-    if (c.bom && !projected.empty()) bom = computeBom({}, &projected);
+    if ((c.bom || c.sheet) && !projected.empty()) bom = computeBom({}, &projected);
+    if (c.sheet) {
+        // Masse du cartouche : somme de la nomenclature si toutes les masses sont connues.
+        double mass = 0;
+        bool known = !bom.empty();
+        for (const geom::BomLine& l : bom) {
+            if (l.unitMass < 0) known = false;
+            else mass += l.unitMass * l.quantity;
+        }
+        if (known) c.title.mass = (num(mass, 3) + QStringLiteral(" kg")).toStdString();
+    }
+    if (!c.bom) bom.clear();
     const std::vector<std::string> bomHead = bomHeaders(true);
     // Fenêtre de progression : pièces projetées / total, temps écoulé, annulation.
     auto cancel = std::make_shared<std::atomic_bool>(false);
@@ -5408,7 +5522,7 @@ void MainWindow::projectTo2D(bool toSketch) {
     timer->start();
     beginBusy(vt("Projection en cours…"));
     const int threads = core::TaskScheduler::instance().threadCount();
-    core::TaskScheduler::instance().submit([this, parts, c, dxfPath, cancel, dlg, timer, threads, bom, bomHead, histories,
+    core::TaskScheduler::instance().submit([this, parts, c, dxfPath, pdfPath, cancel, dlg, timer, threads, bom, bomHead, histories,
                                             comma](const core::CancelToken&) mutable {
         // Mise en plan cotée : filets modélisés retirés du dessin (représentés ensuite selon ISO 6410).
         if (c.dims)
@@ -5431,17 +5545,91 @@ void MainWindow::projectTo2D(bool toSketch) {
             }, Qt::QueuedConnection);
         };
         geom::IoResult r = geom::projectParts(parts, c.view, c.layout, c.opt, d, &rep, &ctl);
+        geom::SheetPlacement sheet;
+        bool sheetOk = false;
         if (r.ok && !c.toSketch) {
             std::vector<geom::DxfText> texts;
-            if (c.dims) {
-                std::vector<geom::DraftPart> drafts;
+            std::vector<geom::DraftPart> drafts;
+            if (c.dims)
                 for (size_t i = 0; i < parts.size(); ++i) drafts.push_back(geom::draftInfo(parts[i].shape, histories[i], comma));
+            // Cotes à la taille du papier : écarts et textes divisés par l'échelle du plan.
+            auto annotate = [&](double scale, geom::Drawing& lines, std::vector<geom::DxfText>& tx) {
+                if (!c.dims) return;
                 geom::DraftOptions dopt;
                 dopt.hiddenLines = c.opt.hiddenLines;
                 dopt.decimalComma = comma;
-                geom::annotateDrawing(rep.placements, c.layout, drafts, dopt, d, texts);
+                dopt.paperScale = 1.0 / scale;
+                geom::annotateDrawing(rep.placements, c.layout, drafts, dopt, lines, tx);
+            };
+            if (c.sheet) {
+                // Nomenclature au-dessus du cartouche : sa taille papier (texte 3,5 mm) est réservée sur la feuille.
+                double bomW = 0, bomH = 0;
+                if (!bom.empty()) {
+                    geom::Drawing f;
+                    std::vector<geom::TableText> tt;
+                    geom::bomTable(bom, bomHead, 0, 0, 3.5, f, tt);
+                    const geom::Bounds2D bb = geom::boundsOf(f);
+                    bomW = bb.xmax - bb.xmin;
+                    bomH = bb.ymax - bb.ymin;
+                }
+                // Format et échelle : imposés, ou le plus petit format où l'échelle la plus grande atteint 1:1
+                // (A4 horizontal puis vertical, A3… A0) ; sinon la plus grande réduction qui tient sur A3, puis plus grand.
+                std::map<double, std::pair<geom::Drawing, std::vector<geom::DxfText>>> byScale;
+                auto tryFit = [&](int paper, double scale) {
+                    auto it = byScale.find(scale);
+                    if (it == byScale.end()) {
+                        geom::Drawing lines = d;
+                        std::vector<geom::DxfText> tx;
+                        annotate(scale, lines, tx);
+                        it = byScale.emplace(scale, std::make_pair(std::move(lines), std::move(tx))).first;
+                    }
+                    geom::SheetPlacement sp;
+                    if (!geom::placeOnSheet(geom::drawingBounds(it->second.first, it->second.second), paper, scale, bomW, bomH, sp))
+                        return false;
+                    sheet = sp;
+                    return true;
+                };
+                // Automatique : agrandissement jusqu'à 5:1 (10:1 seulement si choisi).
+                std::vector<double> scales = c.scale > 0 ? std::vector<double>{c.scale} : geom::standardScales();
+                if (c.scale <= 0) scales.erase(std::remove_if(scales.begin(), scales.end(), [](double v) { return v > 5; }), scales.end());
+                auto best = [&](int paper, double minScale) {   // plus grande échelle ≥ minScale qui tient
+                    for (double s : scales)
+                        if (s >= minScale - 1e-12 && tryFit(paper, s)) return true;
+                    return false;
+                };
+                if (c.paper >= 0) sheetOk = best(c.paper, 0);
+                else {
+                    std::vector<int> order;
+                    for (int i = 0; i < geom::paperCount(); ++i) order.push_back(i == 0 ? 1 : i == 1 ? 0 : i);
+                    const double oneToOne = c.scale > 0 ? 0 : 1;
+                    for (int pp : order)
+                        if ((sheetOk = best(pp, oneToOne))) break;
+                    if (!sheetOk)
+                        for (int pp = 2; pp < geom::paperCount() && !sheetOk; ++pp) sheetOk = best(pp, 0);
+                    if (!sheetOk) sheetOk = best(1, 0) || best(0, 0);
+                }
+                if (!sheetOk) {
+                    r = {false, vt("Le plan ne tient sur aucun format (A4 à A0) à l'échelle choisie : choisissez une échelle plus "
+                                   "petite ou « Automatique ».").toStdString()};
+                } else {
+                    auto& chosen = byScale.at(sheet.scale);
+                    d = std::move(chosen.first);
+                    texts = std::move(chosen.second);
+                    geom::drawSheet(sheet, c.title, d, texts);
+                    if (!bom.empty()) {
+                        const geom::Vec2 tr = geom::titleBlockTopRight(sheet);
+                        geom::Drawing frame;
+                        std::vector<geom::TableText> tt;
+                        geom::bomTable(bom, bomHead, tr.x, tr.y, sheet.toModel(3.5), frame, tt);
+                        d.entities.insert(d.entities.end(), frame.entities.begin(), frame.entities.end());
+                        for (const geom::TableText& t : tt) texts.push_back({t.x, t.y, t.height, t.text, "NOMENCLATURE"});
+                        bom.clear();
+                    }
+                }
+            } else {
+                annotate(1, d, texts);
             }
-            if (!bom.empty()) {
+            if (r.ok && !bom.empty()) {
                 // Bord droit aligné sur le plan, 10 mm sous lui ; texte de 3,5 mm (ISO 3098), rangées de 7 mm.
                 const geom::Bounds2D b = geom::boundsOf(d);
                 const double rows = double(bom.size() + 1), th = 3.5;
@@ -5452,9 +5640,11 @@ void MainWindow::projectTo2D(bool toSketch) {
                 d.entities.insert(d.entities.end(), frame.entities.begin(), frame.entities.end());
                 for (const geom::TableText& t : tt) texts.push_back({t.x, t.y, t.height, t.text, "NOMENCLATURE"});
             }
-            r = geom::writeDxf(dxfPath.toStdString(), d, texts);
+            if (r.ok && !dxfPath.isEmpty()) r = geom::writeDxf(dxfPath.toStdString(), d, texts);
+            if (r.ok && !pdfPath.isEmpty())
+                r = print::writeDrawingPdf(pdfPath.toStdString(), d, texts, sheet, c.title.title.empty() ? "VLCAD" : c.title.title);
         }
-        QMetaObject::invokeMethod(this, [this, d, rep, r, c, dxfPath, n = parts.size(), dlg, cancel, timer] {
+        QMetaObject::invokeMethod(this, [this, d, rep, r, c, dxfPath, pdfPath, sheet, sheetOk, n = parts.size(), dlg, cancel, timer] {
             endBusy();
             if (dlg) dlg->deleteLater();
             statusBar()->clearMessage();
@@ -5476,9 +5666,22 @@ void MainWindow::projectTo2D(bool toSketch) {
                     vt("Maillages (STL) ignorés, sans arêtes exactes : %1").arg(names.join(QStringLiteral(", "))));
             }
             if (!c.toSketch) {
-                const geom::Bounds2D b = geom::boundsOf(d);
-                const QString msg = vt("Plan DXF enregistré (%1 ; %2 × %3 mm) : %4")
-                                        .arg(summary, num(b.xmax - b.xmin, 1), num(b.ymax - b.ymin, 1), dxfPath);
+                QString msg;
+                if (sheetOk) {
+                    const geom::PaperFormat& f = geom::paperFormat(sheet.paper);
+                    const QString fmt = sheet.paper == 0 ? vt("%1 vertical").arg(QString::fromLatin1(f.name))
+                                      : sheet.paper == 1 ? vt("%1 horizontal").arg(QString::fromLatin1(f.name))
+                                                         : QString::fromLatin1(f.name);
+                    QStringList files;
+                    if (!dxfPath.isEmpty()) files << dxfPath;
+                    if (!pdfPath.isEmpty()) files << pdfPath;
+                    msg = vt("Plan enregistré (%1 ; %2, échelle %3) : %4")
+                              .arg(summary, fmt, QString::fromStdString(geom::scaleText(sheet.scale)), files.join(QStringLiteral(", ")));
+                } else {
+                    const geom::Bounds2D b = geom::boundsOf(d);
+                    msg = vt("Plan DXF enregistré (%1 ; %2 × %3 mm) : %4")
+                              .arg(summary, num(b.xmax - b.xmin, 1), num(b.ymax - b.ymin, 1), dxfPath);
+                }
                 statusBar()->showMessage(msg, 10000);
                 log(msg);
                 return;

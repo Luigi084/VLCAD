@@ -65,6 +65,7 @@ struct DraftOptions {
     bool hiddenLines = true;    // filets cachés (taraudages vus de côté)
     bool decimalComma = false;  // « 6,6 » au lieu de « 6.6 »
     double textHeight = 3.5;    // ISO 3098 : 3,5 mm
+    double paperScale = 1;      // mm du modèle par mm du papier (plan à 1:2 -> 2) : tailles papier (textes, flèches, écarts)
 };
 
 // Trous (faces cylindriques concaves de la forme) et filets (historique) d'une pièce. Les désignations viennent de

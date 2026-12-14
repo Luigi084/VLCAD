@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
-project(VLCAD VERSION 0.6.0 LANGUAGES CXX)
+project(VLCAD VERSION 0.7.0 LANGUAGES CXX)
 # Libellé affiché à l'utilisateur (titre, À propos, installateur).
-set(VLCAD_VERSION_LABEL "beta 0.6")
+set(VLCAD_VERSION_LABEL "beta 0.7")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -72,6 +72,7 @@ add_library(cao_geom STATIC
     src/geom/Bom.cpp src/geom/Bom.h
     src/geom/Thread.cpp src/geom/Thread.h
     src/geom/Drafting.cpp src/geom/Drafting.h
+    src/geom/Sheet.cpp src/geom/Sheet.h
     src/geom/Section.cpp src/geom/Section.h
     src/geom/RefGeometry.cpp src/geom/RefGeometry.h
     src/geom/Materials.cpp src/geom/Materials.h
@@ -91,6 +92,12 @@ if(WIN32)
     target_compile_definitions(cao_geom PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN)   # windows.h ne doit pas masquer std::min / std::max
 endif()
 target_link_libraries(cao_geom PUBLIC ${OpenCASCADE_LIBRARIES} ZLIB::ZLIB)
+
+# --- Plan imprimable : PDF vectoriel de la mise en plan (Qt Gui : polices, QPdfWriter) ---
+add_library(cao_print STATIC
+    src/print/DrawingPdf.cpp src/print/DrawingPdf.h)
+target_include_directories(cao_print PUBLIC src)
+target_link_libraries(cao_print PUBLIC cao_geom Qt6::Gui)
 
 # --- Devis : tarifs, matériaux, calcul (Qt Core, sans GUI) ---
 add_library(cao_quote STATIC
@@ -160,7 +167,7 @@ if(APPLE)
         MACOSX_BUNDLE_COPYRIGHT "© 2026 Luigi Laplace et Vincent Belloy — GNU GPL v3 ou ultérieure")
 endif()
 target_compile_definitions(vlcad PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
-target_link_libraries(vlcad PRIVATE cao_core cao_geom cao_quote cao_project cao_ai Qt6::Widgets Qt6::Network)
+target_link_libraries(vlcad PRIVATE cao_core cao_geom cao_print cao_quote cao_project cao_ai Qt6::Widgets Qt6::Network)
 
 # Deploiement du plugin de plateforme Qt a cote de l'executable
 if(WIN32)
@@ -247,6 +254,11 @@ add_test(NAME test_thread COMMAND test_thread)
 add_executable(test_drafting tests/test_drafting.cpp)
 target_link_libraries(test_drafting PRIVATE cao_geom Qt6::Test)
 add_test(NAME test_drafting COMMAND test_drafting)
+
+add_executable(test_sheet tests/test_sheet.cpp)
+target_link_libraries(test_sheet PRIVATE cao_print cao_geom Qt6::Gui Qt6::Test)
+add_test(NAME test_sheet COMMAND test_sheet)
+set_tests_properties(test_sheet PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
 add_executable(test_assembly tests/test_assembly.cpp)
 target_link_libraries(test_assembly PRIVATE cao_project cao_geom Qt6::Test)

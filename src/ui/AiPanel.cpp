@@ -566,6 +566,19 @@ AiPanel::AiPanel(geom::Document& doc, QWidget* parent) : QWidget(parent), m_doc(
         finishTool(call.value(QStringLiteral("call_id")).toString(), call.value(QStringLiteral("name")).toString(),
                    toolError(QStringLiteral("timeout"), vt("L'utilisateur n'a pas répondu dans le délai.")));
     });
+    // Message en cours de modification (révision 7) et compléments en attente (révision 9).
+    m_editBanner = new QLabel(this);
+    m_editBanner->setWordWrap(true);
+    m_editBanner->setStyleSheet(QStringLiteral("background: #2f4a6b; color: #d8e8ff; padding: 3px;"));
+    m_editBanner->setVisible(false);
+    connect(m_editBanner, &QLabel::linkActivated, this, [this] { cancelEdit(); });
+    lay->addWidget(m_editBanner);
+    m_pendingLabel = new QLabel(this);
+    m_pendingLabel->setWordWrap(true);
+    m_pendingLabel->setStyleSheet(QStringLiteral("color: #8fb8e8; font-size: small; font-style: italic;"));
+    m_pendingLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    m_pendingLabel->setVisible(false);
+    lay->addWidget(m_pendingLabel);
     m_build = new QPushButton(vt("Construire ce plan"), this);
     m_build->setVisible(false);
     connect(m_build, &QPushButton::clicked, this, [this] { buildPlan(); });
@@ -676,7 +689,9 @@ void AiPanel::updateStatus() {
         switch (m_custom->state()) {
         case ai::ConnState::Ready: {
             const QJsonObject w = m_custom->welcomeInfo();
-            t += vt("Connecté (%1, modèle %2)").arg(w.value(QStringLiteral("user")).toString(),
+            QString who = w.value(QStringLiteral("display_name")).toString();   // révision 8 ; sinon l'identifiant
+            if (who.trimmed().isEmpty()) who = w.value(QStringLiteral("user")).toString();
+            t += vt("Connecté (%1, modèle %2)").arg(who,
                                                               w.value(QStringLiteral("server")).toObject().value(QStringLiteral("model")).toString());
             break;
         }
@@ -709,6 +724,11 @@ bool AiPanel::eventFilter(QObject* o, QEvent* e) {
             send();
             return true;
         }
+        if (k->key() == Qt::Key_Escape && !m_editTurnId.isEmpty()) {   // abandon de la modification d'un message
+            cancelEdit();
+            m_input->clear();
+            return true;
+        }
     }
     return QWidget::eventFilter(o, e);
 }
@@ -723,8 +743,67 @@ void AiPanel::appendHtml(const QString& html) {
     m_view->verticalScrollBar()->setValue(m_view->verticalScrollBar()->maximum());
 }
 
-void AiPanel::appendUser(const QString& t) {
-    appendHtml(vt("<p style=\"margin-top:10px\"><b style=\"color:#4a9eff\">Vous :</b> %1</p>").arg(esc(t)));
+void AiPanel::appendUser(const QString& t, const QString& editKey) {
+    QString link;
+    if (!editKey.isEmpty()) {   // révision 7 : le message peut être modifié (le serveur efface la suite)
+        m_editText[editKey] = t;
+        link = QStringLiteral(" <a href=\"vlcad-edit:%1\" style=\"color:gray; font-size:small\">%2</a>")
+                   .arg(editKey.toHtmlEscaped(), vt("modifier"));
+    }
+    QString html = vt("<p style=\"margin-top:10px\"><b style=\"color:#4a9eff\">Vous :</b> %1</p>").arg(esc(t));
+    const qsizetype close = html.lastIndexOf(QStringLiteral("</p>"));
+    html.insert(close < 0 ? html.size() : close, link);   // lien sur la même ligne que le message
+    appendHtml(html);
+}
+
+int AiPanel::docEnd() const { return std::max(0, m_view->document()->characterCount() - 1); }
+
+void AiPanel::startEdit(const QString& key) {
+    if (!isCustom()) return;
+    if (m_busy) {
+        appendInfo(vt("Un tour est en cours : attendez la fin de la réponse (ou « Arrêter ») pour modifier un message."),
+                   QStringLiteral("#e06060"));
+        return;
+    }
+    QString turn;
+    if (key.startsWith(QStringLiteral("t:"))) turn = key.mid(2);
+    else if (const auto it = m_ridTurn.find(key.mid(2)); it != m_ridTurn.end()) turn = it->second;
+    if (turn.isEmpty()) {
+        appendInfo(vt("Ce message n'a pas encore de tour sur le serveur : il ne peut pas être modifié."), QStringLiteral("#e06060"));
+        return;
+    }
+    m_editTurnId = turn;
+    m_input->setPlainText(m_editText[key]);
+    m_input->setFocus();
+    m_editBanner->setText(vt("Modification d'un message envoyé : « Envoyer » le remplace et efface toute la suite de la "
+                             "conversation (réponses et modifications suivantes). <a href=\"cancel\">Annuler</a>"));
+    m_editBanner->setVisible(true);
+}
+
+void AiPanel::cancelEdit() {
+    m_editTurnId.clear();
+    m_editBanner->setVisible(false);
+}
+
+void AiPanel::updatePending() {
+    QStringList lines;
+    for (const auto& p : m_pending) lines << vt("Complément en attente : « %1 »").arg(p.second.simplified().left(200));
+    m_pendingLabel->setText(lines.join(QLatin1Char('\n')));
+    m_pendingLabel->setVisible(!lines.isEmpty());
+}
+
+void AiPanel::truncateFrom(qint64 fromSeq) {
+    // Révision 7 : tout ce qui vient d'événements de seq ≥ fromSeq disparaît de l'affichage.
+    const auto it = m_seqPos.lower_bound(fromSeq);
+    if (it == m_seqPos.end()) return;
+    QTextCursor c(m_view->document());
+    c.setPosition(std::min(it->second, docEnd()));
+    c.movePosition(QTextCursor::End, QTextCursor::KeepAnchor);
+    c.removeSelectedText();
+    m_seqPos.erase(it, m_seqPos.end());
+    m_bubbleStart = -1;
+    m_turnNotes.clear();
+    m_turnPrefix.clear();
 }
 
 void AiPanel::appendAssistant(const QString& t) {
@@ -743,7 +822,13 @@ void AiPanel::appendInfo(const QString& t, const QString& color) {
 
 void AiPanel::setBusy(bool on) {
     m_busy = on;
-    m_send->setEnabled(!on);
+    // IA personnalisée (révision 9) : pendant un tour, « Compléter » remet une précision à l'assistant sans l'arrêter.
+    const bool complement = on && isCustom();
+    m_send->setEnabled(!on || complement);
+    m_send->setText(complement ? vt("Compléter") : vt("Envoyer"));
+    m_send->setToolTip(complement ? vt("Ajouter une précision ou corriger la direction prise : l'assistant la lit à son étape "
+                                       "suivante, sans arrêter la réponse")
+                                  : QString());
     m_stop->setEnabled(on);
     if (on) m_build->setVisible(false);
     emit busyChanged(on);
@@ -760,6 +845,11 @@ void AiPanel::clearConversation() {
         m_bubbleStart = -1;
         m_turnNotes.clear();
         m_view->clear();
+        m_seqPos.clear();
+        m_turnSeq.clear();
+        m_pending.clear();
+        updatePending();
+        cancelEdit();
         appendInfo(vt("Nouvelle conversation (créée sur le serveur au premier message)."));
         return;
     }
@@ -773,18 +863,45 @@ void AiPanel::clearConversation() {
 }
 
 void AiPanel::send() {
-    if (m_busy) return;
+    if (m_busy && !isCustom()) return;
     const QString text = m_input->toPlainText().trimmed();
     if (text.isEmpty()) return;
     if (isCustom()) {
+        if (m_busy) {   // révision 9 : complément pendant le tour
+            if (m_convId.isEmpty() || m_custom->state() != ai::ConnState::Ready) {
+                appendInfo(vt("Complément impossible pour l'instant (conversation pas encore ouverte ou connexion coupée)."),
+                           QStringLiteral("#e06060"));
+                return;
+            }
+            QString rid;
+            if (!m_custom->sendComplement(m_convId, text, &rid)) return;
+            m_input->clear();
+            m_pending.push_back({rid, text});
+            updatePending();
+            return;
+        }
         if (m_custom->state() != ai::ConnState::Ready) {
             appendInfo(vt("Pas connecté au serveur : la demande n'est pas envoyée (elle reste dans la zone de saisie)."), QStringLiteral("#e06060"));
             if (m_custom->state() == ai::ConnState::Expired) openSettings(customToken().isEmpty() ? QString() : vt("Session expirée, reconnectez-vous"));
             else ensureCustomConnected();
             return;
         }
+        if (!m_editTurnId.isEmpty() && !m_convId.isEmpty()) {   // révision 7 : message modifié
+            QString rid;
+            if (!m_custom->editMessage(m_convId, m_editTurnId, text, &rid)) return;
+            m_editRequest = rid;
+            m_editRequestText = text;
+            m_input->clear();
+            cancelEdit();
+            setBusy(true);
+            m_activity->setText(vt("Message modifié envoyé…"));
+            m_activity->setVisible(true);
+            return;   // le serveur efface la suite puis renvoie le message (user.message)
+        }
         m_input->clear();
-        appendUser(text);
+        m_sendPos = docEnd();
+        m_sendKey = QString::number(++m_sendCount);
+        appendUser(text, QStringLiteral("r:") + m_sendKey);   // « modifier » utilisable dès que le tour a démarré
         if (m_convId.isEmpty()) {
             m_pendingText = text;
             m_pendingRequest = m_custom->createConversation(text.simplified().left(60));
@@ -992,6 +1109,11 @@ void AiPanel::setupCustomClient() {
                     m_bubbleStart = -1;
                     m_turnNotes.clear();
                     m_view->clear();
+                    m_seqPos.clear();
+                    m_turnSeq.clear();
+                    m_pending.clear();
+                    updatePending();
+                    cancelEdit();
                     appendInfo(vt("Conversation « %1 » reprise depuis le serveur.").arg(title));
                     m_custom->resumeConversation(id, 0);   // tout l'historique est rejoué
                 });
@@ -1011,8 +1133,29 @@ void AiPanel::setupCustomClient() {
             } else if (e.contains(QStringLiteral("retry_after_s"))) {
                 msg += vt(" (réessayez dans %1 s)").arg(e.value(QStringLiteral("retry_after_s")).toInt());
             }
-            appendInfo(vt("Serveur : %1").arg(msg.isEmpty() ? code : msg), QStringLiteral("#e06060"));
             const QString rid = e.value(QStringLiteral("request_id")).toString();
+            if (!rid.isEmpty() && rid == m_editRequest) {   // révision 7 : modification refusée
+                if (code == QStringLiteral("not_found")) msg = vt("ce message ne peut plus être modifié (trop ancien ou inconnu du serveur).");
+                else if (code == QStringLiteral("turn_in_progress")) msg = vt("un tour est en cours : « Arrêter » d'abord.");
+                else if (code == QStringLiteral("bad_request")) msg = vt("le message modifié est vide.");
+                appendInfo(vt("Modification refusée : %1").arg(msg.isEmpty() ? code : msg), QStringLiteral("#e06060"));
+                if (m_input->toPlainText().trimmed().isEmpty()) m_input->setPlainText(m_editRequestText);
+                m_editRequest.clear();
+                if (m_turnId.isEmpty()) {
+                    setBusy(false);
+                    m_activity->setVisible(false);
+                }
+                return;
+            }
+            const auto pend = std::find_if(m_pending.begin(), m_pending.end(), [&](const auto& p) { return p.first == rid; });
+            if (!rid.isEmpty() && pend != m_pending.end()) {   // révision 9 : complément refusé, texte rendu à la saisie
+                appendInfo(vt("Complément refusé : %1").arg(msg.isEmpty() ? code : msg), QStringLiteral("#e06060"));
+                if (m_input->toPlainText().trimmed().isEmpty()) m_input->setPlainText(pend->second);
+                m_pending.erase(pend);
+                updatePending();
+                return;
+            }
+            appendInfo(vt("Serveur : %1").arg(msg.isEmpty() ? code : msg), QStringLiteral("#e06060"));
             if (m_busy && m_turnId.isEmpty() && (rid.isEmpty() || rid == m_pendingRequest || code != QStringLiteral("turn_in_progress"))) {
                 m_pendingRequest.clear();
                 m_pendingText.clear();
@@ -1082,7 +1225,7 @@ void AiPanel::sendCustom(const QString& text) {
     QString rid;
     const bool sent = m_custom->sendMessage(m_convId, text, documentContext(), m_attachments, &rid);
     if (sent) m_lastSendRequest = rid;
-    if (!sent) {
+    else {
         appendInfo(vt("Envoi impossible (connexion fermée) : renvoyez la demande une fois reconnecté."), QStringLiteral("#e06060"));
         setBusy(false);
         return;
@@ -1118,14 +1261,32 @@ void AiPanel::onCustomEvent(const QJsonObject& m, bool replay) {
         m_activity->setText(t);
         m_activity->setVisible(!t.isEmpty());
     };
+    // Révision 7 : position du texte affiché à partir de chaque événement numéroté (conversation.truncated).
+    const qint64 seq = m.value(QStringLiteral("seq")).toInteger(-1);
+    const QString evTurn = m.value(QStringLiteral("turn_id")).toString();
+    const QString evRid = m.value(QStringLiteral("request_id")).toString();
+    if (seq >= 0 && type != QStringLiteral("conversation.truncated")) {
+        // Notre propre message est affiché dès l'envoi : son tour commence avant « Vous : ».
+        const bool ownStart = type == QStringLiteral("turn.started") && !replay && !evRid.isEmpty() &&
+                              evRid == m_lastSendRequest && m_sendPos >= 0;
+        m_seqPos.emplace(seq, ownStart ? std::min(m_sendPos, docEnd()) : docEnd());
+        if (!evTurn.isEmpty()) m_turnSeq.emplace(evTurn, seq);
+    }
     if (type == QStringLiteral("turn.started")) {
-        m_turnId = m.value(QStringLiteral("turn_id")).toString();
+        m_turnId = evTurn;
         m_bubbleStart = -1;
         m_turnNotes.clear();
+        m_turnPrefix.clear();
         setBusy(true);
         activity(vt("L'assistant réfléchit…"));
         // Tour lancé par ce panneau (request_id de notre message.send) : son user.message est déjà affiché.
-        m_ownTurnId = (!replay && m.value(QStringLiteral("request_id")).toString() == m_lastSendRequest) ? m_turnId : QString();
+        m_ownTurnId = (!replay && evRid == m_lastSendRequest) ? m_turnId : QString();
+        if (!m_ownTurnId.isEmpty()) {
+            if (!m_sendKey.isEmpty()) m_ridTurn[m_sendKey] = m_turnId;   // lien « modifier » de notre message -> tour
+            m_sendKey.clear();
+            m_sendPos = -1;
+        }
+        if (!evRid.isEmpty() && evRid == m_editRequest) m_editRequest.clear();   // le message modifié est relancé
         if (!replay) {
             m_tools.beginRequest();   // un seul Ctrl+Z pour tout le tour
             m_lastAiRev = m_doc.revision();
@@ -1138,7 +1299,66 @@ void AiPanel::onCustomEvent(const QJsonObject& m, bool replay) {
         const QString rid = m.value(QStringLiteral("request_id")).toString();
         const bool ours = !replay && ((!m_ownTurnId.isEmpty() && m.value(QStringLiteral("turn_id")).toString() == m_ownTurnId) ||
                                       (!rid.isEmpty() && rid == m_lastSendRequest));
-        if (!text.trimmed().isEmpty() && !ours) appendUser(text);
+        if (!text.trimmed().isEmpty() && !ours) appendUser(text, evTurn.isEmpty() ? QString() : QStringLiteral("t:") + evTurn);
+    } else if (type == QStringLiteral("turn.queued")) {
+        // Révisions 5 et 6 : le modèle sert un autre utilisateur, ou l'administrateur change de modèle.
+        const int ahead = m.value(QStringLiteral("ahead")).toInt();
+        if (m.value(QStringLiteral("reason")).toString() == QStringLiteral("model_switch"))
+            activity(vt("En attente : changement de modèle en cours sur le serveur…"));
+        else if (ahead <= 0)
+            activity(vt("En attente : votre demande passe juste après celle en cours…"));
+        else
+            activity(vt("En attente : %1 demande(s) avant la vôtre…").arg(ahead));
+    } else if (type == QStringLiteral("turn.dequeued")) {
+        activity(vt("L'assistant réfléchit…"));
+    } else if (type == QStringLiteral("conversation.truncated")) {
+        // Révision 7 : un message a été modifié ; ce tour et la suite disparaissent.
+        const QJsonValue fs = m.value(QStringLiteral("from_seq"));
+        qint64 from = fs.isDouble() ? fs.toInteger() : -1;
+        if (from < 0) {
+            const auto it = m_turnSeq.find(m.value(QStringLiteral("from_turn_id")).toString());
+            if (it != m_turnSeq.end()) from = it->second;
+        }
+        if (from >= 0) {
+            truncateFrom(from);
+            for (auto it = m_turnSeq.begin(); it != m_turnSeq.end();) it = it->second >= from ? m_turnSeq.erase(it) : std::next(it);
+        }
+    } else if (type == QStringLiteral("user.complement")) {
+        // Révision 9 : complément reçu (queued), lu par le modèle (read) ou abandonné (dropped).
+        const QString id = m.value(QStringLiteral("id")).toString();
+        const QString text = m.value(QStringLiteral("text")).toString();
+        const QString st = m.value(QStringLiteral("state")).toString();
+        auto it = std::find_if(m_pending.begin(), m_pending.end(), [&](const auto& p) { return p.first == id; });
+        if (st == QStringLiteral("queued")) {
+            if (it == m_pending.end()) m_pending.push_back({id, text});
+        } else {
+            if (it != m_pending.end()) m_pending.erase(it);
+            if (st == QStringLiteral("read")) {
+                // La réponse déjà reçue reste au-dessus ; la suite du tour s'affiche sous le complément.
+                if (m_bubbleStart >= 0) m_turnPrefix += m_bubbleText;
+                flushTurnNotes();
+                appendHtml(vt("<p style=\"margin-top:10px\"><b style=\"color:#4a9eff\">Vous (complément) :</b> %1</p>").arg(esc(text)));
+            } else if (st == QStringLiteral("dropped")) {
+                appendInfo(vt("Complément non lu (le tour s'est arrêté avant) : « %1 »").arg(esc(text)));
+            }
+        }
+        updatePending();
+    } else if (type == QStringLiteral("message.complement.result")) {
+        const QString mode = m.value(QStringLiteral("mode")).toString();
+        auto it = std::find_if(m_pending.begin(), m_pending.end(), [&](const auto& p) { return p.first == evRid; });
+        if (it != m_pending.end()) {
+            if (mode == QStringLiteral("complement")) {
+                const QString cid = m.value(QStringLiteral("complement_id")).toString();
+                // user.complement « queued » a pu arriver avant la réponse : pas de doublon.
+                if (std::any_of(m_pending.begin(), m_pending.end(), [&](const auto& p) { return p.first == cid; })) m_pending.erase(it);
+                else it->first = cid;
+            } else {
+                // suite : demande suivante, tour : nouveau tour ; le serveur renvoie le texte (user.message).
+                m_pending.erase(it);
+                if (mode == QStringLiteral("suite")) appendInfo(vt("Le tour se terminait : votre complément sera traité comme la demande suivante."));
+            }
+            updatePending();
+        }
     } else if (type == QStringLiteral("assistant.thinking")) {
         const int tokens = m.value(QStringLiteral("tokens")).toInt();
         if (m.value(QStringLiteral("state")).toString() == QStringLiteral("cut")) activity(vt("Réflexion trop longue : le serveur relance le modèle…"));
@@ -1162,13 +1382,20 @@ void AiPanel::onCustomEvent(const QJsonObject& m, bool replay) {
             appendInfo(vt("✗ %1 : échec").arg(label), QStringLiteral("#e06060"));
         } else activity(label + QStringLiteral(" ✓"));
     } else if (type == QStringLiteral("assistant.message")) {
+        QString text = m.value(QStringLiteral("text")).toString();
+        // Complément lu en cours de tour : la partie déjà affichée au-dessus du complément n'est pas répétée.
+        if (!m_turnPrefix.isEmpty()) {
+            if (text.startsWith(m_turnPrefix)) text = text.mid(m_turnPrefix.size()).trimmed();
+            else if (m_turnPrefix.trimmed() == text.trimmed()) text.clear();
+            if (text.isEmpty() && m_bubbleStart < 0) return;
+        }
         if (m_bubbleStart < 0) startBubble();
         QTextCursor c = m_view->textCursor();
         c.setPosition(m_bubbleStart);
         c.movePosition(QTextCursor::End, QTextCursor::KeepAnchor);
         c.removeSelectedText();
-        c.insertMarkdown(m.value(QStringLiteral("text")).toString());
-        m_bubbleText = m.value(QStringLiteral("text")).toString();
+        c.insertMarkdown(text);
+        m_bubbleText = text;
         m_view->verticalScrollBar()->setValue(m_view->verticalScrollBar()->maximum());
     } else if (type == QStringLiteral("file.available")) {
         showFileAvailable(m);
@@ -1195,6 +1422,7 @@ void AiPanel::onCustomEvent(const QJsonObject& m, bool replay) {
         } else if (reason != QStringLiteral("completed") && !reason.isEmpty()) warn = vt("Tour terminé : %1").arg(reason);
         if (!warn.isEmpty()) appendInfo(warn, QStringLiteral("#e06060"));
         m_turnId.clear();
+        m_turnPrefix.clear();
         activity({});
         setBusy(false);
         updateStatus();
@@ -1594,6 +1822,10 @@ void AiPanel::downloadFile(const QString& fileId, std::function<void(const QStri
 }
 
 void AiPanel::onAnchor(const QUrl& url) {
+    if (url.scheme() == QStringLiteral("vlcad-edit")) {
+        startEdit(url.path());
+        return;
+    }
     if (url.scheme() != QStringLiteral("vlcadfile")) {
         if (url.scheme() == QStringLiteral("http") || url.scheme() == QStringLiteral("https")) QDesktopServices::openUrl(url);
         return;

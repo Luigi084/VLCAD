@@ -532,6 +532,92 @@ private slots:
         QCOMPARE(hellos, 2);
     }
 
+    void editAndComplement() {   // révisions 5 à 9 : file d'attente, modification d'un message, compléments
+        FakeServer fs;
+        CustomAiClient c;
+        c.setServer(parseServerAddress(fs.base()).base);
+        c.setToken(fs.token);
+        QList<QJsonObject> received;
+        fs.onMessage = [&](QTcpSocket* s, const QJsonObject& m) {
+            const QString t = m.value("type").toString();
+            received << m;
+            if (t == "hello") {
+                QJsonObject w = welcome();
+                w.insert("display_name", "Luigi Laplace");   // révision 8
+                fs.send(s, w);
+            } else if (t == "conversation.create") {
+                fs.send(s, QJsonObject{{"type", "conversation.ready"}, {"request_id", m.value("request_id")}, {"conversation_id", "c_1"}, {"last_seq", 0}, {"turn_in_progress", false}});
+            } else if (t == "message.send") {
+                fs.send(s, ev("turn.started", 1, {{"request_id", m.value("request_id")}}));
+                fs.send(s, ev("user.message", 2, {{"text", "trou Ø8"}, {"request_id", m.value("request_id")}}));
+                fs.send(s, ev("turn.queued", 3, {{"ahead", 2}, {"reason", "busy"}}));
+                fs.send(s, ev("turn.dequeued", 4));
+            } else if (t == "message.complement") {
+                fs.send(s, QJsonObject{{"type", "message.complement.result"}, {"request_id", m.value("request_id")}, {"conversation_id", "c_1"},
+                                       {"mode", "complement"}, {"complement_id", "k_1"}});
+                fs.send(s, ev("user.complement", 5, {{"id", "k_1"}, {"text", m.value("text")}, {"state", "queued"}}));
+                fs.send(s, ev("user.complement", 6, {{"id", "k_1"}, {"text", m.value("text")}, {"state", "read"}}));
+                fs.send(s, ev("assistant.message", 7, {{"text", "Fait."}}));
+                fs.send(s, ev("turn.finished", 8, {{"stop_reason", "completed"}}));
+            } else if (t == "message.edit") {
+                if (m.value("turn_id").toString() != "t_1") {
+                    fs.send(s, QJsonObject{{"type", "error"}, {"request_id", m.value("request_id")}, {"code", "not_found"}, {"message", "?"}, {"fatal", false}});
+                    return;
+                }
+                fs.send(s, QJsonObject{{"type", "conversation.truncated"}, {"seq", 9}, {"conversation_id", "c_1"}, {"from_seq", QJsonValue()}, {"from_turn_id", "t_1"}});
+                QJsonObject st = ev("turn.started", 10, {{"request_id", m.value("request_id")}});
+                st.insert("turn_id", "t_2");
+                fs.send(s, st);
+                QJsonObject um = ev("user.message", 11, {{"text", m.value("text")}, {"request_id", m.value("request_id")}});
+                um.insert("turn_id", "t_2");
+                fs.send(s, um);
+            }
+        };
+        QSignalSpy events(&c, &CustomAiClient::conversationEvent);
+        QSignalSpy errors(&c, &CustomAiClient::serverError);
+        c.connectToServer();
+        QTRY_COMPARE_WITH_TIMEOUT_15(c.state(), ConnState::Ready);
+        QCOMPARE(c.welcomeInfo().value("display_name").toString(), QString("Luigi Laplace"));
+        c.createConversation("t");
+        QTRY_COMPARE_WITH_TIMEOUT_15(c.lastSeq("c_1"), qint64(0));
+        QTest::qWait(100);
+        QVERIFY(c.sendMessage("c_1", "trou Ø8", {}, {}));
+        QTRY_COMPARE_WITH_TIMEOUT(events.count(), 4, 15000);
+        QCOMPARE(events.at(2).at(0).toJsonObject().value("ahead").toInt(), 2);
+        QString crid;
+        QVERIFY(c.sendComplement("c_1", "plutôt Ø10", &crid));
+        QTRY_COMPARE_WITH_TIMEOUT(events.count(), 9, 15000);   // résultat (sans seq) puis 5, 6, 7, 8
+        const QJsonObject res = events.at(4).at(0).toJsonObject();
+        QCOMPARE(res.value("type").toString(), QString("message.complement.result"));
+        QCOMPARE(res.value("request_id").toString(), crid);
+        QCOMPARE(res.value("mode").toString(), QString("complement"));
+        QCOMPARE(events.at(6).at(0).toJsonObject().value("state").toString(), QString("read"));
+        const QJsonObject sentC = received.at(received.size() - 1);
+        QCOMPARE(sentC.value("type").toString(), QString("message.complement"));
+        QCOMPARE(sentC.value("text").toString(), QString("plutôt Ø10"));
+        QCOMPARE(sentC.value("conversation_id").toString(), QString("c_1"));
+        // Modification refusée (tour inconnu) : erreur rattachée à la requête.
+        QString erid;
+        QVERIFY(c.editMessage("c_1", "t_9", "x", &erid));
+        QTRY_COMPARE_WITH_TIMEOUT(errors.count(), 1, 15000);
+        QCOMPARE(errors.at(0).at(0).toJsonObject().value("code").toString(), QString("not_found"));
+        QCOMPARE(errors.at(0).at(0).toJsonObject().value("request_id").toString(), erid);
+        // Modification acceptée : effacement (from_seq null) puis nouveau tour portant le request_id de l'édition.
+        QVERIFY(c.editMessage("c_1", "t_1", "trou Ø12", &erid));
+        QTRY_COMPARE_WITH_TIMEOUT(events.count(), 12, 15000);
+        const QJsonObject sentE = received.at(received.size() - 1);
+        QCOMPARE(sentE.value("type").toString(), QString("message.edit"));
+        QCOMPARE(sentE.value("turn_id").toString(), QString("t_1"));
+        QCOMPARE(sentE.value("text").toString(), QString("trou Ø12"));
+        const QJsonObject tr = events.at(9).at(0).toJsonObject();
+        QCOMPARE(tr.value("type").toString(), QString("conversation.truncated"));
+        QVERIFY(tr.value("from_seq").isNull());
+        QCOMPARE(tr.value("from_turn_id").toString(), QString("t_1"));
+        QCOMPARE(events.at(10).at(0).toJsonObject().value("request_id").toString(), erid);
+        QCOMPARE(events.at(11).at(0).toJsonObject().value("text").toString(), QString("trou Ø12"));
+        QCOMPARE(c.lastSeq("c_1"), qint64(11));
+    }
+
     void keepAlive() {
         FakeServer fs;
         CustomAiClient c;

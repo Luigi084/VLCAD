@@ -1,8 +1,11 @@
 # IA personnalisée : connexion de VLCAD à votre serveur d'IA
 
-VLCAD alpha 0.32 implémente le **protocole « VLCAD ↔ IA locale personnalisée » version 1**, dans sa révision 5
-(connexion par identifiant et mot de passe, `assistant.thinking`, `reasoning_limit`, numéros `seq` avec des trous,
-`user.message` avec `request_id`, vision des captures, `context.summary`).
+VLCAD beta 0.7 implémente le **protocole « VLCAD ↔ IA locale personnalisée » version 1**, dans sa révision 9 :
+connexion par identifiant et mot de passe, `assistant.thinking`, `reasoning_limit`, numéros `seq` avec des trous,
+`user.message` avec `request_id`, vision des captures, `context.summary` (révisions 1 à 5), file d'attente
+`turn.queued` / `turn.dequeued` avec `reason` (révisions 5 et 6), modification d'un message `message.edit` et
+`conversation.truncated` (révision 7), `display_name` (révision 8), compléments `message.complement` et
+`user.complement` (révision 9).
 Ce document dit comment s'en servir et ce que VLCAD envoie exactement, pour le développement du serveur.
 
 ## Utilisation
@@ -22,6 +25,13 @@ Ce document dit comment s'en servir et ce que VLCAD envoie exactement, pour le d
 Dans le panneau :
 
 - **Envoyer** (Ctrl+Entrée), **Arrêter** (annule le tour sur le serveur).
+- **Compléter** (même bouton, pendant une réponse) : ajoute une précision sans arrêter l'assistant. Le complément
+  s'affiche « en attente » au-dessus de la saisie, puis dans la conversation à l'endroit où le modèle l'a lu ; s'il
+  n'a pas été lu (tour arrêté avant), il est marqué « non lu ».
+- **modifier** (lien à côté de chacun de vos messages, hors tour en cours) : remet le texte dans la saisie ;
+  **Envoyer** le remplace, efface la suite de la conversation et relance la réponse. Échap annule.
+- File d'attente du serveur : « En attente : 2 demande(s) avant la vôtre… », ou « changement de modèle en cours ».
+- L'état affiche le nom de l'utilisateur (`display_name`), sinon son identifiant.
 - **Joindre…** : envoie un fichier au serveur avec la prochaine demande.
 - **Historique…** : reprend une conversation enregistrée sur le serveur.
 - **Nouvelle conversation**.
@@ -53,7 +63,7 @@ Dans le panneau :
 
 ### `hello`
 
-- `client` : `{ "name": "VLCAD", "version": "0.6.0", "os": "<système>", "locale": "fr-FR" }`.
+- `client` : `{ "name": "VLCAD", "version": "0.7.0", "os": "<système>", "locale": "fr-FR" }`.
 - `tools` : 31 outils, déclarés à chaque connexion (§ 8.1).
 
 | Outil | `effect` | Confirmation | Rôle |
@@ -92,7 +102,7 @@ une chaîne (« Dessus ») ou un objet (`{"part": 1, "face": 3}`).
   `solids`, `features`, `bbox_mm`, `material` (si toutes les pièces ont le même).
 - `selection` : `[{ "ref": "P1", "kind": "part", "part": 1, "label": "Bloc" }, { "ref": "P1.F5", "kind": "face/cylinder", "part": 1, "face": 5, "label": "Face F5 cylindrique Ø10 de « Bloc »" }]`.
 - `active_mode` : `part_design` ou `sketch`.
-- `app` : `{ "name": "VLCAD", "version": "0.6.0" }`.
+- `app` : `{ "name": "VLCAD", "version": "0.7.0" }`.
 - **`summary`** (§ 7.5, révision 4) : le texte lisible de `describe_document`, raccourci au besoin, que le serveur
   transmet au modèle. L'assistant « voit » ainsi les pièces sans appeler d'outil.
 
@@ -120,6 +130,17 @@ une chaîne (« Dessus ») ou un objet (`{"part": 1, "face": 3}`).
 - **`user.message`** : affiché au rejeu (questions de l'utilisateur dans une conversation reprise). En direct, il est
   ignoré pour le tour lancé par le panneau (même `turn_id` que ce tour, ou `request_id` de son `message.send`). Il est affiché s'il vient d'un autre
   appareil ou de l'interface web.
+- **`conversation.truncated`** (révision 7) : VLCAD retient, pour chaque événement numéroté, la position du texte
+  affiché à partir de lui, et efface tout ce qui vient d'un `seq` ≥ `from_seq`. Si `from_seq` est `null`, il prend le
+  premier `seq` connu du tour `from_turn_id` ; s'il n'en connaît aucun, rien n'est effacé. Une modification refusée
+  (`not_found`, `turn_in_progress`, `bad_request`) remet le texte dans la saisie.
+- **`message.edit`** : envoyé seulement hors tour en cours (le lien « modifier » le dit sinon). Le `turn_id` est celui
+  du `turn.started` du message (messages envoyés depuis ce panneau) ou de son `user.message` (rejeu, autre appareil).
+- **Compléments** (révision 9) : `message.complement` pendant un tour seulement ; avant `message.complement.result`,
+  le complément est suivi par son `request_id`, puis par `complement_id`. À `read`, la réponse reçue jusque-là reste
+  au-dessus du complément ; le texte final de `assistant.message`, s'il commence par elle, n'est affiché qu'à partir
+  de la suite. `mode: suite` : message « traité comme la demande suivante » (le serveur renvoie son `user.message`).
+  Un complément refusé (`error` avec son `request_id`) revient dans la saisie.
 - **Annulation** : un point d'annulation par tour, posé à la première modification. Si l'utilisateur modifie le
   document pendant le tour, un nouveau point est posé à la modification suivante de l'assistant.
 - **Fermeture de VLCAD** : `turn.cancel` pour le tour en cours, puis fermeture 1000.

@@ -3,6 +3,40 @@
 The complete history, since the first version, is in French in [CHANGELOG.md](CHANGELOG.md). This file holds the
 English release notes from alpha 0.33 onwards.
 
+## beta 0.7 — 14 December 2026
+
+### Printable drawing: title block and PDF
+- **2D drawing**: two new destinations, “Save as PDF (drawing to print, to scale)” and “Save as DXF and PDF” (the PDF
+  next to the DXF, same name).
+- **ISO 5457 sheet**: A4 portrait or landscape, A3, A2, A1, A0; sheet edge, border 20 mm on the left and 10 mm
+  elsewhere, centring marks.
+- **ISO 5455 standard scale** (5:1, 2:1, 1:1, 1:2, 1:5, 1:10, 1:20, 1:50, 1:100; 10:1 on request). Automatic: the
+  smallest size where the drawing fits at the largest scale, at least 1:1; otherwise the largest reduction that fits
+  on A3, then on a larger size. Size and scale can be forced.
+- **ISO 7200 title block** (180 × 30 mm, bottom right): title, drawing number, drawn by, company, material
+  (prefilled when unique), scale, size, mass (bill of materials total when all masses are known), date (YYYY-MM-DD),
+  sheet, first-angle projection symbol (ISO 5456-2). Title and number prefilled with the project name; author and
+  company remembered.
+- Bill of materials placed above the title block (ISO 7573), at its paper width.
+- Dimensions keep their paper size whatever the scale: 3.5 mm text, 2.5 mm arrows, rows 10 mm then 7 mm from the
+  drawing, once printed. Values remain the true dimensions.
+- **Vector PDF** at the exact sheet size, to print at 100 %: outlines 0.5 mm, border 0.7 mm, thin lines 0.25 mm
+  (dimensions, chain-line centre lines, dashed hidden edges, threads), filled arrows, embedded font.
+- **DXF**: the sheet and title block surround the drawing at full size (border enlarged by 1 / scale), layers CADRE
+  and CARTOUCHE. “Border and title block in the DXF” option.
+- Lower projection dialog (two-column title block) for 768 px screens.
+
+### AI assistant: protocol revision 9
+- **Add** during a reply: the Send button becomes “Add”. The follow-up shows as pending above the input, then in the
+  conversation where the model read it, with the rest of the reply below. A follow-up that was not read (turn
+  stopped first) is marked.
+- **Edit a sent message**: “edit” link next to each message. The text returns to the input (Esc cancels); on send,
+  the server erases that message and everything after it, and VLCAD removes them from the display before the new
+  reply.
+- Shared server **queue**: “Waiting: 2 request(s) ahead of yours…”, “your request runs right after the current
+  one”, “model change in progress on the server…”.
+- Connection status with the user's name (“Connected (Luigi Laplace, model …)”).
+
 ## beta 0.6 — 14 December 2026
 
 ### Dimensioned drawings

@@ -354,6 +354,42 @@ private slots:
         QVERIFY2(r.ok && r.text.contains("3 ligne(s)"), qPrintable(r.text));
     }
 
+    void createThread() {
+        // Taraudage modélisé (bêta 0.5) : plaque 30 × 30 × 12 percée Ø 6,8 → M8 proposé, sur toute la longueur.
+        geom::Document doc;
+        AiTools t(doc);
+        t.beginRequest();
+        QVERIFY(!AiTools::isReadOnly("create_thread"));
+        QVERIFY(t.run("create_extrusion", J(R"({"plane":"Dessus","operation":"new","profiles":[{"type":"rectangle","x":0,"y":0,"width":30,"height":30},{"type":"circle","center":[15,15],"diameter":6.8}],"end":{"type":"blind","distance":12}})")).ok);
+        int hole = 0, top = 0, k = 0;
+        for (TopExp_Explorer ex(doc.part(0).shape, TopAbs_FACE); ex.More(); ex.Next()) {
+            ++k;
+            const geom::FaceRef r = geom::faceRef(TopoDS::Face(ex.Current()));
+            if (r.type == 1 && r.dir.Z() > 0.9) top = k;
+            if (r.type != 1) hole = k;
+        }
+        QVERIFY(hole > 0 && top > 0);
+        const double before = geom::computeProps(doc.part(0).shape).volume;
+        AiTools::Result r = t.run("create_thread", J(QStringLiteral(R"({"part":1,"face":%1})").arg(top).toUtf8().constData()));
+        QVERIFY2(!r.ok && r.text.contains("cylindrique"), qPrintable(r.text));
+        r = t.run("create_thread", J(QStringLiteral(R"({"part":1,"face":%1,"length":20})").arg(hole).toUtf8().constData()));
+        QVERIFY2(!r.ok && r.text.contains("dépasse"), qPrintable(r.text));
+        r = t.run("create_thread", J(QStringLiteral(R"({"part":1,"face":%1,"diameter":10})").arg(hole).toUtf8().constData()));
+        QVERIFY2(!r.ok && r.text.contains("trop petit"), qPrintable(r.text));
+        r = t.run("create_thread", J(QStringLiteral(R"({"part":1,"face":%1})").arg(hole).toUtf8().constData()));
+        QVERIFY2(r.ok && r.text.contains("Taraudage 1"), qPrintable(r.text));
+        const geom::Feature& f = doc.part(0).history.back();
+        QCOMPARE(int(f.kind), int(geom::FeatureKind::Thread));
+        QVERIFY(f.thread.internal);
+        QCOMPARE(f.thread.diameter, 8.0);
+        QCOMPARE(f.thread.pitch, 1.25);
+        QCOMPARE(int(f.end), int(geom::ExtrudeEnd::ThroughAll));
+        QVERIFY(std::abs(f.thread.length - (12 + 1.25)) < 1e-9);
+        const double removed = before - geom::computeProps(doc.part(0).shape).volume;
+        const double perMm = geom::threadToolVolume(f.thread, 3.4, 100, 1);
+        QVERIFY2(std::abs(removed - perMm * 12) < 0.02 * perMm * 12, qPrintable(QString::number(removed)));
+    }
+
     void matesInSummaryAndMove() {
         // Contraintes d'assemblage (bêta 0.2) : décrites par describe_document, suivies par move_part.
         geom::Document doc;

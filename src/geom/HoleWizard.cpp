@@ -1,10 +1,12 @@
 #include "HoleWizard.h"
 #include "NumFormat.h"
 #include "geom/Text.h"
+#include "Thread.h"
 
 #include <algorithm>
 #include <cmath>
 
+#include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepPrimAPI_MakeRevol.hxx>
@@ -118,6 +120,20 @@ IoResult validateHole(const HoleSpec& s) {
         if (!(s.threadPitch > 0)) return fail(tr("Le pas du filetage doit être positif."));
         if (!s.through && s.threadDepth > s.depth + 1e-9)
             return fail(tr("La longueur filetée ne peut pas dépasser la profondeur du perçage."));
+        if (s.threadModeled) {
+            const MetricSize* m = metricSize(s.size);
+            if (!m) return fail(tr("Choisissez une taille de filetage (M3 à M20) pour modéliser le filet."));
+            ThreadSpec t;
+            t.diameter = m->d;
+            t.pitch = s.threadPitch;
+            t.length = s.through ? std::max(s.threadPitch, s.depth) : s.threadDepth;
+            t.internal = true;
+            if (IoResult r = validateThread(t); !r.ok) return r;
+            if (!(s.diameter < m->d)) return fail(tr("Le perçage d'un taraudage doit être plus petit que le diamètre nominal."));
+            if (s.diameter < threadMinorInternal(m->d, s.threadPitch) - 0.05 * s.threadPitch - 1e-9)
+                return fail(trf("Perçage trop petit pour un filet modélisé : Ø %1 au moins (Ø intérieur D1 du taraudage).",
+                                {num(threadMinorInternal(m->d, s.threadPitch))}));
+        }
     }
     return ok();
 }
@@ -165,10 +181,32 @@ IoResult holeTool(const HoleSpec& s, double throughLength, TopoDS_Shape& out) {
         BRepPrimAPI_MakeRevol rev(face.Face(), gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), 2 * kPi);
         if (!rev.IsDone()) return fail(tr("Révolution du perçage impossible."));
         out = rev.Shape();
+        ThreadSpec t;
+        if (holeThreadSpec(s, throughLength, t)) {   // taraudage modélisé : perçage + creux du filet, un seul outil
+            TopoDS_Shape ridge;
+            if (IoResult r = threadTool(t, ridge); !r.ok) return r;
+            BRepAlgoAPI_Fuse fuse(out, ridge);
+            if (!fuse.IsDone()) return fail(tr("Assemblage du filet et du perçage impossible."));
+            out = fuse.Shape();
+        }
     } catch (const Standard_Failure& e) {
         return fail(trf("Perçage : erreur OpenCASCADE (%1).", {std::string(e.GetMessageString() ? e.GetMessageString() : "?")}));
     }
     return ok();
+}
+
+bool holeThreadSpec(const HoleSpec& s, double throughLength, ThreadSpec& out) {
+    if (s.type != HoleType::Tapped || !s.threadModeled) return false;
+    const MetricSize* m = metricSize(s.size);
+    if (!m) return false;
+    out = ThreadSpec{};
+    out.diameter = m->d;
+    out.pitch = s.threadPitch;
+    // Débouchant : filet sur toute la profondeur, prolongé d'un pas pour sortir franchement de la pièce.
+    out.length = s.through ? throughLength + s.threadPitch : s.threadDepth;
+    out.internal = true;
+    out.leftHand = s.threadLeftHand;
+    return true;
 }
 
 double holeVolume(const HoleSpec& s, double thickness) {
@@ -212,6 +250,7 @@ std::string holeDescription(const HoleSpec& s) {
     case HoleType::Tapped:
         t = trf("Taraudage %1 × %2 — perçage Ø %3, filetage %4", {s.size, num(s.threadPitch), num(s.diameter),
                                                                        s.through ? tr("débouchant") : num(s.threadDepth)});
+        if (s.threadModeled) t += s.threadLeftHand ? tr(", filet modélisé à gauche") : tr(", filet modélisé");
         break;
     case HoleType::Counterbore:
         t = trf("Lamé %1 (ISO 4762) — Ø %2 / Ø %3 × %4", {s.size, num(s.diameter), num(s.cboreDiameter), num(s.cboreDepth)});

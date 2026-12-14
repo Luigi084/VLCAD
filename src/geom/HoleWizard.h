@@ -11,7 +11,8 @@ namespace cao::geom {
 
 enum class HoleType {
     Simple = 0,        // trou lisse (passage ou Ø libre)
-    Tapped = 1,        // taraudé : perçage au Ø de taraudage, filetage non modélisé (cosmétique)
+    Tapped = 1,        // taraudé : perçage au Ø de taraudage ; filet modélisé si threadModeled (bêta 0.5),
+                       // sinon cosmétique (information seule)
     Counterbore = 2,   // lamé pour vis à tête cylindrique à six pans creux (ISO 4762)
     Countersink = 3    // fraisé pour vis à tête fraisée à six pans creux (ISO 10642), 90°
 };
@@ -46,8 +47,15 @@ struct HoleSpec {
     double tipAngle = 118;          // borgne : angle de pointe du foret, 0 = fond plat
     double cboreDiameter = 11, cboreDepth = 6;
     double cskDiameter = 13.44, cskAngle = 90;
-    double threadPitch = 1, threadDepth = 9;   // taraudé : pas et longueur filetée (information, non modélisée)
+    double threadPitch = 1, threadDepth = 9;   // taraudé : pas et longueur filetée
+    bool threadModeled = false;                // bêta 0.5 : filet hélicoïdal réel (sinon cosmétique)
+    bool threadLeftHand = false;               // bêta 0.5 : filet à gauche (filet modélisé)
 };
+
+// Taraudage modélisé : filetage correspondant (diamètre nominal de la taille, pas, longueur, à gauche) ;
+// throughLength : profondeur utilisée pour un trou débouchant.
+struct ThreadSpec;
+bool holeThreadSpec(const HoleSpec& spec, double throughLength, ThreadSpec& out);
 
 // Valeurs normalisées pour un type et une taille ; size vide ou inconnue : spec par défaut du type.
 // Borgne par défaut pour un taraudé (profondeur 2·d, filetage 1,5·d), débouchant sinon.
@@ -60,7 +68,8 @@ IoResult validateHole(const HoleSpec& spec);
 // throughLength : profondeur utilisée pour un trou débouchant.
 IoResult holeTool(const HoleSpec& spec, double throughLength, TopoDS_Shape& out);
 
-// Volume exact enlevé par un trou dans une matière pleine d'épaisseur « thickness » (tests, contrôle).
+// Volume exact enlevé par un trou dans une matière pleine d'épaisseur « thickness » (tests, contrôle), sans le filet
+// modélisé d'un taraudage (voir threadToolVolume).
 double holeVolume(const HoleSpec& spec, double thickness);
 
 // Centres des cercles de l'esquisse (doublons fusionnés) : positions des trous.

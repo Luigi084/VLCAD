@@ -7,6 +7,9 @@
 #include "core/I18n.h"
 #include "geom/Feature.h"
 #include "geom/HoleWizard.h"
+#include "geom/Thread.h"
+
+#include <cmath>
 
 #include <QApplication>
 #include <QCheckBox>
@@ -15,6 +18,7 @@
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QLabel>
+#include <QLocale>
 #include <QMessageBox>
 #include <QStatusBar>
 
@@ -64,10 +68,16 @@ bool MainWindow::askHole(const QString& title, geom::Feature& f, int positions) 
     form->addRow(vt("Ø de la fraisure"), ckD);
     auto* ckA = spin(&dlg, 60, 179, QStringLiteral(" °"), 1);
     form->addRow(vt("Angle de la fraisure"), ckA);
+    auto* pitchStd = new QComboBox(&dlg);   // bêta 0.5 : pas normalisés de la taille (ISO 261 / 262)
+    form->addRow(vt("Pas normalisé"), pitchStd);
     auto* pitch = spin(&dlg, 0.05, 10, QStringLiteral(" mm"));
     form->addRow(vt("Pas"), pitch);
     auto* thread = spin(&dlg, 0.01, 10000, QStringLiteral(" mm"));
     form->addRow(vt("Longueur filetée"), thread);
+    auto* modeled = new QCheckBox(vt("Filet modélisé (hélice réelle, calcul de quelques secondes)"), &dlg);
+    form->addRow(modeled);
+    auto* left = new QCheckBox(vt("Filet à gauche"), &dlg);
+    form->addRow(left);
     auto* reverse = new QCheckBox(vt("Inverser le sens de perçage"), &dlg);
     reverse->setChecked(f.reverse);
     form->addRow(reverse);
@@ -87,6 +97,21 @@ bool MainWindow::askHole(const QString& title, geom::Feature& f, int positions) 
         size->setCurrentIndex(k >= 0 ? k : size->findData(QStringLiteral("M6")));
         loading = false;
     };
+    // Pas normalisés de la taille choisie ; sélectionne le pas p s'il y figure.
+    auto fillPitches = [&](const QString& sizeName, double p) {
+        pitchStd->clear();
+        const geom::MetricSize* m = geom::metricSize(sizeName.toStdString());
+        if (!m) return;
+        for (const geom::ThreadSize& t : geom::threadSizes()) {
+            if (std::abs(t.d - m->d) > 1e-9) continue;
+            pitchStd->addItem(vt("%1 × %2 (%3)").arg(QString::fromLatin1(m->name), QLocale().toString(t.pitch),
+                                                    t.coarse ? vt("pas gros") : vt("pas fin")), t.pitch);
+            if (std::abs(t.pitch - p) < 1e-9) pitchStd->setCurrentIndex(pitchStd->count() - 1);
+        }
+        pitchStd->addItem(vt("Autre pas"), 0.0);
+        if (pitchStd->currentData().toDouble() == 0.0 || std::abs(pitchStd->currentData().toDouble() - p) > 1e-9)
+            pitchStd->setCurrentIndex(pitchStd->count() - 1);
+    };
     auto show = [&](const geom::HoleSpec& s) {
         loading = true;
         type->setCurrentIndex(int(s.type));
@@ -103,6 +128,9 @@ bool MainWindow::askHole(const QString& title, geom::Feature& f, int positions) 
         ckA->setValue(s.cskAngle);
         pitch->setValue(s.threadPitch);
         thread->setValue(s.threadDepth);
+        fillPitches(QString::fromStdString(s.size), s.threadPitch);
+        modeled->setChecked(s.threadModeled);
+        left->setChecked(s.threadLeftHand);
         loading = false;
     };
     auto layoutRows = [&] {
@@ -117,6 +145,9 @@ bool MainWindow::askHole(const QString& title, geom::Feature& f, int positions) 
         form->setRowVisible(ckD, t == geom::HoleType::Countersink);
         form->setRowVisible(ckA, t == geom::HoleType::Countersink);
         form->setRowVisible(pitch, t == geom::HoleType::Tapped);
+        form->setRowVisible(pitchStd, t == geom::HoleType::Tapped && pitchStd->count() > 0);
+        form->setRowVisible(modeled, t == geom::HoleType::Tapped);
+        form->setRowVisible(left, t == geom::HoleType::Tapped && modeled->isChecked());
         form->setRowVisible(thread, t == geom::HoleType::Tapped && blind);
         QString n;
         switch (t) {
@@ -124,8 +155,11 @@ bool MainWindow::askHole(const QString& title, geom::Feature& f, int positions) 
             n = sized ? vt("Passage ISO 273 pour la vis choisie.") : vt("Diamètre libre.");
             break;
         case geom::HoleType::Tapped:
-            n = vt("Perçage au Ø de taraudage usuel (≈ d − pas, ISO 2306) ; le filetage n'est pas modélisé (repère cosmétique "
-                   "dans le nom de la fonction). Profondeur 2·d et longueur filetée 1,5·d proposées.");
+            n = modeled->isChecked()
+                    ? vt("Perçage au Ø de taraudage usuel (≈ d − pas, ISO 2306) ; le filet est modélisé au profil de base ISO 68-1 "
+                         "(hélice réelle, arrêt net en fond de filet). Profondeur 2·d et longueur filetée 1,5·d proposées.")
+                    : vt("Perçage au Ø de taraudage usuel (≈ d − pas, ISO 2306) ; le filetage n'est pas modélisé (repère cosmétique "
+                         "dans le nom de la fonction). Profondeur 2·d et longueur filetée 1,5·d proposées.");
             break;
         case geom::HoleType::Counterbore:
             n = vt("Passage ISO 273, lamage DIN 974-1 rangée 1 ; profondeur = hauteur de tête k max d'ISO 4762 (tête affleurante).");
@@ -140,8 +174,10 @@ bool MainWindow::askHole(const QString& title, geom::Feature& f, int positions) 
     };
     auto restandard = [&] {
         if (loading) return;
-        const geom::HoleSpec s = geom::standardHole(geom::HoleType(type->currentIndex()), size->currentData().toString().toStdString(),
-                                                    geom::HoleFit(fit->currentIndex()));
+        geom::HoleSpec s = geom::standardHole(geom::HoleType(type->currentIndex()), size->currentData().toString().toStdString(),
+                                              geom::HoleFit(fit->currentIndex()));
+        s.threadModeled = modeled->isChecked();   // choix conservés d'une taille à l'autre
+        s.threadLeftHand = left->isChecked();
         show(s);
         layoutRows();
     };
@@ -157,6 +193,30 @@ bool MainWindow::askHole(const QString& title, geom::Feature& f, int positions) 
     QObject::connect(fit, &QComboBox::currentIndexChanged, &dlg, [&] { restandard(); });
     QObject::connect(end, &QComboBox::currentIndexChanged, &dlg, [&] {
         if (!loading) layoutRows();
+    });
+    QObject::connect(modeled, &QCheckBox::toggled, &dlg, [&] {
+        if (!loading) layoutRows();
+    });
+    // Pas saisi à la main : la liste suit (« Autre pas » s'il n'est pas normalisé).
+    QObject::connect(pitch, &QDoubleSpinBox::valueChanged, &dlg, [&](double p) {
+        if (loading || pitchStd->count() == 0) return;
+        loading = true;
+        int k = pitchStd->count() - 1;
+        for (int i = 0; i + 1 < pitchStd->count(); ++i)
+            if (std::abs(pitchStd->itemData(i).toDouble() - p) < 1e-9) k = i;
+        pitchStd->setCurrentIndex(k);
+        loading = false;
+    });
+    // Pas normalisé : pas et foret de taraudage (table pour le pas gros, d − P pour un pas fin).
+    QObject::connect(pitchStd, &QComboBox::currentIndexChanged, &dlg, [&] {
+        if (loading) return;
+        const double p = pitchStd->currentData().toDouble();
+        const geom::MetricSize* m = geom::metricSize(size->currentData().toString().toStdString());
+        if (p <= 0 || !m) return;
+        loading = true;
+        pitch->setValue(p);
+        diameter->setValue(std::abs(p - m->pitch) < 1e-9 ? m->tapDrill : m->d - p);
+        loading = false;
     });
 
     auto* bb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
@@ -177,6 +237,8 @@ bool MainWindow::askHole(const QString& title, geom::Feature& f, int positions) 
         s.cskAngle = ckA->value();
         s.threadPitch = pitch->value();
         s.threadDepth = thread->value();
+        s.threadModeled = s.type == geom::HoleType::Tapped && modeled->isChecked();
+        s.threadLeftHand = s.threadModeled && left->isChecked();
         const geom::IoResult r = geom::validateHole(s);
         if (!r.ok) {
             QMessageBox::warning(&dlg, title, QString::fromStdString(r.message));

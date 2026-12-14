@@ -554,6 +554,15 @@ def _():
     return (P("M3 9 H10 V14 H13 V27 H3 Z", "S", 1.6, "F") + P("M29 9 H22 V14 H19 V27 H29 Z", "S", 1.6, "F") +
             L((16, 4), (16, 30), c="A", w=1.4) + L((13, 9), (19, 9), c="W", w=1.2))
 
+@icon("f-filetage")
+def _():
+    # tige filetée : contour en dents de scie, spires inclinées accentuées (bêta 0.5)
+    left = "M12 3 " + " ".join(f"L9 {y + 2} L12 {y + 4}" for y in range(3, 27, 4))
+    right = "M20 3 " + " ".join(f"L23 {y + 2} L20 {y + 4}" for y in range(3, 27, 4))
+    spires = "".join(L((9.5, y + 3.5), (22.5, y + 1), c="A", w=1.6) for y in range(3, 27, 4))
+    return (rect(12, 3, 8, 24, "S", "F", rx=0.5, sw=0) + P(left, "S", 1.5) + P(right, "S", 1.5) + spires +
+            L((12, 3), (20, 3), c="S", w=1.6))
+
 @icon("asm-coincidence")
 def _():
     # deux blocs plaqués face contre face

@@ -158,7 +158,8 @@ l'esquisse), `reverse` (perçage vers +normale au lieu de −normale), et `hole`
 `fit` : `"fine"` ou `"medium"` (série de passage ISO 273) ; `diameter` : Ø de perçage ; `through` : débouchant ;
 `depth` : profondeur de la partie cylindrique depuis le plan d'esquisse (trou borgne) ; `tipAngle` : angle de pointe
 (0 = fond plat). Selon le type : `counterbore` = `[Ø, profondeur]`, `countersink` = `[Ø, angle]`,
-`thread` = `[pas, longueur filetée]` (le filetage n'est pas modélisé). L'opération est toujours `"cut"`.
+`thread` = `[pas, longueur filetée]` (filetage cosmétique, sauf `threadModeled`, voir le format 8). L'opération est
+toujours `"cut"`.
 
 **Fonction `move`** : `rotation` facultative, matrice 3 × 3 par lignes (rotation propre, déterminant 1), appliquée
 avant la translation `vector` : `x' = R·x + vector`.
@@ -179,8 +180,35 @@ axes) et `"tangent"` (`flip` : tangence intérieure) ;
 2 = cylindre, 3 = cône, normale extérieure ou axe), retrouvée comme les faces d'une coque. Une contrainte qui cite
 une pièce absente est ignorée à la lecture.
 
+## Extensions de la bêta 0.5 (`formatVersion` 8)
+
+Un fichier passe au format 8 seulement s'il contient un filetage ou un taraudage modélisé ; sinon il garde son format
+précédent.
+
+**Fonction `hole`** de type `"tapped"` : `threadModeled` (`true` : filet hélicoïdal réel, profil de base ISO 68-1,
+diamètre nominal de `size`, pas et longueur de `thread`) et `leftHand` (`true` : filet à gauche). Absents : filetage
+cosmétique comme avant.
+
+**Fonction `thread`** (filetage d'un arbre ou taraudage d'un trou, sur une face cylindrique existante) :
+
+```json
+{ "kind": "thread", "name": "Taraudage 1", "op": "cut",
+  "thread": { "diameter": 8, "pitch": 1.25, "length": 21.25, "internal": true, "leftHand": false,
+              "wholeLength": true, "start": [12, 15, 20], "direction": [0, 0, -1], "cylinder": [6.8, 20, true] } }
+```
+
+`diameter`, `pitch` : diamètre nominal d et pas (mm) ; `length` : longueur filetée depuis `start` ; `internal` :
+taraudage (sinon filetage) ; `leftHand` : filet à gauche ; `wholeLength` : « sur toute la longueur » (affichage ;
+`length` vaut alors la longueur du cylindre, plus un pas si l'autre extrémité débouche) ; `start` : centre de
+l'extrémité de départ, sur l'axe ; `direction` : sens d'avance du filet, de `start` vers l'intérieur du cylindre ;
+`cylinder` : Ø, longueur et « autre extrémité débouchante » du cylindre d'origine (contrôles du dialogue de
+modification). Profil de l'outil d'enlèvement : creux du profil de base ISO 68-1, de D1 − 0,05 P à D (taraudage) ou
+de d3 à d + 0,05 P (filetage), fond plat à d3 ; filet arrêté net à `length`.
+
 ## Compatibilité
 
 - Un VLCAD antérieur à l'alpha 0.16 ouvre le projet sans les contraintes ; antérieur à l'alpha 0.17, sans
   l'historique (les pièces gardent leur forme).
 - Les champs inconnus doivent être ignorés par les lecteurs.
+- Un fichier au format 8 est refusé par une version antérieure à la bêta 0.5 (message « version plus récente ») :
+  elle reconstruirait sinon les taraudages modélisés sans leur filet.

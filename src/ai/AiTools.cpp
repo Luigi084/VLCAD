@@ -339,6 +339,7 @@ QString kindWord(geom::FeatureKind k, geom::FeatureOp op) {
     case geom::FeatureKind::Mirror: return QStringLiteral("Symétrie");
     case geom::FeatureKind::Sweep: return op == geom::FeatureOp::Cut ? QStringLiteral("Enlèvement balayé") : QStringLiteral("Balayage");
     case geom::FeatureKind::Hole: return QStringLiteral("Perçage");
+    case geom::FeatureKind::Thread: return QStringLiteral("Filetage");
     default: return QStringLiteral("Fonction");
     }
 }
@@ -465,6 +466,7 @@ AiTools::Result AiTools::run(const QString& name, const QJsonObject& a) {
         if (name == "fillet_edges") return edgeFeature(a, false);
         if (name == "chamfer_edges") return edgeFeature(a, true);
         if (name == "shell") return shell(a);
+        if (name == "create_thread") return createThread(a);
         if (name == "linear_pattern") return pattern(a, geom::FeatureKind::LinearPattern);
         if (name == "circular_pattern") return pattern(a, geom::FeatureKind::CircularPattern);
         if (name == "mirror") return pattern(a, geom::FeatureKind::Mirror);
@@ -545,6 +547,12 @@ AiTools::Result AiTools::applySolid(geom::Feature f, int part, const QString& ne
         h.push_back(base);
     }
     f.name = featureName(part, f.kind, f.op).toStdString();
+    if (f.kind == geom::FeatureKind::Thread && f.thread.internal) {   // taraudage : nom propre
+        int k = 1;
+        for (const geom::Feature& g : h)
+            if (QString::fromStdString(g.name).startsWith(QStringLiteral("Taraudage "))) ++k;
+        f.name = QStringLiteral("Taraudage %1").arg(k).toStdString();
+    }
     h.push_back(f);
     TopoDS_Shape s;
     if (geom::IoResult r = geom::rebuildPart(h, s); !r.ok) return error(QString::fromStdString(r.message));
@@ -810,6 +818,45 @@ AiTools::Result AiTools::shell(const QJsonObject& a) {
         if (id < 1 || id > faces.Extent()) return error(QStringLiteral("face F%1 inexistante (la pièce a %2 faces ; describe_part pour les numéros).").arg(id).arg(faces.Extent()));
         f.faces.push_back(geom::faceRef(TopoDS::Face(faces(id))));
     }
+    return applySolid(f, part, {});
+}
+
+AiTools::Result AiTools::createThread(const QJsonObject& a) {
+    int part = -1;
+    QString err;
+    if (!partIndex(m_doc, a.value("part"), part, err)) return error(err);
+    const TopoDS_Shape s = m_doc.part(part).shape;
+    const TopTools_IndexedMapOfShape faces = mapOf(s, TopAbs_FACE);
+    const int id = a.value("face").toInt();
+    if (id < 1 || id > faces.Extent())
+        return error(QStringLiteral("face F%1 inexistante (la pièce a %2 faces ; describe_part pour les numéros).").arg(id).arg(faces.Extent()));
+    geom::Feature f;
+    if (geom::IoResult r = geom::threadFeatureOn(s, TopoDS::Face(faces(id)), a.value("other_end").toBool(false), f); !r.ok)
+        return error(QString::fromStdString(r.message) +
+                     QStringLiteral(" Choisis une face cylindrique dans describe_part : concave = trou (taraudage), convexe = arbre (filetage)."));
+    geom::ThreadSpec& t = f.thread;
+    if (a.contains("diameter")) {
+        t.diameter = a.value("diameter").toDouble();
+        if (const double c = geom::coarsePitch(t.diameter); c > 0) t.pitch = c;   // pas gros par défaut
+    }
+    if (a.contains("pitch")) t.pitch = a.value("pitch").toDouble();
+    if (a.value("whole_length").toBool(false)) {
+        f.end = geom::ExtrudeEnd::ThroughAll;
+        t.length = geom::threadWholeLength(f);
+    } else if (a.contains("length")) {
+        f.end = geom::ExtrudeEnd::Blind;
+        t.length = a.value("length").toDouble();
+        if (t.length > f.distance + 1e-9)
+            return error(QStringLiteral("length %1 mm dépasse le cylindre (%2 mm) : réduis-la ou demande whole_length.")
+                             .arg(t.length).arg(f.distance));
+    } else if (f.end == geom::ExtrudeEnd::ThroughAll) {
+        t.length = geom::threadWholeLength(f);   // le pas a pu changer
+    } else {
+        t.length = std::min(f.distance, (t.internal ? 1.5 : 2.0) * t.diameter);
+    }
+    t.leftHand = a.value("left_hand").toBool(false);
+    if (geom::IoResult r = geom::validateThread(t); !r.ok) return error(QString::fromStdString(r.message));
+    if (geom::IoResult r = geom::checkThreadFits(t, 2.0 * f.radius); !r.ok) return error(QString::fromStdString(r.message));
     return applySolid(f, part, {});
 }
 
@@ -1599,6 +1646,18 @@ QJsonArray AiTools::schemas() {
                   "Interférences entre pièces : volume commun de chaque paire (mm³) et sa boîte englobante, pièces en contact, pièces "
                   "non vérifiables (maillage). Par défaut les pièces visibles ; « parts » pour une liste.",
                   obj({{"parts", obj({{"type", "array"}, {"items", obj({{"type", "integer"}})}, {"description", "Numéros de pièces (à partir de 1)."}})}}), {}));
+    t.append(tool("create_thread",
+                  "Filetage (arbre, face cylindrique convexe) ou taraudage (trou, face concave) MODÉLISÉ : filet hélicoïdal réel, profil "
+                  "ISO 68-1. Sans diameter / pitch : désignation proposée d'après le Ø de la face (arbre Ø 8 → M8 ; trou Ø 6,8 → M8). "
+                  "Un taraudage se fait dans un trou déjà percé au Ø d − pas. Départ à l'extrémité débouchante ou libre (other_end pour "
+                  "l'autre). Calcul de quelques secondes.",
+                  obj({{"part", part}, {"face", integer("Numéro F de la face cylindrique (describe_part).")},
+                       {"diameter", num("Ø nominal d (mm) ; défaut : proposé d'après la face.")},
+                       {"pitch", num("Pas (mm) ; défaut : pas gros ISO du diamètre (M8 → 1,25 ; fin : M8 × 1).")},
+                       {"length", num("Longueur filetée (mm) ; défaut : trou débouchant entier, sinon 1,5·d (taraudage) ou 2·d (filetage).")},
+                       {"whole_length", boolean("Fileter tout le cylindre.")}, {"left_hand", boolean("Filet à gauche.")},
+                       {"other_end", boolean("Partir de l'autre extrémité.")}}),
+                  {"part", "face"}));
     t.append(tool("bill_of_materials",
                   "Nomenclature : pièces identiques regroupées (même géométrie et même matériau), quantité, matériau, masse unitaire "
                   "et totale, encombrement (boîte orientée minimale), numéros des pièces de chaque ligne.",
@@ -1639,6 +1698,8 @@ QString aiNotice() {
         "- Boîtier, capot : shell avec la face à ouvrir (de préférence avant les bossages extérieurs, ou ouvert par-dessous).\n"
         "- Vérifier un assemblage (pièces qui se chevauchent, axe trop gros pour son alésage) : check_interferences.\n"
         "- Liste des pièces, quantités et masses : bill_of_materials.\n"
+        "- Filetage réel d'un arbre ou taraudage réel d'un trou (M6, M8 × 1…) : create_thread sur la face cylindrique ; pour un taraudage, "
+        "perce d'abord au Ø d − pas (M6 : Ø 5, M8 : Ø 6,8).\n"
         "- Tube cintré, main courante, joint torique, rainure courbe : create_sweep (chemin dans un plan, profil perpendiculaire au départ).\n"
         "- Pièce paramétrée (« épaisseur 3, largeur 12 fois l'épaisseur ») : set_named_dimensions, puis edit_feature avec des valeurs texte "
         "qui citent ces cotes ; changer la cote ensuite met tout à jour.\n"

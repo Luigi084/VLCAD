@@ -137,6 +137,8 @@
         <file>icons/ribbon/dark/f-coque@2x.png</file>
         <file>icons/ribbon/dark/f-enlevement.png</file>
         <file>icons/ribbon/dark/f-enlevement@2x.png</file>
+        <file>icons/ribbon/dark/f-filetage.png</file>
+        <file>icons/ribbon/dark/f-filetage@2x.png</file>
         <file>icons/ribbon/dark/f-percage.png</file>
         <file>icons/ribbon/dark/f-percage@2x.png</file>
         <file>icons/ribbon/dark/f-repetition-circulaire.png</file>
@@ -385,6 +387,8 @@
         <file>icons/ribbon/light/f-coque@2x.png</file>
         <file>icons/ribbon/light/f-enlevement.png</file>
         <file>icons/ribbon/light/f-enlevement@2x.png</file>
+        <file>icons/ribbon/light/f-filetage.png</file>
+        <file>icons/ribbon/light/f-filetage@2x.png</file>
         <file>icons/ribbon/light/f-percage.png</file>
         <file>icons/ribbon/light/f-percage@2x.png</file>
         <file>icons/ribbon/light/f-repetition-circulaire.png</file>

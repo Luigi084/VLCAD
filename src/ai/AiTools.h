@@ -50,6 +50,7 @@ private:
     Result setNamedDimensions(const QJsonObject& a);
     Result edgeFeature(const QJsonObject& a, bool chamfer);
     Result shell(const QJsonObject& a);
+    Result createThread(const QJsonObject& a);   // bêta 0.5
     Result pattern(const QJsonObject& a, geom::FeatureKind kind);
     Result createRefPlane(const QJsonObject& a);
     Result createRefAxis(const QJsonObject& a);

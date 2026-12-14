@@ -339,7 +339,7 @@ bool isParametric(FeatureKind k) { return k != FeatureKind::Base && k != Feature
 
 bool isPatternable(FeatureKind k) {
     return k == FeatureKind::Extrude || k == FeatureKind::Revolve || k == FeatureKind::Box || k == FeatureKind::Cylinder || k == FeatureKind::Sweep ||
-           k == FeatureKind::Hole || k == FeatureKind::LinearPattern || k == FeatureKind::CircularPattern || k == FeatureKind::Mirror;
+           k == FeatureKind::Hole || k == FeatureKind::Thread || k == FeatureKind::LinearPattern || k == FeatureKind::CircularPattern || k == FeatureKind::Mirror;
 }
 
 std::vector<FeatureParam> featureParams(Feature& f) {
@@ -369,6 +369,8 @@ std::vector<FeatureParam> featureParams(Feature& f) {
         if (!f.hole.through) p.push_back({"depth", GT_NOOP("Profondeur"), &f.hole.depth});
         return p;
     }
+    case FeatureKind::Thread:
+        return {{"length", GT_NOOP("Longueur filetée"), &f.thread.length}, {"pitch", GT_NOOP("Pas"), &f.thread.pitch}};
     default: return {};
     }
 }
@@ -517,6 +519,12 @@ std::string featureSummary(const Feature& f) {
         const size_t n = holeCenters(f.sketch).size();
         return f.name + " — " + holeDescription(f.hole) + (n > 1 ? " — " + std::to_string(n) + " x" : std::string());
     }
+    case FeatureKind::Thread: {
+        std::string t = f.name + " — " + threadDesignation(f.thread.diameter, f.thread.pitch) + ", " +
+                        (f.end == ExtrudeEnd::ThroughAll ? tr("sur toute la longueur") : mm(f.thread.length) + " mm");
+        if (f.thread.leftHand) t += tr(", à gauche");
+        return t;
+    }
     case FeatureKind::Move: {
         std::string t;
         auto add = [&](const char* axis, double v) {
@@ -539,6 +547,38 @@ std::string featureSummary(const Feature& f) {
     }
     }
     return f.name;
+}
+
+void setThreadPlacement(Feature& f, const ThreadPlacement& p) {
+    f.axisX = p.start.X(); f.axisY = p.start.Y(); f.axisZ = p.start.Z();
+    f.dir1x = p.dir.X(); f.dir1y = p.dir.Y(); f.dir1z = p.dir.Z();
+    f.thread.internal = p.internal;
+    f.distance = p.available;
+    f.reverse = p.farOpen;
+    f.radius = p.faceDiameter / 2.0;
+}
+
+double threadWholeLength(const Feature& f) { return f.distance + (f.reverse ? f.thread.pitch : 0.0); }
+
+IoResult threadFeatureOn(const TopoDS_Shape& part, const TopoDS_Face& face, bool otherEnd, Feature& f) {
+    ThreadPlacement p;
+    if (IoResult r = threadPlacement(part, face, otherEnd, p); !r.ok) return r;
+    f = Feature{};
+    f.kind = FeatureKind::Thread;
+    f.op = FeatureOp::Cut;
+    setThreadPlacement(f, p);
+    double d = 0, pitch = 0;
+    if (suggestThread(p.faceDiameter, p.internal, d, pitch)) {
+        f.thread.diameter = d;
+        f.thread.pitch = pitch;
+    } else {   // rien de normalisé : Ø de l'arbre, ou foret + 1 mm ; pas ≈ 0,15·d au quart de mm
+        f.thread.diameter = p.internal ? std::round(p.faceDiameter + 1.0) : p.faceDiameter;
+        f.thread.pitch = std::max(0.25, std::min(6.0, std::round(f.thread.diameter * 0.15 * 4.0) / 4.0));
+    }
+    f.thread.length = std::min(p.available, (p.internal ? 1.5 : 2.0) * f.thread.diameter);
+    f.end = p.internal && p.farOpen ? ExtrudeEnd::ThroughAll : ExtrudeEnd::Blind;
+    if (f.end == ExtrudeEnd::ThroughAll) f.thread.length = threadWholeLength(f);
+    return ok();
 }
 
 Feature makeExtrude(const Drawing& sketch, const Frame3& frame, const std::string& label, FeatureOp op, double distance,
@@ -700,6 +740,17 @@ IoResult featureSolidImpl(const Feature& f, const TopoDS_Shape& current, TopoDS_
                 bld.Add(all, BRepBuilderAPI_Transform(tool, t, true).Shape());
             }
             out = all;
+            return ok();
+        }
+        case FeatureKind::Thread: {
+            const gp_XYZ d(f.dir1x, f.dir1y, f.dir1z);
+            if (d.Modulus() < 1e-12) return fail(trf("« %1 » : direction de l'axe nulle.", {f.name}));
+            TopoDS_Shape tool;
+            if (IoResult r = threadTool(f.thread, tool); !r.ok) return fail(trf("« %1 » : %2", {f.name, r.message}));
+            // Outil : départ en z = 0, matière en z < 0 ; Z local = sens opposé à l'avance du filet.
+            gp_Trsf t;
+            t.SetTransformation(gp_Ax3(gp_Pnt(f.axisX, f.axisY, f.axisZ), gp_Dir(d).Reversed()), gp_Ax3());
+            out = BRepBuilderAPI_Transform(tool, t, true).Shape();
             return ok();
         }
         case FeatureKind::LinearPattern:

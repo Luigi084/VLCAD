@@ -137,6 +137,9 @@ The screenshots show the French interface; every label also exists in English, G
 - Section view: Front, Back, Top, Bottom, Left, Right plane or parallel to a planar face (right-click), moved with a
   slider, cut side can be flipped, section filled in blue. Section properties: area (mm²), centre of gravity, second
   moments of area, per part and in total for the checked parts, copyable.
+- Modelled threads (Features > Thread, or right-click a cylindrical face): real helical external threads on shafts
+  and internal threads in holes, ISO 261 / 262 sizes from M1.6 to M30 with coarse and fine pitches, or any diameter
+  and pitch; left-hand threads; tapped holes of the hole wizard can be modelled too.
 - Bill of materials (Tools > Bill of materials): identical parts grouped with their quantity, material, unit and
   total mass, overall size; CSV export and a table below the 2D DXF drawing.
 - Interference detection (Evaluate > Assembly): common volume of each pair of visible parts in mm³, shown in red,
@@ -209,7 +212,8 @@ Roadmap towards a complete parametric modeller (planned order):
    sketches linked to faces (followed when the part changes).
 3. **3D features**: ~~fillets and chamfers on edges~~ (**available since alpha 0.19**); ~~shell, linear and
    circular patterns, mirror~~ (**available since alpha 0.34**); ~~sweep, named dimensions~~ (**available since
-   alpha 0.35**); ~~standard holes (tapping, counterbores, countersinks)~~ (**available since beta 0.2**).
+   alpha 0.35**); ~~standard holes (tapping, counterbores, countersinks)~~ (**available since beta 0.2**);
+   ~~modelled threads and tapped holes~~ (**available since beta 0.5**).
 
 After the meeting of 3 December 2026 with Vincent (SolidWorks / CATIA demonstration), the detailed order is in
 [docs/REUNION_2026-12-03.md](docs/REUNION_2026-12-03.md) (in French): shell, patterns, mirror, sweep, zebra stripes,

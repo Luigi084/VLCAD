@@ -705,6 +705,11 @@ void MainWindow::buildMenus() {
     m_modelOnly << ic("f-conge", add(tools, vt("Congé sur arêtes…"), {}, [this] { edgeFeatureOnSelection(false); }));
     m_modelOnly << ic("f-chanfrein", add(tools, vt("Chanfrein sur arêtes…"), {}, [this] { edgeFeatureOnSelection(true); }));
     m_modelOnly << ic("f-coque", add(tools, vt("Co&que…"), {}, [this] { shellDialog(featurePart()); }));
+    QAction* threadAct = ic("f-filetage", add(tools, vt("&Filetage / taraudage modélisé…"), {}, [this] { threadCommand(); }));
+    m_modelOnly << threadAct;
+    threadAct->setToolTip(
+        vt("Filet hélicoïdal réel (ISO, pas gros ou fin, ou libre) sur la face cylindrique sélectionnée : arbre (filetage) ou "
+           "trou (taraudage, à percer d'abord au Ø d − pas)."));
     m_modelOnly << ic("f-repetition-lineaire", add(tools, vt("Répétition &linéaire…"), {},
                                                    [this] { patternDialog(featurePart(), geom::FeatureKind::LinearPattern); }));
     m_modelOnly << ic("f-repetition-circulaire", add(tools, vt("Répétition circ&ulaire…"), {},
@@ -1659,6 +1664,12 @@ void MainWindow::showViewportMenu(const QPoint& globalPos) {
                     de->addAction(ribbonIcon(QStringLiteral("trou-deplacer")), vt("Déplacer le trou…"),
                                   this, onFace(&MainWindow::moveHoleDialog));
                 }
+                geom::HoleInfo ci;
+                if (geom::analyseCylinder(shape, face, ci).ok)
+                    de->addAction(ribbonIcon(QStringLiteral("f-filetage")),
+                                  ci.external ? vt("Fileter cet arbre (Ø %1)…").arg(num(ci.diameter))
+                                              : vt("Tarauder ce trou (Ø %1)…").arg(num(ci.diameter)),
+                                  this, onFace(&MainWindow::threadCommand));
                 const geom::IoResult br = geom::analyseBlend(shape, face, bi);
                 if (br.ok)
                     de->addAction(ribbonIcon(QStringLiteral("arrondi-rayon")), vt("Rayon de l'arrondi (R %1)…").arg(num(bi.radius)),
@@ -1754,6 +1765,7 @@ QString MainWindow::nextFeatureName(int part, geom::FeatureKind kind, geom::Feat
     case geom::FeatureKind::Mirror: base = vt("Symétrie"); break;
     case geom::FeatureKind::Sweep: base = op == geom::FeatureOp::Cut ? vt("Enlèvement balayé") : vt("Balayage"); break;
     case geom::FeatureKind::Hole: base = vt("Perçage"); break;
+    case geom::FeatureKind::Thread: base = vt("Filetage"); break;
     default: base = vt("Fonction"); break;
     }
     int n = 1;
@@ -1939,6 +1951,22 @@ void MainWindow::editFeature(int part, int feature) {
         for (;;) {   // en cas d'échec du recalcul, le dialogue revient avec les valeurs saisies
             geom::Feature probe = f;
             if (!askHole(title, probe, n)) return;
+            std::vector<geom::Feature> test = h;
+            test[size_t(feature)] = probe;
+            TopoDS_Shape shape;
+            QApplication::setOverrideCursor(Qt::WaitCursor);
+            const geom::IoResult rr = geom::rebuildPart(test, shape);
+            QApplication::restoreOverrideCursor();
+            f = probe;
+            if (rr.ok) break;
+            showError(title, QString::fromStdString(rr.message));
+        }
+        break;
+    }
+    case geom::FeatureKind::Thread: {
+        for (;;) {   // en cas d'échec du recalcul, le dialogue revient avec les valeurs saisies
+            geom::Feature probe = f;
+            if (!askThread(title, probe, nullptr, nullptr)) return;
             std::vector<geom::Feature> test = h;
             test[size_t(feature)] = probe;
             TopoDS_Shape shape;
@@ -3067,6 +3095,7 @@ void MainWindow::rebuildTree(int current) {
             case geom::FeatureKind::Mirror: icon = "f-symetrie"; break;
             case geom::FeatureKind::Sweep: icon = "balayage"; break;
             case geom::FeatureKind::Hole: icon = "f-percage"; break;
+            case geom::FeatureKind::Thread: icon = "f-filetage"; break;
             }
             fi->setIcon(0, ribbonIcon(QLatin1String(icon)));
             fi->setToolTip(0, geom::isParametric(f.kind) || f.kind == geom::FeatureKind::Move
@@ -3377,7 +3406,7 @@ void MainWindow::buildRibbon() {
         {"contour-face-dxf", VT_NOOP("Contour de face (DXF)")}, {"devis", VT_NOOP("Nouveau devis")}, {"tarifs", VT_NOOP("Tarifs")},
         {"dossier", VT_NOOP("Devis enregistrés")}, {"deplacer", VT_NOOP("Déplacer")}, {"f-conge", VT_NOOP("Congé")}, {"f-chanfrein", VT_NOOP("Chanfrein")},
         {"f-coque", VT_NOOP("Coque")}, {"f-repetition-lineaire", VT_NOOP("Linéaire")}, {"f-repetition-circulaire", VT_NOOP("Circulaire")},
-        {"f-symetrie", VT_NOOP("Symétrie")}, {"f-percage", VT_NOOP("Perçage")}, {"asm-coincidence", VT_NOOP("Coïncidence")}, {"asm-distance", VT_NOOP("Distance")},
+        {"f-symetrie", VT_NOOP("Symétrie")}, {"f-percage", VT_NOOP("Perçage")}, {"f-filetage", VT_NOOP("Filetage")}, {"asm-coincidence", VT_NOOP("Coïncidence")}, {"asm-distance", VT_NOOP("Distance")},
         {"asm-concentrique", VT_NOOP("Concentricité")}, {"asm-resoudre", VT_NOOP("Résoudre")}, {"asm-fixe", VT_NOOP("Pièce fixe")},
         {"asm-parallele", VT_NOOP("Parallélisme")}, {"asm-angle", VT_NOOP("Angle")}, {"asm-tangence", VT_NOOP("Tangence")},
         {"asm-auto", VT_NOOP("Recalage auto")}, {"nomenclature", VT_NOOP("Nomenclature")},
@@ -3482,6 +3511,7 @@ void MainWindow::buildRibbon() {
     g->addLarge(A("f-percage"));
     g->addSmall(A("f-conge"));
     g->addSmall(A("f-chanfrein"));
+    g->addSmall(A("f-filetage"));   // 3e petit bouton : même largeur de groupe (1366 px)
     g = m_ribbon->addGroup(feat, vt("Coque et répétitions"));
     g->addLarge(A("f-coque"));
     g->addSmall(A("f-repetition-lineaire"));
@@ -6000,6 +6030,11 @@ void MainWindow::showMiniBar(const QPoint& globalPos) {
                     resizeHoleDialog();
                     m_ctxFace.Nullify(); m_ctxFacePart = -1;
                 });
+            geom::HoleInfo ci;
+            if (geom::analyseCylinder(shape, face, ci).ok)
+                add("f-filetage", ci.external ? vt("Fileter cet arbre (Ø %1)").arg(num(ci.diameter))
+                                              : vt("Tarauder ce trou (Ø %1)").arg(num(ci.diameter)),
+                    onFace(&MainWindow::threadCommand));
         } catch (const Standard_Failure&) {}
         add("f-conge", vt("Congé sur les arêtes de cette face"), [this, part, face] { edgeFeatureDialog(part, false, &face); });
         add("f-chanfrein", vt("Chanfrein sur les arêtes de cette face"), [this, part, face] { edgeFeatureDialog(part, true, &face); });

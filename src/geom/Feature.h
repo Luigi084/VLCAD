@@ -10,6 +10,7 @@
 #include "Sweep.h"
 #include "IoResult.h"
 #include "HoleWizard.h"
+#include "Thread.h"
 
 namespace cao::geom {
 
@@ -40,8 +41,12 @@ enum class FeatureKind {
     // alpha 0.35
     Sweep,           // balayage : profil « sketch » (repère frame) le long du chemin « path » (repère pathFrame)
     // bêta 0.2
-    Hole             // perçage normalisé « hole » aux centres des cercles de « sketch » (repère frame), vers -normale
+    Hole,            // perçage normalisé « hole » aux centres des cercles de « sketch » (repère frame), vers -normale
                      // (vers +normale si reverse)
+    // bêta 0.5
+    Thread           // filetage ou taraudage modélisé « thread » : départ au point (axisX, axisY, axisZ) sur l'axe, le filet
+                     // avance dans la direction dir1 ; end == ThroughAll : « sur toute la longueur ». Cylindre d'origine
+                     // (dialogue de modification) : longueur « distance », Ø 2 · radius, autre extrémité débouchante si reverse
 };
 
 // Fonctions dont la matière peut être répétée ou symétrisée (outil d'union ou d'enlèvement) : extrusion,
@@ -131,6 +136,8 @@ struct Feature {
     std::map<std::string, std::string> exprs;
     // bêta 0.2 : perçage
     HoleSpec hole;
+    // bêta 0.5 : filetage
+    ThreadSpec thread;
 };
 
 // Paramètres numériques d'une fonction qu'on peut lier à une cote nommée : clé, libellé (français, pour tr) et
@@ -165,6 +172,15 @@ bool moveHasRotation(const Feature& f);
 // Ajoute un mouvement rigide en fin d'historique : fusionné avec une fonction « Déplacement » finale (retirée si le
 // total revient à l'identité), sinon nouvelle fonction nommée « name ».
 void appendRigidMove(std::vector<Feature>& history, const gp_Trsf& t, const std::string& name);
+// Filetage (bêta 0.5) : fonction « Thread » placée sur une face cylindrique (threadPlacement), désignation proposée
+// (suggestThread, sinon Ø du cylindre), longueur par défaut : tout le trou débouchant, sinon 1,5·d (taraudage) ou 2·d
+// (filetage) sans dépasser le cylindre. Le nom reste à donner.
+IoResult threadFeatureOn(const TopoDS_Shape& part, const TopoDS_Face& face, bool otherEnd, Feature& out);
+// Replace la fonction sur l'autre extrémité, ou sur la même face après lecture d'un placement.
+void setThreadPlacement(Feature& f, const ThreadPlacement& p);
+// Longueur « sur toute la longueur » : le cylindre, plus un pas si l'autre extrémité débouche.
+double threadWholeLength(const Feature& f);
+
 // Libellé lisible : « Extrusion 1 — 10 mm », « Enlèvement — à travers tout »…
 std::string featureSummary(const Feature& f);
 

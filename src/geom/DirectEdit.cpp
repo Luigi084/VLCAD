@@ -1,4 +1,5 @@
 #include "DirectEdit.h"
+#include "ShapeProps.h"
 #include "geom/Text.h"
 #include "MeshIO.h"
 #include "OcctAliases.h"
@@ -161,6 +162,7 @@ TopoDS_Shape fuseAll(const std::vector<TopoDS_Shape>& shapes) {
     fu.SetRunParallel(true);
     fu.Build();
     if (!fu.IsDone() || fu.HasErrors()) return {};
+    if (hasFreeformFaces(fu.Shape())) return fu.Shape();   // filets : refonte impossible (voir combine)
     ShapeUpgrade_UnifySameDomain u(fu.Shape(), Standard_True, Standard_True, Standard_False);
     u.Build();
     return u.Shape();

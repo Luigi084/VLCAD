@@ -195,6 +195,7 @@ const std::pair<geom::FeatureKind, const char*> kFeatureKinds[] = {
     {geom::FeatureKind::Shell, "shell"},       {geom::FeatureKind::LinearPattern, "linearPattern"},
     {geom::FeatureKind::CircularPattern, "circularPattern"}, {geom::FeatureKind::Mirror, "mirror"},
     {geom::FeatureKind::Sweep, "sweep"},       {geom::FeatureKind::Hole, "hole"},
+    {geom::FeatureKind::Thread, "thread"},
 };
 const char* kHoleTypes[] = {"simple", "tapped", "counterbore", "countersink"};
 const char* kMateTypes[] = {"coincident", "distance", "concentric", "parallel", "angle", "tangent"};
@@ -288,6 +289,10 @@ QJsonObject featureToJson(const geom::Feature& f, std::vector<TopoDS_Shape>& sha
             if (h.type == geom::HoleType::Counterbore) ho["counterbore"] = QJsonArray{h.cboreDiameter, h.cboreDepth};
             if (h.type == geom::HoleType::Countersink) ho["countersink"] = QJsonArray{h.cskDiameter, h.cskAngle};
             if (h.type == geom::HoleType::Tapped) ho["thread"] = QJsonArray{h.threadPitch, h.threadDepth};
+            if (h.type == geom::HoleType::Tapped && h.threadModeled) {   // bêta 0.5 (format 8)
+                ho["threadModeled"] = true;
+                if (h.threadLeftHand) ho["leftHand"] = true;
+            }
             o["hole"] = ho;
             o["reverse"] = f.reverse;
         } else if (f.kind == geom::FeatureKind::Extrude) {
@@ -305,6 +310,21 @@ QJsonObject featureToJson(const geom::Feature& f, std::vector<TopoDS_Shape>& sha
     case geom::FeatureKind::Box:
         o["size"] = QJsonArray{f.sx, f.sy, f.sz};
         break;
+    case geom::FeatureKind::Thread: {   // bêta 0.5 (format 8)
+        const geom::ThreadSpec& t = f.thread;
+        QJsonObject th;
+        th["diameter"] = t.diameter;
+        th["pitch"] = t.pitch;
+        th["length"] = t.length;
+        th["internal"] = t.internal;
+        th["leftHand"] = t.leftHand;
+        th["wholeLength"] = f.end == geom::ExtrudeEnd::ThroughAll;
+        th["start"] = QJsonArray{f.axisX, f.axisY, f.axisZ};
+        th["direction"] = QJsonArray{f.dir1x, f.dir1y, f.dir1z};
+        th["cylinder"] = QJsonArray{2.0 * f.radius, f.distance, f.reverse};   // Ø, longueur, autre extrémité débouchante
+        o["thread"] = th;
+        break;
+    }
     case geom::FeatureKind::Cylinder:
         o["radius"] = f.radius;
         o["height"] = f.height;
@@ -450,6 +470,8 @@ bool featureFromJson(const QJsonObject& o, const std::vector<TopoDS_Shape>& shap
             if (h.type == geom::HoleType::Counterbore && !pair("counterbore", h.cboreDiameter, h.cboreDepth)) return false;
             if (h.type == geom::HoleType::Countersink && !pair("countersink", h.cskDiameter, h.cskAngle)) return false;
             if (h.type == geom::HoleType::Tapped && !pair("thread", h.threadPitch, h.threadDepth)) return false;
+            h.threadModeled = h.type == geom::HoleType::Tapped && ho.value("threadModeled").toBool(false);
+            h.threadLeftHand = h.threadModeled && ho.value("leftHand").toBool(false);
             if (!geom::validateHole(h).ok) return false;
             f.reverse = o.value("reverse").toBool(false);
             f.op = geom::FeatureOp::Cut;
@@ -471,6 +493,28 @@ bool featureFromJson(const QJsonObject& o, const std::vector<TopoDS_Shape>& shap
             f.axisId = (a > 0 && a < 0xFFFFFFFFLL) ? static_cast<unsigned>(a) : 0u;
             f.angle = o.value("angle").toDouble(360);
         }
+        return true;
+    }
+    case geom::FeatureKind::Thread: {
+        const QJsonObject th = o.value("thread").toObject();
+        geom::ThreadSpec& t = f.thread;
+        t.diameter = th.value("diameter").toDouble(0);
+        t.pitch = th.value("pitch").toDouble(0);
+        t.length = th.value("length").toDouble(0);
+        t.internal = th.value("internal").toBool(false);
+        t.leftHand = th.value("leftHand").toBool(false);
+        if (!geom::validateThread(t).ok) return false;
+        f.end = th.value("wholeLength").toBool(false) ? geom::ExtrudeEnd::ThroughAll : geom::ExtrudeEnd::Blind;
+        const QJsonArray s = th.value("start").toArray(), d = th.value("direction").toArray();
+        if (s.size() != 3 || d.size() != 3) return false;
+        f.axisX = s[0].toDouble(); f.axisY = s[1].toDouble(); f.axisZ = s[2].toDouble();
+        f.dir1x = d[0].toDouble(); f.dir1y = d[1].toDouble(); f.dir1z = d[2].toDouble();
+        if (gp_XYZ(f.dir1x, f.dir1y, f.dir1z).Modulus() < 1e-12) return false;
+        const QJsonArray cy = th.value("cylinder").toArray();
+        f.radius = cy.size() == 3 ? cy[0].toDouble() / 2.0 : 0.0;
+        f.distance = cy.size() == 3 ? cy[1].toDouble() : 0.0;
+        f.reverse = cy.size() == 3 && cy[2].toBool();
+        f.op = geom::FeatureOp::Cut;
         return true;
     }
     case geom::FeatureKind::Box: {
@@ -622,7 +666,11 @@ QByteArray projectToJson(const ProjectData& data, const QString& createdBy) {
         for (const geom::Part& p : data.parts) beta2 = beta2 || p.fixed;
         bool beta3 = false;   // contraintes de parallélisme, d'angle, de tangence
         for (const geom::Mate& m : data.mates) beta3 = beta3 || static_cast<int>(m.type) >= static_cast<int>(geom::MateType::Parallel);
-        root["formatVersion"] = beta3 ? 7 : beta2 ? 6 : sweep ? 5 : patterns ? 4 : face ? 3 : extended ? 2 : 1;
+        bool beta5 = false;   // filetages et taraudages modélisés
+        for (const geom::Part& p : data.parts)
+            for (const geom::Feature& f : p.history)
+                beta5 = beta5 || f.kind == geom::FeatureKind::Thread || (f.kind == geom::FeatureKind::Hole && f.hole.threadModeled);
+        root["formatVersion"] = beta5 ? 8 : beta3 ? 7 : beta2 ? 6 : sweep ? 5 : patterns ? 4 : face ? 3 : extended ? 2 : 1;
     }
     if (!createdBy.isEmpty()) root["createdBy"] = createdBy;
     root["savedAt"] = QDateTime::currentDateTime().toString(Qt::ISODate);

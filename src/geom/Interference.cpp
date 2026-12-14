@@ -1,4 +1,5 @@
 #include "Interference.h"
+#include "ShapeProps.h"
 #include "geom/MeshIO.h"
 #include "geom/Text.h"
 
@@ -29,7 +30,7 @@ bool checkable(const TopoDS_Shape& s) {
 
 double volumeOf(const TopoDS_Shape& s) {
     GProp_GProps p;
-    BRepGProp::VolumeProperties(s, p);
+    volumeProperties(s, p);
     return std::abs(p.Mass());
 }
 

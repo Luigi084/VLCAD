@@ -1,6 +1,8 @@
 #include "Boolean.h"
 #include "geom/Text.h"
 
+#include "ShapeProps.h"
+
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <ShapeUpgrade_UnifySameDomain.hxx>
@@ -30,12 +32,16 @@ IoResult combine(const TopoDS_Shape& base, const TopoDS_Shape& tool, BoolOp op, 
         }
         if (result.IsNull() || !hasSolid(result))
             return fail(tr("L'operation n'a produit aucun solide : le profil est peut-etre hors de la piece."));
-        try {
-            ShapeUpgrade_UnifySameDomain unify(result, true, true, true);
-            unify.Build();
-            if (!unify.Shape().IsNull() && hasSolid(unify.Shape())) result = unify.Shape();
-        } catch (const Standard_Failure&) {
-            // la refonte des faces est un confort : on garde le resultat brut
+        // Refonte des faces coplanaires (confort). Pas en présence de faces gauches (filets hélicoïdaux, B-splines) :
+        // sur un taraudage débouchant, ShapeUpgrade_UnifySameDomain ne se termine pas (OpenCASCADE 7.6, bêta 0.5).
+        if (!hasFreeformFaces(result)) {
+            try {
+                ShapeUpgrade_UnifySameDomain unify(result, true, true, true);
+                unify.Build();
+                if (!unify.Shape().IsNull() && hasSolid(unify.Shape())) result = unify.Shape();
+            } catch (const Standard_Failure&) {
+                // la refonte des faces est un confort : on garde le resultat brut
+            }
         }
         out = result;
         return {true, {}};

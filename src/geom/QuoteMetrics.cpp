@@ -1,4 +1,5 @@
 #include "QuoteMetrics.h"
+#include "ShapeProps.h"
 
 #include <algorithm>
 #include <cmath>
@@ -30,11 +31,11 @@ PartMetrics computeMetrics(const TopoDS_Shape& shape) {
         for (TopExp_Explorer ex(shape, TopAbs_SOLID); ex.More(); ex.Next()) { m.solid = true; break; }
         if (m.solid) {
             GProp_GProps v;
-            BRepGProp::VolumeProperties(shape, v);
+            volumeProperties(shape, v);
             m.volume = v.Mass();
         }
         GProp_GProps s;
-        BRepGProp::SurfaceProperties(shape, s);
+        surfaceProperties(shape, s);
         m.area = s.Mass();
         m.valid = true;
 
@@ -55,7 +56,7 @@ PartMetrics computeMetrics(const TopoDS_Shape& shape) {
             if (su.GetType() != GeomAbs_Plane) continue;
             if (!su.Plane().Axis().Direction().IsParallel(axis, 1e-6)) continue;
             GProp_GProps fp;
-            BRepGProp::SurfaceProperties(f, fp);
+            surfaceProperties(f, fp);
             if (fp.Mass() > bestArea) { bestArea = fp.Mass(); best = f; }
         }
         if (!best.IsNull() && m.solid) {

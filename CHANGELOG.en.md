@@ -3,6 +3,40 @@
 The complete history, since the first version, is in French in [CHANGELOG.md](CHANGELOG.md). This file holds the
 English release notes from alpha 0.33 onwards.
 
+## beta 0.5 — 14 December 2026
+
+### Modelled external and internal threads
+- **Features > Thread** (or right-click a cylindrical face > Modify the face > Thread this shaft / Tap this hole): a
+  real helical thread, not a cosmetic mark. On a shaft, external thread; in an already drilled hole, internal thread.
+- **Sizes**: ISO 262 (choices 1 and 2) from M1.6 to M30, coarse and fine pitches (M8 × 1.25 and M8 × 1, M10 × 1.5,
+  × 1.25 and × 1, M12 × 1.75, × 1.5 and × 1.25…), plus M3 × 0.35, M4 × 0.5, M5 × 0.5 and M6 × 0.75 from ISO 261; or
+  any diameter and pitch. The list only offers what suits the chosen cylinder: Ø 6.8 hole → M8, Ø 7 → M8 × 1;
+  Ø 8 shaft → M8. The thread must keep at least half of its height (hole between D1 and d − 0.5 P, shaft between
+  d − 0.5 P and d): an M7 in an M8 hole is refused, with the expected size.
+- **ISO 68-1 basic profile** (60°, H = 0.866 P), without tolerance: a screw and an internal thread of the same size
+  touch on the flanks, without clearance or interference. Internal thread: groove between D1 and D; external thread:
+  groove between d and d3 (ISO 724), flat root at d3 instead of the rounded root R = P/6. The thread starts one pitch
+  before the entry and stops cleanly at the thread length; “Full length” takes it out of a through hole. Starts at
+  the open (or free) end, “Start from the other end” otherwise; **left-hand threads** available.
+- **Hole wizard**: a tapped hole can be modelled (“Modelled thread” box), with the choice of the **standard pitch**
+  of the size (the drill follows: usual tap drill for the coarse pitch, d − P for a fine pitch) and left-hand
+  threads. Patterns of modelled tapped holes work.
+- The feature can be edited in the tree (size, pitch, length, hand).
+- AI assistant: new `create_thread` tool; 31 tools declared to the custom AI.
+- Projects: format 8 as soon as a thread is modelled (refused by earlier versions, which would lose it), unchanged
+  otherwise.
+
+### Volumes and masses
+- The volume, mass, area and centre of gravity of a part with free-form surfaces (threads, B-splines) are now
+  computed by adaptive integration: OpenCASCADE's fast computation was several % off on a thread (−3 % on an
+  M3 × 50 rod). Properties, measurement, bill of materials, quotes and interferences benefit from it; parts with
+  planar, cylindrical, conical, spherical, toroidal, revolved or extruded faces keep the fast computation, exact for
+  them.
+
+### Fixes
+- Merging coplanar faces after a boolean (cosmetic) is skipped on parts with free-form surfaces: OpenCASCADE 7.6
+  never finished with a through tapped hole.
+
 ## beta 0.4 — 14 December 2026
 
 ### Bill of materials

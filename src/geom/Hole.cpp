@@ -103,11 +103,12 @@ struct Analysis {
     double r = 0, t0 = 0, t1 = 0;
 };
 
-IoResult analyse(const TopoDS_Shape& part, const TopoDS_Face& face, Analysis& a) {
+IoResult analyse(const TopoDS_Shape& part, const TopoDS_Face& face, Analysis& a, bool allowExternal = false) {
     gp_Cylinder cyl;
     if (isMeshFace(face)) return fail(tr("Face de maillage (STL, OBJ, 3MF) : pas de géométrie exacte, opération impossible."));
     if (face.IsNull() || !cylinderOf(face, cyl))
-        return fail(tr("La face choisie n'est pas cylindrique : sélectionnez la paroi du trou."));
+        return fail(allowExternal ? tr("La face choisie n'est pas cylindrique : sélectionnez la paroi du trou ou de l'arbre.")
+                                  : tr("La face choisie n'est pas cylindrique : sélectionnez la paroi du trou."));
     if (!findSolid(part, face, a.solid))
         return fail(tr("La face choisie n'appartient à aucun solide de la pièce (surface ou maillage)."));
 
@@ -126,7 +127,9 @@ IoResult analyse(const TopoDS_Shape& part, const TopoDS_Face& face, Analysis& a)
     const gp_Pnt P = props.Value();
     const gp_Vec along = gp_Vec(a.D) * gp_Vec(a.O, P).Dot(gp_Vec(a.D));
     const gp_Vec radial = gp_Vec(a.O, P) - along;
-    if (radial.Magnitude() < 1e-9 || gp_Vec(n).Dot(radial) > 0)
+    if (radial.Magnitude() < 1e-9) return fail(tr("Impossible de calculer la normale de la face."));
+    a.info.external = gp_Vec(n).Dot(radial) > 0;
+    if (a.info.external && !allowExternal)
         return fail(tr("Cette face est un cylindre extérieur (arbre, bossage), pas un trou."));
 
     // Faces coaxiales de même rayon, contiguës le long de l'axe : un trou est souvent découpé en 2 demi-cylindres.
@@ -232,6 +235,17 @@ IoResult analyseHole(const TopoDS_Shape& part, const TopoDS_Face& face, HoleInfo
     try {
         Analysis a;
         const IoResult r = analyse(part, face, a);
+        if (r.ok) out = a.info;
+        return r;
+    } catch (const Standard_Failure& e) {
+        return fail(trf("Erreur OpenCASCADE : %1", {e.GetMessageString() ? std::string(e.GetMessageString()) : tr("inconnue")}));
+    }
+}
+
+IoResult analyseCylinder(const TopoDS_Shape& part, const TopoDS_Face& face, HoleInfo& out) {
+    try {
+        Analysis a;
+        const IoResult r = analyse(part, face, a, true);
         if (r.ok) out = a.info;
         return r;
     } catch (const Standard_Failure& e) {

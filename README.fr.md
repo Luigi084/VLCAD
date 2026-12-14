@@ -141,6 +141,9 @@ concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, d
 - Vue en coupe : plan Face, Arrière, Dessus, Dessous, Gauche, Droite ou parallèle à une face plane (clic droit),
   déplacé au curseur, côté coupé inversable, coupe remplie en bleu. Propriétés de la section : aire (mm²), centre de gravité, moments quadratiques,
   par pièce et au total des pièces cochées, copiables.
+- Filetages modélisés (Fonctions > Filetage, ou clic droit sur une face cylindrique) : filet hélicoïdal réel sur un
+  arbre ou dans un trou, désignations ISO 261 / 262 de M1,6 à M30 en pas gros et fins, ou diamètre et pas libres ;
+  filet à gauche ; les taraudages de l'assistant de perçage peuvent aussi être modélisés.
 - Nomenclature (Outils > Nomenclature) : pièces identiques regroupées avec leur quantité, matériau, masses unitaire et
   totale, encombrement ; export CSV et tableau sous le plan 2D DXF.
 - Détection d'interférences (Évaluer > Assemblage) : volume commun de chaque paire de pièces visibles en mm³, en
@@ -216,7 +219,7 @@ Feuille de route vers un modeleur paramétrique complet (ordre prévu) :
 3. **Fonctions 3D** : ~~congés et chanfreins sur arêtes~~ (**disponibles depuis l'alpha 0.19**) ; ~~coque,
    répétitions linéaires et circulaires, symétrie~~ (**disponibles depuis l'alpha 0.34**) ; ~~balayage, cotes
    nommées~~ (**disponibles depuis l'alpha 0.35**) ; ~~perçages normalisés (taraudages, lamages, fraisages)~~
-   (**disponibles depuis la bêta 0.2**).
+   (**disponibles depuis la bêta 0.2**) ; ~~filetages et taraudages modélisés~~ (**disponibles depuis la bêta 0.5**).
 Après la réunion du 3 décembre 2026 avec Vincent (démonstration SolidWorks / CATIA), l'ordre détaillé des
 versions 0.21 à 0.27 est dans [docs/REUNION_2026-12-03.md](docs/REUNION_2026-12-03.md) : copier-coller, matériaux
 et masse par pièce, plans de référence, coque, répétitions, symétrie, balayage, zébrures, interférences, puis

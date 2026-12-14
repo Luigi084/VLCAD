@@ -156,6 +156,10 @@ private:
     // Perçages normalisés (bêta 0.2, HoleDialog.cpp)
     void holeCommand();
     bool askHole(const QString& title, geom::Feature& f, int positions);
+    // Filetage / taraudage modélisé (bêta 0.5) sur la face cylindrique sélectionnée.
+    void threadCommand();
+    // part, face : création (« Partir de l'autre extrémité » possible) ; nuls pour modifier une fonction existante.
+    bool askThread(const QString& title, geom::Feature& f, const TopoDS_Shape* part, const TopoDS_Face* face);
     geom::HoleSpec m_lastHole = geom::standardHole(geom::HoleType::Counterbore, "M6");
     void backgroundDialog();           // couleurs du fond de la vue 3D (dégradé haut / bas ou uni)
     void showOrientationMenu();        // touche Espace : choix de l'orientation de la vue

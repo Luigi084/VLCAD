@@ -1,4 +1,5 @@
 #include "Bom.h"
+#include "ShapeProps.h"
 #include "Document.h"
 #include "Materials.h"
 #include "NumFormat.h"
@@ -31,9 +32,9 @@ Signature signatureOf(const TopoDS_Shape& s) {
     if (s.IsNull()) return g;
     try {
         GProp_GProps vp;
-        BRepGProp::VolumeProperties(s, vp);
+        volumeProperties(s, vp);
         GProp_GProps sp;
-        BRepGProp::SurfaceProperties(s, sp);
+        surfaceProperties(s, sp);
         g.area = sp.Mass();
         if (vp.Mass() > 1e-9) {
             g.solid = true;

@@ -1,6 +1,6 @@
 # PROJECT_STATUS — VLCAD
 
-Version actuelle : **beta 0.4** (CMake : 0.4.0). Historique détaillé : `CHANGELOG.md`.
+Version actuelle : **beta 0.5** (CMake : 0.5.0). Historique détaillé : `CHANGELOG.md`.
 
 ## Architecture
 - `cao_core` : tâches en arrière-plan (`TaskScheduler`), registre des commandes texte, version générée (`core/Version.h`). Sans GUI, sans OpenCASCADE.
@@ -60,6 +60,7 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Barre d'outils au clic sur face / arête, menu clic droit d'arête, mesure au survol, commandes grisées selon la sélection | **alpha 0.26** | essai GUI (M200) |
 | Assistant IA (Claude, ChatGPT, Ollama) : 17 outils sur le document (axes, points et fin jusqu'à une face en 0.30), notice, coffre des clés, plan d'abord, un Ctrl+Z par demande | **alpha 0.29** | 8 tests (`test_ai`) + essai GUI avec un faux serveur Ollama |
 | Axes de référence (arête, cercle, cylindre / cône, 2 points, 2 plans) et points (sommet, point cliqué, centre de cercle / face, milieu d'arête, coordonnées) ; plan perpendiculaire à un axe ; extrusion jusqu'à une face courbe prolongée | **alpha 0.30** | 4 tests (`test_refplanes`, `test_ai`) + essai GUI (tube Ø 40) |
+| Filetages et taraudages modélisés (hélice réelle, ISO 261 / 262 M1,6 à M30, pas gros / fins / libres, à gauche) : fonction Filetage, perçage taraudé modélisé, outil IA `create_thread` ; volumes précis des surfaces gauches | **beta 0.5** | 11 tests (`test_thread`), `test_ai`, `test_customai` + essai GUI (taraudage d'un trou Ø 6,8 → M8, perçage passé en M8 × 1 à gauche, volumes égaux au calcul à la main) |
 | Nomenclature (regroupement des pièces identiques, masses, encombrement, CSV, tableau dans le plan DXF, outil IA) ; onglets Accueil et Fonctions à 1366 px | **beta 0.4** | 5 tests (`test_bom`), `test_ai`, `test_customai` + essai GUI (5 pièces, CSV, plan DXF relu par ezdxf) |
 | Contraintes de parallélisme, d'angle et de tangence ; recalage automatique après modification ou déplacement (même étape d'annulation) ; format 7 | **beta 0.3** | 14 tests (`test_assembly`) + essai GUI (rouleau tangent à une plaque) |
 | Perçages normalisés (simple, taraudé, lamé ISO 4762, fraisé ISO 10642, M3–M20, débouchant / borgne, répétables) ; contraintes d'assemblage (coïncidence, distance, concentricité, pièce fixe, arbre, Résoudre) ; Déplacement avec rotation ; format 6 | **beta 0.2** | 9 tests (`test_holes`), 11 (`test_assembly`), `test_ai` + essai GUI (plaque percée, vis dans un alésage) |
@@ -76,11 +77,33 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Clic droit sur face / pièce (mesures, vue normale, esquisse, édition directe, masquer / isoler) | **alpha 0.16** | essai GUI Linux (M200 et 3MF) |
 | Import SVG dans l'esquisse (logos), courbes en segments + arcs | **alpha 0.11** | 12 tests + 1 500 SVG réels + essai GUI Linux (import puis extrusion) |
 
-## En préparation pour la bêta 0.5
-- Demandé : **filetages et taraudages réels** (modélisés, pas cosmétiques), choix du diamètre et du pas (par exemple
-  M6 × 1,5 ou M8 × 1,25 : pas gros ou fins), pour les arbres comme pour les trous.
-- Proposé ensuite : mise en plan cotée (repères de perçage « 4 × M6 »).
-- Numérotation : bêta 0.5 = 0.5.0 ; une correction de la bêta 0.4 serait la bêta 0.4.1 (0.4.1).
+## En préparation pour la bêta 0.6
+- Proposé : assistant IA au niveau de la révision 9 du protocole (attente `turn.queued` / `turn.dequeued` et
+  changement de modèle, `message.edit` / `conversation.truncated`, `display_name`, `message.complement` /
+  `user.complement`) ; VLCAD en est à la révision 5 sans l'attente.
+- Proposé : mise en plan cotée (repères de perçage « 4 × M6 »), représentation normalisée des filetages en plan
+  (ISO 6410 : trait fin au fond de filet) au lieu des hélices dessinées.
+- Numérotation : bêta 0.6 = 0.6.0 ; une correction de la bêta 0.5 serait la bêta 0.5.1 (0.5.1).
+
+## Vérifié pour la bêta 0.5
+- `test_thread` (11 cas, nouveau) : table ISO (pas gros M6 1, M8 1,25, M10 1,5, M12 1,75, M20 2,5, M24 3, M30 3,5 ;
+  20 tailles en pas gros, M10 avec 2 pas fins) ; diamètres de base M6 D1 4,917 / d3 4,773 / d2 5,350, M8 D1 6,647 /
+  d3 6,466 (ISO 724) ; désignations « M8 », « M8 × 1 », « M12 × 1,25 » ; filet trapézoïdal : volume exact (spires ·
+  2π · aire · rayon du centre de gravité) à 1e-5 près ; arbre Ø 8 fileté M8 sur 15 mm : rien sous d3 ni sous 15 mm,
+  volume enlevé entre les bornes exactes ; taraudage M6 borgne modélisé ; M6 × 0,75 à Ø 5,25 ; filet à gauche de même
+  volume et distinct ; placement sur face (arbre libre aux deux bouts, trou borgne), désignation proposée (Ø 8 → M8,
+  trou Ø 5 → M6, Ø 7 → M8 × 1, Ø 6,8 → M8) ; refus d'un M7 dans un trou de M8, d'un arbre Ø 7,3 ou 8,2 pour M8 ;
+  historique et projet au format 8 relus à l'identique ; tige M3 × 50 entièrement filetée : volume de computeProps
+  exact à 1e-6 (le calcul rapide d'OpenCASCADE donnait −3 %) ; répétition de 3 taraudages M5 modélisés : 3 fois le
+  volume d'un seul.
+- `test_ai` : `create_thread` (face plane refusée, longueur qui dépasse refusée, M10 dans Ø 6,8 refusé ; Ø 6,8 →
+  « Taraudage 1 » M8 sur toute la longueur, volume enlevé égal à la formule à 2 % près) ; `test_customai` : 31 outils.
+- Essai GUI (Xvfb) : projet bloc 40 × 30 × 20 (taraudage M8 modélisé + trou Ø 6,8) et tige Ø 8 filetée M8 :
+  affichage des filets ; volume 22 449,956 mm³ = calcul à la main ; clic droit sur le trou > Tarauder ce trou :
+  M8 proposé (M7 retiré de la liste après durcissement de la règle), volume 22 352,585 = 22 449,956 − 97,371 (creux
+  calculé) ; perçage passé en M8 × 1 à gauche : Ø 7 proposé, volume 22 419,263 = calcul ; modification de « Filetage 1 »
+  depuis l'arbre. Ruban Fonctions vérifié à 1366 px dans les 5 langues (bouton Filetage, groupe IA visible).
+- Mise en plan du bloc et de la tige : 0,1 à 2,2 s par pièce (hélices dessinées).
 
 ## Vérifié pour la bêta 0.4
 - `test_bom` (5 cas, nouveau) : 6 pièces → 4 lignes ; une copie tournée de 90° et déplacée, et une pièce masquée,

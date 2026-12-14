@@ -1,5 +1,40 @@
 # Historique des versions de VLCAD
 
+## beta 0.5 — 14 décembre 2026
+
+### Filetages et taraudages modélisés
+- **Fonctions > Filetage** (ou clic droit sur une face cylindrique > Modifier la face > Fileter cet arbre / Tarauder
+  ce trou) : filet hélicoïdal réel, pas un repère cosmétique. Sur un arbre, filetage ; dans un trou déjà percé,
+  taraudage.
+- **Désignations** : ISO 262 (choix 1 et 2) de M1,6 à M30, pas gros et fins (M8 × 1,25 et M8 × 1, M10 × 1,5,
+  × 1,25 et × 1, M12 × 1,75, × 1,5 et × 1,25…), plus M3 × 0,35, M4 × 0,5, M5 × 0,5 et M6 × 0,75 de l'ISO 261 ; ou
+  diamètre et pas libres. La liste ne propose que ce qui convient au cylindre choisi : trou de Ø 6,8 → M8,
+  Ø 7 → M8 × 1 ; arbre de Ø 8 → M8. Le filet doit garder au moins la moitié de sa hauteur (perçage entre D1 et
+  d − 0,5 P, arbre entre d − 0,5 P et d) : un M7 dans un trou de M8 est refusé, avec la cote attendue.
+- **Profil de base ISO 68-1** (60°, H = 0,866 P), sans tolérance : une vis et un taraudage de même désignation se
+  touchent sur les flancs, sans jeu ni interférence. Taraudage : creux entre D1 et D ; filetage : creux entre d et
+  d3 (ISO 724), fond plat à d3 au lieu du fond arrondi R = P/6. Le filet commence un pas avant l'entrée et s'arrête
+  net à la longueur filetée ; « Sur toute la longueur » le fait sortir d'un trou débouchant. Départ à l'extrémité
+  débouchante (ou libre), « Partir de l'autre extrémité » sinon ; **filet à gauche** possible.
+- **Assistant de perçage** : un perçage taraudé peut être modélisé (case « Filet modélisé »), avec le choix du
+  **pas normalisé** de la taille (le Ø de perçage suit : foret usuel pour le pas gros, d − P pour un pas fin) et le
+  filet à gauche. Les répétitions de perçages taraudés modélisés fonctionnent.
+- La fonction se modifie dans l'arbre (désignation, pas, longueur, sens du filet).
+- Assistant IA : nouvel outil `create_thread` ; 31 outils déclarés à l'IA personnalisée.
+- Projets : format 8 dès qu'un filet est modélisé (refusé par les versions précédentes, qui le perdraient), format
+  inchangé sinon.
+
+### Volumes et masses
+- Le volume, la masse, l'aire et le centre de gravité d'une pièce à surfaces gauches (filets, B-splines) sont
+  maintenant calculés par intégration adaptative : le calcul rapide d'OpenCASCADE se trompait de plusieurs % sur un
+  filet (−3 % sur une tige M3 × 50). Propriétés, mesure, nomenclature, devis et interférences en profitent ; les
+  pièces à faces planes, cylindriques, coniques, sphériques, toriques, de révolution ou d'extrusion gardent le calcul
+  rapide, juste pour elles.
+
+### Corrections
+- La refonte des faces coplanaires après un booléen (confort) est sautée sur les pièces à surfaces gauches :
+  OpenCASCADE 7.6 ne s'y arrêtait pas avec un taraudage débouchant.
+
 ## beta 0.4 — 14 décembre 2026
 
 ### Nomenclature

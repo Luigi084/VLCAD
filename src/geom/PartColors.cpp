@@ -1,4 +1,5 @@
 #include "PartColors.h"
+#include "ShapeProps.h"
 #include "MeshIO.h"
 
 #include <algorithm>
@@ -73,9 +74,9 @@ void measure(const TopoDS_Shape& s, ShapeSignature& sig) {
         sig.mesh = !exact && sig.triangles > 0;
         if (exact) {
             GProp_GProps a, v;
-            BRepGProp::SurfaceProperties(s, a);
+            surfaceProperties(s, a);
             sig.area = a.Mass();
-            BRepGProp::VolumeProperties(s, v);
+            volumeProperties(s, v);
             sig.volume = std::abs(v.Mass());
         }
         sig.area += meshArea;

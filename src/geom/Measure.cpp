@@ -1,4 +1,5 @@
 #include "Measure.h"
+#include "ShapeProps.h"
 #include "geom/Text.h"
 #include "NumFormat.h"
 
@@ -208,7 +209,7 @@ void measureFace(const TopoDS_Face& face, const std::optional<gp_Pnt>& pick, Mea
     if (measureMeshFace(face, r)) return;
     BRepAdaptor_Surface s(face, true);
     GProp_GProps gp;
-    BRepGProp::SurfaceProperties(face, gp);
+    surfaceProperties(face, gp);
     double u0, u1, v0, v1;
     BRepTools::UVBounds(face, u0, u1, v0, v1);
     double u = 0.5 * (u0 + u1), v = 0.5 * (v0 + v1);
@@ -336,10 +337,10 @@ MeasureResult measureOne(const TopoDS_Shape& s, const std::optional<gp_Pnt>& pic
             bool hasSolid = false;
             for (TopExp_Explorer ex(s, TopAbs_SOLID); ex.More(); ex.Next()) hasSolid = true;
             if (hasSolid) {
-                BRepGProp::VolumeProperties(s, vp);
+                volumeProperties(s, vp);
                 add(r, tr("Volume"), vp.Mass(), MeasureKind::Volume);
             }
-            BRepGProp::SurfaceProperties(s, sp);
+            surfaceProperties(s, sp);
             add(r, tr("Aire"), sp.Mass(), MeasureKind::Area);
             break;
         }

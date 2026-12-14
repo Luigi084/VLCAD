@@ -15,6 +15,8 @@ struct HoleInfo {
     bool openStart = false;        // extrémité « début » débouchante (côté -axe)
     bool openEnd = false;          // extrémité « fin » débouchante (côté +axe)
     bool through() const { return openStart && openEnd; }
+    bool external = false;         // bêta 0.5 (analyseCylinder) : cylindre extérieur (arbre, bossage) ; une extrémité
+                                   // « débouchante » est alors une extrémité libre (pas de matière au-delà, sur l'axe)
     gp_Ax1 axis;                   // origine = centre de l'extrémité « début », direction = axe du trou
     std::vector<TopoDS_Face> faces;   // faces cylindriques qui forment le trou (souvent 1 ou 2)
 };
@@ -22,6 +24,8 @@ struct HoleInfo {
 // Reconnaît le trou dont fait partie la face cylindrique donnée (face concave de la pièce).
 // Échoue avec un message clair si la face n'est pas cylindrique ou si c'est un cylindre extérieur (arbre, bossage).
 IoResult analyseHole(const TopoDS_Shape& part, const TopoDS_Face& face, HoleInfo& out);
+// Même analyse pour un trou ou un cylindre extérieur (bêta 0.5, filetages).
+IoResult analyseCylinder(const TopoDS_Shape& part, const TopoDS_Face& face, HoleInfo& out);
 
 // Change le diamètre du trou. Agrandir : la pièce est recoupée. Réduire : le trou est rebouché
 // (suppression de ses faces) puis recoupé. Un trou borgne garde sa profondeur cylindrique ; son fond

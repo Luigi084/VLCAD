@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
-project(VLCAD VERSION 0.4.0 LANGUAGES CXX)
+project(VLCAD VERSION 0.5.0 LANGUAGES CXX)
 # Libellé affiché à l'utilisateur (titre, À propos, installateur).
-set(VLCAD_VERSION_LABEL "beta 0.4")
+set(VLCAD_VERSION_LABEL "beta 0.5")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -70,6 +70,7 @@ add_library(cao_geom STATIC
     src/geom/Interference.cpp src/geom/Interference.h
     src/geom/Assembly.cpp src/geom/Assembly.h
     src/geom/Bom.cpp src/geom/Bom.h
+    src/geom/Thread.cpp src/geom/Thread.h
     src/geom/Section.cpp src/geom/Section.h
     src/geom/RefGeometry.cpp src/geom/RefGeometry.h
     src/geom/Materials.cpp src/geom/Materials.h
@@ -126,6 +127,7 @@ add_executable(vlcad WIN32 MACOSX_BUNDLE
     src/ui/MainWindow.cpp src/ui/MainWindow.h
     src/ui/PatternDialogs.cpp
     src/ui/EquationDialogs.cpp src/ui/InterferenceDialog.cpp src/ui/HoleDialog.cpp src/ui/AssemblyUi.cpp src/ui/BomDialog.cpp
+    src/ui/ThreadDialog.cpp
     src/ui/AiPanel.cpp src/ui/AiPanel.h
     src/ui/OcctViewport.cpp src/ui/OcctViewport.h
     src/ui/SketchCanvas.cpp src/ui/SketchCanvas.h
@@ -236,6 +238,10 @@ add_test(NAME test_interference COMMAND test_interference)
 add_executable(test_bom tests/test_bom.cpp)
 target_link_libraries(test_bom PRIVATE cao_geom Qt6::Test)
 add_test(NAME test_bom COMMAND test_bom)
+
+add_executable(test_thread tests/test_thread.cpp)
+target_link_libraries(test_thread PRIVATE cao_project cao_geom Qt6::Test)
+add_test(NAME test_thread COMMAND test_thread)
 
 add_executable(test_assembly tests/test_assembly.cpp)
 target_link_libraries(test_assembly PRIVATE cao_project cao_geom Qt6::Test)

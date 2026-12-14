@@ -46,6 +46,7 @@ private:
     Result createRevolution(const QJsonObject& a);
     Result createSweep(const QJsonObject& a);
     Result checkInterferences(const QJsonObject& a) const;
+    Result billOfMaterials(const QJsonObject& a) const;   // bêta 0.4
     Result setNamedDimensions(const QJsonObject& a);
     Result edgeFeature(const QJsonObject& a, bool chamfer);
     Result shell(const QJsonObject& a);

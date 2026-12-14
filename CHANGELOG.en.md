@@ -3,6 +3,27 @@
 The complete history, since the first version, is in French in [CHANGELOG.md](CHANGELOG.md). This file holds the
 English release notes from alpha 0.33 onwards.
 
+## beta 0.4 — 14 December 2026
+
+### Bill of materials
+- **Tools > Bill of materials** (Assembly and Drawing tabs): one line per part, identical parts grouped with their
+  quantity. Two parts are identical when they have the same geometry (volume, area and principal moments of inertia)
+  and the same material, whatever their position and orientation.
+- Columns: item, description, quantity, material, unit and total mass (kg), overall size (minimal oriented box, sides
+  from largest to smallest). Total number of parts and total mass; lines without a material are flagged. Options:
+  group or not, count hidden parts or not; double-click a line to select the part.
+- **CSV export** (UTF-8, opened directly by Excel: “;” separator and decimal comma when the system is set to French
+  or German, “,” and decimal point otherwise) and **Copy** (paste into a spreadsheet).
+- **2D drawing (DXF)**: “Bill of materials below the drawing” option (checked by default, remembered): table with
+  item, quantity, description, material, unit mass, 3.5 mm text, 7 mm rows, NOMENCLATURE layer, aligned on the right
+  edge of the drawing and 10 mm below it; as ISO 7573 above a title block, heading at the bottom and items upwards.
+  Accented letters are written as Unicode codes (\U+00E9) understood by AutoCAD, ZWCAD and LibreCAD.
+- AI assistant: new `bill_of_materials` tool (read-only); 30 tools declared to the custom AI.
+
+### Interface
+- The Home and Features tabs now fit on a 1366 px wide screen in all 5 languages: Save as and the STEP / STL exports
+  as icons, Undo / Redo, Axis, Point, Move, Explode and Delete as small buttons (they used to be cut off on the right).
+
 ## beta 0.3 — 13 December 2026
 
 ### Assembly mates, second level

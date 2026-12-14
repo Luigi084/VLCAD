@@ -1,4 +1,6 @@
 #include "Dxf.h"
+
+#include <cstdio>
 #include "geom/Text.h"
 #include "NumParse.h"
 
@@ -116,13 +118,40 @@ void mirrorX(Entity2D& e) {
 
 } // namespace
 
-IoResult writeDxf(const std::string& path, const Drawing& d) {
+std::string dxfEscape(const std::string& s) {
+    std::string o;
+    for (size_t i = 0; i < s.size();) {
+        const unsigned char c = static_cast<unsigned char>(s[i]);
+        unsigned cp = c;
+        size_t n = 1;
+        if (c >= 0xF0) { cp = c & 0x07u; n = 4; }
+        else if (c >= 0xE0) { cp = c & 0x0Fu; n = 3; }
+        else if (c >= 0xC0) { cp = c & 0x1Fu; n = 2; }
+        if (n > 1) {
+            if (i + n > s.size()) break;   // séquence tronquée
+            for (size_t k = 1; k < n; ++k) cp = (cp << 6) | (static_cast<unsigned char>(s[i + k]) & 0x3Fu);
+        }
+        i += n;
+        if (cp < 0x80 && cp >= 0x20) o += static_cast<char>(cp);
+        else if (cp >= 0x80 && cp <= 0xFFFF) {
+            char buf[10];
+            std::snprintf(buf, sizeof buf, "\\U+%04X", cp);
+            o += buf;
+        } else if (cp > 0xFFFF) {
+            o += '?';   // hors plan multilingue de base : non représentable en R12
+        }
+    }
+    return o;
+}
+
+IoResult writeDxf(const std::string& path, const Drawing& d, const std::vector<DxfText>& texts) {
     std::ostringstream o;
     o.imbue(std::locale::classic());
 
     std::set<std::string> layers;
     layers.insert("0");
     for (const Entity2D& e : d.entities) layers.insert(e.layer.empty() ? "0" : e.layer);
+    for (const DxfText& t : texts) layers.insert(t.layer.empty() ? "0" : t.layer);
 
     put(o, 0, std::string("SECTION")); put(o, 2, std::string("HEADER"));
     put(o, 9, std::string("$ACADVER")); put(o, 1, std::string("AC1009"));
@@ -150,6 +179,13 @@ IoResult writeDxf(const std::string& path, const Drawing& d) {
     for (Entity2D e : d.entities) {
         if (e.layer.empty()) e.layer = "0";
         writeEntity(o, e);
+    }
+    for (const DxfText& t : texts) {
+        put(o, 0, std::string("TEXT"));
+        put(o, 8, t.layer.empty() ? std::string("0") : t.layer);
+        put(o, 10, t.x); put(o, 20, t.y); put(o, 30, 0.0);
+        put(o, 40, t.height);
+        put(o, 1, dxfEscape(t.text));
     }
     put(o, 0, std::string("ENDSEC"));
     put(o, 0, std::string("EOF"));

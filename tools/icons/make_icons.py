@@ -595,6 +595,13 @@ def _():
             L((19, 3), (22, 5), (20, 8), c="A", w=1.8) + P("M27 19 A11 11 0 0 1 10 27", "A", 1.8) +
             L((13, 29), (10, 27), (12, 24), c="A", w=1.8))
 
+@icon("nomenclature")
+def _():
+    # tableau de nomenclature : colonne des repères et lignes
+    return (rect(4, 4, 24, 24, "S", "F", rx=1.5, sw=1.8) + L((4, 10), (28, 10), c="S", w=1.4) +
+            L((4, 16), (28, 16), c="S", w=1.0) + L((4, 22), (28, 22), c="S", w=1.0) + L((10, 4), (10, 28), c="S", w=1.4) +
+            L((13, 13), (24, 13), c="A", w=1.6) + L((13, 19), (21, 19), c="A", w=1.6) + L((13, 25), (23, 25), c="A", w=1.6))
+
 @icon("asm-fixe")
 def _():
     # pièce posée sur un bâti hachuré (encastrement)

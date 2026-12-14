@@ -24,6 +24,7 @@
 #include <QJsonDocument>
 #include <QStringList>
 
+#include "geom/Bom.h"
 #include "geom/Boolean.h"
 #include "geom/EdgeFeatures.h"
 #include "geom/Materials.h"
@@ -448,7 +449,7 @@ QString AiTools::documentSummary() const {
 
 bool AiTools::isReadOnly(const QString& name) {
     static const QStringList ro = {"describe_document", "describe_part", "plane_info", "list_materials", "measure", "mass_properties",
-                                   "check_interferences"};
+                                   "check_interferences", "bill_of_materials"};
     return ro.contains(name);
 }
 
@@ -477,6 +478,7 @@ AiTools::Result AiTools::run(const QString& name, const QJsonObject& a) {
         if (name == "move_part") return movePart(a);
         if (name == "measure") return measure(a);
         if (name == "check_interferences") return checkInterferences(a);
+        if (name == "bill_of_materials") return billOfMaterials(a);
         if (name == "mass_properties") return massProperties(a);
         return error(QStringLiteral("outil « %1 » inconnu.").arg(name));
     } catch (const Standard_Failure& e) {
@@ -1345,6 +1347,34 @@ AiTools::Result AiTools::measure(const QJsonObject& a) const {
     return okText(t);
 }
 
+AiTools::Result AiTools::billOfMaterials(const QJsonObject& a) const {
+    if (m_doc.empty()) return error(QStringLiteral("le document est vide."));
+    geom::BomOptions o;
+    o.groupIdentical = a.value("group").toBool(true);
+    o.includeHidden = a.value("include_hidden").toBool(true);
+    const auto& parts = m_doc.parts();
+    const std::vector<geom::BomLine> lines = geom::buildBom(parts, [&parts](int i, std::string& label) {
+        const geom::IndustrialMaterial* m = geom::findMaterial(parts[size_t(i)].material);
+        if (!m) return 0.0;
+        label = m->name;
+        return m->density;
+    }, o);
+    QString t = QStringLiteral("Nomenclature (%1 ligne(s)) :").arg(lines.size());
+    for (const geom::BomLine& l : lines) {
+        QStringList nums;
+        for (int i : l.parts) nums << QString::number(i + 1);
+        t += QStringLiteral("\n  %1. « %2 » × %3 — %4").arg(l.item).arg(QString::fromStdString(l.name)).arg(l.quantity)
+                 .arg(l.material.empty() ? QStringLiteral("sans matériau") : QString::fromStdString(l.material));
+        if (l.unitMass >= 0) t += QStringLiteral(", %1 kg l'unité, %2 kg au total").arg(QString::number(l.unitMass, 'f', 4), QString::number(l.unitMass * l.quantity, 'f', 4));
+        if (l.size[0] > 0) t += QStringLiteral(", encombrement %1 × %2 × %3 mm").arg(n(l.size[0]), n(l.size[1]), n(l.size[2]));
+        t += QStringLiteral(" (pièce(s) %1)").arg(nums.join(QStringLiteral(", ")));
+    }
+    const geom::BomTotals tot = geom::bomTotals(lines);
+    t += QStringLiteral("\nTotal : %1 pièce(s), %2 kg").arg(tot.pieces).arg(QString::number(tot.mass, 'f', 4));
+    if (tot.unknownMass) t += QStringLiteral(" (%1 ligne(s) sans masse : matériau manquant ou pas de volume)").arg(tot.unknownMass);
+    return okText(t);
+}
+
 AiTools::Result AiTools::checkInterferences(const QJsonObject& a) const {
     std::vector<int> parts;
     if (a.contains("parts")) {
@@ -1569,6 +1599,11 @@ QJsonArray AiTools::schemas() {
                   "Interférences entre pièces : volume commun de chaque paire (mm³) et sa boîte englobante, pièces en contact, pièces "
                   "non vérifiables (maillage). Par défaut les pièces visibles ; « parts » pour une liste.",
                   obj({{"parts", obj({{"type", "array"}, {"items", obj({{"type", "integer"}})}, {"description", "Numéros de pièces (à partir de 1)."}})}}), {}));
+    t.append(tool("bill_of_materials",
+                  "Nomenclature : pièces identiques regroupées (même géométrie et même matériau), quantité, matériau, masse unitaire "
+                  "et totale, encombrement (boîte orientée minimale), numéros des pièces de chaque ligne.",
+                  obj({{"group", boolean("Regrouper les pièces identiques (défaut true).")},
+                       {"include_hidden", boolean("Compter les pièces masquées (défaut true).")}}), {}));
     return t;
 }
 
@@ -1603,6 +1638,7 @@ QString aiNotice() {
         "describe_document) ; pièce symétrique : en dessiner la moitié puis mirror whole_part (ou mirror des fonctions).\n"
         "- Boîtier, capot : shell avec la face à ouvrir (de préférence avant les bossages extérieurs, ou ouvert par-dessous).\n"
         "- Vérifier un assemblage (pièces qui se chevauchent, axe trop gros pour son alésage) : check_interferences.\n"
+        "- Liste des pièces, quantités et masses : bill_of_materials.\n"
         "- Tube cintré, main courante, joint torique, rainure courbe : create_sweep (chemin dans un plan, profil perpendiculaire au départ).\n"
         "- Pièce paramétrée (« épaisseur 3, largeur 12 fois l'épaisseur ») : set_named_dimensions, puis edit_feature avec des valeurs texte "
         "qui citent ces cotes ; changer la cote ensuite met tout à jour.\n"

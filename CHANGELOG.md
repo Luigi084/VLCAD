@@ -1,5 +1,28 @@
 # Historique des versions de VLCAD
 
+## beta 0.4 — 14 décembre 2026
+
+### Nomenclature
+- **Outils > Nomenclature** (onglets Assemblage et Mise en plan) : une ligne par pièce, les pièces identiques
+  regroupées avec leur quantité. Deux pièces sont identiques si elles ont la même géométrie (volume, aire et moments
+  d'inertie principaux) et le même matériau, quelles que soient leur position et leur orientation.
+- Colonnes : repère, désignation, quantité, matériau, masse unitaire et totale (kg), encombrement (boîte orientée
+  minimale, côtés du plus grand au plus petit). Total des pièces et de la masse ; lignes sans matériau signalées.
+  Options : regrouper ou non, compter ou non les pièces masquées ; double-clic sur une ligne pour sélectionner la
+  pièce.
+- **Export CSV** (UTF-8, lisible directement par Excel : séparateur « ; » et virgule décimale quand le système est
+  réglé en français ou en allemand, « , » et point sinon) et **Copier** (collage dans un tableur).
+- **Plan 2D (DXF)** : option « Nomenclature sous le plan » (cochée par défaut, mémorisée) : tableau repère,
+  quantité, désignation, matériau, masse unitaire, texte de 3,5 mm, rangées de 7 mm, calque NOMENCLATURE, aligné sur
+  le bord droit du plan et 10 mm sous lui ; comme ISO 7573 au-dessus d'un cartouche, en-tête en bas et repères vers
+  le haut. Les accents sont écrits en codes Unicode (\U+00E9) compris par AutoCAD, ZWCAD et LibreCAD.
+- Assistant IA : nouvel outil `bill_of_materials` (lecture seule) ; 30 outils déclarés à l'IA personnalisée.
+
+### Interface
+- Les onglets Accueil et Fonctions tiennent maintenant sur un écran de 1366 px de large dans les 5 langues :
+  Enregistrer sous et les exports STEP / STL en icônes, Annuler / Rétablir, Axe, Point, Déplacer, Éclater et
+  Supprimer en petits boutons (ils étaient coupés à droite).
+
 ## beta 0.3 — 13 décembre 2026
 
 ### Contraintes d'assemblage, deuxième niveau

@@ -175,6 +175,8 @@
         <file>icons/ribbon/dark/mode-esquisse@2x.png</file>
         <file>icons/ribbon/dark/modifier.png</file>
         <file>icons/ribbon/dark/modifier@2x.png</file>
+        <file>icons/ribbon/dark/nomenclature.png</file>
+        <file>icons/ribbon/dark/nomenclature@2x.png</file>
         <file>icons/ribbon/dark/nouveau.png</file>
         <file>icons/ribbon/dark/nouveau@2x.png</file>
         <file>icons/ribbon/dark/orientation.png</file>
@@ -421,6 +423,8 @@
         <file>icons/ribbon/light/mode-esquisse@2x.png</file>
         <file>icons/ribbon/light/modifier.png</file>
         <file>icons/ribbon/light/modifier@2x.png</file>
+        <file>icons/ribbon/light/nomenclature.png</file>
+        <file>icons/ribbon/light/nomenclature@2x.png</file>
         <file>icons/ribbon/light/nouveau.png</file>
         <file>icons/ribbon/light/nouveau@2x.png</file>
         <file>icons/ribbon/light/orientation.png</file>

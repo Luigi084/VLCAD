@@ -273,7 +273,7 @@ private slots:
 
     void declarationsValid() {
         const QJsonArray tools = customToolDeclarations();
-        QVERIFY(tools.size() >= 20);
+        QCOMPARE(tools.size(), 30);   // nombre annoncé dans docs/IA_PERSONNALISEE.md (bêta 0.4 : bill_of_materials)
         const QRegularExpression re("^[a-z][a-z0-9_]{1,47}$");
         const QStringList reserved = {"bash", "python", "web_search", "fetch_url", "generate_image", "read_file", "write_file", "list_files"};
         QSet<QString> names;

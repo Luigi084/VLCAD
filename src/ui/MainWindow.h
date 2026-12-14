@@ -20,6 +20,7 @@
 #include "geom/Document.h"
 #include "geom/Feature.h"
 #include "geom/HoleWizard.h"
+#include "geom/Bom.h"
 #include "geom/MoveSnap.h"
 #include "geom/Entity2D.h"
 #include "geom/ShapeIO.h"
@@ -148,6 +149,10 @@ private:
     void autoSolveMates(int part);
     bool m_autoSolve = true;
     bool m_autoSolveSuspended = false;
+    // Nomenclature (bêta 0.4, BomDialog.cpp)
+    void bomDialog();
+    std::vector<geom::BomLine> computeBom(const geom::BomOptions& opt, const std::vector<int>* only = nullptr) const;
+    std::vector<std::string> bomHeaders(bool forTable) const;
     // Perçages normalisés (bêta 0.2, HoleDialog.cpp)
     void holeCommand();
     bool askHole(const QString& title, geom::Feature& f, int positions);

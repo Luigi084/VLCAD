@@ -141,6 +141,8 @@ concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, d
 - Vue en coupe : plan Face, Arrière, Dessus, Dessous, Gauche, Droite ou parallèle à une face plane (clic droit),
   déplacé au curseur, côté coupé inversable, coupe remplie en bleu. Propriétés de la section : aire (mm²), centre de gravité, moments quadratiques,
   par pièce et au total des pièces cochées, copiables.
+- Nomenclature (Outils > Nomenclature) : pièces identiques regroupées avec leur quantité, matériau, masses unitaire et
+  totale, encombrement ; export CSV et tableau sous le plan 2D DXF.
 - Détection d'interférences (Évaluer > Assemblage) : volume commun de chaque paire de pièces visibles en mm³, en
   rouge, pièces en contact listées à part.
 - Contraintes d'assemblage (onglet Assemblage) : coïncidence et distance entre faces planes, concentricité entre faces
@@ -220,7 +222,8 @@ versions 0.21 à 0.27 est dans [docs/REUNION_2026-12-03.md](docs/REUNION_2026-12
 et masse par pièce, plans de référence, coque, répétitions, symétrie, balayage, zébrures, interférences, puis
 assemblages contraints.
 
-4. **Mise en plan complète** : cartouche, cotation, impression et PDF ; **nomenclature** (BOM) reliée aux devis.
+4. **Mise en plan complète** : cartouche, cotation, impression et PDF ; ~~nomenclature (BOM)~~ (**disponible depuis la
+   bêta 0.4**, liaison aux devis à venir).
 5. **Assemblages** avec contraintes entre pièces : ~~coïncidence, distance, concentricité~~ (**disponibles depuis la
    bêta 0.2**) ; ~~parallélisme, angle, tangence, recalage automatique~~ (**disponibles depuis la bêta 0.3**) ; à
    venir : assemblages de fichiers de pièces séparés.

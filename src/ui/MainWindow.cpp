@@ -714,6 +714,7 @@ void MainWindow::buildMenus() {
     tools->addSeparator();
     m_modelOnly << ic("materiau", add(tools, vt("&Matériau de la pièce…"), {}, [this] { materialDialog(currentPart()); }));
     m_modelOnly << ic("masse", add(tools, vt("Masse des pièces…"), {}, [this] { massDialog(); }));
+    m_modelOnly << ic("nomenclature", add(tools, vt("Nomencla&ture…"), {}, [this] { bomDialog(); }));
     m_modelOnly << ic("interferences", add(tools, vt("Détection d'&interférences…"), {}, [this] { interferenceDialog(); }));
     {   // Contraintes d'assemblage (bêta 0.2)
         QMenu* asmMenu = tools->addMenu(vt("&Assemblage"));
@@ -3379,7 +3380,7 @@ void MainWindow::buildRibbon() {
         {"f-symetrie", VT_NOOP("Symétrie")}, {"f-percage", VT_NOOP("Perçage")}, {"asm-coincidence", VT_NOOP("Coïncidence")}, {"asm-distance", VT_NOOP("Distance")},
         {"asm-concentrique", VT_NOOP("Concentricité")}, {"asm-resoudre", VT_NOOP("Résoudre")}, {"asm-fixe", VT_NOOP("Pièce fixe")},
         {"asm-parallele", VT_NOOP("Parallélisme")}, {"asm-angle", VT_NOOP("Angle")}, {"asm-tangence", VT_NOOP("Tangence")},
-        {"asm-auto", VT_NOOP("Recalage auto")},
+        {"asm-auto", VT_NOOP("Recalage auto")}, {"nomenclature", VT_NOOP("Nomenclature")},
         {"style-affichage", VT_NOOP("Style")}, {"coupe", VT_NOOP("Vue en coupe")}, {"section-props", VT_NOOP("Propriétés de section")},
         {"orientation", VT_NOOP("Orientation")}, {"perspective", VT_NOOP("Perspective")}, {"fond", VT_NOOP("Fond")},
         {"materiau", VT_NOOP("Matériau")}, {"masse", VT_NOOP("Masse")}, {"copier", VT_NOOP("Copier")}, {"coller", VT_NOOP("Coller")},
@@ -3399,9 +3400,9 @@ void MainWindow::buildRibbon() {
     g->addLarge(A("nouveau"));
     g->addLarge(A("ouvrir"));
     g->addLarge(A("enregistrer"));
-    g->addSmall(A("enregistrer-sous"));
-    g->addSmall(A("export-step"));
-    g->addSmall(A("export-stl"));
+    // Enregistrer sous / exports en icônes (info-bulles), annuler / rétablir en petits boutons : l'onglet Accueil
+    // tient sur 1366 px dans les 5 langues (bêta 0.4).
+    g->addIconGrid({A("enregistrer-sous"), A("export-step"), A("export-stl")}, 3);
     g = m_ribbon->addGroup(home, vt("Mode"));
     g->addLarge(m_mode3D);
     g->addLarge(m_modeSketch);
@@ -3421,8 +3422,8 @@ void MainWindow::buildRibbon() {
     g->addSmall(A("perspective"));
     g->addSmall(A("fond"));
     g = m_ribbon->addGroup(home, vt("Historique"));
-    g->addLarge(A("annuler"));
-    g->addLarge(A("retablir"));
+    g->addSmall(A("annuler"));
+    g->addSmall(A("retablir"));
 
     m_sketchTab = m_ribbon->addTab(vt("Esquisse"));
     g = m_ribbon->addGroup(m_sketchTab, vt("Créer"));
@@ -3474,8 +3475,9 @@ void MainWindow::buildRibbon() {
     g->addSmall(A("plan-milieu"));
     g->addSmall(A("plan-perpendiculaire"));
     g->addSmall(A("plan-incline"));
-    if (QToolButton* b = g->addLarge(A("axe-ref"))) b->setPopupMode(QToolButton::MenuButtonPopup);
-    if (QToolButton* b = g->addLarge(A("point-ref"))) b->setPopupMode(QToolButton::MenuButtonPopup);
+    // Axe et point en petits boutons, sous « Incliné » : l'onglet tient sur 1366 px dans les 5 langues (bêta 0.4).
+    if (QToolButton* b = g->addSmall(A("axe-ref"))) b->setPopupMode(QToolButton::MenuButtonPopup);
+    if (QToolButton* b = g->addSmall(A("point-ref"))) b->setPopupMode(QToolButton::MenuButtonPopup);
     g = m_ribbon->addGroup(feat, vt("Perçage et arêtes"));
     g->addLarge(A("f-percage"));
     g->addSmall(A("f-conge"));
@@ -3491,9 +3493,9 @@ void MainWindow::buildRibbon() {
     g->addSmall(A("copier"));
     g->addSmall(A("coller"));
     g->addSmall(A("tout-selectionner"));
-    g->addLarge(A("deplacer"));
-    g->addLarge(A("eclater-piece"));
-    g->addLarge(A("supprimer"));
+    g->addSmall(A("deplacer"));   // petits boutons : l'onglet Fonctions tient sur 1366 px (bêta 0.4)
+    g->addSmall(A("eclater-piece"));
+    g->addSmall(A("supprimer"));
     g = m_ribbon->addGroup(feat, vt("IA"));
     g->addLarge(A("assistant-ia"));
 
@@ -3543,12 +3545,14 @@ void MainWindow::buildRibbon() {
     g = m_ribbon->addGroup(assembly, vt("Contrôle"));
     g->addLarge(A("interferences"));
     g->addLarge(A("masse"));
+    g->addLarge(A("nomenclature"));
 
     const int drawing = m_ribbon->addTab(vt("Mise en plan"));
     g = m_ribbon->addGroup(drawing, vt("Plan"));
     g->addLarge(A("projection"));
     g->addLarge(A("plan-2d"));
     g->addLarge(A("contour-face-dxf"));
+    g->addLarge(A("nomenclature"));
     g->addLarge(A("export-image"));
 
     const int quote = m_ribbon->addTab(vt("Devis"));
@@ -5199,6 +5203,7 @@ struct ProjectionChoice {
     geom::ProjOptions opt;
     bool selectedOnly = false;
     bool toSketch = true;
+    bool bom = false;   // DXF : nomenclature sous le plan (bêta 0.4)
 };
 
 bool askProjection(QWidget* parent, bool hasSelection, ProjectionChoice& c) {
@@ -5246,6 +5251,12 @@ bool askProjection(QWidget* parent, bool hasSelection, ProjectionChoice& c) {
     dest->addItem(vt("Enregistrer directement en DXF"));
     dest->setCurrentIndex(c.toSketch ? 0 : 1);
     form->addRow(vt("Destination"), dest);
+    auto* bom = new QCheckBox(vt("Nomenclature sous le plan (DXF : repère, quantité, désignation, matériau, masse)"), &dlg);
+    bom->setChecked(QSettings().value(QStringLiteral("drawing/bom"), true).toBool());
+    form->addRow(QString(), bom);
+    auto bomState = [bom, dest] { bom->setEnabled(dest->currentIndex() == 1); };
+    QObject::connect(dest, &QComboBox::currentIndexChanged, bom, bomState);
+    bomState();
     auto multi = [view, three, six] { view->setEnabled(!three->isChecked() && !six->isChecked()); };
     QObject::connect(three, &QRadioButton::toggled, view, multi);
     QObject::connect(six, &QRadioButton::toggled, view, multi);
@@ -5264,6 +5275,8 @@ bool askProjection(QWidget* parent, bool hasSelection, ProjectionChoice& c) {
     c.opt.tangentEdges = tangent->isChecked();
     c.selectedOnly = which->currentIndex() == 1;
     c.toSketch = dest->currentIndex() == 0;
+    c.bom = !c.toSketch && bom->isChecked();
+    if (!c.toSketch) QSettings().setValue(QStringLiteral("drawing/bom"), bom->isChecked());
     return true;
 }
 
@@ -5280,10 +5293,12 @@ void MainWindow::projectTo2D(bool toSketch) {
     if (!askProjection(this, cur >= 0, c)) return;
 
     std::vector<geom::NamedShape> parts;
+    std::vector<int> projected;
     for (int i = 0; i < m_doc.count(); ++i) {
         const geom::Part& p = m_doc.part(i);
         if (c.selectedOnly ? i != cur : !p.visible) continue;
         parts.push_back({p.name, BRepBuilderAPI_Copy(p.shape, true, false).Shape()});   // copie : calcul en arrière-plan
+        projected.push_back(i);
     }
     if (parts.empty()) {
         QMessageBox::information(this, vt("Projection 2D"), vt("Aucune pièce visible à projeter."));
@@ -5300,6 +5315,10 @@ void MainWindow::projectTo2D(bool toSketch) {
         rememberDir(DirKind::Save, dxfPath);
         if (!dxfPath.endsWith(QStringLiteral(".dxf"), Qt::CaseInsensitive)) dxfPath += QStringLiteral(".dxf");
     }
+    // Nomenclature des pièces projetées, calculée ici (formes du document) ; placée sous le plan après la projection.
+    std::vector<geom::BomLine> bom;
+    if (c.bom && !projected.empty()) bom = computeBom({}, &projected);
+    const std::vector<std::string> bomHead = bomHeaders(true);
     // Fenêtre de progression : pièces projetées / total, temps écoulé, annulation.
     auto cancel = std::make_shared<std::atomic_bool>(false);
     QPointer<QProgressDialog> dlg = new QProgressDialog(vt("Projection de %1 pièce(s)…").arg(parts.size()),
@@ -5318,7 +5337,7 @@ void MainWindow::projectTo2D(bool toSketch) {
     timer->start();
     beginBusy(vt("Projection en cours…"));
     const int threads = core::TaskScheduler::instance().threadCount();
-    core::TaskScheduler::instance().submit([this, parts, c, dxfPath, cancel, dlg, timer, threads](const core::CancelToken&) {
+    core::TaskScheduler::instance().submit([this, parts, c, dxfPath, cancel, dlg, timer, threads, bom, bomHead](const core::CancelToken&) {
         geom::Drawing d;
         geom::ProjReport rep;
         geom::ProjControl ctl;
@@ -5334,7 +5353,21 @@ void MainWindow::projectTo2D(bool toSketch) {
             }, Qt::QueuedConnection);
         };
         geom::IoResult r = geom::projectParts(parts, c.view, c.layout, c.opt, d, &rep, &ctl);
-        if (r.ok && !c.toSketch) r = geom::writeDxf(dxfPath.toStdString(), d);
+        if (r.ok && !c.toSketch) {
+            std::vector<geom::DxfText> texts;
+            if (!bom.empty()) {
+                // Bord droit aligné sur le plan, 10 mm sous lui ; texte de 3,5 mm (ISO 3098), rangées de 7 mm.
+                const geom::Bounds2D b = geom::boundsOf(d);
+                const double rows = double(bom.size() + 1), th = 3.5;
+                const double right = b.valid ? b.xmax : 0, bottom = (b.valid ? b.ymin : 0) - 10 - rows * 2 * th;
+                geom::Drawing frame;
+                std::vector<geom::TableText> tt;
+                geom::bomTable(bom, bomHead, right, bottom, th, frame, tt);
+                d.entities.insert(d.entities.end(), frame.entities.begin(), frame.entities.end());
+                for (const geom::TableText& t : tt) texts.push_back({t.x, t.y, t.height, t.text, "NOMENCLATURE"});
+            }
+            r = geom::writeDxf(dxfPath.toStdString(), d, texts);
+        }
         QMetaObject::invokeMethod(this, [this, d, rep, r, c, dxfPath, n = parts.size(), dlg, cancel, timer] {
             endBusy();
             if (dlg) dlg->deleteLater();
@@ -6034,7 +6067,7 @@ void MainWindow::updateActionStates() {
     const int curRole = cur ? cur->data(0, Qt::UserRole + 2).toInt() : 0;
     set("supprimer", model && (hasSel || curRole == 11 || curRole == 12 || curRole == 13));
     // Document non vide requis.
-    for (const char* n : {"export-step", "export-stl", "export-image", "coupe", "section-props", "masse", "interferences"})
+    for (const char* n : {"export-step", "export-stl", "export-image", "coupe", "section-props", "masse", "interferences", "nomenclature"})
         set(n, model && hasDoc);
     for (const char* n : {"asm-coincidence", "asm-distance", "asm-concentrique", "asm-parallele", "asm-angle", "asm-tangence"})
         set(n, model && m_doc.count() >= 2);

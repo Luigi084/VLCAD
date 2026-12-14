@@ -1,6 +1,6 @@
 # PROJECT_STATUS — VLCAD
 
-Version actuelle : **beta 0.3** (CMake : 0.3.0). Historique détaillé : `CHANGELOG.md`.
+Version actuelle : **beta 0.4** (CMake : 0.4.0). Historique détaillé : `CHANGELOG.md`.
 
 ## Architecture
 - `cao_core` : tâches en arrière-plan (`TaskScheduler`), registre des commandes texte, version générée (`core/Version.h`). Sans GUI, sans OpenCASCADE.
@@ -60,6 +60,7 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Barre d'outils au clic sur face / arête, menu clic droit d'arête, mesure au survol, commandes grisées selon la sélection | **alpha 0.26** | essai GUI (M200) |
 | Assistant IA (Claude, ChatGPT, Ollama) : 17 outils sur le document (axes, points et fin jusqu'à une face en 0.30), notice, coffre des clés, plan d'abord, un Ctrl+Z par demande | **alpha 0.29** | 8 tests (`test_ai`) + essai GUI avec un faux serveur Ollama |
 | Axes de référence (arête, cercle, cylindre / cône, 2 points, 2 plans) et points (sommet, point cliqué, centre de cercle / face, milieu d'arête, coordonnées) ; plan perpendiculaire à un axe ; extrusion jusqu'à une face courbe prolongée | **alpha 0.30** | 4 tests (`test_refplanes`, `test_ai`) + essai GUI (tube Ø 40) |
+| Nomenclature (regroupement des pièces identiques, masses, encombrement, CSV, tableau dans le plan DXF, outil IA) ; onglets Accueil et Fonctions à 1366 px | **beta 0.4** | 5 tests (`test_bom`), `test_ai`, `test_customai` + essai GUI (5 pièces, CSV, plan DXF relu par ezdxf) |
 | Contraintes de parallélisme, d'angle et de tangence ; recalage automatique après modification ou déplacement (même étape d'annulation) ; format 7 | **beta 0.3** | 14 tests (`test_assembly`) + essai GUI (rouleau tangent à une plaque) |
 | Perçages normalisés (simple, taraudé, lamé ISO 4762, fraisé ISO 10642, M3–M20, débouchant / borgne, répétables) ; contraintes d'assemblage (coïncidence, distance, concentricité, pièce fixe, arbre, Résoudre) ; Déplacement avec rotation ; format 6 | **beta 0.2** | 9 tests (`test_holes`), 11 (`test_assembly`), `test_ai` + essai GUI (plaque percée, vis dans un alésage) |
 | Passage en bêta ; détection d'interférences (volumes communs en rouge, contacts, pièces non vérifiables) ; outil IA `check_interferences` ; .dmg réessayé | **beta 0.1** | 3 tests (`test_interference`), `test_ai`, `test_update` + essai GUI (deux boîtes, 4 000 mm³) |
@@ -75,10 +76,25 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Clic droit sur face / pièce (mesures, vue normale, esquisse, édition directe, masquer / isoler) | **alpha 0.16** | essai GUI Linux (M200 et 3MF) |
 | Import SVG dans l'esquisse (logos), courbes en segments + arcs | **alpha 0.11** | 12 tests + 1 500 SVG réels + essai GUI Linux (import puis extrusion) |
 
-## En préparation pour la bêta 0.4
-- Proposé : nomenclature (BOM), mise en plan cotée (repères de perçage), filetage cosmétique dessiné ; ruban
-  Fonctions à resserrer (le groupe IA est coupé à 1366 px, déjà en bêta 0.1).
-- Numérotation : bêta 0.4 = 0.4.0 ; une correction de la bêta 0.3 serait la bêta 0.3.1 (0.3.1).
+## En préparation pour la bêta 0.5
+- Demandé : **filetages et taraudages réels** (modélisés, pas cosmétiques), choix du diamètre et du pas (par exemple
+  M6 × 1,5 ou M8 × 1,25 : pas gros ou fins), pour les arbres comme pour les trous.
+- Proposé ensuite : mise en plan cotée (repères de perçage « 4 × M6 »).
+- Numérotation : bêta 0.5 = 0.5.0 ; une correction de la bêta 0.4 serait la bêta 0.4.1 (0.4.1).
+
+## Vérifié pour la bêta 0.4
+- `test_bom` (5 cas, nouveau) : 6 pièces → 4 lignes ; une copie tournée de 90° et déplacée, et une pièce masquée,
+  regroupées avec la pièce d'origine (quantité 3) ; même géométrie en autre matériau sur une ligne à part ; masse
+  unitaire 8 000 mm³ × 7,85 = 0,0628 kg ; encombrement 40 × 20 × 10 identique pour la copie tournée, axe Ø 10 × 40 →
+  40 × 10 × 10 ; totaux ; options sans pièces masquées et sans regroupement ; CSV français (« ; », virgule, champ
+  contenant « ; » entre guillemets) et anglais ; tableau du plan (traits, en-tête en bas, bord droit) ; textes DXF
+  (codes \U+00E9, \U+00D8), fichier relu.
+- `test_ai` : `bill_of_materials` (deux plaques regroupées, 0,0628 kg l'unité, 0,1256 kg au total, sans
+  regroupement 3 lignes) ; `test_customai` : 30 outils déclarés.
+- Essai GUI (Xvfb) : 5 pièces (3 plaques 60 × 40 × 8 en S235JR dont une tournée, un axe Ø 12 × 80 en C45, une cale
+  sans matériau) → 3 lignes, 0,1507 kg × 3, 0,0710 kg, total 0,5232 kg (calcul : 0,15072 × 3 + 0,07103) ; CSV
+  exporté ; plan 2D DXF avec nomenclature : 20 textes, tableau sous le plan, vérifié par lecture avec ezdxf. Onglets
+  Accueil, Fonctions, Assemblage, Mise en plan et Évaluer vérifiés à 1366 px dans les 5 langues.
 
 ## Vérifié pour la bêta 0.3
 - `test_assembly` (14 cas, 3 nouveaux) : parallélisme de deux plans depuis une orientation quelconque, puis angle de

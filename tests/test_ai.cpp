@@ -331,6 +331,29 @@ private slots:
         QVERIFY(!t.run("check_interferences", J(R"({"parts":[1,9]})")).ok);
     }
 
+    void billOfMaterials() {
+        // Nomenclature (bêta 0.4) : deux plaques identiques en acier regroupées, une troisième plus épaisse à part.
+        geom::Document doc;
+        AiTools t(doc);
+        t.beginRequest();
+        QVERIFY(AiTools::isReadOnly("bill_of_materials"));
+        QVERIFY(!t.run("bill_of_materials", J("{}")).ok);   // document vide
+        for (const char* spec : {"0,10", "50,10", "100,12"}) {
+            const QStringList v = QString::fromLatin1(spec).split(QLatin1Char(','));
+            QVERIFY(t.run("create_extrusion", J(QStringLiteral(R"({"plane":"Dessus","operation":"new","profiles":[{"type":"rectangle","x":%1,"y":0,"width":40,"height":20}],"end":{"type":"blind","distance":%2}})")
+                                                     .arg(v[0], v[1]).toUtf8().constData())).ok);
+        }
+        for (int p : {1, 2}) QVERIFY(t.run("set_material", J(QStringLiteral(R"({"part":%1,"material":"Acier S235JR"})").arg(p).toUtf8().constData())).ok);
+        AiTools::Result r = t.run("bill_of_materials", J("{}"));
+        QVERIFY2(r.ok, qPrintable(r.text));
+        QVERIFY2(r.text.contains("2 ligne(s)") && r.text.contains("× 2 — Acier S235JR") && r.text.contains("0.0628 kg l'unité") &&
+                     r.text.contains("0.1256 kg au total") && r.text.contains("40 × 20 × 10 mm") && r.text.contains("(pièce(s) 1, 2)") &&
+                     r.text.contains("sans matériau") && r.text.contains("Total : 3 pièce(s), 0.1256 kg"),
+                 qPrintable(r.text));
+        r = t.run("bill_of_materials", J(R"({"group":false})"));
+        QVERIFY2(r.ok && r.text.contains("3 ligne(s)"), qPrintable(r.text));
+    }
+
     void matesInSummaryAndMove() {
         // Contraintes d'assemblage (bêta 0.2) : décrites par describe_document, suivies par move_part.
         geom::Document doc;

@@ -137,6 +137,8 @@ The screenshots show the French interface; every label also exists in English, G
 - Section view: Front, Back, Top, Bottom, Left, Right plane or parallel to a planar face (right-click), moved with a
   slider, cut side can be flipped, section filled in blue. Section properties: area (mm²), centre of gravity, second
   moments of area, per part and in total for the checked parts, copyable.
+- Bill of materials (Tools > Bill of materials): identical parts grouped with their quantity, material, unit and
+  total mass, overall size; CSV export and a table below the 2D DXF drawing.
 - Interference detection (Evaluate > Assembly): common volume of each pair of visible parts in mm³, shown in red,
   touching parts listed separately.
 - Assembly mates (Assembly tab): coincident and distance between planar faces, concentric between cylindrical or
@@ -213,7 +215,8 @@ After the meeting of 3 December 2026 with Vincent (SolidWorks / CATIA demonstrat
 [docs/REUNION_2026-12-03.md](docs/REUNION_2026-12-03.md) (in French): shell, patterns, mirror, sweep, zebra stripes,
 interference detection, then constrained assemblies.
 
-4. **Complete drawings**: title block, dimensioning, printing and PDF; **bill of materials** linked to quotes.
+4. **Complete drawings**: title block, dimensioning, printing and PDF; ~~bill of materials~~ (**available since
+   beta 0.4**, link to quotes still to come).
 5. **Assemblies** with mates between parts: ~~coincident, distance, concentric~~ (**available since beta 0.2**);
    ~~parallel, angle, tangent, automatic repositioning~~ (**available since beta 0.3**); coming: assemblies made
    of separate part files.

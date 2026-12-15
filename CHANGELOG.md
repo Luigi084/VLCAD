@@ -1,5 +1,28 @@
 # Historique des versions de VLCAD
 
+## beta 0.9 — 15 décembre 2026
+
+### Assemblage de fichiers (demande de Vincent : « les chemins dans l'ordi directement »)
+- **Enregistrer sous > Assemblage de fichiers (.vlasm)** : une pièce = un fichier **.vlpart** (arbre de construction
+  compris) avec son **.step** à côté, un sous-ensemble = un fichier **.vlasm**, l'assemblage principal = un .vlasm qui
+  désigne ses pièces et sous-ensembles par leur chemin, comme SolidWorks. Les exemplaires d'une pièce (les deux vis)
+  partagent un seul fichier.
+- **Chemins** : relatif à l'assemblage, plus le chemin absolu. À l'ouverture : relatif, puis absolu, puis même nom
+  dans le dossier de l'assemblage, puis « Rechercher… » (une seule question par fichier, tous ses exemplaires suivent).
+  Un dossier de projet déplacé ou copié (clé USB, autre PC) s'ouvre tel quel ; une pièce de bibliothèque hors du
+  dossier garde son chemin (« ../bibliotheque/Axe.vlpart »).
+- **Fichier introuvable** : gardé dans l'assemblage et dans l'arbre (« Vis M6 (1) (introuvable) », en rouge), réécrit
+  à l'identique à l'enregistrement, jamais perdu en silence ; clic droit > **Rechercher…** le remet à sa place.
+- **Enregistrer (Ctrl+S)** ne réécrit que les fichiers modifiés (« 0 fichier(s) écrit(s), 7 inchangé(s) »). Pièce
+  déplacée dans l'assemblage : seul le .vlasm change. Pièce modifiée depuis l'assemblage : son fichier est réécrit et
+  ses autres exemplaires la reprennent, chacun à sa place ; un autre assemblage qui l'utilise la voit à l'ouverture.
+  Deux exemplaires modifiés différemment : le second va dans « Cale (2).vlpart », signalé. Fichier modifié ailleurs
+  depuis l'ouverture puis remplacé : signalé.
+- **Fichier > Insérer une pièce ou un sous-ensemble…** : réutilise un .vlpart ou un .vlasm existant, lié à son fichier.
+- **Ouvrir** accepte les .vlasm et .vlpart ; **Enregistrer sous > Pièce VLCAD (.vlpart)** pour une pièce seule. Les
+  projets .vlcad restent tels quels (tout dans un fichier).
+- Infobulle des pièces et sous-ensembles : leur fichier.
+
 ## beta 0.8 — 15 décembre 2026
 
 ### Arborescence d'assemblage (demande de Vincent)

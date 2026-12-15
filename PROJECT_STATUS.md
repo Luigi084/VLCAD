@@ -60,6 +60,7 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Barre d'outils au clic sur face / arête, menu clic droit d'arête, mesure au survol, commandes grisées selon la sélection | **alpha 0.26** | essai GUI (M200) |
 | Assistant IA (Claude, ChatGPT, Ollama) : 17 outils sur le document (axes, points et fin jusqu'à une face en 0.30), notice, coffre des clés, plan d'abord, un Ctrl+Z par demande | **alpha 0.29** | 8 tests (`test_ai`) + essai GUI avec un faux serveur Ollama |
 | Axes de référence (arête, cercle, cylindre / cône, 2 points, 2 plans) et points (sommet, point cliqué, centre de cercle / face, milieu d'arête, coordonnées) ; plan perpendiculaire à un axe ; extrusion jusqu'à une face courbe prolongée | **alpha 0.30** | 4 tests (`test_refplanes`, `test_ai`) + essai GUI (tube Ø 40) |
+| Assemblage de fichiers : .vlasm (assemblages, sous-ensembles) -> .vlpart (+ .step) par chemins relatifs / absolus / dossier / recherche, composants introuvables gardés, fichiers modifiés seuls réécrits, exemplaires mis à jour, conflits, insertion d'un fichier existant | **beta 0.9** | 7 tests (`test_fileassembly`) + essai GUI (.vlcad éclaté en 10 fichiers, rouvert, fichier introuvable puis retrouvé, réenregistré sans réécriture, sous-ensemble inséré dans un autre assemblage) |
 | Arborescence d'assemblage : sous-ensembles dans l'arbre (regrouper, placer, sortir, renommer, dissoudre, visibilité), import et export STEP avec l'arbre, les noms et les exemplaires, format 9 | **beta 0.8** | 1 test (`test_editing`), 2 tests (`test_project`) + essai GUI (STEP Machine / Bras ouvert, pièces déplacées, regroupées, annulées, renommées, enregistrées, exportées et relues) |
 | Plan imprimable : feuille ISO 5457 (A4 à A0), échelle ISO 5455 automatique ou imposée, cartouche ISO 7200 avec symbole de projection, PDF vectoriel à l'échelle, cotes à taille papier ; assistant IA en révision 9 du protocole (compléments, modification d'un message, file d'attente, nom affiché) | **beta 0.7** | 6 tests (`test_sheet`), `test_drafting`, 1 nouveau test (`test_customai`) + PDF relus par pdfinfo / pdftoppm + essai GUI (bride en DXF + PDF A3 1:1, boîte 800 mm en A3 1:5 ; assistant contre un faux serveur rév. 9) |
 | Mise en plan cotée (encombrement, repères de perçage « 4 × M6 », positions, axes, filetages ISO 6410) ; filetages plus rapides (contact analytique, calculs en parallèle) ; profil des taraudages corrigé | **beta 0.6** | 5 tests (`test_drafting`), 13 tests (`test_thread`) + plans DXF relus par ezdxf + essai GUI (Plan 2D coté en 3 vues, projet de la bêta 0.5 corrigé à l'ouverture) |
@@ -80,11 +81,14 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Clic droit sur face / pièce (mesures, vue normale, esquisse, édition directe, masquer / isoler) | **alpha 0.16** | essai GUI Linux (M200 et 3MF) |
 | Import SVG dans l'esquisse (logos), courbes en segments + arcs | **alpha 0.11** | 12 tests + 1 500 SVG réels + essai GUI Linux (import puis extrusion) |
 
-## En préparation pour la bêta 0.9
+## En préparation pour la bêta 0.10
+- Assemblage de fichiers : un sous-ensemble utilisé deux fois reste un seul fichier (aujourd'hui « Roue (1) » et
+  « Roue (2) » donnent deux .vlasm, leurs pièces partagent bien leur .vlpart) ; position d'un sous-ensemble dans son
+  parent (aujourd'hui toujours à l'origine, les pièces portent leur position) ; contraintes gardées pour une pièce
+  introuvable (aujourd'hui écartées et signalées) ; « Enregistrer sous » d'un assemblage vers un autre dossier avec
+  copie de ses fichiers (Pack and Go).
 - Arborescence d'assemblage : glisser-déposer dans l'arbre, nomenclature par sous-ensemble, sous-ensemble vide (il
-  disparaît avec sa dernière pièce), assemblages de fichiers de pièces séparés (une pièce modifiée depuis
-  l'assemblage serait écrite dans son fichier), exemplaires d'un sous-ensemble entier gardés comme tels à l'export
-  (aujourd'hui « Roue (1) » et « Roue (2) » deviennent deux sous-ensembles, avec leurs pièces bien partagées).
+  disparaît avec sa dernière pièce).
 - Proposé : cotation manuelle sur le plan (ajouter, déplacer, supprimer une cote), plusieurs feuilles, vues de coupe
   et de détail sur le plan.
 - Limites connues du plan imprimable : une seule feuille ; format paysage seulement à partir de l'A3 ; le plan est
@@ -95,7 +99,29 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
   entre trous, pas de cotes de trous obliques) ; repères des trous qui ne sont des cercles dans aucune vue omis ;
   phase des filets fixée par l'axe X du repère du filetage (une vis et un taraudage partis de plans différents ne
   sont pas forcément en phase, comme dans la réalité).
-- Numérotation : bêta 0.9 = 0.9.0 ; une correction de la bêta 0.8 serait la bêta 0.8.1 (0.8.1).
+- Numérotation : bêta 0.10 = 0.10.0 ; une correction de la bêta 0.9 serait la bêta 0.9.1 (0.9.1).
+
+## Vérifié pour la bêta 0.9
+- `test_fileassembly` (7 cas, nouveau) : Machine { Bras { Plaque paramétrique, Vis M6 × 2 }, Socle } enregistrée en 8
+  fichiers (Bras.vlasm, Machine.vlasm, 3 .vlpart, 3 .step), vis dans un seul fichier, chemins relatifs et absolus,
+  position 3 × 4, couleur, pièce fixe, contrainte désignée par composants ([0] dans Bras, [0, 1] dans Machine) ;
+  Plaque.vlpart sans sa fonction Déplacement, à l'origine, lisible seule avec ses cotes nommées, STEP à côté (volume,
+  origine, nom) ; relecture identique (noms, sous-ensembles, volumes, positions, exemplaires partagés, contrainte,
+  cotes nommées) ; réenregistrement sans modification, après maillage d'affichage : rien réécrit (5 fichiers
+  inchangés) ; Plaque déplacée : seul Bras.vlasm réécrit. Dossier projet + bibliothèque déplacés : relatif
+  (« ../bibliotheque/Axe.vlpart ») ; assemblage seul déplacé : absolu ; ni l'un ni l'autre : même nom dans le dossier,
+  chemins corrigés à l'enregistrement, STEP manquant refait. Fichier introuvable : 2 vis gardées et réécrites,
+  contrainte écartée et comptée ; recherche : une question pour les deux vis, géométrie partagée ; « Rechercher… »
+  depuis l'arbre : pièce remise à sa place dans son sous-ensemble ; sous-ensemble introuvable gardé, pas recréé vide,
+  puis retrouvé avec ses 3 pièces. Cale × 3 : une épaissie -> fichier et STEP réécrits, les 2 autres mises à jour à
+  leur place, un autre assemblage voit la nouvelle cale ; deux modifiées différemment -> « Cale (2).vlpart »,
+  avertissement, relecture correcte ; fichier modifié ailleurs puis remplacé -> avertissement. Version d'assemblage
+  plus récente refusée, .vlasm refusé comme .vlcad, « fichier pièce » de plusieurs pièces refusé.
+- Essai GUI (Xvfb) : machine.vlcad (bêta 0.8) enregistré sous Machine.vlasm -> 10 fichiers ; rouvert avec son arbre ;
+  Vis M6.vlpart déplacé : une question, « Vis M6 (1/2) (introuvable) » en rouge dans Visserie, « Rechercher… » remet
+  les deux vis à leur place ; Ctrl+S : Visserie.vlasm pointe vers « ../vis_cache.vlpart » ; rouvert puis Ctrl+S :
+  « 0 fichier(s) écrit(s), 7 inchangé(s) » ; nouveau document, Insérer Bras.vlasm, enregistré sous autre/Banc.vlasm :
+  référence « ../proj/Bras.vlasm », aucun fichier de proj réécrit.
 
 ## Vérifié pour la bêta 0.8
 - Constat avant correction (STEP Machine { Bras { Plaque, Vis M6 × 2 }, Socle }) : import à plat, « Machine » et

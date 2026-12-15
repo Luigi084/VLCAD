@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
-project(VLCAD VERSION 0.8.0 LANGUAGES CXX)
+project(VLCAD VERSION 0.9.0 LANGUAGES CXX)
 # Libellé affiché à l'utilisateur (titre, À propos, installateur).
-set(VLCAD_VERSION_LABEL "beta 0.8")
+set(VLCAD_VERSION_LABEL "beta 0.9")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -109,6 +109,7 @@ target_link_libraries(cao_quote PUBLIC cao_geom cao_core Qt6::Core)
 # --- Projet natif .vlcad (Qt Core + géométrie, sans GUI) ---
 add_library(cao_project STATIC
     src/project/Project.cpp src/project/Project.h
+    src/project/FileAssembly.cpp src/project/FileAssembly.h
     src/project/Equations.cpp src/project/Equations.h)
 target_include_directories(cao_project PUBLIC src)
 target_link_libraries(cao_project PUBLIC cao_geom cao_core Qt6::Core)
@@ -254,6 +255,10 @@ add_test(NAME test_thread COMMAND test_thread)
 add_executable(test_drafting tests/test_drafting.cpp)
 target_link_libraries(test_drafting PRIVATE cao_geom Qt6::Test)
 add_test(NAME test_drafting COMMAND test_drafting)
+
+add_executable(test_fileassembly tests/test_fileassembly.cpp)
+target_link_libraries(test_fileassembly PRIVATE cao_project cao_geom Qt6::Test)
+add_test(NAME test_fileassembly COMMAND test_fileassembly)
 
 add_executable(test_sheet tests/test_sheet.cpp)
 target_link_libraries(test_sheet PRIVATE cao_print cao_geom Qt6::Gui Qt6::Test)

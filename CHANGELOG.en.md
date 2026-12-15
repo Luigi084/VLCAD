@@ -3,6 +3,27 @@
 The complete history, since the first version, is in French in [CHANGELOG.md](CHANGELOG.md). This file holds the
 English release notes from alpha 0.33 onwards.
 
+## beta 0.9 — 15 December 2026
+
+### File assembly (Vincent's request: “the paths on the computer directly”)
+- **Save as > File assembly (.vlasm)**: one part = one **.vlpart** file (feature tree included) with its **.step**
+  next to it, one subassembly = one **.vlasm** file, the top assembly = a .vlasm that refers to its parts and
+  subassemblies by path, as in SolidWorks. Instances of a part (the two screws) share a single file.
+- **Paths**: relative to the assembly, plus the absolute path. On opening: relative, then absolute, then the same
+  name in the assembly folder, then “Look for…” (one question per file, all its instances follow). A moved or copied
+  project folder (USB stick, other PC) opens as is; a library part outside the folder keeps its path
+  (“../library/Axle.vlpart”).
+- **File not found**: kept in the assembly and in the tree (“Screw M6 (1) (not found)”, in red), written back
+  unchanged on saving, never silently lost; right-click > **Look for…** puts it back in place.
+- **Save (Ctrl+S)** only rewrites changed files (“0 file(s) written, 7 unchanged”). Part moved in the assembly: only
+  the .vlasm changes. Part changed from the assembly: its file is rewritten and its other instances pick it up, each
+  at its place; another assembly using it sees it on opening. Two instances changed differently: the second goes to
+  “Shim (2).vlpart”, reported. File changed elsewhere since opening and then replaced: reported.
+- **File > Insert a part or subassembly…**: reuses an existing .vlpart or .vlasm, linked to its file.
+- **Open** accepts .vlasm and .vlpart; **Save as > VLCAD part (.vlpart)** for a single part. .vlcad projects stay as
+  they are (everything in one file).
+- Tooltip of parts and subassemblies: their file.
+
 ## beta 0.8 — 15 December 2026
 
 ### Assembly tree (Vincent's request)

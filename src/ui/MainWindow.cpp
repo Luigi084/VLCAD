@@ -544,6 +544,7 @@ void MainWindow::buildMenus() {
     QMenu* file = menuBar()->addMenu(vt("&Fichier"));
     ic("nouveau", add(file, vt("&Nouveau projet"), QKeySequence::New, [this] { newProject(); }));
     ic("ouvrir", add(file, vt("&Ouvrir…"), QKeySequence::Open, [this] { openFiles(); }));
+    add(file, vt("Insérer une &pièce ou un sous-ensemble…"), {}, [this] { insertComponent(); });
     m_recentMenu = file->addMenu(vt("Fichiers &récents"));
     connect(m_recentMenu, &QMenu::aboutToShow, this, [this] { rebuildRecentMenu(); });
     ic("enregistrer", add(file, vt("&Enregistrer"), QKeySequence::Save, [this] { saveProject(); }));
@@ -2176,6 +2177,13 @@ void MainWindow::showTreeMenu(const QPoint& pos) {
         menu.exec(m_tree->viewport()->mapToGlobal(pos));
         return;
     }
+    if (item->data(0, Qt::UserRole + 2).toInt() == 31) {   // composant introuvable
+        const int k = item->data(0, Qt::UserRole + 3).toInt();
+        QMenu menu(this);
+        menu.addAction(vt("Rechercher…"), this, [this, k] { relocateMissing(k); });
+        menu.exec(m_tree->viewport()->mapToGlobal(pos));
+        return;
+    }
     if (item->data(0, Qt::UserRole + 2).toInt() == 30) {   // sous-ensemble
         std::vector<std::string> path;
         for (const QString& s : item->data(0, Qt::UserRole + 3).toStringList()) path.push_back(s.toStdString());
@@ -2784,6 +2792,7 @@ void MainWindow::newProject() {
     setSketching(false);
     m_viewport->clearAnnotations();
     m_projectPath.clear();
+    m_links = {};
     markSaved();
     statusBar()->showMessage(vt("Nouveau projet."), 4000);
 }
@@ -2795,7 +2804,22 @@ void MainWindow::openProjectFile(const QString& path) {
     beginBusy(vt("Ouverture du projet %1…").arg(QFileInfo(path).fileName()));
     core::TaskScheduler::instance().submit([this, path](const core::CancelToken&) {
         auto data = std::make_shared<project::ProjectData>();
-        const project::ProjectResult r = project::loadProject(path, *data);
+        auto links = std::make_shared<project::FileLinks>();
+        auto report = std::make_shared<project::AssemblyReport>();
+        const QString ext = QFileInfo(path).suffix().toLower();
+        project::ProjectResult r;
+        if (ext == QLatin1String(project::kAssemblyExtension)) {
+            // Fichier introuvable : la recherche se fait dans le fil de l'interface (dialogue), la lecture attend.
+            r = project::loadFileAssembly(path, *data, *links, *report, [this](const QString& missing) {
+                QString chosen;
+                QMetaObject::invokeMethod(this, [this, missing, &chosen] { chosen = locateMissing(missing); }, Qt::BlockingQueuedConnection);
+                return chosen;
+            });
+        } else if (ext == QLatin1String(project::kPartExtension)) {
+            r = project::loadPartFile(path, *data);
+        } else {
+            r = project::loadProject(path, *data);
+        }
         auto fixed = std::make_shared<QStringList>();
         if (r.ok && data->createdBy == QStringLiteral("VLCAD beta 0.5")) {
             // Bêta 0.5 : profil des taraudages modélisés faux sous D1 (flancs à 51°) ; pièces concernées recalculées.
@@ -2816,7 +2840,7 @@ void MainWindow::openProjectFile(const QString& path) {
             for (const auto& p : data->parts) shapes.push_back(p.shape);
             geom::prepareDisplayMesh(shapes);   // déjà maillé à l'enregistrement : rapide
         }
-        QMetaObject::invokeMethod(this, [this, path, data, r, fixed] {
+        QMetaObject::invokeMethod(this, [this, path, data, r, fixed, links, report] {
             endBusy();
             if (!r.ok) {
                 statusBar()->clearMessage();
@@ -2825,6 +2849,7 @@ void MainWindow::openProjectFile(const QString& path) {
             }
             setExploded(false, false);
             m_viewport->clearAnnotations();
+            m_links = *links;   // avant l'arbre : il montre les composants introuvables
             m_doc.setParts(data->parts);
             m_doc.setRefPlanes(data->refPlanes);
             m_doc.setRefAxes(data->refAxes);
@@ -2847,6 +2872,8 @@ void MainWindow::openProjectFile(const QString& path) {
             m_projectPath = path;
             markSaved();
             addRecent(path);
+            if (!report->relocated.isEmpty() || !report->missing.isEmpty() || !report->warnings.isEmpty())
+                showAssemblyReport(*report, true);
             if (data->historyDropped > 0)
                 QMessageBox::warning(this, vt("Historique de construction"),
                     vt("L'historique de %1 pièce(s) n'a pas pu être lu (fichier d'une version plus récente ?) : "
@@ -2891,17 +2918,32 @@ bool MainWindow::writeProject(const QString& path) {
         sk.onFace = m_sketchOnFace;
         sk.target = m_sketchTarget;
     }
+    const QString ext = QFileInfo(path).suffix().toLower();
+    const QString by = QStringLiteral("VLCAD " VLCAD_VERSION_LABEL);
+    project::AssemblyReport report;
+    project::FileLinks links = m_links;
     QApplication::setOverrideCursor(Qt::WaitCursor);
-    const project::ProjectResult r = project::saveProject(path, data, QStringLiteral("VLCAD " VLCAD_VERSION_LABEL));
+    project::ProjectResult r;
+    if (ext == QLatin1String(project::kAssemblyExtension)) r = project::saveFileAssembly(path, data, links, report, by);
+    else if (ext == QLatin1String(project::kPartExtension)) r = project::savePartFile(path, data, by);
+    else r = project::saveProject(path, data, by);
     QApplication::restoreOverrideCursor();
     if (!r.ok) {
         showError(vt("Enregistrement impossible"), r.message);
         return false;
     }
+    if (ext == QLatin1String(project::kAssemblyExtension) || ext == QLatin1String(project::kPartExtension)) {
+        m_links = links;
+        applySavedLinks(data, report);
+    }
     m_projectPath = path;
     markSaved();
     addRecent(path);
-    const QString msg = vt("Projet enregistré : %1").arg(QDir::toNativeSeparators(path));
+    QString msg = vt("Projet enregistré : %1").arg(QDir::toNativeSeparators(path));
+    if (ext == QLatin1String(project::kAssemblyExtension))
+        msg = vt("Assemblage enregistré : %1 (%2 fichier(s) écrit(s), %3 inchangé(s))")
+                  .arg(QDir::toNativeSeparators(path)).arg(report.written.size()).arg(report.unchanged);
+    if (!report.warnings.isEmpty() || !report.updated.empty()) showAssemblyReport(report, false);
     statusBar()->showMessage(msg, 6000);
     log(msg);
     return true;
@@ -2918,12 +2960,198 @@ bool MainWindow::saveProjectAs() {
         const QString first = m_doc.empty() ? QStringLiteral("projet") : QString::fromStdString(m_doc.part(0).name);
         start = inLastDir(DirKind::Save, first + QStringLiteral(".vlcad"));
     }
-    QString path = QFileDialog::getSaveFileName(this, vt("Enregistrer le projet"), start,
-                                                vt("Projet VLCAD (*.vlcad)"));
+    const QString fProject = vt("Projet VLCAD, tout dans un fichier (*.vlcad)");
+    const QString fAssembly = vt("Assemblage de fichiers : une pièce, un sous-ensemble = un fichier (*.vlasm)");
+    const QString fPart = vt("Pièce VLCAD, avec son STEP (*.vlpart)");
+    QStringList filters{fProject, fAssembly};
+    if (m_doc.count() == 1) filters << fPart;
+    QString selected = start.endsWith(QStringLiteral(".vlasm"), Qt::CaseInsensitive) ? fAssembly
+                     : start.endsWith(QStringLiteral(".vlpart"), Qt::CaseInsensitive) && m_doc.count() == 1 ? fPart : fProject;
+    QString path = QFileDialog::getSaveFileName(this, vt("Enregistrer le projet"), start, filters.join(QStringLiteral(";;")), &selected);
     if (path.isEmpty()) return false;
     rememberDir(DirKind::Save, path);
-    if (!path.endsWith(QStringLiteral(".vlcad"), Qt::CaseInsensitive)) path += QStringLiteral(".vlcad");
+    const QString ext = QFileInfo(path).suffix().toLower();
+    if (ext != QLatin1String("vlcad") && ext != QLatin1String(project::kAssemblyExtension) && ext != QLatin1String(project::kPartExtension))
+        path += selected == fAssembly ? QStringLiteral(".vlasm") : selected == fPart ? QStringLiteral(".vlpart") : QStringLiteral(".vlcad");
+    if (path.endsWith(QStringLiteral(".vlpart"), Qt::CaseInsensitive) && m_doc.count() != 1) {
+        showError(vt("Enregistrement impossible"), vt("Un fichier pièce (.vlpart) contient une seule pièce : enregistrez plutôt "
+                                                       "un assemblage de fichiers (.vlasm)."));
+        return false;
+    }
     return writeProject(path);
+}
+
+QString MainWindow::locateMissing(const QString& path) {
+    const QString name = QFileInfo(path).fileName();
+    const auto answer = QMessageBox::question(this, vt("Fichier introuvable"),
+        vt("« %1 » est introuvable (ni à son chemin relatif, ni à son chemin absolu, ni dans le dossier de l'assemblage).\n\n"
+           "Chemin attendu : %2\n\nLe rechercher ? Sinon, il est laissé de côté : sa référence est gardée telle quelle "
+           "dans l'assemblage.").arg(name, QDir::toNativeSeparators(path)),
+        QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes);
+    if (answer != QMessageBox::Yes) return {};
+    const QString ext = QFileInfo(path).suffix();
+    return QFileDialog::getOpenFileName(this, vt("Rechercher %1").arg(name), lastDir(DirKind::Open),
+                                        vt("Fichier VLCAD (*.%1);;Tous les fichiers (*)").arg(ext.isEmpty() ? QStringLiteral("vlpart") : ext));
+}
+
+void MainWindow::showAssemblyReport(const project::AssemblyReport& rep, bool reading) {
+    QStringList lines;
+    for (const QString& s : rep.relocated) lines << QStringLiteral("• ") + s;
+    for (const QString& s : rep.missing) lines << QStringLiteral("• ") + vt("introuvable, gardé dans l'assemblage : %1").arg(QDir::toNativeSeparators(s));
+    for (const QString& s : rep.warnings) lines << QStringLiteral("• ") + s;
+    if (!rep.updated.empty()) {
+        QStringList names;
+        for (int i : rep.updated)
+            if (i >= 0 && i < m_doc.count()) names << QString::fromStdString(m_doc.part(i).name);
+        lines << QStringLiteral("• ") + vt("Exemplaires mis à jour avec la pièce modifiée : %1").arg(names.join(QStringLiteral(", ")));
+    }
+    for (const QString& l : lines) log(l);
+    if (lines.isEmpty()) return;
+    QMessageBox::information(this, reading ? vt("Ouverture de l'assemblage") : vt("Enregistrement de l'assemblage"), lines.join(QLatin1Char('\n')));
+}
+
+void MainWindow::applySavedLinks(const project::ProjectData& data, const project::AssemblyReport& rep) {
+    // Fichiers liés et empreintes ; exemplaires repris de la pièce modifiée : nouvelle forme et nouvel historique.
+    if (static_cast<int>(data.parts.size()) != m_doc.count()) return;
+    if (!rep.updated.empty()) m_doc.checkpoint();
+    for (int i = 0; i < m_doc.count(); ++i) {
+        const geom::Part& p = data.parts[static_cast<size_t>(i)];
+        m_doc.setLink(i, p.file, p.fileSig, p.fileTime);
+    }
+    for (int i : rep.updated) {
+        const geom::Part& p = data.parts[static_cast<size_t>(i)];
+        m_doc.setHistory(i, p.history);
+        m_doc.replace(i, p.shape);
+        m_doc.setMaterial(i, p.material);
+        m_viewport->replaceShape(i, p.shape);
+    }
+    if (!rep.updated.empty()) rebuildTree(currentPart());
+}
+
+void MainWindow::insertComponent() {
+    const QString path = QFileDialog::getOpenFileName(this, vt("Insérer une pièce ou un sous-ensemble"), lastDir(DirKind::Open),
+                                                      vt("Pièces et assemblages VLCAD (*.vlpart *.vlasm)"));
+    if (path.isEmpty()) return;
+    rememberDir(DirKind::Open, path);
+    const bool isAsm = QFileInfo(path).suffix().compare(QLatin1String(project::kAssemblyExtension), Qt::CaseInsensitive) == 0;
+    project::ProjectData data;
+    project::FileLinks links;
+    project::AssemblyReport report;
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const project::ProjectResult r = isAsm ? project::loadFileAssembly(path, data, links, report, [this](const QString& m) {
+        QApplication::restoreOverrideCursor();
+        const QString c = locateMissing(m);
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        return c;
+    }) : project::loadPartFile(path, data);
+    QApplication::restoreOverrideCursor();
+    if (!r.ok) {
+        showError(vt("Insertion impossible"), r.message);
+        return;
+    }
+    // Sous-ensemble inséré : ses pièces sous un nœud à son nom (« Bras », sinon « Bras (2) » si le nom est pris).
+    std::vector<std::string> prefix;
+    if (isAsm) {
+        const std::string base = QFileInfo(path).completeBaseName().toStdString();
+        std::set<std::string> taken;
+        for (const geom::Part& p : m_doc.parts())
+            if (!p.assembly.empty()) taken.insert(p.assembly.front());
+        std::string name = base;
+        for (int k = 2; taken.count(name); ++k) name = base + " (" + std::to_string(k) + ")";
+        prefix = {name};
+    }
+    if (isAsm) links.groupFiles[{}] = QDir::cleanPath(QFileInfo(path).absoluteFilePath());
+    mergeComponents(data, links, prefix, -1);
+    if (!report.relocated.isEmpty() || !report.missing.isEmpty() || !report.warnings.isEmpty()) showAssemblyReport(report, true);
+    const QString msg = vt("« %1 » inséré : %2 pièce(s), liées à leurs fichiers (Ctrl+Z pour annuler).")
+                            .arg(QFileInfo(path).fileName()).arg(data.parts.size());
+    statusBar()->showMessage(msg, 8000);
+    log(msg);
+}
+
+int MainWindow::mergeComponents(project::ProjectData& data, project::FileLinks& links, const std::vector<std::string>& prefix,
+                                int dropMissing) {
+    // Pièces lues ajoutées au document, sous « prefix » ; identifiants neufs, contraintes renumérotées.
+    unsigned next = 1;
+    for (const geom::Part& p : m_doc.parts()) next = std::max(next, p.id + 1);
+    std::map<unsigned, unsigned> ids;
+    m_doc.checkpoint();
+    const int first = m_doc.count();
+    for (geom::Part p : data.parts) {
+        ids[p.id] = next;
+        p.id = next++;
+        p.assembly.insert(p.assembly.begin(), prefix.begin(), prefix.end());
+        m_doc.insert(m_doc.count(), std::move(p));
+    }
+    std::vector<geom::Mate> mates = m_doc.mates();
+    for (geom::Mate m : data.mates) {
+        m.a.part = ids[m.a.part];
+        m.b.part = ids[m.b.part];
+        mates.push_back(m);
+    }
+    m_doc.setMates(std::move(mates));
+    std::vector<geom::NamedValue> vars = m_doc.variables();
+    for (const geom::NamedValue& v : data.variables)
+        if (std::none_of(vars.begin(), vars.end(), [&v](const geom::NamedValue& x) { return x.name == v.name; })) vars.push_back(v);
+    m_doc.setVariables(vars);
+    for (const auto& [g, f] : links.groupFiles) {
+        std::vector<std::string> a = prefix;
+        a.insert(a.end(), g.begin(), g.end());
+        if (!a.empty()) m_links.groupFiles[a] = f;
+    }
+    if (dropMissing >= 0 && dropMissing < static_cast<int>(m_links.missing.size()))
+        m_links.missing.erase(m_links.missing.begin() + dropMissing);
+    for (project::MissingComponent mc : links.missing) {
+        mc.group.insert(mc.group.begin(), prefix.begin(), prefix.end());
+        m_links.missing.push_back(mc);
+    }
+    syncFromDocument();
+    rebuildTree(first < m_doc.count() ? first : currentPart());
+    return first;
+}
+
+void MainWindow::relocateMissing(int k) {
+    if (k < 0 || k >= static_cast<int>(m_links.missing.size())) return;
+    const project::MissingComponent mc = m_links.missing[static_cast<size_t>(k)];
+    const QString chosen = locateMissing(mc.component.value("absolute").toString());
+    if (chosen.isEmpty()) return;
+    project::ProjectData data;
+    project::FileLinks links;
+    project::AssemblyReport report;
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const project::ProjectResult r = project::loadMissingComponent(mc, chosen, data, links, report, [this](const QString& m) {
+        QApplication::restoreOverrideCursor();
+        const QString c = locateMissing(m);
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        return c;
+    });
+    QApplication::restoreOverrideCursor();
+    if (!r.ok) {
+        showError(vt("Fichier non retenu"), r.message);
+        return;
+    }
+    mergeComponents(data, links, {}, k);
+    // Les autres exemplaires du même fichier introuvable sont retrouvés avec lui.
+    const QString want = mc.component.value("absolute").toString();
+    int more = 0;
+    for (int j = static_cast<int>(m_links.missing.size()) - 1; j >= 0; --j) {
+        const project::MissingComponent& o = m_links.missing[static_cast<size_t>(j)];
+        if (want.isEmpty() || o.component.value("absolute").toString() != want ||
+            o.component.value("type").toString() != mc.component.value("type").toString())
+            continue;
+        project::ProjectData d2;
+        project::FileLinks l2;
+        if (!project::loadMissingComponent(o, chosen, d2, l2, report).ok) continue;
+        mergeComponents(d2, l2, {}, j);
+        ++more;
+    }
+    if (!report.relocated.isEmpty() || !report.missing.isEmpty() || !report.warnings.isEmpty()) showAssemblyReport(report, true);
+    const QString msg = vt("« %1 » retrouvé : %2 (enregistrez l'assemblage pour garder le nouveau chemin).")
+                            .arg(more ? vt("%1 et %2 autre(s) exemplaire(s)").arg(project::componentLabel(mc)).arg(more)
+                                      : project::componentLabel(mc),
+                                 QDir::toNativeSeparators(chosen));
+    statusBar()->showMessage(msg, 8000);
+    log(msg);
 }
 
 void MainWindow::addRecent(const QString& path) {
@@ -2962,7 +3190,8 @@ void MainWindow::rebuildRecentMenu() {
 void MainWindow::openFiles() {
     const QStringList paths = QFileDialog::getOpenFileNames(
         this, vt("Ouvrir"), lastDir(DirKind::Open),
-        vt("Projets et modèles 3D (*.vlcad *.step *.stp *.stl *.obj *.3mf);;Projets VLCAD (*.vlcad);;"
+        vt("Projets et modèles 3D (*.vlcad *.vlasm *.vlpart *.step *.stp *.stl *.obj *.3mf);;"
+           "Projets, assemblages et pièces VLCAD (*.vlcad *.vlasm *.vlpart);;"
                        "Modèles 3D (*.step *.stp *.stl *.obj *.3mf);;STEP (*.step *.stp);;"
                        "Maillages STL, OBJ, 3MF (*.stl *.obj *.3mf);;Tous les fichiers (*)"));
     if (!paths.isEmpty()) rememberDir(DirKind::Open, paths.first());
@@ -2978,7 +3207,9 @@ void MainWindow::openPaths(const QStringList& paths) {
 }
 
 void MainWindow::loadFile(const QString& path) {
-    if (QFileInfo(path).suffix().compare(QLatin1String(project::kExtension), Qt::CaseInsensitive) == 0) {
+    const QString sfx = QFileInfo(path).suffix().toLower();
+    if (sfx == QLatin1String(project::kExtension) || sfx == QLatin1String(project::kAssemblyExtension) ||
+        sfx == QLatin1String(project::kPartExtension)) {
         openProjectFile(path);
         return;
     }
@@ -3161,7 +3392,10 @@ void MainWindow::rebuildTree(int current) {
         g->setData(0, Qt::UserRole + 3, qp);
         g->setFlags(g->flags() | Qt::ItemIsUserCheckable | Qt::ItemIsEditable);
         g->setIcon(0, ribbonIcon(QStringLiteral("asm-sous-ensemble")));
-        g->setToolTip(0, vt("Sous-ensemble : case = visibilité de ses pièces, F2 = renommer, clic droit = regrouper, dissoudre…"));
+        QString gtip = vt("Sous-ensemble : case = visibilité de ses pièces, F2 = renommer, clic droit = regrouper, dissoudre…");
+        if (const auto f = m_links.groupFiles.find(path); f != m_links.groupFiles.end())
+            gtip += QLatin1Char('\n') + vt("Fichier : %1").arg(QDir::toNativeSeparators(f->second));
+        g->setToolTip(0, gtip);
         g->setExpanded(true);
         groups.emplace(path, g);
         return g;
@@ -3191,6 +3425,10 @@ void MainWindow::rebuildTree(int current) {
         if (p.fixed) {   // pièce fixe de l'assemblage
             if (p.color < 0) item->setIcon(0, ribbonIcon(QStringLiteral("asm-fixe")));
             item->setToolTip(0, vt("Pièce fixe : les contraintes d'assemblage ne la déplacent pas."));
+        }
+        if (!p.file.empty()) {   // assemblage de fichiers : fichier de la pièce
+            const QString tip = vt("Fichier : %1").arg(QDir::toNativeSeparators(QString::fromStdString(p.file)));
+            item->setToolTip(0, item->toolTip(0).isEmpty() ? tip : item->toolTip(0) + QLatin1Char('\n') + tip);
         }
         if (i == current) cur = item;
         // Fonctions de construction (double-clic : modifier) ; l'esquisse en sous-élément.
@@ -3257,6 +3495,20 @@ void MainWindow::rebuildTree(int current) {
             }
         }
         if (i == current && !p.history.empty()) item->setExpanded(true);
+    }
+    // Composants introuvables (assemblage de fichiers) : gardés et montés à leur place, « Rechercher… » au clic droit.
+    for (size_t k = 0; k < m_links.missing.size(); ++k) {
+        const project::MissingComponent& mc = m_links.missing[k];
+        QTreeWidgetItem* group = groupItem(mc.group);
+        const QString label = vt("%1 (introuvable)").arg(project::componentLabel(mc));
+        auto* mi = group ? new QTreeWidgetItem(group, {label}) : new QTreeWidgetItem(m_tree, {label});
+        mi->setData(0, Qt::UserRole, -1);
+        mi->setData(0, Qt::UserRole + 2, 31);
+        mi->setData(0, Qt::UserRole + 3, static_cast<int>(k));
+        mi->setForeground(0, QColor(0xE0, 0x60, 0x60));
+        mi->setIcon(0, style()->standardIcon(QStyle::SP_MessageBoxWarning));
+        mi->setToolTip(0, vt("Fichier introuvable : %1\nGardé dans l'assemblage. Clic droit > Rechercher… pour le retrouver.")
+                              .arg(QDir::toNativeSeparators(mc.component.value("absolute").toString())));
     }
     addMateTreeItems();
     updateGroupChecks();
@@ -5143,6 +5395,21 @@ void MainWindow::updateGroupChecks() {
     m_treeSync = sync;
 }
 
+void MainWindow::renameGroupLinks(const std::vector<std::string>& path, const std::function<void(std::vector<std::string>&)>& change) {
+    auto under = [&path](const std::vector<std::string>& g) {
+        return g.size() >= path.size() && std::equal(path.begin(), path.end(), g.begin());
+    };
+    std::map<std::vector<std::string>, QString> files;
+    for (const auto& [key, f] : m_links.groupFiles) {
+        std::vector<std::string> g = key;
+        if (under(g)) change(g);
+        if (!g.empty()) files[g] = f;
+    }
+    m_links.groupFiles = std::move(files);
+    for (project::MissingComponent& m : m_links.missing)
+        if (under(m.group)) change(m.group);
+}
+
 void MainWindow::groupParts(const std::vector<int>& parts) {
     if (parts.empty()) return;
     // Le nouveau sous-ensemble prend place dans le sous-ensemble commun le plus profond des pièces choisies.
@@ -5199,6 +5466,8 @@ void MainWindow::renameGroup(const std::vector<std::string>& path, const std::st
         a[path.size() - 1] = name;   // les sous-ensembles inclus suivent ; même nom qu'un voisin : ils fusionnent
         m_doc.setAssembly(i, std::move(a));
     }
+    // Assemblage de fichiers : le sous-ensemble garde son fichier (.vlasm), sous son nouveau nom.
+    renameGroupLinks(path, [&path, &name](std::vector<std::string>& g) { g[path.size() - 1] = name; });
     rebuildTree(currentPart());
 }
 
@@ -5211,6 +5480,8 @@ void MainWindow::dissolveGroup(const std::vector<std::string>& path) {
         a.erase(a.begin() + static_cast<std::ptrdiff_t>(path.size() - 1));
         m_doc.setAssembly(i, std::move(a));
     }
+    m_links.groupFiles.erase(path);   // son .vlasm n'est plus utilisé (laissé sur le disque)
+    renameGroupLinks(path, [&path](std::vector<std::string>& g) { g.erase(g.begin() + static_cast<std::ptrdiff_t>(path.size() - 1)); });
     rebuildTree(parts.front());
     statusBar()->showMessage(vt("Sous-ensemble « %1 » dissous : ses pièces restent (Ctrl+Z pour annuler).")
                                  .arg(QString::fromStdString(path.back())), 6000);

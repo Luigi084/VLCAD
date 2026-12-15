@@ -14,6 +14,7 @@
 #include <vector>
 #include <QList>
 
+#include "project/FileAssembly.h"
 #include "core/CommandRegistry.h"
 #include "core/Expression.h"
 #include "geom/Measure.h"
@@ -274,6 +275,7 @@ private:
     void renameGroup(const std::vector<std::string>& path, const std::string& name);
     void dissolveGroup(const std::vector<std::string>& path);
     std::vector<int> partsInGroup(const std::vector<std::string>& path) const;
+    void renameGroupLinks(const std::vector<std::string>& path, const std::function<void(std::vector<std::string>&)>& change);
     int currentPart() const;
     void undoAction();
     void redoAction();
@@ -382,6 +384,13 @@ private:
     class Updater* m_updater = nullptr;
     bool m_quitting = false;
     QString m_projectPath;                 // projet .vlcad ouvert / enregistré (vide : pas encore enregistré)
+    project::FileLinks m_links;            // assemblage de fichiers (.vlasm, bêta 0.9) : fichiers des sous-ensembles, manquants
+    void insertComponent();                // « Insérer une pièce ou un sous-ensemble… »
+    void relocateMissing(int k);           // composant introuvable : « Rechercher… »
+    int mergeComponents(project::ProjectData& data, project::FileLinks& links, const std::vector<std::string>& prefix, int dropMissing);
+    void applySavedLinks(const project::ProjectData& data, const project::AssemblyReport& rep);
+    QString locateMissing(const QString& path);   // fichier introuvable : l'utilisateur le cherche (fil de l'interface)
+    void showAssemblyReport(const project::AssemblyReport& rep, bool reading);
     unsigned long long m_savedDocRev = 0;
     unsigned long long m_sketchRev = 0, m_savedSketchRev = 0;
     QMenu* m_recentMenu = nullptr;

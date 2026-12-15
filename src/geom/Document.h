@@ -25,6 +25,12 @@ struct Part {
     std::vector<std::string> assembly;
     // Nom de la pièce-type (produit STEP) dont celle-ci est un exemplaire (« Vis M6 » pour « Vis M6 (2) ») ; vide : name.
     std::string product;
+    // bêta 0.9 : assemblage de fichiers. Fichier pièce (.vlpart, chemin absolu) dont la pièce est un exemplaire, vide si
+    // elle n'est liée à aucun fichier ; empreinte de son contenu à la lecture ou au dernier enregistrement (une pièce
+    // modifiée depuis a une autre empreinte) ; date du fichier à ce moment. Non enregistrés dans un .vlcad.
+    std::string file;
+    std::string fileSig;
+    long long fileTime = 0;
 };
 
 // Document : liste de pièces, avec annulation / rétablissement des modifications.
@@ -44,6 +50,12 @@ public:
     void setFixed(int index, bool on) { m_parts.at(static_cast<size_t>(index)).fixed = on; ++m_rev; }
     void setAssembly(int index, std::vector<std::string> path) { m_parts.at(static_cast<size_t>(index)).assembly = std::move(path); ++m_rev; }
     void setProduct(int index, std::string product) { m_parts.at(static_cast<size_t>(index)).product = std::move(product); ++m_rev; }
+    void setLink(int index, std::string file, std::string sig, long long time) {
+        Part& p = m_parts.at(static_cast<size_t>(index));
+        p.file = std::move(file);
+        p.fileSig = std::move(sig);
+        p.fileTime = time;
+    }
     // Pièces au format d'échange (STEP) : nom, forme, sous-ensembles, pièce-type ; toutes, ou seulement les indices donnés.
     std::vector<NamedShape> namedShapes(const std::vector<int>& indices = {}) const;
     int indexOfId(unsigned id) const;

@@ -747,22 +747,9 @@ QByteArray projectToJson(const ProjectData& data, const QString& createdBy) {
         root["variables"] = vars;
     }
     if (!data.mates.empty()) {   // bêta 0.2
-        auto ref = [](const geom::MateRef& r) {
-            const geom::FaceRef& f = r.face;
-            return QJsonObject{{"part", static_cast<qint64>(r.part)},
-                               {"face", QJsonArray{f.center.X(), f.center.Y(), f.center.Z(), f.area, double(f.type), f.dir.X(), f.dir.Y(), f.dir.Z()}}};
-        };
         QJsonArray mates;
-        for (const geom::Mate& m : data.mates) {
-            QJsonObject o;
-            o["type"] = QString::fromLatin1(kMateTypes[static_cast<int>(m.type)]);
-            o["name"] = QString::fromStdString(m.name);
-            if (m.type == geom::MateType::Distance || m.type == geom::MateType::Angle) o["value"] = m.value;
-            if (m.flip) o["flip"] = true;
-            o["a"] = ref(m.a);
-            o["b"] = ref(m.b);
-            mates.append(o);
-        }
+        for (const geom::Mate& m : data.mates)
+            mates.append(mateToJson(m, QStringLiteral("part"), [](unsigned id) { return QJsonValue(static_cast<qint64>(id)); }));
         root["mates"] = mates;
     }
     const std::string bytes = geom::shapeToBytes(all);
@@ -934,31 +921,14 @@ ProjectResult projectFromJson(const QByteArray& json, ProjectData& out) {
     }
     // Contraintes d'assemblage (bêta 0.2) : une contrainte illisible ou qui cite une pièce absente est ignorée.
     for (const QJsonValue& v : root.value("mates").toArray()) {
-        const QJsonObject o = v.toObject();
         geom::Mate m;
-        bool known = false;
-        for (int k = 0; k < geom::kMateTypeCount; ++k)
-            if (o.value("type").toString() == QLatin1String(kMateTypes[k])) { m.type = static_cast<geom::MateType>(k); known = true; }
-        auto ref = [&data](const QJsonObject& r, geom::MateRef& out) {
-            const qint64 id = r.value("part").toInteger(0);
-            if (id <= 0 || id >= 0xFFFFFFFFLL) return false;
-            out.part = static_cast<unsigned>(id);
-            if (std::none_of(data.parts.begin(), data.parts.end(), [&out](const geom::Part& p) { return p.id == out.part; })) return false;
-            const QJsonArray a = r.value("face").toArray();
-            if (a.size() != 8) return false;
-            out.face.center.SetCoord(a[0].toDouble(), a[1].toDouble(), a[2].toDouble());
-            out.face.area = a[3].toDouble();
-            out.face.type = a[4].toInt();
-            const gp_XYZ d(a[5].toDouble(), a[6].toDouble(), a[7].toDouble());
-            if (d.Modulus() < 1e-12) return false;
-            out.face.dir = gp_Dir(d);
-            return true;
-        };
-        m.name = o.value("name").toString().toStdString();
-        m.value = o.value("value").toDouble(0);
-        m.flip = o.value("flip").toBool(false);
-        if (m.type == geom::MateType::Angle && !(m.value >= 0 && m.value <= 180)) known = false;
-        if (!known || !ref(o.value("a").toObject(), m.a) || !ref(o.value("b").toObject(), m.b) || m.a.part == m.b.part) {
+        const bool ok = mateFromJson(v.toObject(), QStringLiteral("part"), [&data](const QJsonValue& r, unsigned& id) {
+            const qint64 n = r.toInteger(0);
+            if (n <= 0 || n >= 0xFFFFFFFFLL) return false;
+            id = static_cast<unsigned>(n);
+            return std::any_of(data.parts.begin(), data.parts.end(), [id](const geom::Part& p) { return p.id == id; });
+        }, m);
+        if (!ok) {
             ++data.matesDropped;
             continue;
         }
@@ -985,6 +955,49 @@ ProjectResult projectFromJson(const QByteArray& json, ProjectData& out) {
     ProjectResult r;
     r.ok = true;
     return r;
+}
+
+QJsonObject mateToJson(const geom::Mate& m, const QString& refKey, const std::function<QJsonValue(unsigned)>& partRef) {
+    auto ref = [&](const geom::MateRef& r) {
+        const geom::FaceRef& f = r.face;
+        return QJsonObject{{refKey, partRef(r.part)},
+                           {"face", QJsonArray{f.center.X(), f.center.Y(), f.center.Z(), f.area, double(f.type), f.dir.X(), f.dir.Y(), f.dir.Z()}}};
+    };
+    QJsonObject o;
+    o["type"] = QString::fromLatin1(kMateTypes[static_cast<int>(m.type)]);
+    o["name"] = QString::fromStdString(m.name);
+    if (m.type == geom::MateType::Distance || m.type == geom::MateType::Angle) o["value"] = m.value;
+    if (m.flip) o["flip"] = true;
+    o["a"] = ref(m.a);
+    o["b"] = ref(m.b);
+    return o;
+}
+
+bool mateFromJson(const QJsonObject& o, const QString& refKey, const std::function<bool(const QJsonValue&, unsigned&)>& resolve,
+                  geom::Mate& m) {
+    bool known = false;
+    for (int k = 0; k < geom::kMateTypeCount; ++k)
+        if (o.value("type").toString() == QLatin1String(kMateTypes[k])) {
+            m.type = static_cast<geom::MateType>(k);
+            known = true;
+        }
+    auto ref = [&](const QJsonObject& r, geom::MateRef& out) {
+        if (!resolve(r.value(refKey), out.part)) return false;
+        const QJsonArray a = r.value("face").toArray();
+        if (a.size() != 8) return false;
+        out.face.center.SetCoord(a[0].toDouble(), a[1].toDouble(), a[2].toDouble());
+        out.face.area = a[3].toDouble();
+        out.face.type = a[4].toInt();
+        const gp_XYZ d(a[5].toDouble(), a[6].toDouble(), a[7].toDouble());
+        if (d.Modulus() < 1e-12) return false;
+        out.face.dir = gp_Dir(d);
+        return true;
+    };
+    m.name = o.value("name").toString().toStdString();
+    m.value = o.value("value").toDouble(0);
+    m.flip = o.value("flip").toBool(false);
+    if (m.type == geom::MateType::Angle && !(m.value >= 0 && m.value <= 180)) known = false;
+    return known && ref(o.value("a").toObject(), m.a) && ref(o.value("b").toObject(), m.b) && m.a.part != m.b.part;
 }
 
 ProjectResult saveProject(const QString& path, const ProjectData& data, const QString& createdBy) {

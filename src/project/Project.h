@@ -1,5 +1,8 @@
 #pragma once
+#include <functional>
 #include <string>
+#include <QJsonObject>
+#include <QJsonValue>
 #include <vector>
 #include <QString>
 #include <QStringList>
@@ -56,6 +59,11 @@ ProjectResult loadProject(const QString& path, ProjectData& out);
 
 // Variantes en mémoire (tests, sauvegarde automatique).
 QByteArray projectToJson(const ProjectData& data, const QString& createdBy = QString());
+// Contrainte d'assemblage <-> JSON (bêta 0.9 : aussi dans les .vlasm, où une pièce est désignée autrement que par
+// son identifiant) : refKey = clé de la référence de pièce, partRef / resolve = conversion identifiant <-> valeur.
+QJsonObject mateToJson(const geom::Mate& m, const QString& refKey, const std::function<QJsonValue(unsigned)>& partRef);
+bool mateFromJson(const QJsonObject& o, const QString& refKey, const std::function<bool(const QJsonValue&, unsigned&)>& resolve,
+                  geom::Mate& m);
 ProjectResult projectFromJson(const QByteArray& json, ProjectData& out);
 
 } // namespace cao::project

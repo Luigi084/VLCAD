@@ -227,6 +227,55 @@ pièce-type, et les pièces qui partagent la même géométrie un seul produit S
 tel quel : noms des sous-ensembles, nom d'exemplaire (sinon de la pièce-type), deux exemplaires d'un même
 sous-ensemble numérotés « Roue (1) », « Roue (2) ».
 
+## Assemblage de fichiers : `.vlasm` et `.vlpart` (bêta 0.9)
+
+Comme SolidWorks (`.sldasm` → `.sldprt`), un assemblage peut être enregistré en plusieurs fichiers qui se désignent
+par leur chemin sur le disque. Le `.vlcad` tout-en-un reste disponible et inchangé.
+
+**Fichier pièce `.vlpart`** : un projet VLCAD ordinaire (ce format), avec **une seule pièce** et la clé
+`"kind": "part"`. Il garde l'arbre de construction et les cotes nommées. Un `.step` du même nom est écrit à côté
+(géométrie seule, pour les autres logiciels) et réécrit avec lui. La pièce y est dans son propre repère : sa position
+dans un assemblage est dans le `.vlasm`.
+
+**Fichier assemblage `.vlasm`** (JSON, UTF-8) :
+
+```json
+{
+  "format": "VLCAD-assembly", "version": 1, "createdBy": "VLCAD beta 0.9", "savedAt": "…", "name": "Bras",
+  "components": [
+    { "type": "part", "name": "Vis M6 (2)", "file": "Vis M6.vlpart", "absolute": "C:/Projets/Machine/Vis M6.vlpart",
+      "placement": [1,0,0,90, 0,1,0,40, 0,0,1,30], "color": "#ff8800", "visible": true, "fixed": false },
+    { "type": "assembly", "name": "Visserie", "file": "Visserie.vlasm", "absolute": "C:/Projets/Machine/Visserie.vlasm" }
+  ],
+  "mates": [ { "type": "coincident", "a": { "component": [0], "face": […] }, "b": { "component": [1, 0], "face": […] } } ],
+  "document": { … }
+}
+```
+
+- `file` : chemin **relatif** au dossier du `.vlasm`, séparateur `/` (même sous Windows) ; `absolute` : chemin absolu
+  au moment de l'enregistrement.
+- `placement` (pièces) : matrice 3 × 4 par lignes (rotation, puis translation en mm) ; absente = identité. Plusieurs
+  composants peuvent désigner le même `.vlpart` : ce sont des exemplaires de la même pièce.
+- `name` : nom de l'exemplaire (pièce) ou du sous-ensemble ; `color`, `visible`, `fixed` : propres à l'exemplaire.
+- `mates` : contraintes entre deux pièces de cet assemblage (sous-ensembles compris). Une pièce y est désignée par son
+  chemin de composants : `[1, 0]` = composant 1 (un sous-ensemble), puis son composant 0. Le reste comme les
+  contraintes d'un `.vlcad`.
+- `document` (assemblage principal seulement) : un projet `.vlcad` sans pièce, qui porte les plans, axes et points de
+  référence, les cotes nommées et l'esquisse.
+
+**Lecture** d'un composant : chemin relatif, sinon chemin absolu, sinon même nom de fichier dans le dossier du
+`.vlasm`, sinon l'utilisateur le recherche. Un composant introuvable est gardé tel quel (affiché « introuvable » dans
+l'arbre, « Rechercher… » au clic droit) et réécrit à l'identique à l'enregistrement ; ses contraintes sont écartées
+et signalées. Un `.vlasm` qui se contient lui-même est refusé.
+
+**Enregistrement** : les pièces et sous-ensembles nouveaux sont écrits dans le dossier de l'assemblage principal, au
+nom de la pièce-type ou du sous-ensemble (« Vis M6 (2).vlpart » si le nom est déjà pris par un autre fichier). Un
+fichier déjà lié garde son chemin, même hors de ce dossier (bibliothèque). Seuls les fichiers dont le contenu a changé
+sont réécrits. Un exemplaire modifié réécrit le fichier de sa pièce et les autres exemplaires le reprennent, chacun à
+sa place ; si deux exemplaires ont été modifiés différemment, le second part dans un nouveau fichier (signalé). Un
+fichier modifié ailleurs depuis l'ouverture puis réécrit est signalé. Une version de VLCAD antérieure à la bêta 0.9
+n'ouvre pas les `.vlasm` (« ce n'est pas un projet VLCAD ») ; un `.vlpart` renommé en `.vlcad` s'y ouvre.
+
 ## Compatibilité
 
 - Un VLCAD antérieur à l'alpha 0.16 ouvre le projet sans les contraintes ; antérieur à l'alpha 0.17, sans

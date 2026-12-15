@@ -23,6 +23,12 @@
   projets .vlcad restent tels quels (tout dans un fichier).
 - Infobulle des pièces et sous-ensembles : leur fichier.
 
+### Correction de la compilation Windows (bêta 0.7 et 0.8)
+- L'installateur Windows des bêtas 0.7 et 0.8 n'a pas été publié : le test du PDF (`test_sheet`) demandait la
+  plateforme Qt « offscreen », absente à côté des tests sous Windows ; Qt s'arrêtait sur une boîte de dialogue
+  d'erreur et la compilation restait bloquée jusqu'à son annulation (5 h). Le plugin est maintenant copié à côté des
+  tests, et tout test bloqué échoue au bout de 10 minutes (Windows, Linux, macOS) au lieu de bloquer la publication.
+
 ## beta 0.8 — 15 décembre 2026
 
 ### Arborescence d'assemblage (demande de Vincent)

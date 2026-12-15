@@ -24,6 +24,12 @@ English release notes from alpha 0.33 onwards.
   they are (everything in one file).
 - Tooltip of parts and subassemblies: their file.
 
+### Windows build fix (betas 0.7 and 0.8)
+- The Windows installer of betas 0.7 and 0.8 was not published: the PDF test (`test_sheet`) asked for the Qt
+  “offscreen” platform, missing next to the tests on Windows; Qt stopped on an error dialog and the build hung until
+  it was cancelled (5 h). The plugin is now copied next to the tests, and any hung test fails after 10 minutes
+  (Windows, Linux, macOS) instead of blocking the release.
+
 ## beta 0.8 — 15 December 2026
 
 ### Assembly tree (Vincent's request)

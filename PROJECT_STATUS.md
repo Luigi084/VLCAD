@@ -117,6 +117,10 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
   leur place, un autre assemblage voit la nouvelle cale ; deux modifiées différemment -> « Cale (2).vlpart »,
   avertissement, relecture correcte ; fichier modifié ailleurs puis remplacé -> avertissement. Version d'assemblage
   plus récente refusée, .vlasm refusé comme .vlcad, « fichier pièce » de plusieurs pièces refusé.
+- Compilation Windows de la bêta 0.8 (journaux GitHub) : macOS et Linux publiés (38 tests sur 38), Windows bloqué
+  sur `test_sheet` de 10 h 37 à l'annulation à 15 h 31 ; cause : plugin Qt « offscreen » absent à côté des tests,
+  boîte d'erreur de Qt. Corrigé (plugin copié, `ctest --timeout 600` dans les trois scripts) ; à confirmer par la
+  compilation Windows de la bêta 0.9.
 - Essai GUI (Xvfb) : machine.vlcad (bêta 0.8) enregistré sous Machine.vlasm -> 10 fichiers ; rouvert avec son arbre ;
   Vis M6.vlpart déplacé : une question, « Vis M6 (1/2) (introuvable) » en rouge dans Visserie, « Rechercher… » remet
   les deux vis à leur place ; Ctrl+S : Visserie.vlasm pointe vers « ../vis_cache.vlpart » ; rouvert puis Ctrl+S :

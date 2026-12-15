@@ -45,7 +45,7 @@ cmake --build "$BUILD_DIR" --parallel || err "Échec de la compilation."
 
 info "Tests"
 # Plateforme Qt « offscreen » : les tests n'ouvrent pas de fenêtre.
-QT_QPA_PLATFORM=offscreen ctest --test-dir "$BUILD_DIR" --output-on-failure || err "Des tests ont échoué."
+QT_QPA_PLATFORM=offscreen ctest --test-dir "$BUILD_DIR" --output-on-failure --timeout 600 || err "Des tests ont échoué."
 
 [[ -x "$BUILD_DIR/VLCAD.app/Contents/MacOS/VLCAD" ]] || err "VLCAD.app introuvable dans $BUILD_DIR."
 file "$BUILD_DIR/VLCAD.app/Contents/MacOS/VLCAD"

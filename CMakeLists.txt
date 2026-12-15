@@ -264,6 +264,20 @@ add_executable(test_sheet tests/test_sheet.cpp)
 target_link_libraries(test_sheet PRIVATE cao_print cao_geom Qt6::Gui Qt6::Test)
 add_test(NAME test_sheet COMMAND test_sheet)
 set_tests_properties(test_sheet PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+# Windows : le plugin de plateforme « offscreen » à côté des tests (sans lui, Qt s'arrête sur une boîte de dialogue
+# d'erreur qui bloque le test indéfiniment : bêta 0.7 et 0.8, compilation Windows annulée au bout de 5 h).
+if(WIN32)
+    if(TARGET Qt6::QOffscreenIntegrationPlugin)
+        add_custom_command(TARGET test_sheet POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:test_sheet>/platforms"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    "$<TARGET_FILE:Qt6::QOffscreenIntegrationPlugin>"
+                    "$<TARGET_FILE_DIR:test_sheet>/platforms/")
+    else()
+        # Pas de plugin « offscreen » dans ce Qt : plateforme Windows normale (le runner a une session de bureau).
+        set_tests_properties(test_sheet PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=windows")
+    endif()
+endif()
 
 add_executable(test_assembly tests/test_assembly.cpp)
 target_link_libraries(test_assembly PRIVATE cao_project cao_geom Qt6::Test)

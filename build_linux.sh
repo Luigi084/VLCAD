@@ -40,7 +40,7 @@ info "Compilation"
 cmake --build "$BUILD_DIR" --parallel || err "Échec de la compilation."
 
 info "Tests"
-QT_QPA_PLATFORM=offscreen ctest --test-dir "$BUILD_DIR" --output-on-failure || err "Des tests ont échoué."
+QT_QPA_PLATFORM=offscreen ctest --test-dir "$BUILD_DIR" --output-on-failure --timeout 600 || err "Des tests ont échoué."
 
 echo "[OK] Exécutable : $BUILD_DIR/vlcad"
 echo "     Sous Wayland, VLCAD passe automatiquement par XWayland pour la vue 3D."

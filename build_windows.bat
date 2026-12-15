@@ -11,7 +11,8 @@ echo [INFO] Compilation Release
 cmake --build build\windows --config Release --parallel || (echo [ERREUR] Echec de la compilation. & exit /b 1)
 
 echo [INFO] Tests
-ctest --test-dir build\windows -C Release --output-on-failure
+rem --timeout : un test bloque (boite de dialogue, attente) echoue au bout de 10 min au lieu de bloquer la compilation.
+ctest --test-dir build\windows -C Release --output-on-failure --timeout 600
 if errorlevel 1 (
     rem Detail des tests en echec : chacun relance seul avec la trace QtTest et son code de sortie.
     for %%F in (build\windows\Testing\Temporary\LastTestsFailed*.log) do (

@@ -13,6 +13,8 @@
 #include <TopLoc_Location.hxx>
 
 #include "geom/ShapeProps.h"
+#include "geom/Document.h"
+#include "geom/ShapeIO.h"
 #include "project/Project.h"
 
 using namespace cao;
@@ -56,6 +58,8 @@ class TestProject : public QObject {
 private slots:
     void partsKeepNamesVisibilityMaterialAndGeometry();
     void instancesStayShared();
+    void assemblyTreeIsSaved();
+    void stepProjectStepKeepsTree();
     void sketchIsRestored();
     void sketchConstraintsAreRestored();
     void historyIsRestored();
@@ -98,6 +102,81 @@ void TestProject::instancesStayShared() {
     QCOMPARE(int(out.parts.size()), 2);
     QVERIFY(out.parts[0].shape.IsPartner(out.parts[1].shape));
     QVERIFY(std::abs(xmin(out.parts[1].shape) - xmin(out.parts[0].shape) - 50) < 1e-6);
+}
+
+void TestProject::assemblyTreeIsSaved() {
+    // Sous-ensembles et pièce-type (bêta 0.8) : relus tels quels ; format 9 seulement s'il y a des sous-ensembles.
+    const TopoDS_Shape vis = BRepPrimAPI_MakeCylinder(3, 20).Shape();
+    project::ProjectData in;
+    in.parts.push_back(part("Plaque", BRepPrimAPI_MakeBox(100, 50, 10).Shape()));
+    in.parts.push_back(part("Vis M6 (1)", moved(vis, 10, 10, 10)));
+    in.parts.push_back(part("Vis M6 (2)", moved(vis, 90, 40, 10)));
+    in.parts.push_back(part("Socle", BRepPrimAPI_MakeBox(200, 200, 20).Shape()));
+    in.parts[0].assembly = in.parts[1].assembly = in.parts[2].assembly = {"Machine", "Bras « avant »"};
+    in.parts[3].assembly = {"Machine"};
+    in.parts[1].product = in.parts[2].product = "Vis M6";
+    in.parts[3].product = "Socle";   // égal au nom : pas écrit
+    const QByteArray json = project::projectToJson(in, QStringLiteral("test"));
+    QVERIFY(json.contains("\"formatVersion\": 9"));
+    QVERIFY(json.contains("\"assembly\""));
+    QCOMPARE(json.count("\"product\""), 2);
+    const project::ProjectData out = roundTrip(in);
+    QCOMPARE(int(out.parts.size()), 4);
+    for (size_t i = 0; i < 4; ++i) QCOMPARE(out.parts[i].assembly, in.parts[i].assembly);
+    QCOMPARE(QString::fromStdString(out.parts[2].product), QStringLiteral("Vis M6"));
+    QVERIFY(out.parts[1].shape.IsPartner(out.parts[2].shape));
+    // Sans sous-ensemble : le format reste celui des versions précédentes (lisible par elles).
+    for (auto& p : in.parts) p.assembly.clear();
+    QVERIFY(!project::projectToJson(in, QStringLiteral("test")).contains("\"formatVersion\": 9"));
+}
+
+void TestProject::stepProjectStepKeepsTree() {
+    // Chaîne complète : STEP d'assemblage -> pièces -> projet .vlcad sur disque -> relu -> STEP -> relu.
+    QTemporaryDir dir;
+    const TopoDS_Shape vis = BRepPrimAPI_MakeCylinder(3, 20).Shape();
+    std::vector<geom::NamedShape> src = {
+        {"Plaque", BRepPrimAPI_MakeBox(100, 50, 10).Shape(), {"Machine", "Bras"}, "Plaque"},
+        {"Vis M6 (1)", moved(vis, 10, 10, 30), {"Machine", "Bras"}, "Vis M6"},
+        {"Vis M6 (2)", moved(vis, 90, 40, 30), {"Machine", "Bras"}, "Vis M6"},
+        {"Socle", BRepPrimAPI_MakeBox(200, 200, 20).Shape(), {"Machine"}, "Socle"},
+        {"Capot", moved(BRepPrimAPI_MakeBox(50, 50, 5).Shape(), 0, 0, 100), {}, "Capot"},
+    };
+    const std::string step1 = (dir.path() + "/machine.step").toStdString();
+    QVERIFY(geom::writeStepParts(step1, src).ok);
+    std::vector<geom::NamedShape> read1;
+    QVERIFY(geom::readStepParts(step1, read1).ok);
+    geom::Document doc;
+    for (const auto& ns : read1) {
+        const int i = doc.add(ns.name, ns.shape);
+        doc.setAssembly(i, ns.assembly);
+        doc.setProduct(i, ns.product);
+    }
+    project::ProjectData pd;
+    pd.parts = doc.parts();
+    const QString file = dir.path() + "/machine.vlcad";
+    QVERIFY(project::saveProject(file, pd, QStringLiteral("test")).ok);
+    project::ProjectData loaded;
+    QVERIFY(project::loadProject(file, loaded).ok);
+    geom::Document doc2;
+    for (const geom::Part& p : loaded.parts) {
+        const int i = doc2.add(p.name, p.shape);
+        doc2.setAssembly(i, p.assembly);
+        doc2.setProduct(i, p.product);
+    }
+    const std::string step2 = (dir.path() + "/export.step").toStdString();
+    QVERIFY(geom::writeStepParts(step2, doc2.namedShapes()).ok);
+    std::vector<geom::NamedShape> read2;
+    QVERIFY(geom::readStepParts(step2, read2).ok);
+    QCOMPARE(int(read2.size()), 5);
+    for (size_t i = 0; i < read2.size(); ++i) {
+        QCOMPARE(QString::fromStdString(read2[i].name), QString::fromStdString(src[i].name));
+        QCOMPARE(read2[i].assembly, src[i].assembly);
+        QCOMPARE(QString::fromStdString(read2[i].product), QString::fromStdString(src[i].product));
+        QVERIFY2(std::abs(xmin(read2[i].shape) - xmin(src[i].shape)) < 1e-6, read2[i].name.c_str());
+        const geom::ShapeProps a = geom::computeProps(read2[i].shape), b = geom::computeProps(src[i].shape);
+        QVERIFY(std::abs(a.volume - b.volume) < 1e-6 && std::abs(a.zmin - b.zmin) < 1e-6 && std::abs(a.ymin - b.ymin) < 1e-6);
+    }
+    QVERIFY(read2[1].shape.IsPartner(read2[2].shape));   // les deux vis restent deux exemplaires
 }
 
 void TestProject::sketchIsRestored() {

@@ -27,6 +27,8 @@
         <file>icons/ribbon/dark/asm-parallele@2x.png</file>
         <file>icons/ribbon/dark/asm-resoudre.png</file>
         <file>icons/ribbon/dark/asm-resoudre@2x.png</file>
+        <file>icons/ribbon/dark/asm-sous-ensemble.png</file>
+        <file>icons/ribbon/dark/asm-sous-ensemble@2x.png</file>
         <file>icons/ribbon/dark/asm-tangence.png</file>
         <file>icons/ribbon/dark/asm-tangence@2x.png</file>
         <file>icons/ribbon/dark/assistant-ia.png</file>
@@ -277,6 +279,8 @@
         <file>icons/ribbon/light/asm-parallele@2x.png</file>
         <file>icons/ribbon/light/asm-resoudre.png</file>
         <file>icons/ribbon/light/asm-resoudre@2x.png</file>
+        <file>icons/ribbon/light/asm-sous-ensemble.png</file>
+        <file>icons/ribbon/light/asm-sous-ensemble@2x.png</file>
         <file>icons/ribbon/light/asm-tangence.png</file>
         <file>icons/ribbon/light/asm-tangence@2x.png</file>
         <file>icons/ribbon/light/assistant-ia.png</file>

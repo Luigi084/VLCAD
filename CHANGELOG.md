@@ -1,5 +1,26 @@
 # Historique des versions de VLCAD
 
+## beta 0.8 — 15 décembre 2026
+
+### Arborescence d'assemblage (demande de Vincent)
+- **Sous-ensembles** dans l'arbre des pièces, sur autant de niveaux que voulu : case à cocher = visibilité de toutes
+  leurs pièces (case partielle si certaines sont masquées), F2 = renommer, clic droit = sélectionner ses pièces,
+  isoler, regrouper, **dissoudre** (les pièces remontent d'un niveau).
+- Clic droit sur une pièce (ou une sélection) > **Sous-ensemble** : **Regrouper en sous-ensemble…** (créé dans le
+  sous-ensemble commun des pièces), **Placer dans** un sous-ensemble existant ou à la racine, **Sortir du
+  sous-ensemble**. Tout s'annule par Ctrl+Z.
+- **Import STEP** : l'arbre du fichier est gardé (avant : pièces mises à plat, noms des sous-ensembles perdus). Nom de
+  l'exemplaire s'il en a un (« Vis-1 » de SolidWorks, « Part1.1 » de CATIA), sinon de la pièce-type ; deux
+  exemplaires d'un même sous-ensemble numérotés « Roue (1) », « Roue (2) ».
+- **Export STEP** : même arbre, mêmes noms ; les exemplaires d'une même pièce (géométrie partagée) deviennent un seul
+  produit STEP placé plusieurs fois, comme dans SolidWorks (avant : une liste plate de pièces, chaque vis écrite
+  à part). Une pièce de la racine est écrite à sa position comme une pièce simple.
+- **Projet .vlcad** : sous-ensembles et pièce-type enregistrés (format 9 seulement s'il y a des sous-ensembles ; un
+  fichier sans sous-ensemble reste lisible par les versions précédentes).
+- Assistant IA : le sous-ensemble de chaque pièce figure dans la description du document.
+- Correction : avec des plans de référence dans l'arbre, un clic sur une pièce dans la vue 3D, « Tout sélectionner »
+  et la sélection des pièces collées visaient des éléments de l'arbre décalés.
+
 ## beta 0.7 — 14 décembre 2026
 
 ### Plan imprimable : cartouche et PDF

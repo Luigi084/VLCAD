@@ -3,6 +3,27 @@
 The complete history, since the first version, is in French in [CHANGELOG.md](CHANGELOG.md). This file holds the
 English release notes from alpha 0.33 onwards.
 
+## beta 0.8 — 15 December 2026
+
+### Assembly tree (Vincent's request)
+- **Subassemblies** in the parts tree, as many levels as needed: checkbox = visibility of all their parts (partial
+  when some are hidden), F2 = rename, right-click = select its parts, isolate, group, **dissolve** (parts move up one
+  level).
+- Right-click a part (or a selection) > **Subassembly**: **Group into a subassembly…** (created in the parts' common
+  subassembly), **Move into** an existing subassembly or the root, **Take out of the subassembly**. Everything undoes
+  with Ctrl+Z.
+- **STEP import**: the file's tree is kept (before: parts flattened, subassembly names lost). Instance name when there
+  is one (SolidWorks “Screw-1”, CATIA “Part1.1”), otherwise the part name; two instances of the same subassembly are
+  numbered “Wheel (1)”, “Wheel (2)”.
+- **STEP export**: same tree, same names; instances of the same part (shared geometry) become a single STEP product
+  placed several times, as in SolidWorks (before: a flat list of parts, each screw written separately). A part at the
+  root is written at its position as a simple part.
+- **.vlcad project**: subassemblies and part types saved (format 9 only when there are subassemblies; a file without
+  them remains readable by earlier versions).
+- AI assistant: each part's subassembly is part of the document description.
+- Fix: with reference planes in the tree, clicking a part in the 3D view, “Select all” and selecting pasted parts
+  targeted shifted tree items.
+
 ## beta 0.7 — 14 December 2026
 
 ### Printable drawing: title block and PDF

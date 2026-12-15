@@ -1667,9 +1667,7 @@ void AiPanel::runTool(const QJsonObject& call) {
                 for (int i : parts) b.Add(comp, m_doc.part(i).shape);
                 w = geom::writeStl(path.toStdString(), comp);
             } else {
-                std::vector<geom::NamedShape> named;
-                for (int i : parts) named.push_back({m_doc.part(i).name, m_doc.part(i).shape});
-                w = geom::writeStepParts(path.toStdString(), named);
+                w = geom::writeStepParts(path.toStdString(), m_doc.namedShapes(parts));
             }
             QFile f(path);
             if (!w.ok || !f.open(QIODevice::ReadOnly)) {

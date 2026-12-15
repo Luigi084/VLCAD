@@ -2301,5 +2301,20 @@
  "Feuille": "Sheet",
  "Enregistrer le plan PDF": "Save the PDF drawing",
  "Plan enregistré (%1 ; %2, échelle %3) : %4": "Drawing saved (%1; %2, scale %3): %4",
- "Le plan ne tient sur aucun format (A4 à A0) à l'échelle choisie : choisissez une échelle plus petite ou « Automatique ».": "The drawing does not fit on any size (A4 to A0) at the chosen scale: choose a smaller scale or “Automatic”."
+ "Le plan ne tient sur aucun format (A4 à A0) à l'échelle choisie : choisissez une échelle plus petite ou « Automatique ».": "The drawing does not fit on any size (A4 to A0) at the chosen scale: choose a smaller scale or “Automatic”.",
+ "Sous-ensemble": "Subassembly",
+ "Sélectionner ses pièces": "Select its parts",
+ "Regrouper en sous-ensemble…": "Group into a subassembly…",
+ "Dissoudre (garder les pièces)": "Dissolve (keep the parts)",
+ "Regrouper en sous-ensemble… (%1 pièce(s))": "Group into a subassembly… (%1 part(s))",
+ "Placer dans": "Move into",
+ "Racine du document": "Document root",
+ "Sortir du sous-ensemble": "Take out of the subassembly",
+ "Sous-ensemble : case = visibilité de ses pièces, F2 = renommer, clic droit = regrouper, dissoudre…": "Subassembly: checkbox = visibility of its parts, F2 = rename, right-click = group, dissolve…",
+ "Sous-ensemble %1": "Subassembly %1",
+ "Regrouper en sous-ensemble": "Group into a subassembly",
+ "Nom du sous-ensemble (%1 pièce(s)) :": "Subassembly name (%1 part(s)):",
+ "racine": "root",
+ "%1 pièce(s) placée(s) dans : %2 (Ctrl+Z pour annuler).": "%1 part(s) moved into: %2 (Ctrl+Z to undo).",
+ "Sous-ensemble « %1 » dissous : ses pièces restent (Ctrl+Z pour annuler).": "Subassembly “%1” dissolved: its parts remain (Ctrl+Z to undo)."
 }

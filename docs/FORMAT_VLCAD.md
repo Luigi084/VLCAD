@@ -205,6 +205,28 @@ l'extrémité de départ, sur l'axe ; `direction` : sens d'avance du filet, de `
 modification). Profil de l'outil d'enlèvement : creux du profil de base ISO 68-1, de D1 − 0,05 P à D (taraudage) ou
 de d3 à d + 0,05 P (filetage), fond plat à d3 ; filet arrêté net à `length`.
 
+## Extensions de la bêta 0.8 (`formatVersion` 9)
+
+Un fichier passe au format 9 seulement si une pièce est dans un sous-ensemble ; sinon il garde son format précédent.
+
+**Arborescence d'assemblage** : chaque pièce peut porter
+
+```json
+{ "name": "Vis M6 (2)", "assembly": ["Machine", "Bras"], "product": "Vis M6", … }
+```
+
+`assembly` : noms des sous-ensembles qui contiennent la pièce, de la racine du document vers elle (absent ou vide : à
+la racine). Il n'y a pas de liste séparée des sous-ensembles : un sous-ensemble existe tant qu'une pièce y figure, et
+l'ordre de l'arbre est celui de la première pièce de chaque sous-ensemble. Deux sous-ensembles frères ne peuvent pas
+porter le même nom (ils n'en font qu'un). `product` : nom de la pièce-type dont la pièce est un exemplaire (produit
+STEP), écrit seulement s'il diffère de `name`. Les exemplaires d'une même pièce partagent leur géométrie dans
+`geometry` (écrite une fois), avec chacun sa position.
+
+À l'export STEP, chaque sous-ensemble devient un assemblage du même nom, chaque pièce un exemplaire nommé de sa
+pièce-type, et les pièces qui partagent la même géométrie un seul produit STEP. À l'import, l'arbre du STEP est gardé
+tel quel : noms des sous-ensembles, nom d'exemplaire (sinon de la pièce-type), deux exemplaires d'un même
+sous-ensemble numérotés « Roue (1) », « Roue (2) ».
+
 ## Compatibilité
 
 - Un VLCAD antérieur à l'alpha 0.16 ouvre le projet sans les contraintes ; antérieur à l'alpha 0.17, sans
@@ -212,3 +234,5 @@ de d3 à d + 0,05 P (filetage), fond plat à d3 ; filet arrêté net à `length`
 - Les champs inconnus doivent être ignorés par les lecteurs.
 - Un fichier au format 8 est refusé par une version antérieure à la bêta 0.5 (message « version plus récente ») :
   elle reconstruirait sinon les taraudages modélisés sans leur filet.
+- Un fichier au format 9 est refusé par une version antérieure à la bêta 0.8 : elle perdrait les sous-ensembles au
+  prochain enregistrement.

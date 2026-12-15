@@ -2301,5 +2301,20 @@
  "Feuille": "Hoja",
  "Enregistrer le plan PDF": "Guardar el plano PDF",
  "Plan enregistré (%1 ; %2, échelle %3) : %4": "Plano guardado (%1; %2, escala %3): %4",
- "Le plan ne tient sur aucun format (A4 à A0) à l'échelle choisie : choisissez une échelle plus petite ou « Automatique ».": "El plano no cabe en ningún formato (A4 a A0) a la escala elegida: elija una escala menor o «Automático»."
+ "Le plan ne tient sur aucun format (A4 à A0) à l'échelle choisie : choisissez une échelle plus petite ou « Automatique ».": "El plano no cabe en ningún formato (A4 a A0) a la escala elegida: elija una escala menor o «Automático».",
+ "Sous-ensemble": "Subconjunto",
+ "Sélectionner ses pièces": "Seleccionar sus piezas",
+ "Regrouper en sous-ensemble…": "Agrupar en un subconjunto…",
+ "Dissoudre (garder les pièces)": "Disolver (conservar las piezas)",
+ "Regrouper en sous-ensemble… (%1 pièce(s))": "Agrupar en un subconjunto… (%1 pieza(s))",
+ "Placer dans": "Colocar en",
+ "Racine du document": "Raíz del documento",
+ "Sortir du sous-ensemble": "Sacar del subconjunto",
+ "Sous-ensemble : case = visibilité de ses pièces, F2 = renommer, clic droit = regrouper, dissoudre…": "Subconjunto: casilla = visibilidad de sus piezas, F2 = renombrar, clic derecho = agrupar, disolver…",
+ "Sous-ensemble %1": "Subconjunto %1",
+ "Regrouper en sous-ensemble": "Agrupar en un subconjunto",
+ "Nom du sous-ensemble (%1 pièce(s)) :": "Nombre del subconjunto (%1 pieza(s)):",
+ "racine": "raíz",
+ "%1 pièce(s) placée(s) dans : %2 (Ctrl+Z pour annuler).": "%1 pieza(s) colocada(s) en: %2 (Ctrl+Z para deshacer).",
+ "Sous-ensemble « %1 » dissous : ses pièces restent (Ctrl+Z pour annuler).": "Subconjunto «%1» disuelto: sus piezas se conservan (Ctrl+Z para deshacer)."
 }

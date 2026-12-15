@@ -54,6 +54,7 @@ class QProgressBar;
 class QSlider;
 class QVariantAnimation;
 class QTreeWidget;
+class QTreeWidgetItem;
 
 namespace cao::ui {
 
@@ -263,6 +264,16 @@ private:
     class AiPanel* m_aiPanel = nullptr;
     QDockWidget* m_aiDock = nullptr;
     void rebuildTree(int current);
+    // Arborescence d'assemblage (bêta 0.8) : élément de l'arbre de chaque pièce, sous-ensembles.
+    std::vector<QTreeWidgetItem*> m_partItems;
+    QTreeWidgetItem* partItem(int index) const;
+    static bool isPartItem(const QTreeWidgetItem* item);
+    void updateGroupChecks();
+    void groupParts(const std::vector<int>& parts);                                      // « Regrouper en sous-ensemble… »
+    void moveToGroup(const std::vector<int>& parts, const std::vector<std::string>& path);   // vide : racine
+    void renameGroup(const std::vector<std::string>& path, const std::string& name);
+    void dissolveGroup(const std::vector<std::string>& path);
+    std::vector<int> partsInGroup(const std::vector<std::string>& path) const;
     int currentPart() const;
     void undoAction();
     void redoAction();

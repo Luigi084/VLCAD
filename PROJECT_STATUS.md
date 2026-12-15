@@ -60,6 +60,7 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Barre d'outils au clic sur face / arête, menu clic droit d'arête, mesure au survol, commandes grisées selon la sélection | **alpha 0.26** | essai GUI (M200) |
 | Assistant IA (Claude, ChatGPT, Ollama) : 17 outils sur le document (axes, points et fin jusqu'à une face en 0.30), notice, coffre des clés, plan d'abord, un Ctrl+Z par demande | **alpha 0.29** | 8 tests (`test_ai`) + essai GUI avec un faux serveur Ollama |
 | Axes de référence (arête, cercle, cylindre / cône, 2 points, 2 plans) et points (sommet, point cliqué, centre de cercle / face, milieu d'arête, coordonnées) ; plan perpendiculaire à un axe ; extrusion jusqu'à une face courbe prolongée | **alpha 0.30** | 4 tests (`test_refplanes`, `test_ai`) + essai GUI (tube Ø 40) |
+| Arborescence d'assemblage : sous-ensembles dans l'arbre (regrouper, placer, sortir, renommer, dissoudre, visibilité), import et export STEP avec l'arbre, les noms et les exemplaires, format 9 | **beta 0.8** | 1 test (`test_editing`), 2 tests (`test_project`) + essai GUI (STEP Machine / Bras ouvert, pièces déplacées, regroupées, annulées, renommées, enregistrées, exportées et relues) |
 | Plan imprimable : feuille ISO 5457 (A4 à A0), échelle ISO 5455 automatique ou imposée, cartouche ISO 7200 avec symbole de projection, PDF vectoriel à l'échelle, cotes à taille papier ; assistant IA en révision 9 du protocole (compléments, modification d'un message, file d'attente, nom affiché) | **beta 0.7** | 6 tests (`test_sheet`), `test_drafting`, 1 nouveau test (`test_customai`) + PDF relus par pdfinfo / pdftoppm + essai GUI (bride en DXF + PDF A3 1:1, boîte 800 mm en A3 1:5 ; assistant contre un faux serveur rév. 9) |
 | Mise en plan cotée (encombrement, repères de perçage « 4 × M6 », positions, axes, filetages ISO 6410) ; filetages plus rapides (contact analytique, calculs en parallèle) ; profil des taraudages corrigé | **beta 0.6** | 5 tests (`test_drafting`), 13 tests (`test_thread`) + plans DXF relus par ezdxf + essai GUI (Plan 2D coté en 3 vues, projet de la bêta 0.5 corrigé à l'ouverture) |
 | Filetages et taraudages modélisés (hélice réelle, ISO 261 / 262 M1,6 à M30, pas gros / fins / libres, à gauche) : fonction Filetage, perçage taraudé modélisé, outil IA `create_thread` ; volumes précis des surfaces gauches | **beta 0.5** | 11 tests (`test_thread`), `test_ai`, `test_customai` + essai GUI (taraudage d'un trou Ø 6,8 → M8, perçage passé en M8 × 1 à gauche, volumes égaux au calcul à la main) |
@@ -79,7 +80,11 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Clic droit sur face / pièce (mesures, vue normale, esquisse, édition directe, masquer / isoler) | **alpha 0.16** | essai GUI Linux (M200 et 3MF) |
 | Import SVG dans l'esquisse (logos), courbes en segments + arcs | **alpha 0.11** | 12 tests + 1 500 SVG réels + essai GUI Linux (import puis extrusion) |
 
-## En préparation pour la bêta 0.8
+## En préparation pour la bêta 0.9
+- Arborescence d'assemblage : glisser-déposer dans l'arbre, nomenclature par sous-ensemble, sous-ensemble vide (il
+  disparaît avec sa dernière pièce), assemblages de fichiers de pièces séparés (une pièce modifiée depuis
+  l'assemblage serait écrite dans son fichier), exemplaires d'un sous-ensemble entier gardés comme tels à l'export
+  (aujourd'hui « Roue (1) » et « Roue (2) » deviennent deux sous-ensembles, avec leurs pièces bien partagées).
 - Proposé : cotation manuelle sur le plan (ajouter, déplacer, supprimer une cote), plusieurs feuilles, vues de coupe
   et de détail sur le plan.
 - Limites connues du plan imprimable : une seule feuille ; format paysage seulement à partir de l'A3 ; le plan est
@@ -90,7 +95,23 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
   entre trous, pas de cotes de trous obliques) ; repères des trous qui ne sont des cercles dans aucune vue omis ;
   phase des filets fixée par l'axe X du repère du filetage (une vis et un taraudage partis de plans différents ne
   sont pas forcément en phase, comme dans la réalité).
-- Numérotation : bêta 0.8 = 0.8.0 ; une correction de la bêta 0.7 serait la bêta 0.7.1 (0.7.1).
+- Numérotation : bêta 0.9 = 0.9.0 ; une correction de la bêta 0.8 serait la bêta 0.8.1 (0.8.1).
+
+## Vérifié pour la bêta 0.8
+- Constat avant correction (STEP Machine { Bras { Plaque, Vis M6 × 2 }, Socle }) : import à plat, « Machine » et
+  « Bras » perdus, export STEP en 4 entrées indépendantes à la racine, vis écrites deux fois.
+- `test_editing` (1 cas nouveau, 21 en tout) : STEP Machine { Bras { Plaque, Vis M6 × 2 }, Roue × 2 { Jante },
+  Socle } : chemins, noms, pièces-types et centres de gravité lus (Bras monté à z = 20 : vis à z = 40) ; exemplaires
+  partagés ; export relu par XCAF : même arbre, noms d'exemplaires, 4 géométries au lieu de 6 ; relecture de l'export
+  identique à la première ; export avec des pièces et des sous-ensembles à la racine (Socle à la racine) relu à
+  l'identique.
+- `test_project` (2 cas nouveaux, 13 en tout) : sous-ensembles (avec guillemets « ») et pièce-type relus, format 9
+  seulement avec des sous-ensembles, exemplaires partagés ; chaîne STEP -> pièces -> projet sur disque -> relu ->
+  STEP -> relu : noms, chemins, pièces-types, volumes et positions identiques, vis toujours exemplaires.
+- Essai GUI (Xvfb) : STEP ouvert avec son arbre ; case de Bras : pièces masquées, case de Machine partielle ; Socle
+  placé dans Machine / Bras puis Ctrl+Z ; deux vis regroupées dans « Visserie » ; Machine renommée par F2 ;
+  enregistré (format 9, chemins relus dans le JSON) ; exporté en STEP : produits Machine B, Bras, Plaque, Visserie,
+  Vis M6, Socle, exemplaires « Vis M6 (1) » et « Vis M6 (2) », 3 géométries.
 
 ## Vérifié pour la bêta 0.7
 - `test_sheet` (6 cas, nouveau) : formats (A4 210 × 297, A4 horizontal, A3, A2, A0), échelles « 1:1 », « 1:2 »,

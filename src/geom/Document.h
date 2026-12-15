@@ -6,6 +6,7 @@
 #include "Feature.h"
 #include "RefGeometry.h"
 #include "Assembly.h"
+#include "ShapeIO.h"
 
 namespace cao::geom {
 
@@ -19,6 +20,11 @@ struct Part {
     // bêta 0.2 : assemblage
     unsigned id = 0;                // identifiant stable dans le document (contraintes d'assemblage), 0 : à attribuer
     bool fixed = false;             // pièce fixe : les contraintes d'assemblage ne la déplacent pas
+    // bêta 0.8 : arborescence d'assemblage. Chemin des sous-ensembles qui contiennent la pièce, de la racine vers
+    // elle ({"Machine", "Bras"}) ; vide : à la racine du document.
+    std::vector<std::string> assembly;
+    // Nom de la pièce-type (produit STEP) dont celle-ci est un exemplaire (« Vis M6 » pour « Vis M6 (2) ») ; vide : name.
+    std::string product;
 };
 
 // Document : liste de pièces, avec annulation / rétablissement des modifications.
@@ -36,6 +42,10 @@ public:
     void setMaterial(int index, std::string m) { m_parts.at(static_cast<size_t>(index)).material = std::move(m); ++m_rev; }
     void setColor(int index, int rgb) { m_parts.at(static_cast<size_t>(index)).color = rgb; ++m_rev; }
     void setFixed(int index, bool on) { m_parts.at(static_cast<size_t>(index)).fixed = on; ++m_rev; }
+    void setAssembly(int index, std::vector<std::string> path) { m_parts.at(static_cast<size_t>(index)).assembly = std::move(path); ++m_rev; }
+    void setProduct(int index, std::string product) { m_parts.at(static_cast<size_t>(index)).product = std::move(product); ++m_rev; }
+    // Pièces au format d'échange (STEP) : nom, forme, sous-ensembles, pièce-type ; toutes, ou seulement les indices donnés.
+    std::vector<NamedShape> namedShapes(const std::vector<int>& indices = {}) const;
     int indexOfId(unsigned id) const;
     // Contraintes d'assemblage (bêta 0.2), annulables comme les pièces. Une pièce supprimée emporte les siennes.
     const std::vector<Mate>& mates() const { return m_mates; }

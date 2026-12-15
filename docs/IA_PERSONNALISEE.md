@@ -1,6 +1,6 @@
 # IA personnalisée : connexion de VLCAD à votre serveur d'IA
 
-VLCAD beta 0.7 implémente le **protocole « VLCAD ↔ IA locale personnalisée » version 1**, dans sa révision 9 :
+VLCAD beta 0.8 implémente le **protocole « VLCAD ↔ IA locale personnalisée » version 1**, dans sa révision 9 :
 connexion par identifiant et mot de passe, `assistant.thinking`, `reasoning_limit`, numéros `seq` avec des trous,
 `user.message` avec `request_id`, vision des captures, `context.summary` (révisions 1 à 5), file d'attente
 `turn.queued` / `turn.dequeued` avec `reason` (révisions 5 et 6), modification d'un message `message.edit` et
@@ -63,7 +63,7 @@ Dans le panneau :
 
 ### `hello`
 
-- `client` : `{ "name": "VLCAD", "version": "0.7.0", "os": "<système>", "locale": "fr-FR" }`.
+- `client` : `{ "name": "VLCAD", "version": "0.8.0", "os": "<système>", "locale": "fr-FR" }`.
 - `tools` : 31 outils, déclarés à chaque connexion (§ 8.1).
 
 | Outil | `effect` | Confirmation | Rôle |
@@ -102,7 +102,7 @@ une chaîne (« Dessus ») ou un objet (`{"part": 1, "face": 3}`).
   `solids`, `features`, `bbox_mm`, `material` (si toutes les pièces ont le même).
 - `selection` : `[{ "ref": "P1", "kind": "part", "part": 1, "label": "Bloc" }, { "ref": "P1.F5", "kind": "face/cylinder", "part": 1, "face": 5, "label": "Face F5 cylindrique Ø10 de « Bloc »" }]`.
 - `active_mode` : `part_design` ou `sketch`.
-- `app` : `{ "name": "VLCAD", "version": "0.7.0" }`.
+- `app` : `{ "name": "VLCAD", "version": "0.8.0" }`.
 - **`summary`** (§ 7.5, révision 4) : le texte lisible de `describe_document`, raccourci au besoin, que le serveur
   transmet au modèle. L'assistant « voit » ainsi les pièces sans appeler d'outil.
 

@@ -2301,5 +2301,20 @@
  "Feuille": "Blatt",
  "Enregistrer le plan PDF": "PDF-Zeichnung speichern",
  "Plan enregistré (%1 ; %2, échelle %3) : %4": "Zeichnung gespeichert (%1; %2, Maßstab %3): %4",
- "Le plan ne tient sur aucun format (A4 à A0) à l'échelle choisie : choisissez une échelle plus petite ou « Automatique ».": "Die Zeichnung passt beim gewählten Maßstab auf kein Format (A4 bis A0): Wählen Sie einen kleineren Maßstab oder „Automatisch“."
+ "Le plan ne tient sur aucun format (A4 à A0) à l'échelle choisie : choisissez une échelle plus petite ou « Automatique ».": "Die Zeichnung passt beim gewählten Maßstab auf kein Format (A4 bis A0): Wählen Sie einen kleineren Maßstab oder „Automatisch“.",
+ "Sous-ensemble": "Baugruppe",
+ "Sélectionner ses pièces": "Ihre Teile auswählen",
+ "Regrouper en sous-ensemble…": "Zu einer Baugruppe zusammenfassen…",
+ "Dissoudre (garder les pièces)": "Auflösen (Teile behalten)",
+ "Regrouper en sous-ensemble… (%1 pièce(s))": "Zu einer Baugruppe zusammenfassen… (%1 Teil(e))",
+ "Placer dans": "Verschieben nach",
+ "Racine du document": "Dokumentstamm",
+ "Sortir du sous-ensemble": "Aus der Baugruppe herausnehmen",
+ "Sous-ensemble : case = visibilité de ses pièces, F2 = renommer, clic droit = regrouper, dissoudre…": "Baugruppe: Kästchen = Sichtbarkeit ihrer Teile, F2 = umbenennen, Rechtsklick = zusammenfassen, auflösen…",
+ "Sous-ensemble %1": "Baugruppe %1",
+ "Regrouper en sous-ensemble": "Zu einer Baugruppe zusammenfassen",
+ "Nom du sous-ensemble (%1 pièce(s)) :": "Name der Baugruppe (%1 Teil(e)):",
+ "racine": "Stamm",
+ "%1 pièce(s) placée(s) dans : %2 (Ctrl+Z pour annuler).": "%1 Teil(e) verschoben nach: %2 (Strg+Z zum Rückgängigmachen).",
+ "Sous-ensemble « %1 » dissous : ses pièces restent (Ctrl+Z pour annuler).": "Baugruppe „%1“ aufgelöst: Ihre Teile bleiben (Strg+Z zum Rückgängigmachen)."
 }

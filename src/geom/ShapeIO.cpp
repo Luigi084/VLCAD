@@ -8,6 +8,7 @@
 
 #include <BRepMesh_IncrementalMesh.hxx>
 #include <BRep_Builder.hxx>
+#include <BRepBuilderAPI_Transform.hxx>
 #include <Poly_Triangulation.hxx>
 #include <RWStl.hxx>
 #include <TopoDS_Face.hxx>
@@ -30,6 +31,7 @@
 #include <XCAFDoc_ShapeTool.hxx>
 
 #include <cstring>
+#include <functional>
 #include <map>
 #include <mutex>
 
@@ -85,26 +87,54 @@ struct XcafDoc {
     }
 };
 
+// Nom d'exemplaire utile : ni vide, ni automatique (« NAUO12 » des écrivains STEP sans nom d'exemplaire).
+std::string instanceName(const TDF_Label& comp) {
+    std::string s = labelName(comp);
+    if (s.size() > 4 && s.compare(0, 4, "NAUO") == 0 && s.find_first_not_of("0123456789", 4) == std::string::npos) return {};
+    return s;
+}
+
+// path : sous-ensembles au-dessus de label ; name / product : nom de l'exemplaire et de la pièce-type.
 void collectLeaves(const Handle(XCAFDoc_ShapeTool)& tool, const TDF_Label& label, const TopLoc_Location& loc,
-                   const std::string& name, std::vector<NamedShape>& out) {
+                   const std::string& name, const std::string& product, std::vector<std::string>& path,
+                   std::vector<NamedShape>& out) {
     if (tool->IsAssembly(label)) {
+        path.push_back(name.empty() ? tr("Sous-ensemble") : name);
         vlc::occ::LabelSequence comps;
         tool->GetComponents(label, comps, false);
+        // Deux exemplaires d'un même sous-ensemble dans le même parent : « Bras (1) », « Bras (2) ».
+        std::vector<std::string> names(static_cast<size_t>(comps.Length()));
+        std::map<std::string, int> total, seen;
+        for (Standard_Integer i = 1; i <= comps.Length(); ++i) {
+            TDF_Label ref;
+            if (!tool->GetReferredShape(comps.Value(i), ref)) continue;
+            std::string n = instanceName(comps.Value(i));
+            if (n.empty()) n = labelName(ref);
+            names[static_cast<size_t>(i - 1)] = n;
+            if (tool->IsAssembly(ref)) ++total[n];
+        }
         for (Standard_Integer i = 1; i <= comps.Length(); ++i) {
             const TDF_Label comp = comps.Value(i);
             TDF_Label ref;
             if (!tool->GetReferredShape(comp, ref)) continue;
-            std::string childName = labelName(ref);
-            if (childName.empty()) childName = labelName(comp);
-            collectLeaves(tool, ref, loc * tool->GetLocation(comp), childName, out);
+            std::string childName = names[static_cast<size_t>(i - 1)];
+            if (tool->IsAssembly(ref) && total[childName] > 1) childName += " (" + std::to_string(++seen[childName]) + ")";
+            collectLeaves(tool, ref, loc * tool->GetLocation(comp), childName, labelName(ref), path, out);
         }
+        path.pop_back();
         return;
     }
     TopoDS_Shape shape = tool->GetShape(label);
     if (shape.IsNull()) return;
     if (!loc.IsIdentity()) shape = shape.Moved(loc);
-    const std::string base = name.empty() ? tr("Pièce") : name;
-    for (NamedShape& ns : splitSolids(shape, base)) out.push_back(std::move(ns));
+    const std::string base = name.empty() ? (product.empty() ? tr("Pièce") : product) : name;
+    const std::vector<NamedShape> bodies = splitSolids(shape, base);
+    for (NamedShape ns : bodies) {
+        ns.assembly = path;
+        // Pièce-type : celle du STEP (une seule) ; corps séparés : chacun est sa propre pièce-type.
+        ns.product = bodies.size() == 1 && !product.empty() ? product : ns.name;
+        out.push_back(std::move(ns));
+    }
 }
 
 // Deux pièces portant le même nom reçoivent un suffixe " (2)", " (3)"…
@@ -221,8 +251,11 @@ IoResult readStepParts(const std::string& path, std::vector<NamedShape>& out) {
         Handle(XCAFDoc_ShapeTool) tool = XCAFDoc_DocumentTool::ShapeTool(x.doc->Main());
         vlc::occ::LabelSequence roots;
         tool->GetFreeShapes(roots);
-        for (Standard_Integer i = 1; i <= roots.Length(); ++i)
-            collectLeaves(tool, roots.Value(i), TopLoc_Location(), labelName(roots.Value(i)), out);
+        std::vector<std::string> path;
+        for (Standard_Integer i = 1; i <= roots.Length(); ++i) {
+            const std::string n = labelName(roots.Value(i));
+            collectLeaves(tool, roots.Value(i), TopLoc_Location(), n, n, path, out);
+        }
     } catch (const Standard_Failure& e) {
         out.clear();
         return occtError(e);
@@ -255,11 +288,44 @@ IoResult writeStepParts(const std::string& path, const std::vector<NamedShape>& 
         if (parts.empty()) return fail(tr("Aucune geometrie a exporter."));
         XcafDoc x;
         Handle(XCAFDoc_ShapeTool) tool = XCAFDoc_DocumentTool::ShapeTool(x.doc->Main());
+        auto setName = [](const TDF_Label& l, const std::string& n) {
+            if (!n.empty()) TDataStd_Name::Set(l, TCollection_ExtendedString(n.c_str(), true));
+        };
+        // Pièces-types : une par géométrie partagée (même TShape, même orientation), posée à l'origine.
+        std::map<std::pair<const void*, int>, TDF_Label> protos;
+        auto proto = [&](const NamedShape& p) {
+            const std::pair<const void*, int> key{p.shape.TShape().get(), static_cast<int>(p.shape.Orientation())};
+            auto it = protos.find(key);
+            if (it != protos.end()) return it->second;
+            const TDF_Label l = tool->AddShape(p.shape.Located(TopLoc_Location()), false);
+            setName(l, p.product.empty() ? p.name : p.product);
+            return protos.emplace(key, l).first->second;
+        };
+        // Sous-ensembles, créés à la demande par chemin ; les pièces et sous-ensembles de la racine restent libres.
+        std::map<std::vector<std::string>, TDF_Label> assemblies;
+        std::function<TDF_Label(const std::vector<std::string>&)> assembly = [&](const std::vector<std::string>& path) {
+            auto it = assemblies.find(path);
+            if (it != assemblies.end()) return it->second;
+            const TDF_Label l = tool->NewShape();
+            setName(l, path.back());
+            assemblies.emplace(path, l);
+            // Placé dans son parent dès sa création : l'ordre du document est gardé.
+            if (path.size() > 1) setName(tool->AddComponent(assembly({path.begin(), path.end() - 1}), l, TopLoc_Location()), path.back());
+            return l;
+        };
+        // Pièces de la racine : formes libres à leur position et à leur nom (pas d'exemplaire à la racine du STEP).
         for (const NamedShape& p : parts) {
             if (p.shape.IsNull()) continue;
-            const TDF_Label l = tool->AddShape(p.shape, false);
-            if (!p.name.empty()) TDataStd_Name::Set(l, TCollection_ExtendedString(p.name.c_str(), true));
+            if (p.assembly.empty()) {
+                // Position appliquée à la géométrie : une forme placée deviendrait un assemblage d'un seul corps.
+                TopoDS_Shape sh = p.shape;
+                if (!sh.Location().IsIdentity())
+                    sh = BRepBuilderAPI_Transform(sh.Located(TopLoc_Location()), sh.Location().Transformation(), true).Shape();
+                setName(tool->AddShape(sh, false, false), p.name);
+            }
+            else setName(tool->AddComponent(assembly(p.assembly), proto(p), p.shape.Location()), p.name);
         }
+        tool->UpdateAssemblies();
         STEPCAFControl_Writer writer;
         writer.SetNameMode(true);
         if (!writer.Transfer(x.doc, STEPControl_AsIs))

@@ -4,6 +4,8 @@
 #include <clocale>
 #include <cstdio>
 #include <cmath>
+#include <functional>
+#include <set>
 #include <string>
 
 #include <BRepAlgoAPI_Cut.hxx>
@@ -22,7 +24,10 @@
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Compound.hxx>
+#include <STEPCAFControl_Reader.hxx>
 #include <STEPCAFControl_Writer.hxx>
+#include <TDF_LabelSequence.hxx>
+#include <TCollection_AsciiString.hxx>
 #include <XCAFApp_Application.hxx>
 #include <XCAFDoc_DocumentTool.hxx>
 #include <XCAFDoc_ShapeTool.hxx>
@@ -90,6 +95,7 @@ private slots:
     void splitSolidsGivesOneEntryPerSolid();
     void stepPartsKeepNamesAndPositions();
     void stepAssemblyIsExplodedWithLocations();
+    void stepAssemblyTreeRoundTrip();
     void holeIsRecognised();
     void throughHoleCanBeEnlargedAndReduced();
     void holeSplitInTwoFacesIsHandledAsOne();
@@ -191,6 +197,144 @@ void TestEditing::stepAssemblyIsExplodedWithLocations() {
     std::sort(xs.begin(), xs.end());
     QCOMPARE(xs.size(), 2);
     QVERIFY(std::abs(xs[0] - 20.0) < 1e-6 && std::abs(xs[1] - 80.0) < 1e-6);
+}
+
+namespace {
+// Lit un STEP avec XCAF et le décrit : « Machine{Bras{Plaque,Vis M6=Vis M6 (1),…},Socle} » (=nom d'exemplaire s'il
+// diffère de la pièce-type), et compte les pièces-types de géométrie (formes simples distinctes).
+QString stepTree(const std::string& path, int* prototypes = nullptr) {
+    Handle(XCAFApp_Application) app = XCAFApp_Application::GetApplication();
+    Handle(TDocStd_Document) doc;
+    app->NewDocument("MDTV-XCAF", doc);
+    STEPCAFControl_Reader r;
+    r.SetNameMode(true);
+    if (r.ReadFile(path.c_str()) != IFSelect_RetDone || !r.Transfer(doc)) return QStringLiteral("illisible");
+    Handle(XCAFDoc_ShapeTool) st = XCAFDoc_DocumentTool::ShapeTool(doc->Main());
+    auto name = [](const TDF_Label& l) {
+        Handle(TDataStd_Name) n;
+        return l.FindAttribute(TDataStd_Name::GetID(), n) ? QString::fromStdString(TCollection_AsciiString(n->Get(), '?').ToCString())
+                                                          : QString();
+    };
+    std::set<int> simple;
+    std::function<QString(const TDF_Label&, const TDF_Label&)> walk = [&](const TDF_Label& inst, const TDF_Label& ref) {
+        QString s = name(ref);
+        const QString in = inst.IsNull() ? QString() : name(inst);
+        if (!in.isEmpty() && in != s && !in.startsWith("=>")) s += "=" + in;
+        if (!st->IsAssembly(ref)) {
+            simple.insert(ref.Tag());
+            return s;
+        }
+        TDF_LabelSequence c;
+        st->GetComponents(ref, c);
+        QStringList kids;
+        for (int i = 1; i <= c.Length(); ++i) {
+            TDF_Label r2;
+            st->GetReferredShape(c.Value(i), r2);
+            kids << walk(c.Value(i), r2);
+        }
+        return s + "{" + kids.join(",") + "}";
+    };
+    TDF_LabelSequence roots;
+    st->GetFreeShapes(roots);
+    QStringList out;
+    for (int i = 1; i <= roots.Length(); ++i) out << walk(TDF_Label(), roots.Value(i));
+    app->Close(doc);
+    if (prototypes) *prototypes = static_cast<int>(simple.size());
+    return out.join(";");
+}
+
+QString describe(const std::vector<NamedShape>& parts) {
+    QStringList l;
+    for (const auto& p : parts) {
+        QString path;
+        for (const auto& a : p.assembly) path += QString::fromStdString(a) + "/";
+        GProp_GProps g;
+        BRepGProp::VolumeProperties(p.shape, g);
+        l << QStringLiteral("%1%2<%3>@%4,%5,%6").arg(path, QString::fromStdString(p.name), QString::fromStdString(p.product))
+                 .arg(std::round(g.CentreOfMass().X())).arg(std::round(g.CentreOfMass().Y())).arg(std::round(g.CentreOfMass().Z()));
+    }
+    return l.join(" | ");
+}
+} // namespace
+
+void TestEditing::stepAssemblyTreeRoundTrip() {
+    // Machine { Bras { Plaque, Vis M6 ×2 }, Roue ×2 { Jante }, Socle } : sous-ensembles, exemplaires de pièces et
+    // d'un sous-ensemble ; positions cumulées (Bras monté à z = 20).
+    QTemporaryDir dir;
+    const std::string src = (dir.path() + "/machine.step").toStdString();
+    {
+        Handle(XCAFApp_Application) app = XCAFApp_Application::GetApplication();
+        Handle(TDocStd_Document) doc;
+        app->NewDocument("MDTV-XCAF", doc);
+        Handle(XCAFDoc_ShapeTool) st = XCAFDoc_DocumentTool::ShapeTool(doc->Main());
+        auto add = [&](const TopoDS_Shape& s, const char* n) {
+            const TDF_Label l = st->AddShape(s, false);
+            TDataStd_Name::Set(l, TCollection_ExtendedString(n, true));
+            return l;
+        };
+        auto at = [](double x, double y, double z) {
+            gp_Trsf t;
+            t.SetTranslation(gp_Vec(x, y, z));
+            return TopLoc_Location(t);
+        };
+        const TDF_Label plaque = add(BRepPrimAPI_MakeBox(100, 50, 10).Shape(), "Plaque");
+        const TDF_Label vis = add(BRepPrimAPI_MakeCylinder(3, 20).Shape(), "Vis M6");
+        const TDF_Label jante = add(BRepPrimAPI_MakeCylinder(30, 10).Shape(), "Jante");
+        const TDF_Label socle = add(BRepPrimAPI_MakeBox(200, 200, 20).Shape(), "Socle");
+        const TDF_Label bras = st->NewShape();
+        TDataStd_Name::Set(bras, "Bras");
+        st->AddComponent(bras, plaque, TopLoc_Location());
+        st->AddComponent(bras, vis, at(10, 10, 10));
+        st->AddComponent(bras, vis, at(90, 40, 10));
+        const TDF_Label roue = st->NewShape();
+        TDataStd_Name::Set(roue, "Roue");
+        st->AddComponent(roue, jante, TopLoc_Location());
+        const TDF_Label machine = st->NewShape();
+        TDataStd_Name::Set(machine, "Machine");
+        st->AddComponent(machine, bras, at(0, 0, 20));
+        st->AddComponent(machine, roue, at(-40, 0, 0));
+        st->AddComponent(machine, roue, at(240, 0, 0));
+        st->AddComponent(machine, socle, TopLoc_Location());
+        st->UpdateAssemblies();
+        STEPCAFControl_Writer w;
+        w.SetNameMode(true);
+        QVERIFY(w.Transfer(doc, STEPControl_AsIs));
+        QVERIFY(w.Write(src.c_str()) == IFSelect_RetDone);
+        app->Close(doc);
+    }
+    std::vector<NamedShape> parts;
+    QVERIFY(readStepParts(src, parts).ok);
+    const QString expected = "Machine/Bras/Plaque<Plaque>@50,25,25 | Machine/Bras/Vis M6 (1)<Vis M6>@10,10,40 | "
+                             "Machine/Bras/Vis M6 (2)<Vis M6>@90,40,40 | Machine/Roue (1)/Jante (1)<Jante>@-40,0,5 | "
+                             "Machine/Roue (2)/Jante (2)<Jante>@240,0,5 | Machine/Socle<Socle>@100,100,10";
+    QCOMPARE(describe(parts), expected);
+    QVERIFY(parts[1].shape.IsPartner(parts[2].shape));   // exemplaires : géométrie partagée
+    QVERIFY(parts[3].shape.IsPartner(parts[4].shape));
+
+    // Export : même arbre, mêmes noms ; une seule géométrie par pièce-type (4 et non 6).
+    const std::string out = (dir.path() + "/export.step").toStdString();
+    QVERIFY(writeStepParts(out, parts).ok);
+    int protos = 0;
+    QCOMPARE(stepTree(out, &protos),
+             QStringLiteral("Machine{Bras{Plaque,Vis M6=Vis M6 (1),Vis M6=Vis M6 (2)},Roue (1){Jante=Jante (1)},"
+                            "Roue (2){Jante=Jante (2)},Socle}"));
+    QCOMPARE(protos, 4);
+    // Relecture de l'export : identique à la première lecture.
+    std::vector<NamedShape> again;
+    QVERIFY(readStepParts(out, again).ok);
+    QCOMPARE(describe(again), expected);
+
+    // Pièces à la racine, déplacées (exemplaire hors sous-ensemble) : formes simples à leur position, à leur nom.
+    std::vector<NamedShape> mixed = parts;
+    for (auto& p : mixed) p.assembly.erase(p.assembly.begin());   // « Machine » retiré
+    mixed[5].assembly.clear();
+    const std::string mix = (dir.path() + "/mixte.step").toStdString();
+    QVERIFY(writeStepParts(mix, mixed).ok);
+    QCOMPARE(stepTree(mix), QStringLiteral("Bras{Plaque,Vis M6=Vis M6 (1),Vis M6=Vis M6 (2)};Roue (1){Jante=Jante (1)};"
+                                           "Roue (2){Jante=Jante (2)};Socle"));
+    std::vector<NamedShape> back;
+    QVERIFY(readStepParts(mix, back).ok);
+    QCOMPARE(describe(back), QString(expected).replace("Machine/", ""));
 }
 
 void TestEditing::holeIsRecognised() {

@@ -22,6 +22,19 @@ int Document::indexOfId(unsigned id) const {
     return -1;
 }
 
+std::vector<NamedShape> Document::namedShapes(const std::vector<int>& indices) const {
+    std::vector<NamedShape> out;
+    auto one = [&out, this](int i) {
+        const Part& p = m_parts.at(static_cast<size_t>(i));
+        out.push_back({p.name, p.shape, p.assembly, p.product});
+    };
+    if (indices.empty())
+        for (int i = 0; i < count(); ++i) one(i);
+    else
+        for (int i : indices) one(i);
+    return out;
+}
+
 int Document::add(std::string name, TopoDS_Shape shape) {
     Part p;
     p.name = std::move(name);

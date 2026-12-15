@@ -19,14 +19,21 @@ IoResult readFile(const std::string& path, TopoDS_Shape& out);
 struct NamedShape {
     std::string name;
     TopoDS_Shape shape;
+    // bêta 0.8 : sous-ensembles qui contiennent la pièce (de la racine vers elle) et nom de la pièce-type (produit
+    // STEP) dont elle est un exemplaire. Vides : à la racine, produit = name.
+    std::vector<std::string> assembly;
+    std::string product;
 };
 
-// Lit un STEP en le décomposant en pièces : une entrée par pièce de l'assemblage (noms STEP conservés,
-// positions appliquées), et une entrée par corps si une pièce contient plusieurs solides.
+// Lit un STEP en le décomposant en pièces : une entrée par pièce de l'assemblage (positions appliquées), et une
+// entrée par corps si une pièce contient plusieurs solides. L'arborescence est gardée dans assembly (noms des
+// sous-ensembles, deux exemplaires d'un même sous-ensemble numérotés) ; nom de la pièce : nom de l'exemplaire s'il
+// en a un, sinon de la pièce-type ; les exemplaires d'une même pièce partagent la géométrie.
 IoResult readStepParts(const std::string& path, std::vector<NamedShape>& out);
 // Comme readFile, mais décompose les STEP (voir readStepParts). Un STL donne une seule entrée.
 IoResult readFileParts(const std::string& path, std::vector<NamedShape>& out);
-// Écrit un STEP contenant une pièce par entrée, avec son nom.
+// Écrit un STEP contenant une pièce par entrée, avec son nom, dans l'arborescence de ses sous-ensembles. Les entrées
+// qui partagent la même géométrie (exemplaires, à une position près) deviennent des exemplaires d'une seule pièce-type.
 IoResult writeStepParts(const std::string& path, const std::vector<NamedShape>& parts);
 
 // Décompose une forme en solides. Les éléments non solides (surfaces, filaires) restent groupés

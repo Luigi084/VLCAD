@@ -623,6 +623,12 @@ def _():
     return (rect(4, 12, 10, 14, "S", "F", rx=1.2, sw=1.8) + rect(18, 6, 10, 14, "S", "none", rx=1.2, sw=1.8) +
             P("M9 9 A8 8 0 0 1 21 3", "A", 1.8) + L((18, 2.5), (21, 3), (20, 6), c="A", w=1.8))
 
+@icon("asm-sous-ensemble")
+def _():
+    # sous-ensemble : cadre en pointillés regroupant deux pièces (bêta 0.8)
+    return (P("M3 7 H29 V27 H3 Z", "S", 1.4).replace('/>', ' stroke-dasharray="3 2"/>', 1) +
+            rect(7, 12, 9, 11, "A", "F", rx=1.2, sw=1.8) + rect(18, 15, 7, 8, "S", "F", rx=1.2, sw=1.8))
+
 def main():
     import shutil
     if shutil.which("rsvg-convert") is None:

@@ -670,7 +670,9 @@ QByteArray projectToJson(const ProjectData& data, const QString& createdBy) {
         for (const geom::Part& p : data.parts)
             for (const geom::Feature& f : p.history)
                 beta5 = beta5 || f.kind == geom::FeatureKind::Thread || (f.kind == geom::FeatureKind::Hole && f.hole.threadModeled);
-        root["formatVersion"] = beta5 ? 8 : beta3 ? 7 : beta2 ? 6 : sweep ? 5 : patterns ? 4 : face ? 3 : extended ? 2 : 1;
+        bool beta8 = false;   // sous-ensembles : un VLCAD plus ancien les perdrait en silence
+        for (const geom::Part& p : data.parts) beta8 = beta8 || !p.assembly.empty();
+        root["formatVersion"] = beta8 ? 9 : beta5 ? 8 : beta3 ? 7 : beta2 ? 6 : sweep ? 5 : patterns ? 4 : face ? 3 : extended ? 2 : 1;
     }
     if (!createdBy.isEmpty()) root["createdBy"] = createdBy;
     root["savedAt"] = QDateTime::currentDateTime().toString(Qt::ISODate);
@@ -690,6 +692,12 @@ QByteArray projectToJson(const ProjectData& data, const QString& createdBy) {
         if (p.color >= 0) o["color"] = QStringLiteral("#%1").arg(p.color & 0xFFFFFF, 6, 16, QLatin1Char('0'));
         if (p.id) o["id"] = static_cast<qint64>(p.id);
         if (p.fixed) o["fixed"] = true;
+        if (!p.assembly.empty()) {   // bêta 0.8
+            QJsonArray path;
+            for (const std::string& s : p.assembly) path.append(QString::fromStdString(s));
+            o["assembly"] = path;
+        }
+        if (!p.product.empty() && p.product != p.name) o["product"] = QString::fromStdString(p.product);
         if (!p.history.empty()) {
             QJsonArray h;
             for (const geom::Feature& f : p.history) h.append(featureToJson(f, historyShapes));
@@ -855,6 +863,11 @@ ProjectResult projectFromJson(const QByteArray& json, ProjectData& out) {
             }
             if (const qint64 id = o.value("id").toInteger(0); id > 0 && id < 0xFFFFFFFFLL) p.id = static_cast<unsigned>(id);
             p.fixed = o.value("fixed").toBool(false);
+            for (const QJsonValue& v : o.value("assembly").toArray()) {   // noms vides ignorés (fichier retouché à la main)
+                const QString s = v.toString().trimmed();
+                if (!s.isEmpty()) p.assembly.push_back(s.toStdString());
+            }
+            p.product = o.value("product").toString().toStdString();
             p.shape = shapes[static_cast<size_t>(i)];
             // Historique : tout ou rien par pièce (une fonction illisible -> pièce sans historique, forme intacte).
             if (historyReadable && o.contains("history")) {

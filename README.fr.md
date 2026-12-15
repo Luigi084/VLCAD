@@ -131,8 +131,9 @@ concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, d
 **Fichiers**
 - Projet natif `.vlcad` (pièces, positions, matières, historique, esquisse et contraintes) : enregistrement et
   réouverture instantanés. Format ouvert et documenté : [docs/FORMAT_VLCAD.md](docs/FORMAT_VLCAD.md).
-- Import STEP (assemblages séparés en pièces, noms et positions conservés), STL, OBJ (une pièce par objet)
-  et 3MF (une pièce par objet du plateau, fichiers de Bambu Studio / Orca / PrusaSlicer compris) ; export STEP et STL.
+- Import STEP (assemblages séparés en pièces, arborescence des sous-ensembles, noms et positions conservés), STL,
+  OBJ (une pièce par objet) et 3MF (une pièce par objet du plateau, fichiers de Bambu Studio / Orca / PrusaSlicer
+  compris) ; export STEP avec l'arborescence et les exemplaires des pièces identiques, export STL.
 - Import DXF et SVG dans l'esquisse, export DXF (calques, traits cachés en pointillés).
 
 **3D**
@@ -235,7 +236,8 @@ assemblages contraints.
    bêta 0.4**, liaison aux devis à venir) ; ~~cotation automatique, repères de perçage, filetages ISO 6410~~
    (**disponibles depuis la bêta 0.6**, cotation manuelle à venir).
 5. **Assemblages** avec contraintes entre pièces : ~~coïncidence, distance, concentricité~~ (**disponibles depuis la
-   bêta 0.2**) ; ~~parallélisme, angle, tangence, recalage automatique~~ (**disponibles depuis la bêta 0.3**) ; à
+   bêta 0.2**) ; ~~parallélisme, angle, tangence, recalage automatique~~ (**disponibles depuis la bêta 0.3**) ;
+   ~~arborescence de sous-ensembles gardée à l'import et à l'export STEP~~ (**disponible depuis la bêta 0.8**) ; à
    venir : assemblages de fichiers de pièces séparés.
 6. Plus tard : tôlerie (plis, mise à plat), import `.blend`.
 

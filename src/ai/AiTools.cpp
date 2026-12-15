@@ -369,6 +369,11 @@ QString AiTools::partReport(int part) const {
     const geom::ShapeProps pr = geom::computeProps(p.shape);
     QString t = QStringLiteral("[%1] « %2 »").arg(part + 1).arg(QString::fromStdString(p.name));
     if (!p.visible) t += QStringLiteral(" (masquée)");
+    if (!p.assembly.empty()) {   // bêta 0.8 : sous-ensemble
+        QStringList l;
+        for (const std::string& s : p.assembly) l << QString::fromStdString(s);
+        t += QStringLiteral(", sous-ensemble %1").arg(l.join(QStringLiteral(" / ")));
+    }
     if (pr.hasBox)
         t += QStringLiteral(", boîte X %1…%2 Y %3…%4 Z %5…%6").arg(n(pr.xmin), n(pr.xmax), n(pr.ymin), n(pr.ymax), n(pr.zmin), n(pr.zmax));
     if (pr.hasVolume) t += QStringLiteral(", volume %1 mm³").arg(n(pr.volume));
@@ -1318,6 +1323,8 @@ AiTools::Result AiTools::importParts(const std::vector<geom::NamedShape>& parts,
         if (added == 0) checkpoint();
         const std::string name = p.name.empty() ? QFileInfo(fileName).completeBaseName().toStdString() : p.name;
         const int idx = m_doc.add(name, p.shape);
+        m_doc.setAssembly(idx, p.assembly);   // arborescence du STEP gardée (bêta 0.8)
+        m_doc.setProduct(idx, p.product);
         ++added;
         t += QStringLiteral("\n") + partReport(idx);
     }

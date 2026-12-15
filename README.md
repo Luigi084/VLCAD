@@ -127,8 +127,9 @@ The screenshots show the French interface; every label also exists in English, G
 **Files**
 - Native `.vlcad` project (parts, positions, materials, history, sketch and relations): instant saving and
   reopening. Open, documented format: [docs/FORMAT_VLCAD.md](docs/FORMAT_VLCAD.md) (in French).
-- STEP import (assemblies split into parts, names and positions kept), STL, OBJ (one part per object) and 3MF
-  (one part per plate object, Bambu Studio / Orca / PrusaSlicer files included); STEP and STL export.
+- STEP import (assemblies split into parts, subassembly tree, names and positions kept), STL, OBJ (one part per
+  object) and 3MF (one part per plate object, Bambu Studio / Orca / PrusaSlicer files included); STEP export with
+  the subassembly tree and instances of identical parts, STL export.
 - DXF and SVG import into the sketch, DXF export (layers, hidden lines dashed).
 
 **3D**
@@ -229,8 +230,8 @@ interference detection, then constrained assemblies.
    quotes still to come); ~~automatic dimensioning, hole callouts, ISO 6410 threads~~ (**available since beta 0.6**,
    manual dimensioning still to come).
 5. **Assemblies** with mates between parts: ~~coincident, distance, concentric~~ (**available since beta 0.2**);
-   ~~parallel, angle, tangent, automatic repositioning~~ (**available since beta 0.3**); coming: assemblies made
-   of separate part files.
+   ~~parallel, angle, tangent, automatic repositioning~~ (**available since beta 0.3**); ~~subassembly tree kept in
+   STEP import and export~~ (**available since beta 0.8**); coming: assemblies made of separate part files.
 6. Later: sheet metal (bends, flat pattern), `.blend` import.
 
 ## Building from source

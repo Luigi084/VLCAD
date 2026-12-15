@@ -2301,5 +2301,20 @@
  "Feuille": "Foglio",
  "Enregistrer le plan PDF": "Salva il disegno PDF",
  "Plan enregistré (%1 ; %2, échelle %3) : %4": "Disegno salvato (%1; %2, scala %3): %4",
- "Le plan ne tient sur aucun format (A4 à A0) à l'échelle choisie : choisissez une échelle plus petite ou « Automatique ».": "Il disegno non entra in nessun formato (da A4 ad A0) alla scala scelta: scegliere una scala più piccola o «Automatico»."
+ "Le plan ne tient sur aucun format (A4 à A0) à l'échelle choisie : choisissez une échelle plus petite ou « Automatique ».": "Il disegno non entra in nessun formato (da A4 ad A0) alla scala scelta: scegliere una scala più piccola o «Automatico».",
+ "Sous-ensemble": "Sottoassieme",
+ "Sélectionner ses pièces": "Seleziona le sue parti",
+ "Regrouper en sous-ensemble…": "Raggruppa in un sottoassieme…",
+ "Dissoudre (garder les pièces)": "Sciogli (mantieni le parti)",
+ "Regrouper en sous-ensemble… (%1 pièce(s))": "Raggruppa in un sottoassieme… (%1 parte/i)",
+ "Placer dans": "Sposta in",
+ "Racine du document": "Radice del documento",
+ "Sortir du sous-ensemble": "Togli dal sottoassieme",
+ "Sous-ensemble : case = visibilité de ses pièces, F2 = renommer, clic droit = regrouper, dissoudre…": "Sottoassieme: casella = visibilità delle sue parti, F2 = rinomina, clic destro = raggruppa, sciogli…",
+ "Sous-ensemble %1": "Sottoassieme %1",
+ "Regrouper en sous-ensemble": "Raggruppa in un sottoassieme",
+ "Nom du sous-ensemble (%1 pièce(s)) :": "Nome del sottoassieme (%1 parte/i):",
+ "racine": "radice",
+ "%1 pièce(s) placée(s) dans : %2 (Ctrl+Z pour annuler).": "%1 parte/i spostata/e in: %2 (Ctrl+Z per annullare).",
+ "Sous-ensemble « %1 » dissous : ses pièces restent (Ctrl+Z pour annuler).": "Sottoassieme «%1» sciolto: le sue parti restano (Ctrl+Z per annullare)."
 }

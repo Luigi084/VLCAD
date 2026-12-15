@@ -91,7 +91,9 @@
 #include <QSettings>
 #include <QTimer>
 #include <QFileDialog>
+#include <functional>
 #include <map>
+#include <set>
 #include <QDate>
 #include <QFileInfo>
 #include <QFormLayout>
@@ -127,6 +129,7 @@
 #include <QTreeWidgetItemIterator>
 #include <QHBoxLayout>
 #include <QGridLayout>
+#include <QInputDialog>
 #include <QGroupBox>
 #include <QVBoxLayout>
 
@@ -308,7 +311,7 @@ void MainWindow::buildLayout() {
         // Construction de l'assistant : sortir de l'esquisse, montrer le résultat.
         if (m_sketching) setSketching(false);
         bool wasEmpty = true;   // aucune pièce affichée avant : cadrer sur la première construction
-        for (int i = 0; i < m_tree->topLevelItemCount(); ++i) wasEmpty = wasEmpty && m_tree->topLevelItem(i)->data(0, Qt::UserRole).toInt() < 0;
+        for (QTreeWidgetItem* it : m_partItems) wasEmpty = wasEmpty && !it;
         syncFromDocument();
         autoSolveMates(-1);
         if (wasEmpty) QTimer::singleShot(80, this, [this] { m_viewport->fitAll(); });   // après la mise en page du panneau
@@ -377,7 +380,27 @@ void MainWindow::buildLayout() {
             m_treeSync = false;
             return;
         }
-        if (item->parent()) return;   // fonctions : ni case à cocher ni renommage
+        if (item->data(0, Qt::UserRole + 2).toInt() == 30) {   // sous-ensemble : visibilité de ses pièces, nom
+            std::vector<std::string> path;
+            for (const QString& s : item->data(0, Qt::UserRole + 3).toStringList()) path.push_back(s.toStdString());
+            const std::string name = item->text(0).trimmed().toStdString();
+            if (!path.empty() && name != path.back()) {
+                if (name.empty()) {
+                    m_treeSync = true;
+                    item->setText(0, QString::fromStdString(path.back()));
+                    m_treeSync = false;
+                } else {
+                    QTimer::singleShot(0, this, [this, path, name] { renameGroup(path, name); });   // l'arbre est reconstruit
+                }
+                return;
+            }
+            const Qt::CheckState st = item->checkState(0);
+            if (st == Qt::PartiallyChecked) return;
+            for (int i : partsInGroup(path)) setPartVisible(i, st == Qt::Checked);
+            updateGroupChecks();
+            return;
+        }
+        if (!isPartItem(item)) return;   // fonctions : ni case à cocher ni renommage
         const int idx = item->data(0, Qt::UserRole).toInt();
         if (idx < 0 || idx >= m_doc.count()) return;
         const bool visible = item->checkState(0) == Qt::Checked;
@@ -387,6 +410,7 @@ void MainWindow::buildLayout() {
             m_treeSync = true;   // la couleur grisée signale une pièce masquée
             item->setForeground(0, m_tree->palette().color(visible ? QPalette::Active : QPalette::Disabled, QPalette::Text));
             m_treeSync = false;
+            updateGroupChecks();
         }
         const std::string name = item->text(0).trimmed().toStdString();
         if (!name.empty() && name != m_doc.part(idx).name) {
@@ -405,7 +429,7 @@ void MainWindow::buildLayout() {
             editMate(item->data(0, Qt::UserRole + 1).toInt());
             return;
         }
-        if (!item || !item->parent()) return;
+        if (!item || isPartItem(item) || item->data(0, Qt::UserRole + 2).toInt() == 30) return;
         const int part = item->data(0, Qt::UserRole).toInt(), feat = item->data(0, Qt::UserRole + 1).toInt();
         if (item->data(0, Qt::UserRole + 2).toInt() == 2) editFeatureSketch(part, feat);
         else if (item->data(0, Qt::UserRole + 2).toInt() == 3) editFeatureSketch(part, feat, true);
@@ -426,13 +450,12 @@ void MainWindow::buildLayout() {
     connect(m_viewport, &OcctViewport::shapePicked, this, [this](int idx) {
         hideMiniBar();
         const bool add = QApplication::keyboardModifiers() & (Qt::ControlModifier | Qt::ShiftModifier);
-        if (idx >= 0 && idx < m_tree->topLevelItemCount()) {
+        if (QTreeWidgetItem* it = partItem(idx)) {
             if (add) {   // Ctrl / Maj + clic dans la vue : ajoute ou retire la pièce de la sélection
-                QTreeWidgetItem* it = m_tree->topLevelItem(idx);
                 m_tree->setCurrentItem(it, 0, it->isSelected() ? QItemSelectionModel::Deselect : QItemSelectionModel::Select);
                 syncViewportSelection();
             } else {
-                m_tree->setCurrentItem(m_tree->topLevelItem(idx));
+                m_tree->setCurrentItem(it);
             }
         } else if (!add) {
             m_tree->setCurrentItem(nullptr);
@@ -1694,8 +1717,7 @@ void MainWindow::showViewportMenu(const QPoint& globalPos) {
 
     // ---- Pièce
     auto selectInTree = [this](int idx) {
-        for (int i = 0; i < m_tree->topLevelItemCount(); ++i)
-            if (m_tree->topLevelItem(i)->data(0, Qt::UserRole).toInt() == idx) m_tree->setCurrentItem(m_tree->topLevelItem(i));
+        if (QTreeWidgetItem* it = partItem(idx)) m_tree->setCurrentItem(it);
     };
     const QString partName = QString::fromStdString(m_doc.part(part).name);
     header(vt("Pièce : %1").arg(partName));
@@ -2154,11 +2176,63 @@ void MainWindow::showTreeMenu(const QPoint& pos) {
         menu.exec(m_tree->viewport()->mapToGlobal(pos));
         return;
     }
+    if (item->data(0, Qt::UserRole + 2).toInt() == 30) {   // sous-ensemble
+        std::vector<std::string> path;
+        for (const QString& s : item->data(0, Qt::UserRole + 3).toStringList()) path.push_back(s.toStdString());
+        const std::vector<int> parts = partsInGroup(path);
+        QMenu menu(this);
+        menu.addAction(vt("Sélectionner ses pièces"), this, [this, parts] {
+            m_treeSync = true;
+            m_tree->clearSelection();
+            for (int i : parts)
+                if (QTreeWidgetItem* it = partItem(i)) it->setSelected(true);
+            m_treeSync = false;
+            syncViewportSelection();
+            updateActionStates();
+        });
+        menu.addAction(vt("Isoler (masquer les autres)"), this, [this, parts] {
+            for (int i = 0; i < m_doc.count(); ++i) setPartVisible(i, std::find(parts.begin(), parts.end(), i) != parts.end());
+        });
+        menu.addSeparator();
+        menu.addAction(vt("Renommer"), this, [this, item] { m_tree->editItem(item, 0); });
+        menu.addAction(ribbonIcon(QStringLiteral("asm-sous-ensemble")), vt("Regrouper en sous-ensemble…"), this,
+                       [this, parts] { groupParts(parts); });
+        menu.addAction(vt("Dissoudre (garder les pièces)"), this, [this, path] { dissolveGroup(path); });
+        menu.exec(m_tree->viewport()->mapToGlobal(pos));
+        return;
+    }
     const int part = item->data(0, Qt::UserRole).toInt();
     if (part < 0 || part >= m_doc.count()) return;
     QMenu menu(this);
-    if (!item->parent()) {
-        m_tree->setCurrentItem(item);
+    if (isPartItem(item)) {
+        // Pièces visées par les commandes de sous-ensemble : la sélection si la pièce en fait partie.
+        std::vector<int> targets = selectedParts();
+        if (std::find(targets.begin(), targets.end(), part) == targets.end()) targets = {part};
+        m_tree->setCurrentItem(item, 0, targets.size() > 1 ? QItemSelectionModel::NoUpdate : QItemSelectionModel::ClearAndSelect);
+        {
+            QMenu* sub = menu.addMenu(ribbonIcon(QStringLiteral("asm-sous-ensemble")), vt("Sous-ensemble"));
+            sub->addAction(vt("Regrouper en sous-ensemble… (%1 pièce(s))").arg(targets.size()), this,
+                           [this, targets] { groupParts(targets); });
+            std::set<std::vector<std::string>> paths;
+            for (const geom::Part& p : m_doc.parts())
+                for (size_t n = 1; n <= p.assembly.size(); ++n) paths.insert({p.assembly.begin(), p.assembly.begin() + static_cast<std::ptrdiff_t>(n)});
+            if (!paths.empty()) {
+                QMenu* into = sub->addMenu(vt("Placer dans"));
+                into->addAction(vt("Racine du document"), this, [this, targets] { moveToGroup(targets, {}); });
+                for (const auto& p : paths) {
+                    QStringList l;
+                    for (const std::string& s : p) l << QString::fromStdString(s);
+                    into->addAction(l.join(QStringLiteral(" / ")), this, [this, targets, p] { moveToGroup(targets, p); });
+                }
+            }
+            if (!m_doc.part(part).assembly.empty())
+                sub->addAction(vt("Sortir du sous-ensemble"), this, [this, targets] {
+                    std::vector<std::string> up = m_doc.part(targets.front()).assembly;
+                    if (!up.empty()) up.pop_back();
+                    moveToGroup(targets, up);
+                });
+            menu.addSeparator();
+        }
         menu.addAction(vt("Couleur…"), this, [this, part] { colorDialog(part); });
         menu.addAction(ribbonIcon(QStringLiteral("materiau")), vt("Matériau…"), this, [this, part] { materialDialog(part); });
         menu.addAction(ribbonIcon(QStringLiteral("deplacer")), vt("Déplacer à la souris"), this, [this, part] { startDragMove(part); });
@@ -2943,7 +3017,9 @@ void MainWindow::onLoaded(const QString& fileName, const std::vector<geom::Named
         // pièce sans nom dans le fichier : on prend le nom du fichier
         if (n.isEmpty()) n = fileName;
         else if (n.startsWith(vt("Pièce"))) n.replace(0, vt("Pièce").size(), fileName);
-        m_doc.add(n.toStdString(), ns.shape);
+        const int idx = m_doc.add(n.toStdString(), ns.shape);
+        m_doc.setAssembly(idx, ns.assembly);   // sous-ensembles du STEP (bêta 0.8)
+        m_doc.setProduct(idx, ns.product);
         m_viewport->addShape(ns.shape);
     }
     // Plusieurs objets (STEP, OBJ, 3MF…), ou ajout dans un assemblage déjà coloré : une couleur par objet,
@@ -3068,9 +3144,34 @@ void MainWindow::rebuildTree(int current) {
     }
     m_viewport->setRefPlanes(planes);
     m_viewport->setRefAxesPoints(axes, points);
+    // Sous-ensembles (bêta 0.8) : un nœud par chemin, créé à la première pièce qui y figure (ordre du document).
+    // UserRole = -1, UserRole + 2 = 30, UserRole + 3 = chemin (QStringList).
+    m_partItems.assign(static_cast<size_t>(m_doc.count()), nullptr);
+    std::map<std::vector<std::string>, QTreeWidgetItem*> groups;
+    std::function<QTreeWidgetItem*(const std::vector<std::string>&)> groupItem = [&](const std::vector<std::string>& path) -> QTreeWidgetItem* {
+        if (path.empty()) return nullptr;
+        if (const auto it = groups.find(path); it != groups.end()) return it->second;
+        QTreeWidgetItem* parent = groupItem({path.begin(), path.end() - 1});
+        auto* g = parent ? new QTreeWidgetItem(parent, {QString::fromStdString(path.back())})
+                         : new QTreeWidgetItem(m_tree, {QString::fromStdString(path.back())});
+        QStringList qp;
+        for (const std::string& s : path) qp << QString::fromStdString(s);
+        g->setData(0, Qt::UserRole, -1);
+        g->setData(0, Qt::UserRole + 2, 30);
+        g->setData(0, Qt::UserRole + 3, qp);
+        g->setFlags(g->flags() | Qt::ItemIsUserCheckable | Qt::ItemIsEditable);
+        g->setIcon(0, ribbonIcon(QStringLiteral("asm-sous-ensemble")));
+        g->setToolTip(0, vt("Sous-ensemble : case = visibilité de ses pièces, F2 = renommer, clic droit = regrouper, dissoudre…"));
+        g->setExpanded(true);
+        groups.emplace(path, g);
+        return g;
+    };
     for (int i = 0; i < m_doc.count(); ++i) {
         const geom::Part& p = m_doc.part(i);
-        auto* item = new QTreeWidgetItem(m_tree, {QString::fromStdString(p.name)});
+        QTreeWidgetItem* group = groupItem(p.assembly);
+        auto* item = group ? new QTreeWidgetItem(group, {QString::fromStdString(p.name)})
+                           : new QTreeWidgetItem(m_tree, {QString::fromStdString(p.name)});
+        m_partItems[static_cast<size_t>(i)] = item;
         item->setData(0, Qt::UserRole, i);
         item->setData(0, Qt::UserRole + 1, -1);
         item->setFlags(item->flags() | Qt::ItemIsUserCheckable | Qt::ItemIsEditable);
@@ -3158,6 +3259,8 @@ void MainWindow::rebuildTree(int current) {
         if (i == current && !p.history.empty()) item->setExpanded(true);
     }
     addMateTreeItems();
+    updateGroupChecks();
+    m_treeSync = true;
     m_tree->setCurrentItem(cur);
     m_treeSync = false;
     m_viewport->select(cur ? current : -1);
@@ -3213,9 +3316,16 @@ void MainWindow::exportAs(bool stl) {
 
     // Copies profondes : le calcul tourne en arrière-plan sans toucher aux formes affichées.
     // Le STEP garde une pièce nommée par entrée de l'arbre ; le STL n'exporte que les pièces visibles.
-    std::vector<geom::NamedShape> parts;
-    for (const geom::Part& part : m_doc.parts())
-        parts.push_back({part.name, BRepBuilderAPI_Copy(part.shape, true, false).Shape()});
+    // Une copie par géométrie partagée : les exemplaires d'une même pièce le restent dans le STEP.
+    std::vector<geom::NamedShape> parts = m_doc.namedShapes();
+    std::map<const void*, TopoDS_Shape> copies;
+    for (geom::NamedShape& ns : parts) {
+        if (ns.shape.IsNull()) continue;
+        const TopLoc_Location loc = ns.shape.Location();
+        auto [it, fresh] = copies.try_emplace(ns.shape.TShape().get());
+        if (fresh) it->second = BRepBuilderAPI_Copy(ns.shape.Located(TopLoc_Location()), true, false).Shape();
+        ns.shape = it->second.Oriented(ns.shape.Orientation()).Located(loc);
+    }
     const TopoDS_Shape visible = BRepBuilderAPI_Copy(m_doc.asCompound(true), true, false).Shape();
     const std::string p = path.toStdString();
     beginBusy(vt("Export en cours…"));
@@ -4988,14 +5098,122 @@ void MainWindow::setPartVisible(int index, bool visible) {
     if (index < 0 || index >= m_doc.count() || m_doc.part(index).visible == visible) return;
     m_doc.setVisible(index, visible);
     m_viewport->setShapeVisible(index, visible);
-    for (int i = 0; i < m_tree->topLevelItemCount(); ++i) {
-        QTreeWidgetItem* item = m_tree->topLevelItem(i);
-        if (item->data(0, Qt::UserRole).toInt() != index) continue;
+    if (QTreeWidgetItem* item = partItem(index)) {
         m_treeSync = true;
         item->setCheckState(0, visible ? Qt::Checked : Qt::Unchecked);
         item->setForeground(0, m_tree->palette().color(visible ? QPalette::Active : QPalette::Disabled, QPalette::Text));
         m_treeSync = false;
     }
+    updateGroupChecks();
+}
+
+QTreeWidgetItem* MainWindow::partItem(int index) const {
+    return index >= 0 && index < static_cast<int>(m_partItems.size()) ? m_partItems[static_cast<size_t>(index)] : nullptr;
+}
+
+bool MainWindow::isPartItem(const QTreeWidgetItem* item) {
+    return item && item->data(0, Qt::UserRole).toInt() >= 0 && item->data(0, Qt::UserRole + 2).toInt() == 0;
+}
+
+std::vector<int> MainWindow::partsInGroup(const std::vector<std::string>& path) const {
+    std::vector<int> r;
+    for (int i = 0; i < m_doc.count(); ++i) {
+        const auto& a = m_doc.part(i).assembly;
+        if (a.size() >= path.size() && std::equal(path.begin(), path.end(), a.begin())) r.push_back(i);
+    }
+    return r;
+}
+
+void MainWindow::updateGroupChecks() {
+    // Case d'un sous-ensemble : cochée si toutes ses pièces sont visibles, vide si aucune, partielle sinon.
+    const bool sync = m_treeSync;
+    m_treeSync = true;
+    for (QTreeWidgetItemIterator it(m_tree); *it; ++it) {
+        if ((*it)->data(0, Qt::UserRole + 2).toInt() != 30) continue;
+        std::vector<std::string> path;
+        for (const QString& s : (*it)->data(0, Qt::UserRole + 3).toStringList()) path.push_back(s.toStdString());
+        int shown = 0, total = 0;
+        for (int i : partsInGroup(path)) {
+            ++total;
+            shown += m_doc.part(i).visible;
+        }
+        (*it)->setCheckState(0, shown == total ? Qt::Checked : shown == 0 ? Qt::Unchecked : Qt::PartiallyChecked);
+        (*it)->setForeground(0, m_tree->palette().color(shown ? QPalette::Active : QPalette::Disabled, QPalette::Text));
+    }
+    m_treeSync = sync;
+}
+
+void MainWindow::groupParts(const std::vector<int>& parts) {
+    if (parts.empty()) return;
+    // Le nouveau sous-ensemble prend place dans le sous-ensemble commun le plus profond des pièces choisies.
+    std::vector<std::string> common = m_doc.part(parts[0]).assembly;
+    for (int i : parts) {
+        const auto& a = m_doc.part(i).assembly;
+        size_t n = 0;
+        while (n < common.size() && n < a.size() && common[n] == a[n]) ++n;
+        common.resize(n);
+    }
+    std::set<std::string> taken;   // noms déjà pris à ce niveau (sous-ensembles et pièces)
+    for (int i = 0; i < m_doc.count(); ++i) {
+        const auto& a = m_doc.part(i).assembly;
+        if (a.size() > common.size() && std::equal(common.begin(), common.end(), a.begin())) taken.insert(a[common.size()]);
+    }
+    QString def;
+    for (int n = 1;; ++n) {
+        def = vt("Sous-ensemble %1").arg(n);
+        if (!taken.count(def.toStdString())) break;
+    }
+    bool ok = false;
+    const QString name = QInputDialog::getText(this, vt("Regrouper en sous-ensemble"),
+                                               vt("Nom du sous-ensemble (%1 pièce(s)) :").arg(parts.size()), QLineEdit::Normal, def, &ok)
+                             .trimmed();
+    if (!ok || name.isEmpty()) return;
+    std::vector<std::string> path = common;
+    path.push_back(name.toStdString());
+    moveToGroup(parts, path);
+}
+
+void MainWindow::moveToGroup(const std::vector<int>& parts, const std::vector<std::string>& path) {
+    bool change = false;
+    for (int i : parts) change = change || m_doc.part(i).assembly != path;
+    if (!change) return;
+    m_doc.checkpoint();
+    for (int i : parts) m_doc.setAssembly(i, path);
+    rebuildTree(parts.front());
+    QString where = vt("racine");
+    if (!path.empty()) {
+        QStringList l;
+        for (const std::string& s : path) l << QString::fromStdString(s);
+        where = l.join(QStringLiteral(" / "));
+    }
+    statusBar()->showMessage(vt("%1 pièce(s) placée(s) dans : %2 (Ctrl+Z pour annuler).").arg(parts.size()).arg(where), 6000);
+}
+
+void MainWindow::renameGroup(const std::vector<std::string>& path, const std::string& name) {
+    if (path.empty() || name.empty() || name == path.back()) return;
+    const std::vector<int> parts = partsInGroup(path);
+    if (parts.empty()) return;
+    m_doc.checkpoint();
+    for (int i : parts) {
+        std::vector<std::string> a = m_doc.part(i).assembly;
+        a[path.size() - 1] = name;   // les sous-ensembles inclus suivent ; même nom qu'un voisin : ils fusionnent
+        m_doc.setAssembly(i, std::move(a));
+    }
+    rebuildTree(currentPart());
+}
+
+void MainWindow::dissolveGroup(const std::vector<std::string>& path) {
+    const std::vector<int> parts = partsInGroup(path);
+    if (path.empty() || parts.empty()) return;
+    m_doc.checkpoint();
+    for (int i : parts) {   // pièces et sous-ensembles inclus remontent d'un niveau
+        std::vector<std::string> a = m_doc.part(i).assembly;
+        a.erase(a.begin() + static_cast<std::ptrdiff_t>(path.size() - 1));
+        m_doc.setAssembly(i, std::move(a));
+    }
+    rebuildTree(parts.front());
+    statusBar()->showMessage(vt("Sous-ensemble « %1 » dissous : ses pièces restent (Ctrl+Z pour annuler).")
+                                 .arg(QString::fromStdString(path.back())), 6000);
 }
 
 bool MainWindow::selectedFace(TopoDS_Face& face, int& part) const {
@@ -5126,11 +5344,8 @@ void MainWindow::deletePart() {
 
 std::vector<int> MainWindow::selectedParts() const {
     std::vector<int> r;
-    for (int i = 0; i < m_tree->topLevelItemCount(); ++i) {
-        QTreeWidgetItem* it = m_tree->topLevelItem(i);
-        const int idx = it->data(0, Qt::UserRole).toInt();
-        if (it->isSelected() && idx >= 0 && idx < m_doc.count()) r.push_back(idx);
-    }
+    for (size_t i = 0; i < m_partItems.size(); ++i)
+        if (m_partItems[i] && m_partItems[i]->isSelected()) r.push_back(static_cast<int>(i));
     if (r.empty() && currentPart() >= 0) r.push_back(currentPart());
     return r;
 }
@@ -5232,7 +5447,8 @@ void MainWindow::pasteAction() {
     rebuildTree(first);
     m_treeSync = true;
     m_tree->clearSelection();
-    for (int i = first; i < m_doc.count() && i < m_tree->topLevelItemCount(); ++i) m_tree->topLevelItem(i)->setSelected(true);
+    for (int i = first; i < m_doc.count(); ++i)
+        if (QTreeWidgetItem* it = partItem(i)) it->setSelected(true);
     m_treeSync = false;
     syncViewportSelection();
     const QString msg = vt("%1 pièce(s) collée(s), décalée(s) de %2 mm selon X").arg(m_partClip.size()).arg(num(dx, 1));
@@ -5245,13 +5461,14 @@ void MainWindow::selectAllAction() {
         m_canvas->selectAll();
         return;
     }
-    if (m_tree->topLevelItemCount() == 0) return;
+    if (m_doc.empty()) return;
     m_treeSync = true;
     m_tree->clearSelection();
-    for (int i = 0; i < m_tree->topLevelItemCount(); ++i) m_tree->topLevelItem(i)->setSelected(true);
+    for (QTreeWidgetItem* it : m_partItems)
+        if (it) it->setSelected(true);
     m_treeSync = false;
     syncViewportSelection();
-    statusBar()->showMessage(vt("%1 pièce(s) sélectionnée(s).").arg(m_tree->topLevelItemCount()), 5000);
+    statusBar()->showMessage(vt("%1 pièce(s) sélectionnée(s).").arg(m_doc.count()), 5000);
 }
 
 // ---------- Projection 2D, devis ----------
@@ -5876,6 +6093,9 @@ void MainWindow::applyTheme(bool dark) {
         "QCheckBox::indicator:checked, QTreeView::indicator:checked, QTableView::indicator:checked,"
         "QListView::indicator:checked, QMenu::indicator:non-exclusive:checked {"
         "  background: #0283EB; border-color: #0283EB; image: url(:/icons/check.png); }"
+        // Case partielle (sous-ensemble dont une partie des pièces est masquée) : trait bleu au milieu.
+        "QTreeView::indicator:indeterminate { border-color: #0283EB; background: qlineargradient(x1:0, y1:0, x2:0, y2:1,"
+        "  stop:0 %2, stop:0.36 %2, stop:0.37 #0283EB, stop:0.63 #0283EB, stop:0.64 %2, stop:1 %2); }"
         "QCheckBox::indicator:disabled, QRadioButton::indicator:disabled { border-color: %3; }"
         "QRadioButton::indicator { width: 12px; height: 12px; border: 1px solid %1; border-radius: 7px; background: %2; }"
         "QRadioButton::indicator:checked { border: 4px solid #0283EB; width: 6px; height: 6px; background: %2; }"

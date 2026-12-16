@@ -9,6 +9,7 @@
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <cstdio>
 #include <TopExp.hxx>
@@ -204,9 +205,10 @@ bool hasPrefix(const std::vector<std::string>& path, const std::vector<std::stri
 
 // Exemplaire décrit par un composant de .vlasm, à partir du contenu de son fichier.
 bool partFromComponent(const QJsonObject& c, const ProjectData& fileData, const QString& file, const std::vector<std::string>& group,
-                       geom::Part& p) {
+                       geom::Part& p, const gp_Trsf& T = gp_Trsf()) {
     gp_Trsf P;
     if (fileData.parts.size() != 1 || !trsfFromJson(c.value("placement"), P)) return false;
+    P = T.Multiplied(P);   // sous-ensemble placé : sa position s'ajoute
     const geom::Part& content = fileData.parts.front();
     p = instanceOf(content, P);
     const std::string name = c.value("name").toString().trimmed().toStdString();
@@ -292,7 +294,7 @@ struct Loader {
         return true;
     }
 
-    ProjectResult load(const QString& path, const std::vector<std::string>& group, bool top, Node& node) {
+    ProjectResult load(const QString& path, const std::vector<std::string>& group, bool top, Node& node, const gp_Trsf& T = gp_Trsf()) {
         QFile f(path);
         if (!f.open(QIODevice::ReadOnly)) return fail(vt("Impossible de lire « %1 » : %2").arg(path, f.errorString()));
         QJsonParseError perr;
@@ -328,7 +330,14 @@ struct Loader {
                 std::vector<std::string> sub = group;
                 sub.push_back(name);
                 links.groupFiles[sub] = file;
-                const ProjectResult r = load(file, sub, false, n);
+                gp_Trsf Tc;   // exemplaire de sous-ensemble placé ailleurs
+                if (!trsfFromJson(c.value("placement"), Tc)) {
+                    report.warnings << vt("« %1 » : position illisible.").arg(file);
+                    links.missing.push_back({group, c});
+                    node.kids.push_back(n);
+                    continue;
+                }
+                const ProjectResult r = load(file, sub, false, n, T.Multiplied(Tc));
                 if (!r.ok) {
                     report.warnings << r.message;
                     links.missing.push_back({group, c});
@@ -339,7 +348,7 @@ struct Loader {
             ProjectData* pd = nullptr;
             QString err;
             geom::Part p;
-            if (!partFile(file, pd, err) || !partFromComponent(c, *pd, file, group, p)) {
+            if (!partFile(file, pd, err) || !partFromComponent(c, *pd, file, group, p, T)) {
                 report.warnings << (err.isEmpty() ? vt("« %1 » : position illisible.").arg(file) : err);
                 links.missing.push_back({group, c});
                 node.kids.push_back(n);
@@ -472,7 +481,7 @@ ProjectResult savePartFile(const QString& path, ProjectData& data, const QString
 ProjectResult loadFileAssembly(const QString& path, ProjectData& out, FileLinks& links, AssemblyReport& report, const LocateFile& locate) {
     ProjectData data;
     FileLinks l;
-    Loader ld{data, l, report, locate, {}, {}};
+    Loader ld{data, l, report, locate, {}, {}, {}};
     Node root;
     const ProjectResult r = ld.load(QDir::cleanPath(QFileInfo(path).absoluteFilePath()), {}, true, root);
     if (!r.ok) return r;
@@ -493,7 +502,11 @@ ProjectResult loadMissingComponent(const MissingComponent& mc, const QString& fi
     ProjectData data;
     FileLinks l;
     if (mc.component.value("type").toString() == QLatin1String("assembly")) {
-        const ProjectResult r = loadFileAssembly(abs, data, l, report, locate);
+        gp_Trsf Tc;   // exemplaire de sous-ensemble placé ailleurs
+        if (!trsfFromJson(mc.component.value("placement"), Tc)) return fail(vt("« %1 » : position illisible.").arg(abs));
+        Loader ld{data, l, report, locate, {}, {}, {}};
+        Node root;
+        const ProjectResult r = ld.load(abs, {}, true, root, Tc);
         if (!r.ok) return r;
         std::vector<std::string> prefix = mc.group;
         prefix.push_back(componentLabel(mc).toStdString());
@@ -530,6 +543,28 @@ ProjectResult loadMissingComponent(const MissingComponent& mc, const QString& fi
     out = std::move(data);
     links = {};
     return ok();
+}
+
+ProjectResult packAndGo(const QString& folder, const QString& name, const ProjectData& data, const FileLinks& links,
+                        AssemblyReport& report, const QString& createdBy, QString* topPath) {
+    const QString dir = QDir::cleanPath(QFileInfo(folder).absoluteFilePath());
+    if (!QDir().mkpath(dir)) return fail(vt("Impossible de créer le dossier « %1 ».").arg(dir));
+    // Copie : aucune pièce ni aucun sous-ensemble lié, tout est écrit dans le dossier (bibliothèque comprise).
+    ProjectData copy = data;
+    for (geom::Part& p : copy.parts) {
+        p.file.clear();
+        p.fileSig.clear();
+        p.fileTime = 0;
+    }
+    FileLinks l;
+    l.missing = links.missing;   // introuvables : gardés tels quels (leur chemin absolu reste valable s'ils réapparaissent)
+    std::set<QString> none, used;
+    const QString top = freePath(dir, sanitize(name.toStdString(), QStringLiteral("Assemblage")), kAssemblyExtension, none, used);
+    if (topPath) *topPath = top;
+    const ProjectResult r = saveFileAssembly(top, copy, l, report, createdBy);
+    if (r.ok && !links.missing.empty())
+        report.warnings << vt("%1 composant(s) introuvable(s) non copié(s) : leur référence est gardée dans la copie.").arg(links.missing.size());
+    return r;
 }
 
 ProjectResult saveFileAssembly(const QString& path, ProjectData& data, FileLinks& links, AssemblyReport& report, const QString& createdBy) {
@@ -670,13 +705,6 @@ ProjectResult saveFileAssembly(const QString& path, ProjectData& data, FileLinks
     };
     for (const geom::Part& p : parts) addLevels(p.assembly);
     for (const MissingComponent& m : links.missing) addLevels(m.group);
-    std::map<std::vector<std::string>, QString> files;
-    for (const auto& l : levels) {
-        if (l.empty()) continue;
-        auto it = links.groupFiles.find(l);
-        files[l] = it != links.groupFiles.end() ? it->second : freePath(dir, sanitize(l.back(), vt("Sous-ensemble")), kAssemblyExtension, ours, used);
-    }
-    files[{}] = top;
     struct Entry {
         int part = -1;                     // pièce, ou
         std::vector<std::string> group;    // sous-ensemble
@@ -702,6 +730,94 @@ ProjectResult saveFileAssembly(const QString& path, ProjectData& data, FileLinks
             auto& list = entries[l];
             if (std::none_of(list.begin(), list.end(), [&g](const Entry& e) { return e.part < 0 && e.group == g; })) list.push_back({-1, g});
         }
+    // Exemplaires d'un sous-ensemble (« Roue (1) », « Roue (2) ») : même composition, chaque pièce avec la même
+    // empreinte, et une seule transformation T qui amène les pièces du premier sur celles du second. Le second est
+    // alors écrit comme le même .vlasm placé en T. Pris en compte : deux sous-ensembles liés au même fichier, ou deux
+    // sous-ensembles sans fichier de même nom (au numéro près).
+    std::set<std::vector<std::string>> withMissing;   // sous-ensembles contenant un composant introuvable
+    for (const MissingComponent& m : links.missing)
+        for (size_t d = 1; d <= m.group.size(); ++d) withMissing.insert({m.group.begin(), m.group.begin() + static_cast<std::ptrdiff_t>(d)});
+    std::function<bool(const std::vector<std::string>&, const std::vector<std::string>&, gp_Trsf&, bool&)> sameGroup =
+        [&](const std::vector<std::string>& a, const std::vector<std::string>& b, gp_Trsf& T, bool& haveT) {
+            if (withMissing.count(a) || withMissing.count(b)) return false;
+            const auto& ea = entries[a];
+            const auto& eb = entries[b];
+            if (ea.size() != eb.size()) return false;
+            for (size_t k = 0; k < ea.size(); ++k) {
+                if ((ea[k].part < 0) != (eb[k].part < 0)) return false;
+                if (ea[k].part < 0) {
+                    if (!sameGroup(ea[k].group, eb[k].group, T, haveT)) return false;
+                    continue;
+                }
+                const size_t ia = static_cast<size_t>(ea[k].part), ib = static_cast<size_t>(eb[k].part);
+                if (parts[ia].file != parts[ib].file || sigs[ia] != sigs[ib]) return false;
+                gp_Trsf Pa, Pb;
+                contentOf(parts[ia], Pa);
+                contentOf(parts[ib], Pb);
+                if (!haveT) {
+                    T = Pb.Multiplied(Pa.Inverted());
+                    haveT = true;
+                }
+                const gp_Trsf Q = T.Multiplied(Pa);
+                for (int r = 1; r <= 3; ++r)
+                    for (int c = 1; c <= 4; ++c)
+                        if (std::abs(Q.Value(r, c) - Pb.Value(r, c)) > 1e-6) return false;
+            }
+            return haveT;
+        };
+    auto baseName = [](const std::string& name) {   // « Roue (2) » -> « Roue »
+        const QString q = QString::fromStdString(name);
+        static const QRegularExpression rx(QStringLiteral("^(.*\\S)\\s+\\(\\d+\\)$"));
+        const auto m = rx.match(q);
+        return (m.hasMatch() ? m.captured(1) : q).toStdString();
+    };
+    std::map<std::vector<std::string>, std::pair<std::vector<std::string>, gp_Trsf>> instanceOfGroup;   // L -> (L0, T)
+    std::vector<std::vector<std::string>> written;   // sous-ensembles écrits (premiers exemplaires)
+    for (const auto& l : levels) {
+        if (l.empty()) continue;
+        bool under = false;   // à l'intérieur d'un exemplaire : écrit par le premier
+        for (const auto& [inst, ref] : instanceOfGroup) under = under || (hasPrefix(l, inst) && l != inst);
+        if (under) continue;
+        const auto fl = links.groupFiles.find(l);
+        for (const auto& l0 : written) {
+            if (hasPrefix(l, l0) || hasPrefix(l0, l)) continue;
+            const auto f0 = links.groupFiles.find(l0);
+            const bool linkedSame = fl != links.groupFiles.end() && f0 != links.groupFiles.end() && key(fl->second) == key(f0->second);
+            const bool bothNew = fl == links.groupFiles.end() && f0 == links.groupFiles.end() && baseName(l.back()) == baseName(l0.back());
+            if (!linkedSame && !bothNew) continue;
+            gp_Trsf T;
+            bool haveT = false;
+            if (sameGroup(l0, l, T, haveT)) {
+                instanceOfGroup[l] = {l0, T};
+                break;
+            }
+        }
+        if (!instanceOfGroup.count(l)) written.push_back(l);
+    }
+    // Fichiers : celui du lien, sauf s'il est déjà pris par un autre sous-ensemble écrit (exemplaire devenu différent).
+    std::map<std::vector<std::string>, QString> files;
+    files[{}] = top;
+    std::set<QString> groupTaken;
+    for (const auto& l : written) {
+        const auto it = links.groupFiles.find(l);
+        if (it != links.groupFiles.end() && !groupTaken.count(key(it->second))) {
+            files[l] = it->second;
+        } else {
+            bool shared = false;   // a des exemplaires : nom sans numéro
+            for (const auto& [inst, ref] : instanceOfGroup) shared = shared || ref.first == l;
+            files[l] = freePath(dir, sanitize(shared ? baseName(l.back()) : l.back(), vt("Sous-ensemble")), kAssemblyExtension, ours, used);
+        }
+        groupTaken.insert(key(files[l]));
+    }
+    for (const auto& l : levels) {   // exemplaires et leur contenu : fichiers du premier
+        if (l.empty() || files.count(l)) continue;
+        for (const auto& [inst, ref] : instanceOfGroup)
+            if (hasPrefix(l, inst)) {
+                std::vector<std::string> same = ref.first;
+                same.insert(same.end(), l.begin() + static_cast<std::ptrdiff_t>(inst.size()), l.end());
+                files[l] = files.count(same) ? files[same] : QString();
+            }
+    }
     // Chemin d'une pièce dans l'arbre d'un niveau (indices des composants).
     std::function<bool(const std::vector<std::string>&, int, QJsonArray&)> indexPath = [&](const std::vector<std::string>& l, int part, QJsonArray& out) {
         const auto& list = entries[l];
@@ -729,6 +845,7 @@ ProjectResult saveFileAssembly(const QString& path, ProjectData& data, FileLinks
 
     for (auto lit = levels.rbegin(); lit != levels.rend(); ++lit) {   // les sous-ensembles avant leurs parents
         const std::vector<std::string>& l = *lit;
+        if (!l.empty() && std::find(written.begin(), written.end(), l) == written.end()) continue;   // exemplaire : déjà écrit
         const QString file = files[l];
         const QDir here(QFileInfo(file).absolutePath());
         QJsonArray comps;
@@ -753,6 +870,8 @@ ProjectResult saveFileAssembly(const QString& path, ProjectData& data, FileLinks
                 c["name"] = QString::fromStdString(e.group.back());
                 c["file"] = here.relativeFilePath(gf);
                 c["absolute"] = gf;
+                if (const auto in = instanceOfGroup.find(e.group); in != instanceOfGroup.end() && !isIdentity(in->second.second))
+                    c["placement"] = trsfToJson(in->second.second);
             }
             comps.append(c);
         }

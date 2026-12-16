@@ -75,20 +75,18 @@ QPainterPath polylinePath(const geom::Entity2D& e) {
 
 } // namespace
 
-geom::IoResult writeDrawingPdf(const std::string& path, const geom::Drawing& d, const std::vector<geom::DxfText>& texts,
-                               const geom::SheetPlacement& s, const std::string& title) {
+namespace {
+QPageLayout layoutOf(const geom::PaperFormat& f) {
+    return QPageLayout(QPageSize(QSizeF(f.width, f.height), QPageSize::Millimeter, QString::fromLatin1(f.name), QPageSize::ExactMatch),
+                       QPageLayout::Portrait, QMarginsF(0, 0, 0, 0), QPageLayout::Millimeter);
+}
+
+void drawPage(QPainter& p, QPdfWriter& pdf, int dpi, const DrawingPage& pg) {
+    const geom::SheetPlacement& s = pg.sheet;
+    const geom::Drawing& d = pg.drawing;
+    const std::vector<geom::DxfText>& texts = pg.texts;
     const geom::PaperFormat& f = geom::paperFormat(s.paper);
-    QPdfWriter pdf(QString::fromStdString(path));
-    constexpr int dpi = 1200;
-    pdf.setResolution(dpi);
-    pdf.setPageLayout(QPageLayout(QPageSize(QSizeF(f.width, f.height), QPageSize::Millimeter, QString::fromLatin1(f.name),
-                                            QPageSize::ExactMatch),
-                                  QPageLayout::Portrait, QMarginsF(0, 0, 0, 0), QPageLayout::Millimeter));
-    pdf.setTitle(QString::fromStdString(title));
-    pdf.setCreator(QStringLiteral("VLCAD"));
-    QPainter p;
-    if (!p.begin(&pdf)) return {false, geom::trf("Impossible d'écrire le fichier : %1", {path})};
-    p.setRenderHint(QPainter::Antialiasing);
+    p.resetTransform();
     // Modèle -> papier (mm) : (x - x0) × échelle ; papier -> page : y vers le bas, 1200 points par pouce.
     const double k = dpi / 25.4;
     const QTransform model(s.scale, 0, 0, s.scale, -s.x0 * s.scale, -s.y0 * s.scale);
@@ -152,8 +150,35 @@ geom::IoResult writeDrawingPdf(const std::string& path, const geom::Drawing& d, 
         p.drawText(QPointF(x, 0), str);
         p.restore();
     }
+}
+} // namespace
+
+geom::IoResult writeDrawingPdf(const std::string& path, const std::vector<DrawingPage>& pages, const std::string& title) {
+    if (pages.empty()) return {false, geom::trf("Impossible d'écrire le fichier : %1", {path})};
+    QPdfWriter pdf(QString::fromStdString(path));
+    constexpr int dpi = 1200;
+    pdf.setResolution(dpi);
+    pdf.setPageLayout(layoutOf(geom::paperFormat(pages.front().sheet.paper)));
+    pdf.setTitle(QString::fromStdString(title));
+    pdf.setCreator(QStringLiteral("VLCAD"));
+    QPainter p;
+    if (!p.begin(&pdf)) return {false, geom::trf("Impossible d'écrire le fichier : %1", {path})};
+    p.setRenderHint(QPainter::Antialiasing);
+    for (size_t i = 0; i < pages.size(); ++i) {
+        if (i > 0) {
+            // Format de la page suivante fixé avant newPage (chaque feuille garde le sien).
+            pdf.setPageLayout(layoutOf(geom::paperFormat(pages[i].sheet.paper)));
+            if (!pdf.newPage()) return {false, geom::trf("Impossible d'écrire le fichier : %1", {path})};
+        }
+        drawPage(p, pdf, dpi, pages[i]);
+    }
     if (!p.end()) return {false, geom::trf("Impossible d'écrire le fichier : %1", {path})};
     return {true, {}};
+}
+
+geom::IoResult writeDrawingPdf(const std::string& path, const geom::Drawing& d, const std::vector<geom::DxfText>& texts,
+                               const geom::SheetPlacement& s, const std::string& title) {
+    return writeDrawingPdf(path, std::vector<DrawingPage>{{d, texts, s}}, title);
 }
 
 } // namespace cao::print

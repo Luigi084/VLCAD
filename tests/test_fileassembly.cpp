@@ -426,6 +426,104 @@ private slots:
         QVERIFY(rx.warnings[0].contains("modifié par ailleurs"));
     }
 
+    void subassemblyInstancesShareOneFile() {
+        // Roue (1) et Roue (2) : même composition (jante, écrou), la seconde décalée de 280 mm : un seul Roue.vlasm,
+        // placé deux fois ; noms et positions relus.
+        QTemporaryDir tmp;
+        const QString dir = tmp.path();
+        ProjectData d;
+        d.parts.push_back(boxPart("Jante (1)", 60, 60, 10, -40, 0, 0));
+        d.parts.push_back(boxPart("Écrou (1)", 10, 10, 8, -15, 25, 10));
+        d.parts.push_back(boxPart("Jante (2)", 60, 60, 10, 240, 0, 0));
+        d.parts.push_back(boxPart("Écrou (2)", 10, 10, 8, 265, 25, 10));
+        d.parts.push_back(boxPart("Socle", 300, 60, 5, 0, 0, -5));
+        d.parts[0].product = d.parts[2].product = "Jante";
+        d.parts[1].product = d.parts[3].product = "Écrou";
+        d.parts[0].assembly = d.parts[1].assembly = {"Roue (1)"};
+        d.parts[2].assembly = d.parts[3].assembly = {"Roue (2)"};
+        for (size_t i = 0; i < d.parts.size(); ++i) d.parts[i].id = static_cast<unsigned>(i + 1);
+        FileLinks links;
+        AssemblyReport rep;
+        QVERIFY(saveFileAssembly(dir + "/Chariot.vlasm", d, links, rep, "test").ok);
+        QCOMPARE(QDir(dir).entryList({"*.vlasm"}, QDir::Files, QDir::Name), QStringList({"Chariot.vlasm", "Roue.vlasm"}));
+        const QJsonArray comps = readJson(dir + "/Chariot.vlasm").value("components").toArray();
+        QCOMPARE(comps.size(), 3);
+        QCOMPARE(comps[0].toObject().value("name").toString(), QString("Roue (1)"));
+        QCOMPARE(comps[1].toObject().value("name").toString(), QString("Roue (2)"));
+        QCOMPARE(comps[1].toObject().value("file").toString(), QString("Roue.vlasm"));
+        QVERIFY(!comps[0].toObject().contains("placement"));
+        QCOMPARE(comps[1].toObject().value("placement").toArray()[3].toDouble(), 280.0);
+        QCOMPARE(links.groupFiles.at({"Roue (2)"}), dir + "/Roue.vlasm");
+
+        ProjectData back;
+        FileLinks lb;
+        AssemblyReport rb;
+        QVERIFY(loadFileAssembly(dir + "/Chariot.vlasm", back, lb, rb).ok);
+        QCOMPARE(back.parts.size(), size_t(5));
+        QCOMPARE(back.parts[2].assembly, std::vector<std::string>({"Roue (2)"}));
+        for (size_t i = 0; i < 5; ++i)
+            QVERIFY2(minCorner(back.parts[i].shape).Distance(minCorner(d.parts[i].shape)) < 1e-6, d.parts[i].name.c_str());
+        AssemblyReport r2;   // inchangé : rien réécrit
+        QVERIFY(saveFileAssembly(dir + "/Chariot.vlasm", back, lb, r2, "test").ok);
+        QVERIFY2(r2.written.isEmpty(), qPrintable(r2.written.join(", ")));
+
+        // Roue (2) n'a plus la même composition (écrou sorti à la racine) : elle part dans son propre fichier.
+        back.parts[3].assembly.clear();
+        AssemblyReport r3;
+        QVERIFY(saveFileAssembly(dir + "/Chariot.vlasm", back, lb, r3, "test").ok);
+        QCOMPARE(r3.written, QStringList({dir + "/Roue (2).vlasm", dir + "/Chariot.vlasm"}));
+        ProjectData b2;
+        FileLinks l2;
+        AssemblyReport rr;
+        QVERIFY(loadFileAssembly(dir + "/Chariot.vlasm", b2, l2, rr).ok);
+        QCOMPARE(b2.parts.size(), size_t(5));
+        QVERIFY(minCorner(b2.parts[2].shape).Distance(gp_Pnt(240, 0, 0)) < 1e-6);
+        QCOMPARE(b2.parts[2].assembly, std::vector<std::string>({"Roue (2)"}));
+    }
+
+    void packAndGoCopiesEverything() {
+        // Assemblage avec une pièce de bibliothèque hors du dossier : la copie contient tout, sans rien remplacer.
+        QTemporaryDir tmp;
+        const QString a = tmp.path() + "/A", lib = tmp.path() + "/bibliotheque", out = tmp.path() + "/copie";
+        QDir().mkpath(a);
+        ProjectData axe;
+        axe.parts.push_back(boxPart("Axe", 10, 10, 80, 0, 0, 0));
+        QVERIFY(savePartFile(lib + "/Axe.vlpart", axe, "test").ok);
+        ProjectData d = machine();
+        d.parts.push_back(axe.parts[0]);
+        d.parts.back().id = 9;
+        FileLinks links;
+        AssemblyReport rep;
+        QVERIFY(saveFileAssembly(a + "/Machine.vlasm", d, links, rep, "test").ok);
+        QDir().mkpath(out);
+        QFile occupied(out + "/Plaque.vlpart");   // déjà là : pas remplacé
+        QVERIFY(occupied.open(QIODevice::WriteOnly));
+        occupied.write("autre");
+        occupied.close();
+        AssemblyReport rp;
+        QString top;
+        const std::vector<geom::Part> before = d.parts;
+        QVERIFY(packAndGo(out, "Machine", d, links, rp, "test", &top).ok);
+        QCOMPARE(top, out + "/Machine.vlasm");
+        QCOMPARE(QDir(out).entryList({"*.vlpart"}, QDir::Files, QDir::Name),
+                 QStringList({"Axe.vlpart", "Plaque (2).vlpart", "Plaque.vlpart", "Socle.vlpart", "Vis M6.vlpart"}));
+        QFile o(out + "/Plaque.vlpart");
+        QVERIFY(o.open(QIODevice::ReadOnly));
+        QCOMPARE(o.readAll(), QByteArray("autre"));
+        QVERIFY(QFileInfo::exists(out + "/Bras.vlasm") && QFileInfo::exists(out + "/Axe.step"));
+        for (size_t i = 0; i < d.parts.size(); ++i) QCOMPARE(d.parts[i].file, before[i].file);   // document inchangé
+        // La copie se suffit : bibliothèque et dossier d'origine supprimés, elle s'ouvre entière.
+        QVERIFY(QDir(a).removeRecursively() && QDir(lib).removeRecursively());
+        ProjectData c;
+        FileLinks lc;
+        AssemblyReport rc;
+        QVERIFY(loadFileAssembly(top, c, lc, rc).ok);
+        QCOMPARE(c.parts.size(), size_t(5));
+        QVERIFY(rc.missing.isEmpty() && rc.relocated.isEmpty());
+        for (const auto& p : c.parts) QVERIFY(QString::fromStdString(p.file).startsWith(out + "/"));
+        QCOMPARE(c.mates.size(), size_t(1));
+    }
+
     void unknownOrNewerFiles() {
         QTemporaryDir tmp;
         QFile f(tmp.path() + "/x.vlasm");

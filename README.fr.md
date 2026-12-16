@@ -132,7 +132,9 @@ concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, d
 - Projet natif `.vlcad` (pièces, positions, matières, historique, esquisse et contraintes) : enregistrement et
   réouverture instantanés. Format ouvert et documenté : [docs/FORMAT_VLCAD.md](docs/FORMAT_VLCAD.md).
 - Assemblage de fichiers comme SolidWorks : un `.vlpart` par pièce (avec son `.step`), un `.vlasm` par sous-ensemble,
-  chemins relatifs et absolus, fichiers introuvables gardés et recherchés, seuls les fichiers modifiés réécrits.
+  chemins relatifs et absolus, fichiers introuvables gardés et recherchés, seuls les fichiers modifiés réécrits ; un
+  sous-ensemble utilisé plusieurs fois reste un seul fichier ; Fichier > Pack and Go copie l'assemblage et tous ses
+  fichiers dans un dossier. Sous-ensembles réorganisés par glisser-déposer dans l'arbre.
 - Import STEP (assemblages séparés en pièces, arborescence des sous-ensembles, noms et positions conservés), STL,
   OBJ (une pièce par objet) et 3MF (une pièce par objet du plateau, fichiers de Bambu Studio / Orca / PrusaSlicer
   compris) ; export STEP avec l'arborescence et les exemplaires des pièces identiques, export STL.
@@ -148,12 +150,13 @@ concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, d
   fraisures), cotes de position des trous, axes, filetages dessinés selon ISO 6410.
 - Plan imprimable : PDF vectoriel à l'échelle (et / ou DXF) sur une feuille ISO 5457 de l'A4 à l'A0, échelle ISO 5455
   automatique ou imposée, cartouche ISO 7200 (titre, numéro, auteur, société, matériau, échelle, masse, date, symbole
-  de projection européenne), nomenclature au-dessus du cartouche.
+  de projection européenne), nomenclature au-dessus du cartouche ; plusieurs feuilles (plan d'ensemble puis une
+  feuille par pièce, PDF de plusieurs pages).
 - Filetages modélisés (Fonctions > Filetage, ou clic droit sur une face cylindrique) : filet hélicoïdal réel sur un
   arbre ou dans un trou, désignations ISO 261 / 262 de M1,6 à M30 en pas gros et fins, ou diamètre et pas libres ;
   filet à gauche ; les taraudages de l'assistant de perçage peuvent aussi être modélisés.
 - Nomenclature (Outils > Nomenclature) : pièces identiques regroupées avec leur quantité, matériau, masses unitaire et
-  totale, encombrement ; export CSV et tableau sur le plan 2D.
+  totale, encombrement ; par sous-ensemble (indentée, repères 2.1, 2.2…) ; export CSV et tableau sur le plan 2D.
 - Détection d'interférences (Évaluer > Assemblage) : volume commun de chaque paire de pièces visibles en mm³, en
   rouge, pièces en contact listées à part.
 - Contraintes d'assemblage (onglet Assemblage) : coïncidence et distance entre faces planes, concentricité entre faces
@@ -234,14 +237,16 @@ versions 0.21 à 0.27 est dans [docs/REUNION_2026-12-03.md](docs/REUNION_2026-12
 et masse par pièce, plans de référence, coque, répétitions, symétrie, balayage, zébrures, interférences, puis
 assemblages contraints.
 
-4. **Mise en plan complète** : ~~cartouche, PDF à l'échelle à imprimer~~ (**disponibles depuis la bêta 0.7**) ; ~~nomenclature (BOM)~~ (**disponible depuis la
+4. **Mise en plan complète** : ~~cartouche, PDF à l'échelle à imprimer~~ (**disponibles depuis la bêta 0.7**) ;
+   ~~plusieurs feuilles~~ (**disponible depuis la bêta 0.10**) ; ~~nomenclature (BOM)~~ (**disponible depuis la
    bêta 0.4**, liaison aux devis à venir) ; ~~cotation automatique, repères de perçage, filetages ISO 6410~~
    (**disponibles depuis la bêta 0.6**, cotation manuelle à venir).
 5. **Assemblages** avec contraintes entre pièces : ~~coïncidence, distance, concentricité~~ (**disponibles depuis la
    bêta 0.2**) ; ~~parallélisme, angle, tangence, recalage automatique~~ (**disponibles depuis la bêta 0.3**) ;
    ~~arborescence de sous-ensembles gardée à l'import et à l'export STEP~~ (**disponible depuis la bêta 0.8**) ;
    ~~assemblages de fichiers de pièces séparés (.vlasm, .vlpart avec leur STEP, chemins relatifs et absolus)~~
-   (**disponibles depuis la bêta 0.9**).
+   (**disponibles depuis la bêta 0.9**) ; ~~glisser-déposer dans l'arbre, nomenclature indentée, Pack and Go~~
+   (**disponibles depuis la bêta 0.10**).
 6. Plus tard : tôlerie (plis, mise à plat), import `.blend`.
 
 ## Compiler depuis les sources
@@ -255,7 +260,7 @@ assemblages contraints.
 - Détails : [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md), [docs/INSTALLATEUR.md](docs/INSTALLATEUR.md),
   [docs/APPIMAGE.md](docs/APPIMAGE.md). Publication d'une version : [docs/PUBLIER.md](docs/PUBLIER.md).
 
-C++20, Qt 6, Open CASCADE Technology. 26 suites de tests automatiques (`ctest`).
+C++20, Qt 6, Open CASCADE Technology. 39 suites de tests automatiques (`ctest`).
 
 **Traductions** : les textes sont écrits en français dans les sources (`vt("…")`) ; les catalogues
 `src/resources/i18n/<langue>.json` donnent leur traduction. `python3 tools/i18n/i18n.py check` vérifie qu'aucun

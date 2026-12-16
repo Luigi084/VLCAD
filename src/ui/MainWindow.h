@@ -154,6 +154,7 @@ private:
     // Nomenclature (bêta 0.4, BomDialog.cpp)
     void bomDialog();
     std::vector<geom::BomLine> computeBom(const geom::BomOptions& opt, const std::vector<int>* only = nullptr) const;
+    std::vector<geom::BomLine> computeIndentedBom(const geom::BomOptions& opt) const;
     std::vector<std::string> bomHeaders(bool forTable) const;
     // Perçages normalisés (bêta 0.2, HoleDialog.cpp)
     void holeCommand();
@@ -275,6 +276,7 @@ private:
     void renameGroup(const std::vector<std::string>& path, const std::string& name);
     void dissolveGroup(const std::vector<std::string>& path);
     std::vector<int> partsInGroup(const std::vector<std::string>& path) const;
+    bool dropOnTree(QTreeWidgetItem* target, bool onItem);   // glisser-déposer dans l'arbre
     void renameGroupLinks(const std::vector<std::string>& path, const std::function<void(std::vector<std::string>&)>& change);
     int currentPart() const;
     void undoAction();
@@ -386,6 +388,8 @@ private:
     QString m_projectPath;                 // projet .vlcad ouvert / enregistré (vide : pas encore enregistré)
     project::FileLinks m_links;            // assemblage de fichiers (.vlasm, bêta 0.9) : fichiers des sous-ensembles, manquants
     void insertComponent();                // « Insérer une pièce ou un sous-ensemble… »
+    void packAndGo();                      // copie de l'assemblage et de tous ses fichiers dans un dossier
+    project::ProjectData projectData() const;   // le document tel qu'il s'enregistre
     void relocateMissing(int k);           // composant introuvable : « Rechercher… »
     int mergeComponents(project::ProjectData& data, project::FileLinks& links, const std::vector<std::string>& prefix, int dropMissing);
     void applySavedLinks(const project::ProjectData& data, const project::AssemblyReport& rep);

@@ -63,6 +63,11 @@ ProjectResult loadPartFile(const QString& path, ProjectData& out);
 // report.updated) et links.
 ProjectResult saveFileAssembly(const QString& path, ProjectData& data, FileLinks& links, AssemblyReport& report,
                                const QString& createdBy);
+// « Pack and Go » : copie l'assemblage et tous les fichiers de ses pièces et sous-ensembles (bibliothèque comprise)
+// dans « folder », assemblage principal « name.vlasm » (« name (2).vlasm » si le nom est pris) ; aucun fichier
+// existant n'est remplacé. Le document et ses liens ne changent pas. topPath : chemin de la copie.
+ProjectResult packAndGo(const QString& folder, const QString& name, const ProjectData& data, const FileLinks& links,
+                        AssemblyReport& report, const QString& createdBy, QString* topPath = nullptr);
 // Écrit une pièce seule (.vlpart, et .step à côté) ; data doit contenir une seule pièce.
 ProjectResult savePartFile(const QString& path, ProjectData& data, const QString& createdBy);
 

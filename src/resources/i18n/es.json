@@ -2353,5 +2353,18 @@
  "« %1 » retrouvé : %2 (enregistrez l'assemblage pour garder le nouveau chemin).": "«%1» encontrado: %2 (guarde el ensamblaje para conservar la nueva ruta).",
  "%1 et %2 autre(s) exemplaire(s)": "%1 y %2 ejemplar(es) más",
  "%1 (introuvable)": "%1 (no encontrado)",
- "Fichier introuvable : %1\nGardé dans l'assemblage. Clic droit > Rechercher… pour le retrouver.": "Archivo no encontrado: %1\nConservado en el ensamblaje. Clic derecho > Buscar… para encontrarlo."
+ "Fichier introuvable : %1\nGardé dans l'assemblage. Clic droit > Rechercher… pour le retrouver.": "Archivo no encontrado: %1\nConservado en el ensamblaje. Clic derecho > Buscar… para encontrarlo.",
+ "Impossible de créer le dossier « %1 ».": "No se puede crear la carpeta «%1».",
+ "%1 composant(s) introuvable(s) non copié(s) : leur référence est gardée dans la copie.": "%1 componente(s) no encontrado(s) no copiado(s): su referencia se conserva en la copia.",
+ "Par sous-ensemble": "Por subensamblaje",
+ "Nomenclature indentée : chaque sous-ensemble suivi de son contenu, quantités par exemplaire du sous-ensemble, repères 2, 2.1, 2.2…": "Lista de materiales indentada: cada subensamblaje seguido de su contenido, cantidades por ejemplar del subensamblaje, marcas 2, 2.1, 2.2…",
+ "Pack and &Go… (copier l'assemblage et tous ses fichiers)": "&Empaquetar… (copiar el ensamblaje y todos sus archivos)",
+ "Pack and Go : dossier de la copie": "Empaquetar: carpeta de la copia",
+ "Pack and Go": "Empaquetar",
+ "Pack and Go : %1 fichier(s) copié(s) dans %2 ; assemblage : %3. Le document ouvert reste lié à ses fichiers d'origine.": "Empaquetar: %1 archivo(s) copiado(s) en %2; ensamblaje: %3. El documento abierto sigue vinculado a sus archivos originales.",
+ "Un sous-ensemble ne peut pas être placé dans lui-même.": "Un subensamblaje no puede colocarse dentro de sí mismo.",
+ "Plusieurs feuilles : plan d'ensemble, puis une feuille par pièce (3 vues, cartouche à son nom, repère de la nomenclature)": "Varias hojas: plano de conjunto y luego una hoja por pieza (3 vistas, cajetín con su nombre, marca de la lista de materiales)",
+ "Feuille %1 / %2 : %3": "Hoja %1 / %2: %3",
+ "La pièce « %1 » ne tient sur aucun format (A4 à A0).": "La pieza «%1» no cabe en ningún formato (A4 a A0).",
+ "%1 feuilles : plan d'ensemble (format et échelle ci-dessus) et une feuille par pièce.": "%1 hojas: plano de conjunto (formato y escala indicados) y una hoja por pieza."
 }

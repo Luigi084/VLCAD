@@ -2353,5 +2353,18 @@
  "« %1 » retrouvé : %2 (enregistrez l'assemblage pour garder le nouveau chemin).": "«%1» trovato: %2 (salvare l'assieme per mantenere il nuovo percorso).",
  "%1 et %2 autre(s) exemplaire(s)": "%1 e altre %2 istanze",
  "%1 (introuvable)": "%1 (non trovato)",
- "Fichier introuvable : %1\nGardé dans l'assemblage. Clic droit > Rechercher… pour le retrouver.": "File non trovato: %1\nMantenuto nell'assieme. Clic destro > Cerca… per ritrovarlo."
+ "Fichier introuvable : %1\nGardé dans l'assemblage. Clic droit > Rechercher… pour le retrouver.": "File non trovato: %1\nMantenuto nell'assieme. Clic destro > Cerca… per ritrovarlo.",
+ "Impossible de créer le dossier « %1 ».": "Impossibile creare la cartella «%1».",
+ "%1 composant(s) introuvable(s) non copié(s) : leur référence est gardée dans la copie.": "%1 componente/i non trovato/i non copiato/i: il riferimento è mantenuto nella copia.",
+ "Par sous-ensemble": "Per sottoassieme",
+ "Nomenclature indentée : chaque sous-ensemble suivi de son contenu, quantités par exemplaire du sous-ensemble, repères 2, 2.1, 2.2…": "Distinta base indentata: ogni sottoassieme seguito dal suo contenuto, quantità per istanza del sottoassieme, posizioni 2, 2.1, 2.2…",
+ "Pack and &Go… (copier l'assemblage et tous ses fichiers)": "Pack and &Go… (copia l'assieme e tutti i suoi file)",
+ "Pack and Go : dossier de la copie": "Pack and Go: cartella della copia",
+ "Pack and Go": "Pack and Go",
+ "Pack and Go : %1 fichier(s) copié(s) dans %2 ; assemblage : %3. Le document ouvert reste lié à ses fichiers d'origine.": "Pack and Go: %1 file copiato/i in %2; assieme: %3. Il documento aperto resta collegato ai file originali.",
+ "Un sous-ensemble ne peut pas être placé dans lui-même.": "Un sottoassieme non può essere inserito in sé stesso.",
+ "Plusieurs feuilles : plan d'ensemble, puis une feuille par pièce (3 vues, cartouche à son nom, repère de la nomenclature)": "Più fogli: disegno d'assieme, poi un foglio per pezzo (3 viste, cartiglio col suo nome, posizione della distinta)",
+ "Feuille %1 / %2 : %3": "Foglio %1 / %2: %3",
+ "La pièce « %1 » ne tient sur aucun format (A4 à A0).": "Il pezzo «%1» non entra in nessun formato (da A4 a A0).",
+ "%1 feuilles : plan d'ensemble (format et échelle ci-dessus) et une feuille par pièce.": "%1 fogli: disegno d'assieme (formato e scala sopra) e un foglio per pezzo."
 }

@@ -10,6 +10,7 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFile>
+#include <QFont>
 #include <QFileDialog>
 #include <QGuiApplication>
 #include <QHBoxLayout>
@@ -62,6 +63,20 @@ std::vector<geom::BomLine> MainWindow::computeBom(const geom::BomOptions& opt, c
     return lines;
 }
 
+std::vector<geom::BomLine> MainWindow::computeIndentedBom(const geom::BomOptions& opt) const {
+    std::vector<geom::Part> parts;
+    for (int i = 0; i < m_doc.count(); ++i) parts.push_back(m_doc.part(i));
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    std::vector<geom::BomLine> lines = geom::buildIndentedBom(parts, [this](int k, std::string& label) {
+        QString l;
+        const double rho = partDensity(k, &l);
+        label = l.toStdString();
+        return rho;
+    }, opt);
+    QApplication::restoreOverrideCursor();
+    return lines;
+}
+
 void MainWindow::bomDialog() {
     if (m_doc.empty()) {
         QMessageBox::information(this, vt("Nomenclature"), vt("Ouvrez ou créez d'abord une pièce."));
@@ -77,8 +92,16 @@ void MainWindow::bomDialog() {
                          "l'orientation."));
     auto* hidden = new QCheckBox(vt("Compter les pièces masquées"), &dlg);
     hidden->setChecked(true);
+    auto* bySub = new QCheckBox(vt("Par sous-ensemble"), &dlg);
+    bool anySub = false;
+    for (int i = 0; i < m_doc.count(); ++i) anySub = anySub || !m_doc.part(i).assembly.empty();
+    bySub->setChecked(anySub);
+    bySub->setEnabled(anySub);
+    bySub->setToolTip(vt("Nomenclature indentée : chaque sous-ensemble suivi de son contenu, quantités par exemplaire du "
+                         "sous-ensemble, repères 2, 2.1, 2.2…"));
     opts->addWidget(group);
     opts->addWidget(hidden);
+    opts->addWidget(bySub);
     opts->addStretch();
     lay->addLayout(opts);
     auto* table = new QTreeWidget(&dlg);
@@ -102,19 +125,36 @@ void MainWindow::bomDialog() {
         geom::BomOptions o;
         o.groupIdentical = group->isChecked();
         o.includeHidden = hidden->isChecked();
-        lines = computeBom(o);
+        lines = bySub->isChecked() ? computeIndentedBom(o) : computeBom(o);
         table->clear();
+        table->setRootIsDecorated(bySub->isChecked());
+        std::vector<QTreeWidgetItem*> parents;   // parents[d] : sous-ensemble qui contient les lignes de profondeur d
         for (const geom::BomLine& l : lines) {
-            auto* it = new QTreeWidgetItem(table, {QString::number(l.item), QString::fromStdString(l.name), QString::number(l.quantity),
+            const size_t d = size_t(std::max(0, l.depth));
+            parents.resize(d + 1, nullptr);
+            auto* it = d > 0 && parents[d] ? new QTreeWidgetItem(parents[d]) : new QTreeWidgetItem(table);
+            it->setText(0, l.label.empty() ? QString::number(l.item) : QString::fromStdString(l.label));
+            const QStringList cells = {QString::number(l.item), QString::fromStdString(l.name), QString::number(l.quantity),
                                                    l.material.empty() ? QStringLiteral("—") : QString::fromStdString(l.material),
                                                    mass(l.unitMass), l.unitMass >= 0 ? mass(l.unitMass * l.quantity) : QStringLiteral("—"),
-                                                   sizeText(l.size)});
+                                                   sizeText(l.size)};
+            for (int c = 1; c < cells.size(); ++c) it->setText(c, cells[c]);
+            if (l.assembly) {
+                QFont f = it->font(1);
+                f.setBold(true);
+                it->setFont(1, f);
+                it->setText(3, QString());
+                it->setText(6, QString());
+                parents.resize(d + 2);
+                parents[d + 1] = it;
+            }
             QStringList names;
             for (const std::string& n : l.names) names << QString::fromStdString(n);
             it->setToolTip(1, vt("Pièces : %1").arg(names.join(QStringLiteral(", "))));
             it->setData(0, Qt::UserRole, l.parts.front());
             for (int c : {0, 2, 4, 5}) it->setTextAlignment(c, Qt::AlignRight | Qt::AlignVCenter);
         }
+        table->expandAll();
         for (int c = 0; c < table->columnCount(); ++c) table->resizeColumnToContents(c);
         const geom::BomTotals t = geom::bomTotals(lines);
         QString s = vt("%1 pièce(s), %2 ligne(s) ; masse totale : %3 kg").arg(t.pieces).arg(lines.size()).arg(mass(t.mass));
@@ -127,6 +167,7 @@ void MainWindow::bomDialog() {
     };
     connect(group, &QCheckBox::toggled, &dlg, fill);
     connect(hidden, &QCheckBox::toggled, &dlg, fill);
+    connect(bySub, &QCheckBox::toggled, &dlg, fill);
     connect(table, &QTreeWidget::itemDoubleClicked, &dlg, [this](QTreeWidgetItem* it) {
         const int part = it->data(0, Qt::UserRole).toInt();
         rebuildTree(part);

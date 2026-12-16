@@ -3,6 +3,32 @@
 The complete history, since the first version, is in French in [CHANGELOG.md](CHANGELOG.md). This file holds the
 English release notes from alpha 0.33 onwards.
 
+## beta 0.10 — 16 December 2026
+
+### Assemblies, continued
+- **Drag and drop in the parts tree**: a part, a selection or a subassembly dropped on a subassembly goes into it;
+  dropped on a part, it joins that part's subassembly; dropped on empty space, it moves to the root. A subassembly
+  cannot be placed inside itself. One Ctrl+Z undoes the move.
+- **Bill of materials by subassembly** (Tools > Bill of materials, “By subassembly” box, ticked by default when there
+  are subassemblies): indented BOM like SolidWorks, each subassembly (bold) followed by its contents, item numbers 1,
+  2, 2.1, 2.2…, quantities per instance of the subassembly; two identical instances (“Roue (1)”, “Roue (2)”) make one
+  “Roue” line, quantity 2. The part count is multiplied accordingly. CSV export and copy keep the hierarchical item
+  numbers and indent the names.
+- **A subassembly used twice = one .vlasm**: “Roue (1)” and “Roue (2)”, same parts at the same relative positions,
+  are saved as Roue.vlasm, placed twice by the parent assembly (new `placement` of a subassembly component). A
+  modified instance (part added, removed or moved) gets its own file, “Roue (2).vlasm”.
+- **File > Pack and Go…**: copies the open assembly and all its files (parts, subassemblies, library parts outside
+  the folder, STEP) into a chosen folder, with relative paths, to send or archive it. No existing file is
+  overwritten; the open document stays linked to its original files; a missing component is not copied but its
+  reference is kept (reported).
+
+### Multi-sheet drawings
+- **2D drawing > “Several sheets”**: sheet 1 = assembly drawing (view and BOM as before), then one sheet per BOM line:
+  3 views of the part (dimensioned if dimensioning is ticked), automatic format and scale, title block with its name,
+  drawing number “machine-2” (BOM item number), the part's material and mass, “Sheet 2/4”.
+- **Multi-page PDF**, each page at its own format (assembly on A2, the screw on A4 at 2:1…).
+- **DXF**: the sheets side by side in model space, at full size.
+
 ## beta 0.9 — 15 December 2026
 
 ### File assembly (Vincent's request: “the paths on the computer directly”)

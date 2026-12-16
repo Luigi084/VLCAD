@@ -5,6 +5,8 @@
 #include "NumFormat.h"
 
 #include <algorithm>
+#include <cstdio>
+#include <functional>
 #include <array>
 #include <cmath>
 
@@ -140,12 +142,134 @@ std::vector<BomLine> buildBom(const std::vector<Part>& parts, const DensityFn& d
 
 BomTotals bomTotals(const std::vector<BomLine>& lines) {
     BomTotals t;
+    std::vector<int> mult{1};   // quantité cumulée des sous-ensembles par profondeur
     for (const BomLine& l : lines) {
-        t.pieces += l.quantity;
-        if (l.unitMass >= 0) t.mass += l.unitMass * l.quantity;
+        const size_t d = static_cast<size_t>(std::max(0, l.depth));
+        if (mult.size() < d + 1) mult.resize(d + 1, mult.back());
+        const int m = mult[d];
+        if (l.assembly) {
+            mult.resize(d + 2);
+            mult[d + 1] = m * l.quantity;
+            continue;
+        }
+        t.pieces += l.quantity * m;
+        if (l.unitMass >= 0) t.mass += l.unitMass * l.quantity * m;
         else ++t.unknownMass;
     }
     return t;
+}
+
+std::vector<BomLine> buildIndentedBom(const std::vector<Part>& parts, const DensityFn& density, const BomOptions& opt) {
+    auto baseName = [](const std::string& n) {   // « Roue (2) » -> « Roue »
+        const size_t open = n.rfind(" (");
+        if (open == std::string::npos || n.empty() || n.back() != ')') return n;
+        const std::string num = n.substr(open + 2, n.size() - open - 3);
+        return !num.empty() && num.find_first_not_of("0123456789") == std::string::npos ? n.substr(0, open) : n;
+    };
+    struct Block {
+        std::vector<BomLine> lines;   // la ligne du sous-ensemble (si c'en est un) puis son contenu, profondeur 0
+        std::string signature;        // contenu, pour reconnaître deux exemplaires
+    };
+    std::function<Block(const std::vector<std::string>&)> level = [&](const std::vector<std::string>& path) {
+        Block b;
+        std::vector<int> direct;
+        std::vector<std::vector<std::string>> groups;
+        for (int i = 0; i < int(parts.size()); ++i) {
+            const Part& p = parts[size_t(i)];
+            if (!opt.includeHidden && !p.visible) continue;
+            if (p.assembly.size() < path.size() || !std::equal(path.begin(), path.end(), p.assembly.begin())) continue;
+            if (p.assembly.size() == path.size()) {
+                direct.push_back(i);
+            } else {
+                std::vector<std::string> g(p.assembly.begin(), p.assembly.begin() + static_cast<std::ptrdiff_t>(path.size() + 1));
+                if (std::find(groups.begin(), groups.end(), g) == groups.end()) groups.push_back(g);
+            }
+        }
+        std::vector<Part> sub;
+        for (int i : direct) sub.push_back(parts[size_t(i)]);
+        BomOptions o = opt;
+        o.includeHidden = true;   // déjà filtrées
+        std::vector<BomLine> lines = buildBom(sub, [&](int k, std::string& label) { return density(direct[size_t(k)], label); }, o);
+        std::vector<std::string> sigs;
+        for (BomLine& l : lines) {
+            for (int& k : l.parts) k = direct[size_t(k)];
+            b.lines.push_back(l);
+            char buf[160];
+            std::snprintf(buf, sizeof buf, "%d|%s|%.3f|%.2f/%.2f/%.2f", l.quantity, l.material.c_str(), l.unitVolume, l.size[0], l.size[1], l.size[2]);
+            sigs.push_back(buf);
+        }
+        // Sous-ensembles : exemplaires de même nom de base et de même contenu réunis.
+        struct Sub {
+            std::string name;
+            Block block;
+            int quantity = 1;
+            std::vector<int> parts;
+        };
+        std::vector<Sub> subs;
+        for (const auto& g : groups) {
+            Block inner = level(g);
+            std::vector<int> members;
+            for (int i = 0; i < int(parts.size()); ++i) {
+                const auto& a = parts[size_t(i)].assembly;
+                if ((opt.includeHidden || parts[size_t(i)].visible) && a.size() >= g.size() && std::equal(g.begin(), g.end(), a.begin()))
+                    members.push_back(i);
+            }
+            auto same = std::find_if(subs.begin(), subs.end(), [&](const Sub& s) {
+                return opt.groupIdentical && baseName(s.name) == baseName(g.back()) && s.block.signature == inner.signature;
+            });
+            if (same != subs.end()) {
+                ++same->quantity;
+                same->parts.insert(same->parts.end(), members.begin(), members.end());
+                continue;
+            }
+            subs.push_back({g.back(), std::move(inner), 1, members});
+        }
+        for (Sub& s : subs) {
+            BomLine head;
+            head.assembly = true;
+            head.name = s.quantity > 1 ? baseName(s.name) : s.name;
+            head.quantity = s.quantity;
+            head.parts = s.parts;
+            for (int i : s.parts) head.names.push_back(parts[size_t(i)].name);
+            double mass = 0;
+            bool known = true;
+            for (const BomLine& l : s.block.lines) {   // masse d'un exemplaire : son contenu direct (profondeur 0)
+                if (l.depth != 0) continue;
+                if (l.unitMass < 0) known = false;
+                else mass += l.unitMass * l.quantity;
+            }
+            head.unitMass = known ? mass : -1;
+            b.lines.push_back(head);
+            for (BomLine l : s.block.lines) {
+                ++l.depth;
+                b.lines.push_back(std::move(l));
+            }
+            sigs.push_back("[" + baseName(s.name) + "x" + std::to_string(s.quantity) + ":" + s.block.signature + "]");
+        }
+        std::sort(sigs.begin(), sigs.end());
+        for (const std::string& x : sigs) b.signature += x + ";";
+        return b;
+    };
+    std::vector<BomLine> out = level({}).lines;
+    // Repères hiérarchiques : 1, 2, 3 ; 3.1, 3.2…
+    std::vector<int> counter;
+    std::vector<std::string> prefix{""};
+    int item = 0;
+    for (BomLine& l : out) {
+        const size_t d = static_cast<size_t>(l.depth);
+        counter.resize(d + 1, 0);
+        prefix.resize(d + 1);
+        ++counter[d];
+        l.label = prefix[d] + std::to_string(counter[d]);
+        l.item = ++item;
+        if (l.assembly) {
+            counter.resize(d + 2);
+            counter[d + 1] = 0;
+            prefix.resize(d + 2);
+            prefix[d + 1] = l.label + ".";
+        }
+    }
+    return out;
 }
 
 std::string bomCsv(const std::vector<BomLine>& lines, const std::vector<std::string>& h, char sep, bool comma) {
@@ -161,7 +285,8 @@ std::string bomCsv(const std::vector<BomLine>& lines, const std::vector<std::str
     for (const BomLine& l : lines) {
         std::string names;
         for (size_t k = 0; k < l.names.size(); ++k) names += (k ? ", " : "") + l.names[k];
-        row({std::to_string(l.item), l.name, std::to_string(l.quantity), l.material,
+        row({l.label.empty() ? std::to_string(l.item) : l.label, std::string(size_t(std::max(0, l.depth)) * 2, ' ') + l.name,
+             std::to_string(l.quantity), l.material,
              l.unitMass >= 0 ? num(l.unitMass, 4, comma) : std::string(), l.unitMass >= 0 ? num(l.unitMass * l.quantity, 4, comma) : std::string(),
              sizeText(l.size, comma), names});
     }

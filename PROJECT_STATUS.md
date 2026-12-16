@@ -1,6 +1,6 @@
 # PROJECT_STATUS — VLCAD
 
-Version actuelle : **beta 0.6** (CMake : 0.6.0). Historique détaillé : `CHANGELOG.md`.
+Version actuelle : **beta 0.10** (CMake : 0.10.0). Historique détaillé : `CHANGELOG.md`.
 
 ## Architecture
 - `cao_core` : tâches en arrière-plan (`TaskScheduler`), registre des commandes texte, version générée (`core/Version.h`). Sans GUI, sans OpenCASCADE.
@@ -60,6 +60,7 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Barre d'outils au clic sur face / arête, menu clic droit d'arête, mesure au survol, commandes grisées selon la sélection | **alpha 0.26** | essai GUI (M200) |
 | Assistant IA (Claude, ChatGPT, Ollama) : 17 outils sur le document (axes, points et fin jusqu'à une face en 0.30), notice, coffre des clés, plan d'abord, un Ctrl+Z par demande | **alpha 0.29** | 8 tests (`test_ai`) + essai GUI avec un faux serveur Ollama |
 | Axes de référence (arête, cercle, cylindre / cône, 2 points, 2 plans) et points (sommet, point cliqué, centre de cercle / face, milieu d'arête, coordonnées) ; plan perpendiculaire à un axe ; extrusion jusqu'à une face courbe prolongée | **alpha 0.30** | 4 tests (`test_refplanes`, `test_ai`) + essai GUI (tube Ø 40) |
+| Glisser-déposer dans l'arbre, nomenclature par sous-ensemble (indentée), sous-ensemble utilisé deux fois = un seul .vlasm placé deux fois, Pack and Go ; plan sur plusieurs feuilles (ensemble + une feuille par pièce, PDF multipage, DXF côte à côte) | **beta 0.10** | 2 tests (`test_fileassembly`), 1 (`test_bom`), 1 (`test_sheet`) + essai GUI (Socle glissé dans Visserie puis à la racine, Ctrl+Z ; nomenclature indentée de Machine ; plan 3 vues de Machine en 4 feuilles DXF + PDF relus par pdfinfo / pdftoppm / ezdxf) |
 | Assemblage de fichiers : .vlasm (assemblages, sous-ensembles) -> .vlpart (+ .step) par chemins relatifs / absolus / dossier / recherche, composants introuvables gardés, fichiers modifiés seuls réécrits, exemplaires mis à jour, conflits, insertion d'un fichier existant | **beta 0.9** | 7 tests (`test_fileassembly`) + essai GUI (.vlcad éclaté en 10 fichiers, rouvert, fichier introuvable puis retrouvé, réenregistré sans réécriture, sous-ensemble inséré dans un autre assemblage) |
 | Arborescence d'assemblage : sous-ensembles dans l'arbre (regrouper, placer, sortir, renommer, dissoudre, visibilité), import et export STEP avec l'arbre, les noms et les exemplaires, format 9 | **beta 0.8** | 1 test (`test_editing`), 2 tests (`test_project`) + essai GUI (STEP Machine / Bras ouvert, pièces déplacées, regroupées, annulées, renommées, enregistrées, exportées et relues) |
 | Plan imprimable : feuille ISO 5457 (A4 à A0), échelle ISO 5455 automatique ou imposée, cartouche ISO 7200 avec symbole de projection, PDF vectoriel à l'échelle, cotes à taille papier ; assistant IA en révision 9 du protocole (compléments, modification d'un message, file d'attente, nom affiché) | **beta 0.7** | 6 tests (`test_sheet`), `test_drafting`, 1 nouveau test (`test_customai`) + PDF relus par pdfinfo / pdftoppm + essai GUI (bride en DXF + PDF A3 1:1, boîte 800 mm en A3 1:5 ; assistant contre un faux serveur rév. 9) |
@@ -81,25 +82,43 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Clic droit sur face / pièce (mesures, vue normale, esquisse, édition directe, masquer / isoler) | **alpha 0.16** | essai GUI Linux (M200 et 3MF) |
 | Import SVG dans l'esquisse (logos), courbes en segments + arcs | **alpha 0.11** | 12 tests + 1 500 SVG réels + essai GUI Linux (import puis extrusion) |
 
-## En préparation pour la bêta 0.10
-- Assemblage de fichiers : un sous-ensemble utilisé deux fois reste un seul fichier (aujourd'hui « Roue (1) » et
-  « Roue (2) » donnent deux .vlasm, leurs pièces partagent bien leur .vlpart) ; position d'un sous-ensemble dans son
-  parent (aujourd'hui toujours à l'origine, les pièces portent leur position) ; contraintes gardées pour une pièce
-  introuvable (aujourd'hui écartées et signalées) ; « Enregistrer sous » d'un assemblage vers un autre dossier avec
-  copie de ses fichiers (Pack and Go).
-- Arborescence d'assemblage : glisser-déposer dans l'arbre, nomenclature par sous-ensemble, sous-ensemble vide (il
-  disparaît avec sa dernière pièce).
-- Proposé : cotation manuelle sur le plan (ajouter, déplacer, supprimer une cote), plusieurs feuilles, vues de coupe
-  et de détail sur le plan.
-- Limites connues du plan imprimable : une seule feuille ; format paysage seulement à partir de l'A3 ; le plan est
-  centré au-dessus du cartouche (sinon à sa gauche), sans recherche d'une meilleure place ; les cases trop longues du
-  cartouche sont réduites jusqu'à 2,5 mm puis abrégées.
+## En préparation pour la bêta 0.11
+- Proposé : cotation manuelle sur le plan (ajouter, déplacer, supprimer une cote), vues de coupe et de détail sur le
+  plan.
+- Assemblage de fichiers : contraintes gardées pour une pièce introuvable (aujourd'hui écartées et signalées) ;
+  sous-ensemble vide (il disparaît avec sa dernière pièce).
+- Limites connues du plan sur plusieurs feuilles : une feuille par ligne de nomenclature, pièce représentée par son
+  premier exemplaire, 3 vues imposées ; format et échelle des feuilles de pièce toujours automatiques (le format et
+  l'échelle choisis valent pour le plan d'ensemble) ; pas de feuille par sous-ensemble.
+- Limites connues du plan imprimable : format paysage seulement à partir de l'A3 ; le plan est centré au-dessus du
+  cartouche (sinon à sa gauche), sans recherche d'une meilleure place ; les cases trop longues du cartouche sont
+  réduites jusqu'à 2,5 mm puis abrégées.
 - Assistant IA : à essayer contre le vrai serveur (révision 9 testée contre un faux serveur seulement).
 - Limites connues de la cotation automatique : cotes de position depuis les bords de la vue seulement (pas de cotes
   entre trous, pas de cotes de trous obliques) ; repères des trous qui ne sont des cercles dans aucune vue omis ;
-  phase des filets fixée par l'axe X du repère du filetage (une vis et un taraudage partis de plans différents ne
-  sont pas forcément en phase, comme dans la réalité).
-- Numérotation : bêta 0.10 = 0.10.0 ; une correction de la bêta 0.9 serait la bêta 0.9.1 (0.9.1).
+  phase des filets fixée par l'axe X du repère du filetage.
+- Numérotation : bêta 0.11 = 0.11.0 ; une correction de la bêta 0.10 serait la bêta 0.10.1 (0.10.1).
+
+## Vérifié pour la bêta 0.10
+- `test_fileassembly` (9 cas, 2 nouveaux) : Chariot { Roue (1), Roue (2) } (Jante + Écrou, roues décalées de 280 mm)
+  -> 2 fichiers .vlasm seulement (Chariot, Roue), Roue.vlasm désigné deux fois, second `placement` en X = 280 ;
+  relecture : pièces à leur place ; réenregistrement : rien réécrit ; Écrou de la roue 2 sorti à la racine ->
+  « Roue (2).vlasm » écrit, Chariot.vlasm réécrit. Pack and Go : pièce de bibliothèque copiée, « Plaque.vlpart »
+  déjà présent dans le dossier cible non écrasé (copie « Plaque (2).vlpart »), document inchangé, copie rouverte
+  après suppression des originaux.
+- `test_bom` (`indented`, nouveau) : Châssis, 2 roues identiques (Jante + 2 écrous), Moteur { Carter, Fixation
+  { Écrou } } -> 8 lignes, repères 1, 2, 2.1, 2.2, 3, 3.1, 3.2, 3.2.1, ligne « Roue » quantité 2, masse d'une roue,
+  masse inconnue du Moteur (Carter sans matériau), 9 pièces au total ; roue modifiée -> deux lignes « Roue (1) » et
+  « Roue (2) » ; sans regroupement : une ligne par exemplaire ; CSV « 2.1;  Jante;1; ».
+- `test_sheet` (`multiPagePdf`, nouveau) : 3 pages A3 horizontal, A4 vertical, A2 dans l'ordre (MediaBox relus) ;
+  liste vide refusée.
+- Essai GUI (Xvfb) : machine.vlcad, Socle glissé sur Visserie (placé dedans), puis Visserie glissée dans le vide
+  (remontée à la racine), Ctrl+Z (arbre rétabli) ; Outils > Nomenclature : « Par sous-ensemble » coché d'office,
+  1 Machine B, 1.1 Socle, 1.2 Bras, 1.2.1 Plaque, 1.2.2 Visserie, 1.2.2.1 Vis M6 × 2 ; Plan 2D 3 vues, « Plusieurs
+  feuilles », DXF et PDF -> PDF de 4 pages (A2 1:1 ensemble avec nomenclature, Plaque A4 1:1, Vis M6 A4 2:1, Socle
+  A2 1:1), cartouches « machine-1 » à « machine-3 », « 2/4 » à « 4/4 » ; DXF : 4 feuilles côte à côte (relu par
+  ezdxf).
+- 39 tests sur 39 (C et fr_FR) ; vérification clang des sources modifiées.
 
 ## Vérifié pour la bêta 0.9
 - `test_fileassembly` (7 cas, nouveau) : Machine { Bras { Plaque paramétrique, Vis M6 × 2 }, Socle } enregistrée en 8

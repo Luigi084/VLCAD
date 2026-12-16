@@ -89,6 +89,70 @@ private slots:
         QCOMPARE(b[2].name, std::string("Plaque copie"));
     }
 
+    void indented() {
+        // Chariot : Châssis + 2 roues identiques (Jante + 2 écrous) ; Moteur (sous-ensemble unique, contient un écrou).
+        auto in = [](Part p, std::vector<std::string> a) { p.assembly = std::move(a); return p; };
+        std::vector<Part> parts = {
+            in(part("Châssis", box(0, 0, 0, 400, 200, 20), "Acier S235JR"), {}),
+            in(part("Jante", box(0, 0, 100, 50, 50, 20), "Aluminium 5083"), {"Roue (1)"}),
+            in(part("Écrou", box(0, 0, 200, 10, 10, 5), "Acier S235JR"), {"Roue (1)"}),
+            in(part("Écrou (2)", box(30, 0, 200, 10, 10, 5), "Acier S235JR"), {"Roue (1)"}),
+            in(part("Jante", box(300, 0, 100, 50, 50, 20), "Aluminium 5083"), {"Roue (2)"}),
+            in(part("Écrou", box(300, 0, 200, 10, 10, 5), "Acier S235JR"), {"Roue (2)"}),
+            in(part("Écrou (2)", box(330, 0, 200, 10, 10, 5), "Acier S235JR"), {"Roue (2)"}),
+            in(part("Carter", box(0, 300, 0, 100, 100, 100), ""), {"Moteur"}),
+            in(part("Écrou", box(0, 500, 0, 10, 10, 5), "Acier S235JR"), {"Moteur", "Fixation"}),
+        };
+        std::vector<BomLine> b = buildIndentedBom(parts, library(parts));
+        QCOMPARE(int(b.size()), 8);   // … 3.2 Fixation, 3.2.1 Écrou
+        QCOMPARE(b[0].label, std::string("1"));
+        QCOMPARE(b[0].name, std::string("Châssis"));
+        QVERIFY(!b[0].assembly);
+        QCOMPARE(b[1].label, std::string("2"));
+        QCOMPARE(b[1].name, std::string("Roue"));   // deux exemplaires : une ligne, nom sans numéro
+        QVERIFY(b[1].assembly);
+        QCOMPARE(b[1].quantity, 2);
+        QCOMPARE(int(b[1].parts.size()), 6);
+        QVERIFY(near(b[1].unitMass, 50 * 50 * 20 * 2.66e-6 + 2 * 500 * 7.85e-6, 1e-12));
+        QCOMPARE(b[2].label, std::string("2.1"));
+        QCOMPARE(b[2].depth, 1);
+        QCOMPARE(b[2].name, std::string("Jante"));
+        QCOMPARE(b[2].quantity, 1);   // par roue
+        QCOMPARE(b[3].label, std::string("2.2"));
+        QCOMPARE(b[3].quantity, 2);
+        QCOMPARE(b[4].label, std::string("3"));
+        QCOMPARE(b[4].name, std::string("Moteur"));
+        QCOMPARE(b[4].unitMass, -1.0);   // Carter sans matériau
+        QCOMPARE(b[5].label, std::string("3.1"));
+        QCOMPARE(b[5].name, std::string("Carter"));
+        QCOMPARE(b[6].label, std::string("3.2"));
+        QCOMPARE(b[6].name, std::string("Fixation"));
+        QVERIFY(b[6].assembly);
+        QCOMPARE(b[7].label, std::string("3.2.1"));
+        QCOMPARE(b[7].depth, 2);
+        const BomTotals tot = bomTotals(b);
+        QCOMPARE(tot.pieces, 9);   // 1 + 2 × (1 + 2) + 1 + 1
+        QCOMPARE(tot.unknownMass, 1);
+
+        // Une roue modifiée : deux lignes distinctes, numéros gardés.
+        parts[6].shape = box(330, 0, 200, 12, 10, 5);
+        b = buildIndentedBom(parts, library(parts));
+        QCOMPARE(b[1].name, std::string("Roue (1)"));
+        QCOMPARE(b[1].quantity, 1);
+        QCOMPARE(b[4].name, std::string("Roue (2)"));
+        // Sans regroupement : chaque exemplaire a sa ligne.
+        parts[6].shape = box(330, 0, 200, 10, 10, 5);
+        BomOptions o;
+        o.groupIdentical = false;
+        b = buildIndentedBom(parts, library(parts), o);
+        QCOMPARE(b[1].name, std::string("Roue (1)"));
+        QCOMPARE(b[3].name, std::string("Écrou"));
+        QCOMPARE(b[5].name, std::string("Roue (2)"));
+        // CSV : repère hiérarchique, désignation indentée.
+        const std::string text = bomCsv(buildIndentedBom(parts, library(parts)), {"R", "D", "Q", "M", "MU", "MT", "E", "P"}, ';', true);
+        QVERIFY(text.find("\r\n2.1;  Jante;1;") != std::string::npos);
+    }
+
     void csv() {
         std::vector<Part> parts = {part("Plaque; percée", box(0, 0, 0, 40, 20, 10), "Acier S235JR"),
                                    part("Plaque 2", box(0, 50, 0, 40, 20, 10), "Acier S235JR")};

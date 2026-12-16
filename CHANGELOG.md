@@ -1,5 +1,33 @@
 # Historique des versions de VLCAD
 
+## beta 0.10 — 16 décembre 2026
+
+### Assemblages, suite
+- **Glisser-déposer dans l'arbre des pièces** : une pièce, une sélection ou un sous-ensemble glissé sur un
+  sous-ensemble y est placé ; déposé sur une pièce, il rejoint le sous-ensemble de cette pièce ; déposé dans le vide,
+  il remonte à la racine. Un sous-ensemble ne peut pas être placé dans lui-même. Un Ctrl+Z annule le déplacement.
+- **Nomenclature par sous-ensemble** (Outils > Nomenclature, case « Par sous-ensemble », cochée d'office s'il y a des
+  sous-ensembles) : nomenclature indentée comme SolidWorks, chaque sous-ensemble (en gras) suivi de son contenu,
+  repères 1, 2, 2.1, 2.2…, quantités par exemplaire du sous-ensemble ; deux exemplaires identiques (« Roue (1) »,
+  « Roue (2) ») font une ligne « Roue », quantité 2. Total des pièces multiplié en conséquence. L'export CSV et la
+  copie gardent les repères hiérarchiques et indentent les désignations.
+- **Un sous-ensemble utilisé deux fois = un seul .vlasm** : « Roue (1) » et « Roue (2) », mêmes pièces aux mêmes
+  places relatives, enregistrées dans Roue.vlasm, placé deux fois par l'assemblage parent (nouvelle position
+  `placement` d'un composant sous-ensemble). Un exemplaire modifié (pièce ajoutée, retirée, déplacée) part dans son
+  propre fichier, « Roue (2).vlasm ».
+- **Fichier > Pack and Go…** : copie l'assemblage ouvert et tous ses fichiers (pièces, sous-ensembles, pièces de
+  bibliothèque hors du dossier, STEP) dans un dossier choisi, chemins relatifs, pour l'envoyer ou l'archiver. Aucun
+  fichier existant n'est écrasé ; le document ouvert reste lié à ses fichiers d'origine ; un composant introuvable
+  n'est pas copié mais sa référence est gardée (signalé).
+
+### Plan sur plusieurs feuilles
+- **Plan 2D > « Plusieurs feuilles »** : feuille 1 = plan d'ensemble (vue et nomenclature comme avant), puis une
+  feuille par ligne de la nomenclature : 3 vues de la pièce (cotées si la mise en plan cotée est cochée), format et
+  échelle automatiques, cartouche à son nom, n° de plan « machine-2 » (repère de la nomenclature), matériau et masse
+  de la pièce, « Feuille 2/4 ».
+- **PDF de plusieurs pages**, chacune à son format (plan d'ensemble en A2, plan de la vis en A4 2:1…).
+- **DXF** : les feuilles côte à côte dans l'espace objet, en vraie grandeur.
+
 ## beta 0.9 — 15 décembre 2026
 
 ### Assemblage de fichiers (demande de Vincent : « les chemins dans l'ordi directement »)

@@ -2353,5 +2353,18 @@
  "« %1 » retrouvé : %2 (enregistrez l'assemblage pour garder le nouveau chemin).": "“%1” found: %2 (save the assembly to keep the new path).",
  "%1 et %2 autre(s) exemplaire(s)": "%1 and %2 other instance(s)",
  "%1 (introuvable)": "%1 (not found)",
- "Fichier introuvable : %1\nGardé dans l'assemblage. Clic droit > Rechercher… pour le retrouver.": "File not found: %1\nKept in the assembly. Right-click > Look for… to find it."
+ "Fichier introuvable : %1\nGardé dans l'assemblage. Clic droit > Rechercher… pour le retrouver.": "File not found: %1\nKept in the assembly. Right-click > Look for… to find it.",
+ "Impossible de créer le dossier « %1 ».": "Cannot create the folder “%1”.",
+ "%1 composant(s) introuvable(s) non copié(s) : leur référence est gardée dans la copie.": "%1 missing component(s) not copied: their reference is kept in the copy.",
+ "Par sous-ensemble": "By subassembly",
+ "Nomenclature indentée : chaque sous-ensemble suivi de son contenu, quantités par exemplaire du sous-ensemble, repères 2, 2.1, 2.2…": "Indented bill of materials: each subassembly followed by its contents, quantities per instance of the subassembly, item numbers 2, 2.1, 2.2…",
+ "Pack and &Go… (copier l'assemblage et tous ses fichiers)": "Pack and &Go… (copy the assembly and all its files)",
+ "Pack and Go : dossier de la copie": "Pack and Go: folder for the copy",
+ "Pack and Go": "Pack and Go",
+ "Pack and Go : %1 fichier(s) copié(s) dans %2 ; assemblage : %3. Le document ouvert reste lié à ses fichiers d'origine.": "Pack and Go: %1 file(s) copied to %2; assembly: %3. The open document stays linked to its original files.",
+ "Un sous-ensemble ne peut pas être placé dans lui-même.": "A subassembly cannot be placed inside itself.",
+ "Plusieurs feuilles : plan d'ensemble, puis une feuille par pièce (3 vues, cartouche à son nom, repère de la nomenclature)": "Several sheets: assembly drawing, then one sheet per part (3 views, title block with its name, BOM item number)",
+ "Feuille %1 / %2 : %3": "Sheet %1 / %2: %3",
+ "La pièce « %1 » ne tient sur aucun format (A4 à A0).": "Part “%1” does not fit on any format (A4 to A0).",
+ "%1 feuilles : plan d'ensemble (format et échelle ci-dessus) et une feuille par pièce.": "%1 sheets: assembly drawing (format and scale above) and one sheet per part."
 }

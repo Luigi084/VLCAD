@@ -128,6 +128,7 @@
 #include <QTreeWidget>
 #include <QTreeWidgetItemIterator>
 #include <QHBoxLayout>
+#include <QDropEvent>
 #include <QGridLayout>
 #include <QInputDialog>
 #include <QGroupBox>
@@ -206,6 +207,30 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     QTimer::singleShot(1000, startupCheck, qOverload<>(&QTimer::start));
 }
 
+namespace {
+// Arbre des pièces : glisser-déposer des pièces et des sous-ensembles (bêta 0.10). Le dépôt est confié à MainWindow,
+// qui change les sous-ensembles du document puis reconstruit l'arbre : Qt ne déplace rien lui-même.
+class PartTree : public QTreeWidget {
+public:
+    using QTreeWidget::QTreeWidget;
+    std::function<bool(QTreeWidgetItem* target, bool onItem)> drop;   // onItem : sur l'élément, pas entre deux
+
+protected:
+    void dropEvent(QDropEvent* e) override {
+        QTreeWidgetItem* target = itemAt(e->position().toPoint());
+        const bool onItem = dropIndicatorPosition() == QAbstractItemView::OnItem;
+        e->setDropAction(Qt::IgnoreAction);
+        e->accept();
+        setState(QAbstractItemView::NoState);
+        viewport()->update();
+        if (drop) {
+            const auto cb = drop;
+            QTimer::singleShot(0, this, [cb, target, onItem] { cb(target, onItem); });   // arbre reconstruit hors du dépôt
+        }
+    }
+};
+} // namespace
+
 void MainWindow::buildLayout() {
     m_viewport = new OcctViewport(this);
     m_canvas = new SketchCanvas(this);
@@ -218,8 +243,15 @@ void MainWindow::buildLayout() {
             [this](const QString& m) { showError(vt("Affichage 3D"), m); });
 
     auto* treeDock = new QDockWidget(vt("Pièces"), this);
-    m_tree = new QTreeWidget(treeDock);
+    auto* tree = new PartTree(treeDock);
+    m_tree = tree;
     m_tree->setHeaderHidden(true);
+    m_tree->setDragEnabled(true);   // pièces et sous-ensembles déposés dans un sous-ensemble ou à la racine
+    m_tree->setAcceptDrops(true);
+    m_tree->setDropIndicatorShown(true);
+    m_tree->setDragDropMode(QAbstractItemView::InternalMove);
+    m_tree->setDefaultDropAction(Qt::MoveAction);
+    tree->drop = [this](QTreeWidgetItem* target, bool onItem) { return dropOnTree(target, onItem); };
     m_tree->setSelectionMode(QAbstractItemView::ExtendedSelection);   // Ctrl / Maj + clic : plusieurs pièces
     m_tree->setEditTriggers(QAbstractItemView::EditKeyPressed | QAbstractItemView::SelectedClicked);
     m_tree->setToolTip(vt("Case à cocher : afficher / masquer. F2 ou clic sur la pièce sélectionnée : renommer."));
@@ -545,6 +577,7 @@ void MainWindow::buildMenus() {
     ic("nouveau", add(file, vt("&Nouveau projet"), QKeySequence::New, [this] { newProject(); }));
     ic("ouvrir", add(file, vt("&Ouvrir…"), QKeySequence::Open, [this] { openFiles(); }));
     add(file, vt("Insérer une &pièce ou un sous-ensemble…"), {}, [this] { insertComponent(); });
+    add(file, vt("Pack and &Go… (copier l'assemblage et tous ses fichiers)"), {}, [this] { packAndGo(); });
     m_recentMenu = file->addMenu(vt("Fichiers &récents"));
     connect(m_recentMenu, &QMenu::aboutToShow, this, [this] { rebuildRecentMenu(); });
     ic("enregistrer", add(file, vt("&Enregistrer"), QKeySequence::Save, [this] { saveProject(); }));
@@ -2899,7 +2932,7 @@ void MainWindow::openProjectFile(const QString& path) {
     });
 }
 
-bool MainWindow::writeProject(const QString& path) {
+project::ProjectData MainWindow::projectData() const {
     project::ProjectData data;
     data.parts = m_doc.parts();
     data.refPlanes = m_doc.refPlanes();
@@ -2918,6 +2951,34 @@ bool MainWindow::writeProject(const QString& path) {
         sk.onFace = m_sketchOnFace;
         sk.target = m_sketchTarget;
     }
+    return data;
+}
+
+void MainWindow::packAndGo() {
+    if (m_doc.empty()) return;
+    const QString folder = QFileDialog::getExistingDirectory(this, vt("Pack and Go : dossier de la copie"), lastDir(DirKind::Save));
+    if (folder.isEmpty()) return;
+    rememberDir(DirKind::Save, folder + QStringLiteral("/x"));
+    QString name = QFileInfo(m_projectPath).completeBaseName();
+    if (name.isEmpty()) name = vt("Assemblage");
+    project::AssemblyReport report;
+    QString top;
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const project::ProjectResult r = project::packAndGo(folder, name, projectData(), m_links, report, QStringLiteral("VLCAD " VLCAD_VERSION_LABEL), &top);
+    QApplication::restoreOverrideCursor();
+    if (!r.ok) {
+        showError(vt("Pack and Go"), r.message);
+        return;
+    }
+    const QString msg = vt("Pack and Go : %1 fichier(s) copié(s) dans %2 ; assemblage : %3. Le document ouvert reste lié à ses fichiers d'origine.")
+                            .arg(report.written.size()).arg(QDir::toNativeSeparators(folder), QFileInfo(top).fileName());
+    statusBar()->showMessage(msg, 10000);
+    log(msg);
+    if (!report.warnings.isEmpty()) showAssemblyReport(report, false);
+}
+
+bool MainWindow::writeProject(const QString& path) {
+    project::ProjectData data = projectData();
     const QString ext = QFileInfo(path).suffix().toLower();
     const QString by = QStringLiteral("VLCAD " VLCAD_VERSION_LABEL);
     project::AssemblyReport report;
@@ -5367,6 +5428,82 @@ bool MainWindow::isPartItem(const QTreeWidgetItem* item) {
     return item && item->data(0, Qt::UserRole).toInt() >= 0 && item->data(0, Qt::UserRole + 2).toInt() == 0;
 }
 
+bool MainWindow::dropOnTree(QTreeWidgetItem* target, bool onItem) {
+    // Destination : sous-ensemble visé (ou celui qui contient l'élément visé), sinon la racine.
+    auto pathOf = [](const QTreeWidgetItem* it) {
+        std::vector<std::string> p;
+        for (const QString& q : it->data(0, Qt::UserRole + 3).toStringList()) p.push_back(q.toStdString());
+        return p;
+    };
+    std::vector<std::string> dest;
+    for (QTreeWidgetItem* t = target; t; t = t->parent()) {
+        const int kind = t->data(0, Qt::UserRole + 2).toInt();
+        if (kind == 30) {
+            dest = pathOf(t);
+            if (t == target && !onItem) dest.pop_back();   // entre deux éléments : à côté du sous-ensemble
+            break;
+        }
+        if (kind == 31) {
+            const int k = t->data(0, Qt::UserRole + 3).toInt();
+            if (k >= 0 && k < static_cast<int>(m_links.missing.size())) dest = m_links.missing[static_cast<size_t>(k)].group;
+            break;
+        }
+        if (isPartItem(t)) {
+            dest = m_doc.part(t->data(0, Qt::UserRole).toInt()).assembly;
+            break;
+        }
+        if (kind != 0) return false;   // plans, contraintes : pas une destination
+    }
+    std::vector<int> parts;
+    std::vector<std::vector<std::string>> groups;
+    for (QTreeWidgetItem* it : m_tree->selectedItems()) {
+        if (isPartItem(it)) parts.push_back(it->data(0, Qt::UserRole).toInt());
+        else if (it->data(0, Qt::UserRole + 2).toInt() == 30) groups.push_back(pathOf(it));
+    }
+    // Un sous-ensemble ne va pas en lui-même ; les pièces d'un sous-ensemble déplacé le suivent.
+    for (const auto& g : groups)
+        if (dest.size() >= g.size() && std::equal(g.begin(), g.end(), dest.begin())) {
+            statusBar()->showMessage(vt("Un sous-ensemble ne peut pas être placé dans lui-même."), 5000);
+            return false;
+        }
+    std::erase_if(parts, [&](int i) {
+        const auto& a = m_doc.part(i).assembly;
+        return std::any_of(groups.begin(), groups.end(), [&a](const auto& g) { return a.size() >= g.size() && std::equal(g.begin(), g.end(), a.begin()); });
+    });
+    bool change = false;
+    for (int i : parts) change = change || m_doc.part(i).assembly != dest;
+    for (const auto& g : groups) change = change || !(g.size() == dest.size() + 1 && std::equal(dest.begin(), dest.end(), g.begin()));
+    if (!change) return false;
+    m_doc.checkpoint();
+    for (int i : parts) m_doc.setAssembly(i, dest);
+    int moved = static_cast<int>(parts.size());
+    for (const auto& g : groups) {
+        std::vector<std::string> to = dest;
+        to.push_back(g.back());
+        for (int i : partsInGroup(g)) {
+            std::vector<std::string> a = to;
+            const auto& old = m_doc.part(i).assembly;
+            a.insert(a.end(), old.begin() + static_cast<std::ptrdiff_t>(g.size()), old.end());
+            m_doc.setAssembly(i, std::move(a));
+            ++moved;
+        }
+        renameGroupLinks(g, [&g, &to](std::vector<std::string>& p) {
+            std::vector<std::string> a = to;
+            a.insert(a.end(), p.begin() + static_cast<std::ptrdiff_t>(g.size()), p.end());
+            p = std::move(a);
+        });
+    }
+    rebuildTree(parts.empty() ? currentPart() : parts.front());
+    QString where = vt("racine");
+    if (!dest.empty()) {
+        QStringList l;
+        for (const std::string& q : dest) l << QString::fromStdString(q);
+        where = l.join(QStringLiteral(" / "));
+    }
+    statusBar()->showMessage(vt("%1 pièce(s) placée(s) dans : %2 (Ctrl+Z pour annuler).").arg(moved).arg(where), 6000);
+    return true;
+}
+
 std::vector<int> MainWindow::partsInGroup(const std::vector<std::string>& path) const {
     std::vector<int> r;
     for (int i = 0; i < m_doc.count(); ++i) {
@@ -5760,6 +5897,7 @@ struct ProjectionChoice {
     int paper = -1;          // -1 : automatique, sinon geom::paperFormat
     double scale = 0;        // 0 : automatique
     geom::TitleBlock title;
+    bool multiSheet = false; // bêta 0.10 : plan d'ensemble + une feuille par pièce
 };
 
 bool askProjection(QWidget* parent, bool hasSelection, ProjectionChoice& c) {
@@ -5817,6 +5955,10 @@ bool askProjection(QWidget* parent, bool hasSelection, ProjectionChoice& c) {
                                   "filetages selon ISO 6410)"), &dlg);
     dims->setChecked(QSettings().value(QStringLiteral("drawing/dims"), true).toBool());
     form->addRow(QString(), dims);
+    auto* multiSheet = new QCheckBox(vt("Plusieurs feuilles : plan d'ensemble, puis une feuille par pièce (3 vues, cartouche à "
+                                        "son nom, repère de la nomenclature)"), &dlg);
+    multiSheet->setChecked(st.value(QStringLiteral("drawing/multiSheet"), false).toBool());
+    form->addRow(QString(), multiSheet);
     // Feuille : format, échelle, cartouche (ISO 5457, 5455, 7200).
     auto* sheet = new QCheckBox(vt("Cadre et cartouche dans le DXF (toujours dans un PDF)"), &dlg);
     sheet->setChecked(st.value(QStringLiteral("drawing/sheet"), true).toBool());
@@ -5854,12 +5996,13 @@ bool askProjection(QWidget* parent, bool hasSelection, ProjectionChoice& c) {
     sf->setColumnStretch(1, 1);
     sf->setColumnStretch(3, 1);
     form->addRow(sheetBox);
-    auto bomState = [bom, dims, dest, sheet, sheetBox] {
+    auto bomState = [bom, dims, dest, sheet, sheetBox, multiSheet] {
         const int d = dest->currentIndex();
         bom->setEnabled(d >= 1);
         dims->setEnabled(d >= 1);
         sheet->setEnabled(d == 1);   // PDF : toujours une feuille
         sheetBox->setEnabled(d >= 2 || (d == 1 && sheet->isChecked()));
+        multiSheet->setEnabled(sheetBox->isEnabled());
     };
     QObject::connect(dest, &QComboBox::currentIndexChanged, bom, bomState);
     QObject::connect(sheet, &QCheckBox::toggled, bom, bomState);
@@ -5887,6 +6030,7 @@ bool askProjection(QWidget* parent, bool hasSelection, ProjectionChoice& c) {
     c.dxf = dest->currentIndex() == 1 || dest->currentIndex() == 3;
     c.pdf = dest->currentIndex() >= 2;
     c.sheet = c.pdf || (c.dxf && sheet->isChecked());
+    c.multiSheet = c.sheet && multiSheet->isChecked();
     c.paper = paper->currentData().toInt();
     c.scale = scale->currentData().toDouble();
     c.title.title = title->text().trimmed().toStdString();
@@ -5899,11 +6043,122 @@ bool askProjection(QWidget* parent, bool hasSelection, ProjectionChoice& c) {
         st.setValue(QStringLiteral("drawing/dims"), dims->isChecked());
         st.setValue(QStringLiteral("drawing/dest"), dest->currentIndex());
         st.setValue(QStringLiteral("drawing/sheet"), sheet->isChecked());
+        st.setValue(QStringLiteral("drawing/multiSheet"), multiSheet->isChecked());
         st.setValue(QStringLiteral("drawing/paper"), c.paper);
         st.setValue(QStringLiteral("drawing/author"), author->text().trimmed());
         st.setValue(QStringLiteral("drawing/company"), company->text().trimmed());
     }
     return true;
+}
+
+// Une feuille de plan (bêta 0.10, extrait de projectTo2D) : projection, cotes, format et échelle, cadre, cartouche,
+// nomenclature. Sans feuille (DXF seul) : nomenclature sous le dessin. Appelé hors du fil de l'interface.
+geom::IoResult composeDrawing(std::vector<geom::NamedShape> parts, const std::vector<std::vector<geom::Feature>>& histories,
+                              const ProjectionChoice& c, std::vector<geom::BomLine> bom, const std::vector<std::string>& bomHead,
+                              bool comma, const geom::ProjControl& ctl, geom::Drawing& d, std::vector<geom::DxfText>& texts,
+                              geom::ProjReport& rep, geom::SheetPlacement& sheet, bool& sheetOk) {
+    // Mise en plan cotée : filets modélisés retirés du dessin (représentés ensuite selon ISO 6410).
+    if (c.dims)
+        for (size_t i = 0; i < parts.size(); ++i) {
+            TopoDS_Shape plain;
+            if (!histories[i].empty() && geom::drawingShape(histories[i], plain)) parts[i].shape = plain;
+        }
+    geom::IoResult r = geom::projectParts(parts, c.view, c.layout, c.opt, d, &rep, &ctl);
+    sheetOk = false;
+    if (r.ok && !c.toSketch) {
+        std::vector<geom::DraftPart> drafts;
+        if (c.dims)
+            for (size_t i = 0; i < parts.size(); ++i) drafts.push_back(geom::draftInfo(parts[i].shape, histories[i], comma));
+        // Cotes à la taille du papier : écarts et textes divisés par l'échelle du plan.
+        auto annotate = [&](double scale, geom::Drawing& lines, std::vector<geom::DxfText>& tx) {
+            if (!c.dims) return;
+            geom::DraftOptions dopt;
+            dopt.hiddenLines = c.opt.hiddenLines;
+            dopt.decimalComma = comma;
+            dopt.paperScale = 1.0 / scale;
+            geom::annotateDrawing(rep.placements, c.layout, drafts, dopt, lines, tx);
+        };
+        if (c.sheet) {
+            // Nomenclature au-dessus du cartouche : sa taille papier (texte 3,5 mm) est réservée sur la feuille.
+            double bomW = 0, bomH = 0;
+            if (!bom.empty()) {
+                geom::Drawing f;
+                std::vector<geom::TableText> tt;
+                geom::bomTable(bom, bomHead, 0, 0, 3.5, f, tt);
+                const geom::Bounds2D bb = geom::boundsOf(f);
+                bomW = bb.xmax - bb.xmin;
+                bomH = bb.ymax - bb.ymin;
+            }
+            // Format et échelle : imposés, ou le plus petit format où l'échelle la plus grande atteint 1:1
+            // (A4 horizontal puis vertical, A3… A0) ; sinon la plus grande réduction qui tient sur A3, puis plus grand.
+            std::map<double, std::pair<geom::Drawing, std::vector<geom::DxfText>>> byScale;
+            auto tryFit = [&](int paper, double scale) {
+                auto it = byScale.find(scale);
+                if (it == byScale.end()) {
+                    geom::Drawing lines = d;
+                    std::vector<geom::DxfText> tx;
+                    annotate(scale, lines, tx);
+                    it = byScale.emplace(scale, std::make_pair(std::move(lines), std::move(tx))).first;
+                }
+                geom::SheetPlacement sp;
+                if (!geom::placeOnSheet(geom::drawingBounds(it->second.first, it->second.second), paper, scale, bomW, bomH, sp))
+                    return false;
+                sheet = sp;
+                return true;
+            };
+            // Automatique : agrandissement jusqu'à 5:1 (10:1 seulement si choisi).
+            std::vector<double> scales = c.scale > 0 ? std::vector<double>{c.scale} : geom::standardScales();
+            if (c.scale <= 0) scales.erase(std::remove_if(scales.begin(), scales.end(), [](double v) { return v > 5; }), scales.end());
+            auto best = [&](int paper, double minScale) {   // plus grande échelle ≥ minScale qui tient
+                for (double s : scales)
+                    if (s >= minScale - 1e-12 && tryFit(paper, s)) return true;
+                return false;
+            };
+            if (c.paper >= 0) sheetOk = best(c.paper, 0);
+            else {
+                std::vector<int> order;
+                for (int i = 0; i < geom::paperCount(); ++i) order.push_back(i == 0 ? 1 : i == 1 ? 0 : i);
+                const double oneToOne = c.scale > 0 ? 0 : 1;
+                for (int pp : order)
+                    if ((sheetOk = best(pp, oneToOne))) break;
+                if (!sheetOk)
+                    for (int pp = 2; pp < geom::paperCount() && !sheetOk; ++pp) sheetOk = best(pp, 0);
+                if (!sheetOk) sheetOk = best(1, 0) || best(0, 0);
+            }
+            if (!sheetOk) {
+                r = {false, vt("Le plan ne tient sur aucun format (A4 à A0) à l'échelle choisie : choisissez une échelle plus "
+                               "petite ou « Automatique ».").toStdString()};
+            } else {
+                auto& chosen = byScale.at(sheet.scale);
+                d = std::move(chosen.first);
+                texts = std::move(chosen.second);
+                geom::drawSheet(sheet, c.title, d, texts);
+                if (!bom.empty()) {
+                    const geom::Vec2 tr = geom::titleBlockTopRight(sheet);
+                    geom::Drawing frame;
+                    std::vector<geom::TableText> tt;
+                    geom::bomTable(bom, bomHead, tr.x, tr.y, sheet.toModel(3.5), frame, tt);
+                    d.entities.insert(d.entities.end(), frame.entities.begin(), frame.entities.end());
+                    for (const geom::TableText& t : tt) texts.push_back({t.x, t.y, t.height, t.text, "NOMENCLATURE"});
+                    bom.clear();
+                }
+            }
+        } else {
+            annotate(1, d, texts);
+        }
+        if (r.ok && !bom.empty()) {
+            // Bord droit aligné sur le plan, 10 mm sous lui ; texte de 3,5 mm (ISO 3098), rangées de 7 mm.
+            const geom::Bounds2D b = geom::boundsOf(d);
+            const double rows = double(bom.size() + 1), th = 3.5;
+            const double right = b.valid ? b.xmax : 0, bottom = (b.valid ? b.ymin : 0) - 10 - rows * 2 * th;
+            geom::Drawing frame;
+            std::vector<geom::TableText> tt;
+            geom::bomTable(bom, bomHead, right, bottom, th, frame, tt);
+            d.entities.insert(d.entities.end(), frame.entities.begin(), frame.entities.end());
+            for (const geom::TableText& t : tt) texts.push_back({t.x, t.y, t.height, t.text, "NOMENCLATURE"});
+        }
+    }
+    return r;
 }
 
 } // namespace
@@ -5990,6 +6245,7 @@ void MainWindow::projectTo2D(bool toSketch) {
         }
         if (known) c.title.mass = (num(mass, 3) + QStringLiteral(" kg")).toStdString();
     }
+    const std::vector<geom::BomLine> partsBom = c.multiSheet ? bom : std::vector<geom::BomLine>{};   // une feuille par ligne
     if (!c.bom) bom.clear();
     const std::vector<std::string> bomHead = bomHeaders(true);
     // Fenêtre de progression : pièces projetées / total, temps écoulé, annulation.
@@ -6011,13 +6267,7 @@ void MainWindow::projectTo2D(bool toSketch) {
     beginBusy(vt("Projection en cours…"));
     const int threads = core::TaskScheduler::instance().threadCount();
     core::TaskScheduler::instance().submit([this, parts, c, dxfPath, pdfPath, cancel, dlg, timer, threads, bom, bomHead, histories,
-                                            comma](const core::CancelToken&) mutable {
-        // Mise en plan cotée : filets modélisés retirés du dessin (représentés ensuite selon ISO 6410).
-        if (c.dims)
-            for (size_t i = 0; i < parts.size(); ++i) {
-                TopoDS_Shape plain;
-                if (!histories[i].empty() && geom::drawingShape(histories[i], plain)) parts[i].shape = plain;
-            }
+                                            comma, projected, partsBom](const core::CancelToken&) mutable {
         geom::Drawing d;
         geom::ProjReport rep;
         geom::ProjControl ctl;
@@ -6032,107 +6282,78 @@ void MainWindow::projectTo2D(bool toSketch) {
                                       .arg(done).arg(total).arg(timer->elapsed() / 1000.0, 0, 'f', 1));
             }, Qt::QueuedConnection);
         };
-        geom::IoResult r = geom::projectParts(parts, c.view, c.layout, c.opt, d, &rep, &ctl);
+        std::vector<geom::DxfText> texts;
         geom::SheetPlacement sheet;
         bool sheetOk = false;
-        if (r.ok && !c.toSketch) {
-            std::vector<geom::DxfText> texts;
-            std::vector<geom::DraftPart> drafts;
-            if (c.dims)
-                for (size_t i = 0; i < parts.size(); ++i) drafts.push_back(geom::draftInfo(parts[i].shape, histories[i], comma));
-            // Cotes à la taille du papier : écarts et textes divisés par l'échelle du plan.
-            auto annotate = [&](double scale, geom::Drawing& lines, std::vector<geom::DxfText>& tx) {
-                if (!c.dims) return;
-                geom::DraftOptions dopt;
-                dopt.hiddenLines = c.opt.hiddenLines;
-                dopt.decimalComma = comma;
-                dopt.paperScale = 1.0 / scale;
-                geom::annotateDrawing(rep.placements, c.layout, drafts, dopt, lines, tx);
-            };
-            if (c.sheet) {
-                // Nomenclature au-dessus du cartouche : sa taille papier (texte 3,5 mm) est réservée sur la feuille.
-                double bomW = 0, bomH = 0;
-                if (!bom.empty()) {
-                    geom::Drawing f;
-                    std::vector<geom::TableText> tt;
-                    geom::bomTable(bom, bomHead, 0, 0, 3.5, f, tt);
-                    const geom::Bounds2D bb = geom::boundsOf(f);
-                    bomW = bb.xmax - bb.xmin;
-                    bomH = bb.ymax - bb.ymin;
-                }
-                // Format et échelle : imposés, ou le plus petit format où l'échelle la plus grande atteint 1:1
-                // (A4 horizontal puis vertical, A3… A0) ; sinon la plus grande réduction qui tient sur A3, puis plus grand.
-                std::map<double, std::pair<geom::Drawing, std::vector<geom::DxfText>>> byScale;
-                auto tryFit = [&](int paper, double scale) {
-                    auto it = byScale.find(scale);
-                    if (it == byScale.end()) {
-                        geom::Drawing lines = d;
-                        std::vector<geom::DxfText> tx;
-                        annotate(scale, lines, tx);
-                        it = byScale.emplace(scale, std::make_pair(std::move(lines), std::move(tx))).first;
-                    }
-                    geom::SheetPlacement sp;
-                    if (!geom::placeOnSheet(geom::drawingBounds(it->second.first, it->second.second), paper, scale, bomW, bomH, sp))
-                        return false;
-                    sheet = sp;
-                    return true;
-                };
-                // Automatique : agrandissement jusqu'à 5:1 (10:1 seulement si choisi).
-                std::vector<double> scales = c.scale > 0 ? std::vector<double>{c.scale} : geom::standardScales();
-                if (c.scale <= 0) scales.erase(std::remove_if(scales.begin(), scales.end(), [](double v) { return v > 5; }), scales.end());
-                auto best = [&](int paper, double minScale) {   // plus grande échelle ≥ minScale qui tient
-                    for (double s : scales)
-                        if (s >= minScale - 1e-12 && tryFit(paper, s)) return true;
-                    return false;
-                };
-                if (c.paper >= 0) sheetOk = best(c.paper, 0);
-                else {
-                    std::vector<int> order;
-                    for (int i = 0; i < geom::paperCount(); ++i) order.push_back(i == 0 ? 1 : i == 1 ? 0 : i);
-                    const double oneToOne = c.scale > 0 ? 0 : 1;
-                    for (int pp : order)
-                        if ((sheetOk = best(pp, oneToOne))) break;
-                    if (!sheetOk)
-                        for (int pp = 2; pp < geom::paperCount() && !sheetOk; ++pp) sheetOk = best(pp, 0);
-                    if (!sheetOk) sheetOk = best(1, 0) || best(0, 0);
-                }
-                if (!sheetOk) {
-                    r = {false, vt("Le plan ne tient sur aucun format (A4 à A0) à l'échelle choisie : choisissez une échelle plus "
-                                   "petite ou « Automatique ».").toStdString()};
-                } else {
-                    auto& chosen = byScale.at(sheet.scale);
-                    d = std::move(chosen.first);
-                    texts = std::move(chosen.second);
-                    geom::drawSheet(sheet, c.title, d, texts);
-                    if (!bom.empty()) {
-                        const geom::Vec2 tr = geom::titleBlockTopRight(sheet);
-                        geom::Drawing frame;
-                        std::vector<geom::TableText> tt;
-                        geom::bomTable(bom, bomHead, tr.x, tr.y, sheet.toModel(3.5), frame, tt);
-                        d.entities.insert(d.entities.end(), frame.entities.begin(), frame.entities.end());
-                        for (const geom::TableText& t : tt) texts.push_back({t.x, t.y, t.height, t.text, "NOMENCLATURE"});
-                        bom.clear();
-                    }
-                }
-            } else {
-                annotate(1, d, texts);
-            }
-            if (r.ok && !bom.empty()) {
-                // Bord droit aligné sur le plan, 10 mm sous lui ; texte de 3,5 mm (ISO 3098), rangées de 7 mm.
-                const geom::Bounds2D b = geom::boundsOf(d);
-                const double rows = double(bom.size() + 1), th = 3.5;
-                const double right = b.valid ? b.xmax : 0, bottom = (b.valid ? b.ymin : 0) - 10 - rows * 2 * th;
-                geom::Drawing frame;
-                std::vector<geom::TableText> tt;
-                geom::bomTable(bom, bomHead, right, bottom, th, frame, tt);
-                d.entities.insert(d.entities.end(), frame.entities.begin(), frame.entities.end());
-                for (const geom::TableText& t : tt) texts.push_back({t.x, t.y, t.height, t.text, "NOMENCLATURE"});
-            }
-            if (r.ok && !dxfPath.isEmpty()) r = geom::writeDxf(dxfPath.toStdString(), d, texts);
-            if (r.ok && !pdfPath.isEmpty())
-                r = print::writeDrawingPdf(pdfPath.toStdString(), d, texts, sheet, c.title.title.empty() ? "VLCAD" : c.title.title);
+        // Plusieurs feuilles (bêta 0.10) : feuille 1 = ensemble, puis une feuille par ligne de nomenclature.
+        const bool multi = c.multiSheet && c.sheet && !c.toSketch && !partsBom.empty();
+        const int sheets = multi ? 1 + int(partsBom.size()) : 1;
+        ProjectionChoice main = c;
+        if (multi) main.title.sheet = "1/" + std::to_string(sheets);
+        geom::IoResult r = composeDrawing(parts, histories, main, bom, bomHead, comma, ctl, d, texts, rep, sheet, sheetOk);
+        std::vector<print::DrawingPage> pages;
+        if (r.ok && !c.toSketch && sheetOk) pages.push_back({d, texts, sheet});
+        for (int k = 0; multi && r.ok && sheetOk && k < int(partsBom.size()) && !cancel->load(); ++k) {
+            const geom::BomLine& l = partsBom[size_t(k)];
+            const auto at = std::find(projected.begin(), projected.end(), l.parts.front());
+            if (at == projected.end()) continue;
+            const size_t i = size_t(at - projected.begin());
+            QMetaObject::invokeMethod(qApp, [dlg, cancel, k, sheets, name = l.name] {
+                if (!dlg || cancel->load()) return;
+                dlg->setLabelText(vt("Feuille %1 / %2 : %3").arg(k + 2).arg(sheets).arg(QString::fromStdString(name)));
+            }, Qt::QueuedConnection);
+            // Plan de définition : 3 vues de la pièce, format et échelle automatiques, cartouche à son nom.
+            ProjectionChoice one = c;
+            one.layout = geom::ProjLayout::ThreeViews;
+            one.paper = -1;
+            one.scale = 0;
+            one.title.title = l.name;
+            const std::string item = std::to_string(l.item);
+            one.title.drawingNumber = c.title.drawingNumber.empty() ? item : c.title.drawingNumber + "-" + item;
+            one.title.material = l.material;
+            one.title.mass = l.unitMass >= 0 ? (num(l.unitMass, 3) + QStringLiteral(" kg")).toStdString() : std::string();
+            one.title.sheet = std::to_string(k + 2) + "/" + std::to_string(sheets);
+            geom::ProjControl quiet;
+            quiet.cancel = cancel.get();
+            quiet.threads = threads;
+            print::DrawingPage pg;
+            geom::ProjReport pr;
+            bool ok = false;
+            r = composeDrawing({parts[i]}, {histories[i]}, one, {}, bomHead, comma, quiet, pg.drawing, pg.texts, pr, pg.sheet, ok);
+            if (r.ok && !ok) r = {false, vt("La pièce « %1 » ne tient sur aucun format (A4 à A0).").arg(QString::fromStdString(l.name)).toStdString()};
+            if (!r.ok) break;
+            rep.visible += pr.visible;
+            rep.hidden += pr.hidden;
+            pages.push_back(std::move(pg));
         }
-        QMetaObject::invokeMethod(this, [this, d, rep, r, c, dxfPath, pdfPath, sheet, sheetOk, n = parts.size(), dlg, cancel, timer] {
+        if (r.ok && !c.toSketch && !cancel->load()) {
+            if (!dxfPath.isEmpty()) {
+                if (pages.size() > 1) {
+                    // DXF : feuilles côte à côte dans l'espace objet, en vraie grandeur, espacées d'un dixième de feuille.
+                    geom::Drawing all;
+                    std::vector<geom::DxfText> allTexts;
+                    double right = 0;
+                    for (size_t k = 0; k < pages.size(); ++k) {
+                        print::DrawingPage pg = pages[k];
+                        const geom::Bounds2D b = geom::drawingBounds(pg.drawing, pg.texts);
+                        const double dx = k == 0 || !b.valid ? 0 : right + 0.1 * (b.xmax - b.xmin) - b.xmin;
+                        geom::translate(pg.drawing, dx, 0);
+                        for (geom::DxfText& t : pg.texts) t.x += dx;
+                        if (b.valid) right = b.xmax + dx;
+                        all.entities.insert(all.entities.end(), pg.drawing.entities.begin(), pg.drawing.entities.end());
+                        allTexts.insert(allTexts.end(), pg.texts.begin(), pg.texts.end());
+                    }
+                    r = geom::writeDxf(dxfPath.toStdString(), all, allTexts);
+                } else {
+                    r = geom::writeDxf(dxfPath.toStdString(), d, texts);
+                }
+            }
+            if (r.ok && !pdfPath.isEmpty())
+                r = print::writeDrawingPdf(pdfPath.toStdString(), pages, c.title.title.empty() ? "VLCAD" : c.title.title);
+        }
+        const size_t pageCount = pages.size();
+        QMetaObject::invokeMethod(this, [this, d, rep, r, c, dxfPath, pdfPath, sheet, sheetOk, n = parts.size(), dlg, cancel, timer,
+                                         pageCount] {
             endBusy();
             if (dlg) dlg->deleteLater();
             statusBar()->clearMessage();
@@ -6165,6 +6386,8 @@ void MainWindow::projectTo2D(bool toSketch) {
                     if (!pdfPath.isEmpty()) files << pdfPath;
                     msg = vt("Plan enregistré (%1 ; %2, échelle %3) : %4")
                               .arg(summary, fmt, QString::fromStdString(geom::scaleText(sheet.scale)), files.join(QStringLiteral(", ")));
+                    if (pageCount > 1) msg += QStringLiteral(" — ") + vt("%1 feuilles : plan d'ensemble (format et échelle ci-dessus) et "
+                                                                    "une feuille par pièce.").arg(pageCount);
                 } else {
                     const geom::Bounds2D b = geom::boundsOf(d);
                     msg = vt("Plan DXF enregistré (%1 ; %2 × %3 mm) : %4")

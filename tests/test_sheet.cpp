@@ -217,6 +217,40 @@ private slots:
         QTest::ignoreMessage(QtWarningMsg, "QPainter::begin(): Returned false");
         QVERIFY(!cao::print::writeDrawingPdf("/nonexistent/dir/x.pdf", d, t, s, "x").ok);
     }
+
+    void multiPagePdf() {
+        // Bêta 0.10 : une page par feuille, chacune à son format (A3 horizontal, A4 vertical, A2), dans l'ordre.
+        QTemporaryDir dir;
+        const QString path = dir.filePath("plans.pdf");
+        std::vector<cao::print::DrawingPage> pages;
+        for (int paper : {2, 0, 3}) {
+            cao::print::DrawingPage pg;
+            pg.drawing = rectangle(0, 0, 60, 40);
+            QVERIFY(placeOnSheet(drawingBounds(pg.drawing, pg.texts), paper, 1, 0, 0, pg.sheet));
+            TitleBlock tb;
+            tb.title = "Feuille";
+            drawSheet(pg.sheet, tb, pg.drawing, pg.texts);
+            pages.push_back(std::move(pg));
+        }
+        const auto r = cao::print::writeDrawingPdf(path.toStdString(), pages, "Ensemble");
+        QVERIFY2(r.ok, r.message.c_str());
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QString data = QString::fromLatin1(f.readAll());
+        const QRegularExpression mb(QStringLiteral("/MediaBox\\s*\\[\\s*([0-9.]+)\\s+([0-9.]+)\\s+([0-9.]+)\\s+([0-9.]+)\\s*\\]"));
+        std::vector<std::pair<double, double>> sizes;
+        for (auto it = mb.globalMatch(data); it.hasNext();) {
+            const auto m = it.next();
+            sizes.push_back({m.captured(3).toDouble() * 25.4 / 72, m.captured(4).toDouble() * 25.4 / 72});
+        }
+        QCOMPARE(int(sizes.size()), 3);
+        const double expect[3][2] = {{420, 297}, {210, 297}, {594, 420}};
+        for (int k = 0; k < 3; ++k) {
+            QVERIFY2(std::abs(sizes[size_t(k)].first - expect[k][0]) < 0.5, qPrintable(QString::number(sizes[size_t(k)].first)));
+            QVERIFY(std::abs(sizes[size_t(k)].second - expect[k][1]) < 0.5);
+        }
+        QVERIFY(!cao::print::writeDrawingPdf(path.toStdString(), std::vector<cao::print::DrawingPage>{}, "x").ok);
+    }
 };
 
 QTEST_MAIN(TestSheet)

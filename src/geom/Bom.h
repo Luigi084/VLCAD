@@ -21,6 +21,11 @@ struct BomLine {
     double unitVolume = -1;          // mm³, -1 : pas de volume (maillage ouvert, surface)
     double unitMass = -1;            // kg, -1 : inconnue (sans matériau ou sans volume)
     double size[3] = {0, 0, 0};      // encombrement : boîte orientée minimale, côtés du plus grand au plus petit (mm)
+    // bêta 0.10, nomenclature par sous-ensemble : repère hiérarchique (« 2.1 »), profondeur, ligne de sous-ensemble.
+    // Les lignes d'un sous-ensemble suivent la sienne ; leurs quantités sont par exemplaire du sous-ensemble.
+    std::string label;
+    int depth = 0;
+    bool assembly = false;
 };
 
 struct BomOptions {
@@ -34,7 +39,14 @@ using DensityFn = std::function<double(int partIndex, std::string& label)>;
 
 std::vector<BomLine> buildBom(const std::vector<Part>& parts, const DensityFn& density, const BomOptions& opt = {});
 
-// Totaux : nombre de pièces, masse des lignes connues (kg), lignes de masse inconnue.
+// Nomenclature par sous-ensemble (indentée, comme SolidWorks) : à chaque niveau, les pièces (regroupées comme
+// buildBom) puis les sous-ensembles (Part::assembly), chacun suivi de son contenu. Deux sous-ensembles de même nom au
+// numéro près (« Roue (1) », « Roue (2) ») et de même contenu ne font qu'une ligne, de quantité 2 (si
+// groupIdentical). Masse d'un sous-ensemble : celle de son contenu, inconnue si une pièce l'est.
+std::vector<BomLine> buildIndentedBom(const std::vector<Part>& parts, const DensityFn& density, const BomOptions& opt = {});
+
+// Totaux : nombre de pièces, masse des lignes connues (kg), lignes de masse inconnue (lignes de sous-ensemble non
+// comptées ; quantités multipliées par celles des sous-ensembles qui les contiennent).
 struct BomTotals {
     int pieces = 0;
     double mass = 0;

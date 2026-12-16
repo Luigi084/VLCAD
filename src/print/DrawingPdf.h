@@ -11,6 +11,14 @@
 
 namespace cao::print {
 
+// Bêta 0.10 : plan de plusieurs feuilles, une page par feuille, chacune à son format.
+struct DrawingPage {
+    geom::Drawing drawing;
+    std::vector<geom::DxfText> texts;
+    geom::SheetPlacement sheet;
+};
+geom::IoResult writeDrawingPdf(const std::string& path, const std::vector<DrawingPage>& pages, const std::string& title);
+
 // d et texts en unités du modèle ; s donne le format et la correspondance papier. title : titre du document PDF.
 // Il faut une QGuiApplication (polices).
 geom::IoResult writeDrawingPdf(const std::string& path, const geom::Drawing& d, const std::vector<geom::DxfText>& texts,

@@ -241,7 +241,7 @@ dans un assemblage est dans le `.vlasm`.
 
 ```json
 {
-  "format": "VLCAD-assembly", "version": 1, "createdBy": "VLCAD beta 0.9", "savedAt": "…", "name": "Bras",
+  "format": "VLCAD-assembly", "version": 1, "createdBy": "VLCAD beta 0.10", "savedAt": "…", "name": "Bras",
   "components": [
     { "type": "part", "name": "Vis M6 (2)", "file": "Vis M6.vlpart", "absolute": "C:/Projets/Machine/Vis M6.vlpart",
       "placement": [1,0,0,90, 0,1,0,40, 0,0,1,30], "color": "#ff8800", "visible": true, "fixed": false },
@@ -256,6 +256,12 @@ dans un assemblage est dans le `.vlasm`.
   au moment de l'enregistrement.
 - `placement` (pièces) : matrice 3 × 4 par lignes (rotation, puis translation en mm) ; absente = identité. Plusieurs
   composants peuvent désigner le même `.vlpart` : ce sont des exemplaires de la même pièce.
+- `placement` (sous-ensembles, bêta 0.10) : position du sous-ensemble dans son parent, même matrice ; absente =
+  identité. Les positions des pièces du `.vlasm` désigné y sont relatives. Deux exemplaires d'un sous-ensemble (mêmes
+  pièces, mêmes fichiers, mêmes positions relatives ; noms « Roue (1) », « Roue (2) » ou même fichier lié) sont
+  enregistrés dans un seul `.vlasm`, désigné deux fois avec deux `placement` ; un exemplaire qui diffère a son propre
+  fichier (« Roue (2).vlasm »). Une version antérieure à la bêta 0.10 ignore ce `placement` (sous-ensemble à
+  l'origine de son parent).
 - `name` : nom de l'exemplaire (pièce) ou du sous-ensemble ; `color`, `visible`, `fixed` : propres à l'exemplaire.
 - `mates` : contraintes entre deux pièces de cet assemblage (sous-ensembles compris). Une pièce y est désignée par son
   chemin de composants : `[1, 0]` = composant 1 (un sous-ensemble), puis son composant 0. Le reste comme les
@@ -275,6 +281,11 @@ sont réécrits. Un exemplaire modifié réécrit le fichier de sa pièce et les
 sa place ; si deux exemplaires ont été modifiés différemment, le second part dans un nouveau fichier (signalé). Un
 fichier modifié ailleurs depuis l'ouverture puis réécrit est signalé. Une version de VLCAD antérieure à la bêta 0.9
 n'ouvre pas les `.vlasm` (« ce n'est pas un projet VLCAD ») ; un `.vlpart` renommé en `.vlcad` s'y ouvre.
+
+**Pack and Go** (bêta 0.10, Fichier > Pack and Go…) : écrit l'assemblage ouvert dans un autre dossier comme un
+enregistrement neuf (tous les fichiers à plat dans ce dossier, pièces de bibliothèque comprises, chemins relatifs),
+sans écraser de fichier existant (« Plaque (2).vlpart ») ; un composant introuvable n'est pas copié, sa référence est
+gardée.
 
 ## Compatibilité
 

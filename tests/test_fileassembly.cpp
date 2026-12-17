@@ -287,10 +287,18 @@ private slots:
         QCOMPARE(r1.parts.size(), size_t(2));
         QCOMPARE(rp1.missing.size(), 1);   // un fichier introuvable, deux exemplaires
         QCOMPARE(l1.missing.size(), size_t(2));
-        QCOMPARE(r1.mates.size(), size_t(0));   // contrainte sur une vis manquante : ignorée
-        QCOMPARE(r1.matesDropped, 1);
+        // Contrainte sur une vis manquante (bêta 0.11) : gardée en attente, pas écartée.
+        QCOMPARE(r1.mates.size(), size_t(0));
+        QCOMPARE(r1.matesDropped, 0);
+        QCOMPARE(rp1.matesPending, 1);
+        QCOMPARE(l1.pendingMates.size(), size_t(1));
+        QCOMPARE(l1.pendingMates[0].a.part, r1.parts[0].id);   // Plaque
+        QCOMPARE(l1.pendingMates[0].b.missing, 0);             // Vis M6 (1), introuvable
         AssemblyReport rs;
         QVERIFY(saveFileAssembly(dir + "/Machine.vlasm", r1, l1, rs, "test").ok);
+        const QJsonArray mm = readJson(dir + "/Machine.vlasm").value("mates").toArray();
+        QCOMPARE(mm.size(), 1);   // réécrite, chemins de ce nouvel enregistrement
+        QCOMPARE(mm[0].toObject().value("b").toObject().value("component").toArray(), QJsonArray({0, 1}));
         const QJsonArray bc = readJson(dir + "/Bras.vlasm").value("components").toArray();
         QCOMPARE(bc.size(), 3);   // Plaque + les deux vis manquantes, telles quelles
         QCOMPARE(bc[1].toObject().value("file").toString(), QString("Vis M6.vlpart"));
@@ -305,6 +313,9 @@ private slots:
         }).ok);
         QCOMPARE(asked, 1);   // une question par fichier, pas par exemplaire
         QCOMPARE(r2.parts.size(), size_t(4));
+        QCOMPARE(r2.mates.size(), size_t(1));   // la contrainte revient avec la vis
+        QCOMPARE(r2.mates[0].b.part, r2.parts[1].id);
+        QVERIFY(l2.pendingMates.empty());
         QCOMPARE(rp2.relocated.size(), 1);
         QVERIFY(l2.missing.empty());
         QVERIFY(r2.parts[1].shape.IsPartner(r2.parts[2].shape));
@@ -314,6 +325,25 @@ private slots:
         ProjectData found;
         FileLinks lf;
         AssemblyReport rf;
+        {   // Vis M6 (1) retrouvée depuis l'arbre : sa contrainte en attente redevient une contrainte.
+            ProjectData f0;
+            FileLinks l0;
+            AssemblyReport r0;
+            std::map<std::vector<int>, unsigned> bySub;
+            QVERIFY(loadMissingComponent(l1.missing[0], dir + "/rangement.vlpart", f0, l0, r0, {}, &bySub).ok);
+            QCOMPARE(bySub.size(), size_t(1));
+            FileLinks copy = l1;
+            std::vector<PendingMate> back = takePendingMates(copy, 0);
+            QCOMPARE(back.size(), size_t(1));
+            QVERIFY(copy.pendingMates.empty());
+            back[0].b = {77, -1, {}};   // identifiant donné à la vis dans le document
+            geom::Mate m;
+            QVERIFY(pendingToMate(back[0], m));
+            QCOMPARE(m.b.part, 77u);
+            QCOMPARE(m.a.part, r1.parts[0].id);
+            QVERIFY(m.type == geom::MateType::Coincident);
+            QCOMPARE(QString::fromStdString(m.name), QString("Coïncidence 1"));
+        }
         QVERIFY(loadMissingComponent(l1.missing[1], dir + "/rangement.vlpart", found, lf, rf).ok);
         QCOMPARE(found.parts.size(), size_t(1));
         QCOMPARE(found.parts[0].assembly, std::vector<std::string>({"Bras"}));
@@ -339,8 +369,21 @@ private slots:
         ProjectData fb;
         FileLinks lb;
         AssemblyReport rb;
-        QVERIFY(loadMissingComponent(l3.missing[0], dir + "/x.vlasm", fb, lb, rb, [&](const QString&) { return dir + "/rangement.vlpart"; }).ok);
+        QCOMPARE(l3.pendingMates.size(), size_t(1));   // les deux bouts dans Bras, introuvable
+        QCOMPARE(l3.pendingMates[0].a.sub, std::vector<int>({0}));
+        QCOMPARE(l3.pendingMates[0].b.sub, std::vector<int>({1}));
+        std::map<std::vector<int>, unsigned> bySub;
+        QVERIFY(loadMissingComponent(l3.missing[0], dir + "/x.vlasm", fb, lb, rb, [&](const QString&) { return dir + "/rangement.vlpart"; }, &bySub).ok);
         QCOMPARE(fb.parts.size(), size_t(3));
+        {
+            std::vector<PendingMate> back = takePendingMates(l3, 0);
+            QCOMPARE(back.size(), size_t(1));
+            for (MateEnd* e : {&back[0].a, &back[0].b}) *e = {bySub.at(e->sub), -1, {}};
+            geom::Mate m;
+            QVERIFY(pendingToMate(back[0], m));
+            QCOMPARE(m.a.part, fb.parts[0].id);   // Plaque
+            QCOMPARE(QString::fromStdString(fb.parts[m.b.part - 1].name), QString("Vis M6 (1)"));
+        }
         for (const auto& p : fb.parts) QCOMPARE(p.assembly, std::vector<std::string>({"Bras"}));
         QCOMPARE(lb.groupFiles.at({"Bras"}), dir + "/x.vlasm");
         QCOMPARE(fb.mates.size(), size_t(0));   // la contrainte sur la vis manquante a été écartée (et signalée) plus haut
@@ -522,6 +565,34 @@ private slots:
         QVERIFY(rc.missing.isEmpty() && rc.relocated.isEmpty());
         for (const auto& p : c.parts) QVERIFY(QString::fromStdString(p.file).startsWith(out + "/"));
         QCOMPARE(c.mates.size(), size_t(1));
+    }
+
+    void emptySubassembliesAreKept() {
+        // Bêta 0.11 : un sous-ensemble vide est un .vlasm sans composant, relu comme sous-ensemble vide.
+        QTemporaryDir tmp;
+        const QString dir = tmp.path();
+        ProjectData d = machine();
+        d.emptyGroups = {{"Réserve"}, {"Bras", "Carter"}};
+        FileLinks links;
+        AssemblyReport rep;
+        QVERIFY(saveFileAssembly(dir + "/Machine.vlasm", d, links, rep, "test").ok);
+        QVERIFY(QFileInfo::exists(dir + "/Réserve.vlasm"));
+        QVERIFY(QFileInfo::exists(dir + "/Carter.vlasm"));
+        QCOMPARE(readJson(dir + "/Carter.vlasm").value("components").toArray().size(), 0);
+        QCOMPARE(readJson(dir + "/Bras.vlasm").value("components").toArray().size(), 4);   // Plaque, 2 vis, Carter
+        ProjectData r;
+        FileLinks l;
+        AssemblyReport rr;
+        QVERIFY(loadFileAssembly(dir + "/Machine.vlasm", r, l, rr).ok);
+        QCOMPARE(r.parts.size(), size_t(4));
+        QCOMPARE(r.mates.size(), size_t(1));   // chemins des pièces inchangés (le vide vient après elles)
+        std::sort(r.emptyGroups.begin(), r.emptyGroups.end());
+        QCOMPARE(r.emptyGroups, (std::vector<std::vector<std::string>>{{"Bras", "Carter"}, {"Réserve"}}));
+        QCOMPARE(l.groupFiles.at({"Réserve"}), QDir::cleanPath(dir + "/Réserve.vlasm"));
+        // Réenregistré sans changement : rien réécrit.
+        AssemblyReport r2;
+        QVERIFY(saveFileAssembly(dir + "/Machine.vlasm", r, l, r2, "test").ok);
+        QCOMPARE(r2.written.size(), 0);
     }
 
     void unknownOrNewerFiles() {

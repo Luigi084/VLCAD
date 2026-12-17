@@ -629,6 +629,80 @@ def _():
     return (P("M3 7 H29 V27 H3 Z", "S", 1.4).replace('/>', ' stroke-dasharray="3 2"/>', 1) +
             rect(7, 12, 9, 11, "A", "F", rx=1.2, sw=1.8) + rect(18, 15, 7, 8, "S", "F", rx=1.2, sw=1.8))
 
+# Mise en plan éditable (bêta 0.11)
+@icon("mise-en-plan")
+def _():
+    # feuille avec cartouche, une vue cotée
+    return (rect(3, 5, 26, 22, "S", rx=0.5) + rect(19, 21, 10, 6, "S", rx=0) + rect(7, 11, 9, 7, "A", "F", rx=0, sw=1.6) +
+            L((7, 8.5), (16, 8.5), c="A", w=1.2) + L((7, 7), (7, 10), c="A", w=1.0) + L((16, 7), (16, 10), c="A", w=1.0))
+
+@icon("dp-vue")
+def _():
+    return rect(4, 4, 24, 24, "G", rx=0.5, sw=1.2) + rect(9, 10, 14, 10, "S", "F", rx=0, sw=2) + plus(25, 25, 4)
+
+@icon("dp-coupe-h")
+def _():
+    # pièce hachurée, trait de coupe horizontal et flèches vers le bas
+    return (rect(7, 8, 18, 16, "S", rx=0, sw=1.8) + L((9, 22), (13, 18), c="G", w=1.1) + L((13, 22), (17, 18), c="G", w=1.1) +
+            L((17, 22), (21, 18), c="G", w=1.1) + L((2, 16), (30, 16), c="A", w=1.6) + arrow(4, 9, 4, 15, "A", 1.6, 3) +
+            arrow(28, 9, 28, 15, "A", 1.6, 3))
+
+@icon("dp-coupe-v")
+def _():
+    return (rect(8, 7, 16, 18, "S", rx=0, sw=1.8) + L((10, 23), (14, 19), c="G", w=1.1) + L((10, 19), (14, 15), c="G", w=1.1) +
+            L((16, 2), (16, 30), c="A", w=1.6) + arrow(23, 4, 17, 4, "A", 1.6, 3) + arrow(23, 28, 17, 28, "A", 1.6, 3))
+
+@icon("dp-detail")
+def _():
+    return rect(3, 12, 14, 14, "S", rx=0, sw=1.8) + circ(16, 12, 5, "A", w=1.4) + circ(16, 12, 9.5, "A", "F", 1.6) + \
+        L((16, 2.5), (16, 21.5), c="S", w=1.2)
+
+@icon("dp-cote-h")
+def _():
+    return (L((5, 22), (5, 28), c="G", w=1.2) + L((27, 22), (27, 28), c="G", w=1.2) + rect(5, 6, 22, 10, "S", "F", rx=0, sw=1.6) +
+            arrow(16, 25, 6, 25, "A", 1.6, 3) + arrow(16, 25, 26, 25, "A", 1.6, 3))
+
+@icon("dp-cote-v")
+def _():
+    return (L((22, 5), (28, 5), c="G", w=1.2) + L((22, 27), (28, 27), c="G", w=1.2) + rect(6, 5, 10, 22, "S", "F", rx=0, sw=1.6) +
+            arrow(25, 16, 25, 6, "A", 1.6, 3) + arrow(25, 16, 25, 26, "A", 1.6, 3))
+
+@icon("dp-cote-alignee")
+def _():
+    return (poly([(4, 26), (12, 26), (24, 8), (16, 8)], "S", "F", 1.6) + arrow(19, 21, 13.5, 29, "A", 1.6, 3) +
+            arrow(19, 21, 27, 10, "A", 1.6, 3))
+
+@icon("dp-cote-diametre")
+def _():
+    return circ(14, 18, 10, "S", "F", 1.8) + L((7, 25), (21, 11), (28, 4), c="A", w=1.6) + \
+        arrow(14, 18, 7, 25, "A", 1.6, 3) + arrow(14, 18, 21, 11, "A", 1.6, 3)
+
+@icon("dp-cote-rayon")
+def _():
+    return P("M4 28 A20 20 0 0 1 24 8", "S", 1.8) + dot(24, 28, 1.8, "S") + arrow(24, 28, 10, 14, "A", 1.6, 3) + text(21, 18, "R", "A", 8)
+
+@icon("dp-feuille")
+def _():
+    return rect(4, 6, 24, 20, "S", rx=0.5) + rect(16, 19, 12, 7, "A", "F", rx=0, sw=1.6) + L((16, 22.5), (28, 22.5), c="A", w=1)
+
+@icon("dp-feuille-ajouter")
+def _():
+    return rect(3, 6, 20, 17, "S", rx=0.5) + rect(13, 17, 10, 6, "S", rx=0, sw=1.4) + plus(25, 25, 4.5)
+
+@icon("dp-maj")
+def _():
+    return (rect(8, 8, 16, 16, "S", "F", rx=0.5, sw=1.6) + P("M5 13 A11 11 0 0 1 22 5", "A", 1.8) +
+            L((19, 3), (22, 5), (20, 8), c="A", w=1.8) + P("M27 19 A11 11 0 0 1 10 27", "A", 1.8) +
+            L((13, 29), (10, 27), (12, 24), c="A", w=1.8))
+
+@icon("dp-pdf")
+def _():
+    return page() + text(16, 21, "PDF", "A", 7)
+
+@icon("dp-dxf")
+def _():
+    return page() + text(16, 21, "DXF", "A", 7)
+
 def main():
     import shutil
     if shutil.which("rsvg-convert") is None:

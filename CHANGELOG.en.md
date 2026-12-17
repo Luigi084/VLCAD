@@ -3,6 +3,36 @@
 The complete history, since the first version, is in French in [CHANGELOG.md](CHANGELOG.md). This file holds the
 English release notes from alpha 0.33 onwards.
 
+## beta 0.11 — 17 December 2026
+
+### Editable drawings (File > Drawing, Drawing ribbon tab)
+- **The drawing is now a document**, saved in the project (.vlcad, or the top .vlasm assembly; format 10): a drawing
+  window with its sheets as tabs, each sheet with its format, scale, title block and, optionally, the bill of
+  materials. A new sheet gets 3 views (front, top, left, first-angle) of the parts selected in the tree, otherwise of
+  all parts, on the smallest format where they fit at 1:1.
+- **Views follow the model**: they are recomputed when a part changes (in the background; views already computed
+  are kept in memory); dragging a view moves it; double-click: direction, automatic dimensioning, hidden edges.
+- **Manual dimensions**: horizontal, vertical, aligned (two points), diameter and radius (a circle), snapped to the
+  vertices and circle centres of the parts (the point nearest the viewer), placed with a click, moved with the mouse,
+  editable text (“<> H7”, “4 × <>”), Del to erase. **Associative**: attached to 3D points of the parts, they follow the
+  part when it changes size or moves (point found at the same relative place in the part); a point that is gone (a
+  deleted hole) leaves the dimension “dangling”, shown in red.
+- **Section views** (ISO 128-40 / 128-50): horizontal or vertical cutting line clicked in a view, material on the
+  viewer's side removed, section hatched at 45° (direction and spacing alternate between parts), chain cutting line
+  with thick ends, arrows and letters on the parent view, “SECTION A-A” under the view; can be flipped.
+- **Detail views**: circle clicked on a view (centre, then edge), enlarged 2:1 by default (adjustable), circle and
+  letter on the parent view, “DETAIL B (2:1)”; dimensions in a detail give the true value.
+- New views are placed in a free spot of the sheet. Ctrl+Z shared with the 3D. PDF export (one page per sheet, each at
+  its own format) and DXF (sheets side by side at full size).
+
+### Assemblies, finishing touches
+- **Mates kept for a missing component**: instead of being dropped, they stay pending, are rewritten on save and come
+  back when the component is found (“Look for…” in the tree).
+- **Empty subassemblies**: right-click in the tree > “New empty subassembly…”; a subassembly no longer disappears with
+  its last part (drag and drop, move out, delete); saved as a .vlasm without components.
+- **2D drawing > Several sheets**: one sheet per subassembly (its parts, its bill of materials, number “-SE1”…)
+  between the assembly drawing and the part sheets.
+
 ## beta 0.10 — 16 December 2026
 
 ### Assemblies, continued

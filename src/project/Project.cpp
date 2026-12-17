@@ -672,7 +672,8 @@ QByteArray projectToJson(const ProjectData& data, const QString& createdBy) {
                 beta5 = beta5 || f.kind == geom::FeatureKind::Thread || (f.kind == geom::FeatureKind::Hole && f.hole.threadModeled);
         bool beta8 = false;   // sous-ensembles : un VLCAD plus ancien les perdrait en silence
         for (const geom::Part& p : data.parts) beta8 = beta8 || !p.assembly.empty();
-        root["formatVersion"] = beta8 ? 9 : beta5 ? 8 : beta3 ? 7 : beta2 ? 6 : sweep ? 5 : patterns ? 4 : face ? 3 : extended ? 2 : 1;
+        const bool beta11 = !data.drawing.empty() || !data.emptyGroups.empty();   // mise en plan, sous-ensembles vides
+        root["formatVersion"] = beta11 ? 10 : beta8 ? 9 : beta5 ? 8 : beta3 ? 7 : beta2 ? 6 : sweep ? 5 : patterns ? 4 : face ? 3 : extended ? 2 : 1;
     }
     if (!createdBy.isEmpty()) root["createdBy"] = createdBy;
     root["savedAt"] = QDateTime::currentDateTime().toString(Qt::ISODate);
@@ -781,6 +782,16 @@ QByteArray projectToJson(const ProjectData& data, const QString& createdBy) {
         if (!data.sketch.drawing.constraints.empty()) sk["constraints"] = constraintsToJson(data.sketch.drawing);
         sk["reference"] = drawingToJson(data.sketch.reference);
         root["sketch"] = sk;
+    }
+    if (!data.drawing.empty()) root["drawing"] = drawingModelToJson(data.drawing);
+    if (!data.emptyGroups.empty()) {
+        QJsonArray groups;
+        for (const auto& g : data.emptyGroups) {
+            QJsonArray path;
+            for (const std::string& n : g) path.append(QString::fromStdString(n));
+            groups.append(path);
+        }
+        root["emptyGroups"] = groups;
     }
     return QJsonDocument(root).toJson(QJsonDocument::Indented);
 }
@@ -951,10 +962,156 @@ ProjectResult projectFromJson(const QByteArray& json, ProjectData& out) {
         // celles qui désignent des entités absentes sont retirées à l'ouverture de l'esquisse.
         constraintsFromJson(sk.value("constraints"), s.drawing);
     }
+    if (root.value("drawing").isObject()) drawingModelFromJson(root.value("drawing").toObject(), data.drawing);
+    for (const QJsonValue& g : root.value("emptyGroups").toArray()) {
+        std::vector<std::string> path;
+        for (const QJsonValue& n : g.toArray())
+            if (!n.toString().isEmpty()) path.push_back(n.toString().toStdString());
+        if (!path.empty()) data.emptyGroups.push_back(path);
+    }
     out = std::move(data);
     ProjectResult r;
     r.ok = true;
     return r;
+}
+
+namespace {
+const char* const kViewNames[] = {"top", "bottom", "front", "back", "left", "right"};
+const char* const kViewKinds[] = {"standard", "section", "detail"};
+const char* const kDimKinds[] = {"horizontal", "vertical", "aligned", "diameter", "radius"};
+
+template <size_t N>
+int indexOf(const char* const (&names)[N], const QString& s, int fallback) {
+    for (size_t i = 0; i < N; ++i)
+        if (s == QLatin1String(names[i])) return int(i);
+    return fallback;
+}
+
+QJsonObject anchorToJson(const geom::DAnchor& a) {
+    QJsonObject o{{"part", QString::fromStdString(a.part)}, {"p", QJsonArray{a.p[0], a.p[1], a.p[2]}},
+                  {"rel", QJsonArray{a.rel[0], a.rel[1], a.rel[2]}}};
+    if (a.kind == 1) {
+        o["kind"] = "center";
+        o["radius"] = a.radius;
+    }
+    return o;
+}
+
+void anchorFromJson(const QJsonObject& o, geom::DAnchor& a) {
+    a.part = o.value("part").toString().toStdString();
+    a.kind = o.value("kind").toString() == QLatin1String("center") ? 1 : 0;
+    a.radius = o.value("radius").toDouble(0);
+    const QJsonArray p = o.value("p").toArray(), rel = o.value("rel").toArray();
+    for (int k = 0; k < 3; ++k) {
+        a.p[k] = p.at(k).toDouble(0);
+        a.rel[k] = rel.at(k).toDouble(0.5);
+    }
+}
+} // namespace
+
+QJsonObject drawingModelToJson(const geom::DrawingModel& m) {
+    QJsonArray sheets;
+    for (const geom::DSheet& sh : m.sheets) {
+        const geom::TitleBlock& t = sh.title;
+        QJsonObject o{{"paper", sh.paper}, {"scale", sh.scale}, {"bom", sh.bom},
+                      {"title", QJsonObject{{"title", QString::fromStdString(t.title)},
+                                            {"number", QString::fromStdString(t.drawingNumber)},
+                                            {"author", QString::fromStdString(t.author)},
+                                            {"company", QString::fromStdString(t.company)},
+                                            {"material", QString::fromStdString(t.material)},
+                                            {"date", QString::fromStdString(t.date)},
+                                            {"mass", QString::fromStdString(t.mass)},
+                                            {"sheet", QString::fromStdString(t.sheet)}}}};
+        QJsonArray views;
+        for (const geom::DView& v : sh.views) {
+            QJsonObject vo{{"kind", kViewKinds[int(v.kind)]}, {"view", kViewNames[int(v.view)]}, {"at", QJsonArray{v.x, v.y}}};
+            if (v.hiddenLines) vo["hiddenLines"] = true;
+            if (v.kind == geom::DViewKind::Standard) {
+                QJsonArray ps;
+                for (const std::string& n : v.parts) ps.append(QString::fromStdString(n));
+                if (!ps.isEmpty()) vo["parts"] = ps;
+                if (v.autoDims) vo["autoDims"] = true;
+            } else {
+                vo["parent"] = v.parent;
+                vo["label"] = QString::fromStdString(v.label);
+            }
+            if (v.kind == geom::DViewKind::Section) {
+                vo["horizontal"] = v.horizontal;
+                vo["cut"] = v.cut;
+                if (v.flip) vo["flip"] = true;
+            } else if (v.kind == geom::DViewKind::Detail) {
+                vo["center"] = QJsonArray{v.center.x, v.center.y};
+                vo["radius"] = v.radius;
+                vo["magnify"] = v.magnify;
+            }
+            views.append(vo);
+        }
+        o["views"] = views;
+        QJsonArray dims;
+        for (const geom::DDim& d : sh.dims) {
+            QJsonObject dobj{{"kind", kDimKinds[int(d.kind)]}, {"view", d.view}, {"a", anchorToJson(d.a)}, {"at", QJsonArray{d.px, d.py}}};
+            if (d.kind != geom::DDimKind::Diameter && d.kind != geom::DDimKind::Radius) dobj["b"] = anchorToJson(d.b);
+            if (!d.text.empty()) dobj["text"] = QString::fromStdString(d.text);
+            dims.append(dobj);
+        }
+        if (!dims.isEmpty()) o["dims"] = dims;
+        sheets.append(o);
+    }
+    return QJsonObject{{"sheets", sheets}};
+}
+
+void drawingModelFromJson(const QJsonObject& root, geom::DrawingModel& m) {
+    m.sheets.clear();
+    for (const QJsonValue& sv : root.value("sheets").toArray()) {
+        const QJsonObject o = sv.toObject();
+        geom::DSheet sh;
+        sh.paper = std::clamp(o.value("paper").toInt(2), 0, geom::paperCount() - 1);
+        sh.scale = o.value("scale").toDouble(1);
+        if (!(sh.scale > 0)) sh.scale = 1;
+        sh.bom = o.value("bom").toBool(false);
+        const QJsonObject t = o.value("title").toObject();
+        sh.title.title = t.value("title").toString().toStdString();
+        sh.title.drawingNumber = t.value("number").toString().toStdString();
+        sh.title.author = t.value("author").toString().toStdString();
+        sh.title.company = t.value("company").toString().toStdString();
+        sh.title.material = t.value("material").toString().toStdString();
+        sh.title.date = t.value("date").toString().toStdString();
+        sh.title.mass = t.value("mass").toString().toStdString();
+        sh.title.sheet = t.value("sheet").toString(QStringLiteral("1/1")).toStdString();
+        for (const QJsonValue& vv : o.value("views").toArray()) {
+            const QJsonObject vo = vv.toObject();
+            geom::DView v;
+            v.kind = geom::DViewKind(indexOf(kViewKinds, vo.value("kind").toString(), 0));
+            v.view = geom::ProjView(indexOf(kViewNames, vo.value("view").toString(), 2));
+            v.x = vo.value("at").toArray().at(0).toDouble();
+            v.y = vo.value("at").toArray().at(1).toDouble();
+            v.hiddenLines = vo.value("hiddenLines").toBool(false);
+            v.autoDims = vo.value("autoDims").toBool(false);
+            for (const QJsonValue& n : vo.value("parts").toArray()) v.parts.push_back(n.toString().toStdString());
+            v.parent = vo.value("parent").toInt(-1);
+            v.label = vo.value("label").toString().toStdString();
+            v.horizontal = vo.value("horizontal").toBool(true);
+            v.cut = vo.value("cut").toDouble(0);
+            v.flip = vo.value("flip").toBool(false);
+            v.center = {vo.value("center").toArray().at(0).toDouble(), vo.value("center").toArray().at(1).toDouble()};
+            v.radius = vo.value("radius").toDouble(10);
+            v.magnify = vo.value("magnify").toDouble(2);
+            sh.views.push_back(v);
+        }
+        for (const QJsonValue& dv : o.value("dims").toArray()) {
+            const QJsonObject dobj = dv.toObject();
+            geom::DDim d;
+            d.kind = geom::DDimKind(indexOf(kDimKinds, dobj.value("kind").toString(), 0));
+            d.view = dobj.value("view").toInt(0);
+            anchorFromJson(dobj.value("a").toObject(), d.a);
+            anchorFromJson(dobj.value("b").toObject(), d.b);
+            d.px = dobj.value("at").toArray().at(0).toDouble();
+            d.py = dobj.value("at").toArray().at(1).toDouble();
+            d.text = dobj.value("text").toString().toStdString();
+            sh.dims.push_back(d);
+        }
+        m.sheets.push_back(std::move(sh));
+    }
 }
 
 QJsonObject mateToJson(const geom::Mate& m, const QString& refKey, const std::function<QJsonValue(unsigned)>& partRef) {

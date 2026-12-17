@@ -105,6 +105,34 @@
         <file>icons/ribbon/dark/devis@2x.png</file>
         <file>icons/ribbon/dark/dossier.png</file>
         <file>icons/ribbon/dark/dossier@2x.png</file>
+        <file>icons/ribbon/dark/dp-cote-alignee.png</file>
+        <file>icons/ribbon/dark/dp-cote-alignee@2x.png</file>
+        <file>icons/ribbon/dark/dp-cote-diametre.png</file>
+        <file>icons/ribbon/dark/dp-cote-diametre@2x.png</file>
+        <file>icons/ribbon/dark/dp-cote-h.png</file>
+        <file>icons/ribbon/dark/dp-cote-h@2x.png</file>
+        <file>icons/ribbon/dark/dp-cote-rayon.png</file>
+        <file>icons/ribbon/dark/dp-cote-rayon@2x.png</file>
+        <file>icons/ribbon/dark/dp-cote-v.png</file>
+        <file>icons/ribbon/dark/dp-cote-v@2x.png</file>
+        <file>icons/ribbon/dark/dp-coupe-h.png</file>
+        <file>icons/ribbon/dark/dp-coupe-h@2x.png</file>
+        <file>icons/ribbon/dark/dp-coupe-v.png</file>
+        <file>icons/ribbon/dark/dp-coupe-v@2x.png</file>
+        <file>icons/ribbon/dark/dp-detail.png</file>
+        <file>icons/ribbon/dark/dp-detail@2x.png</file>
+        <file>icons/ribbon/dark/dp-dxf.png</file>
+        <file>icons/ribbon/dark/dp-dxf@2x.png</file>
+        <file>icons/ribbon/dark/dp-feuille-ajouter.png</file>
+        <file>icons/ribbon/dark/dp-feuille-ajouter@2x.png</file>
+        <file>icons/ribbon/dark/dp-feuille.png</file>
+        <file>icons/ribbon/dark/dp-feuille@2x.png</file>
+        <file>icons/ribbon/dark/dp-maj.png</file>
+        <file>icons/ribbon/dark/dp-maj@2x.png</file>
+        <file>icons/ribbon/dark/dp-pdf.png</file>
+        <file>icons/ribbon/dark/dp-pdf@2x.png</file>
+        <file>icons/ribbon/dark/dp-vue.png</file>
+        <file>icons/ribbon/dark/dp-vue@2x.png</file>
         <file>icons/ribbon/dark/eclater-piece.png</file>
         <file>icons/ribbon/dark/eclater-piece@2x.png</file>
         <file>icons/ribbon/dark/eclater-polylignes.png</file>
@@ -173,6 +201,8 @@
         <file>icons/ribbon/dark/mesurer@2x.png</file>
         <file>icons/ribbon/dark/mise-a-jour.png</file>
         <file>icons/ribbon/dark/mise-a-jour@2x.png</file>
+        <file>icons/ribbon/dark/mise-en-plan.png</file>
+        <file>icons/ribbon/dark/mise-en-plan@2x.png</file>
         <file>icons/ribbon/dark/mode-3d.png</file>
         <file>icons/ribbon/dark/mode-3d@2x.png</file>
         <file>icons/ribbon/dark/mode-esquisse.png</file>
@@ -357,6 +387,34 @@
         <file>icons/ribbon/light/devis@2x.png</file>
         <file>icons/ribbon/light/dossier.png</file>
         <file>icons/ribbon/light/dossier@2x.png</file>
+        <file>icons/ribbon/light/dp-cote-alignee.png</file>
+        <file>icons/ribbon/light/dp-cote-alignee@2x.png</file>
+        <file>icons/ribbon/light/dp-cote-diametre.png</file>
+        <file>icons/ribbon/light/dp-cote-diametre@2x.png</file>
+        <file>icons/ribbon/light/dp-cote-h.png</file>
+        <file>icons/ribbon/light/dp-cote-h@2x.png</file>
+        <file>icons/ribbon/light/dp-cote-rayon.png</file>
+        <file>icons/ribbon/light/dp-cote-rayon@2x.png</file>
+        <file>icons/ribbon/light/dp-cote-v.png</file>
+        <file>icons/ribbon/light/dp-cote-v@2x.png</file>
+        <file>icons/ribbon/light/dp-coupe-h.png</file>
+        <file>icons/ribbon/light/dp-coupe-h@2x.png</file>
+        <file>icons/ribbon/light/dp-coupe-v.png</file>
+        <file>icons/ribbon/light/dp-coupe-v@2x.png</file>
+        <file>icons/ribbon/light/dp-detail.png</file>
+        <file>icons/ribbon/light/dp-detail@2x.png</file>
+        <file>icons/ribbon/light/dp-dxf.png</file>
+        <file>icons/ribbon/light/dp-dxf@2x.png</file>
+        <file>icons/ribbon/light/dp-feuille-ajouter.png</file>
+        <file>icons/ribbon/light/dp-feuille-ajouter@2x.png</file>
+        <file>icons/ribbon/light/dp-feuille.png</file>
+        <file>icons/ribbon/light/dp-feuille@2x.png</file>
+        <file>icons/ribbon/light/dp-maj.png</file>
+        <file>icons/ribbon/light/dp-maj@2x.png</file>
+        <file>icons/ribbon/light/dp-pdf.png</file>
+        <file>icons/ribbon/light/dp-pdf@2x.png</file>
+        <file>icons/ribbon/light/dp-vue.png</file>
+        <file>icons/ribbon/light/dp-vue@2x.png</file>
         <file>icons/ribbon/light/eclater-piece.png</file>
         <file>icons/ribbon/light/eclater-piece@2x.png</file>
         <file>icons/ribbon/light/eclater-polylignes.png</file>
@@ -425,6 +483,8 @@
         <file>icons/ribbon/light/mesurer@2x.png</file>
         <file>icons/ribbon/light/mise-a-jour.png</file>
         <file>icons/ribbon/light/mise-a-jour@2x.png</file>
+        <file>icons/ribbon/light/mise-en-plan.png</file>
+        <file>icons/ribbon/light/mise-en-plan@2x.png</file>
         <file>icons/ribbon/light/mode-3d.png</file>
         <file>icons/ribbon/light/mode-3d@2x.png</file>
         <file>icons/ribbon/light/mode-esquisse.png</file>

@@ -1,0 +1,1214 @@
+#include "DrawingEditor.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include <QAction>
+#include <QApplication>
+#include <QCheckBox>
+#include <QCloseEvent>
+#include <QComboBox>
+#include <QDate>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QDir>
+#include <QPushButton>
+#include <QDoubleSpinBox>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QFormLayout>
+#include <QInputDialog>
+#include <QKeyEvent>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QLocale>
+#include <QMenu>
+#include <QMessageBox>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QPointer>
+#include <QSettings>
+#include <QTabBar>
+#include <QToolBar>
+#include <QVBoxLayout>
+#include <QWheelEvent>
+
+#include "RecentDirs.h"
+#include "core/I18n.h"
+#include "core/TaskScheduler.h"
+#include "geom/Dxf.h"
+#include "print/DrawingPdf.h"
+
+namespace cao::ui {
+
+// Zone de dessin : tout est délégué à l'éditeur.
+class SheetCanvas : public QWidget {
+public:
+    explicit SheetCanvas(DrawingEditor* e) : QWidget(e), m_e(e) {
+        setMouseTracking(true);
+        setFocusPolicy(Qt::StrongFocus);
+        setAttribute(Qt::WA_OpaquePaintEvent);
+        setMinimumSize(400, 300);
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter p(this);
+        m_e->paintCanvas(p);
+    }
+    void mousePressEvent(QMouseEvent* ev) override { m_e->mousePress(ev); }
+    void mouseMoveEvent(QMouseEvent* ev) override { m_e->mouseMove(ev); }
+    void mouseReleaseEvent(QMouseEvent* ev) override { m_e->mouseRelease(ev); }
+    void mouseDoubleClickEvent(QMouseEvent* ev) override { m_e->mouseDouble(ev); }
+    void wheelEvent(QWheelEvent* ev) override { m_e->wheel(ev); }
+    void resizeEvent(QResizeEvent*) override {
+        if (!m_e->m_userView) m_e->fit();   // la feuille suit la taille de la fenêtre tant qu'on n'a pas zoomé
+    }
+    void keyPressEvent(QKeyEvent* ev) override {
+        if (ev->key() == Qt::Key_Escape) {
+            if (m_e->m_mode != DrawingEditor::Mode::Select || !m_e->m_picks.empty() || m_e->m_haveDetailCenter) m_e->setMode(DrawingEditor::Mode::Select);
+            else { m_e->m_selDim = m_e->m_selView = -1; update(); }
+        } else if (ev->key() == Qt::Key_Delete || ev->key() == Qt::Key_Backspace) {
+            m_e->deleteSelection();
+        } else if (ev->key() == Qt::Key_F && ev->modifiers() == Qt::NoModifier) {
+            m_e->fit();
+        } else {
+            QWidget::keyPressEvent(ev);
+        }
+    }
+
+private:
+    DrawingEditor* m_e;
+};
+
+namespace {
+
+bool contains(const geom::Bounds2D& b, const QPointF& p, double margin = 0) {
+    return b.valid && p.x() >= b.xmin - margin && p.x() <= b.xmax + margin && p.y() >= b.ymin - margin && p.y() <= b.ymax + margin;
+}
+
+QString viewLabel(geom::ProjView v) { return vt(geom::viewName(v)); }
+
+// Supprime la vue i, ses vues filles et leurs cotes ; indices renumérotés.
+void removeView(geom::DSheet& s, int i) {
+    std::vector<int> gone{i};
+    for (size_t k = 0; k < gone.size(); ++k)
+        for (int j = 0; j < int(s.views.size()); ++j)
+            if (s.views[size_t(j)].parent == gone[k] && std::find(gone.begin(), gone.end(), j) == gone.end()) gone.push_back(j);
+    std::sort(gone.begin(), gone.end());
+    std::vector<int> newIndex(s.views.size(), -1);
+    std::vector<geom::DView> kept;
+    for (int j = 0; j < int(s.views.size()); ++j)
+        if (!std::binary_search(gone.begin(), gone.end(), j)) {
+            newIndex[size_t(j)] = int(kept.size());
+            kept.push_back(s.views[size_t(j)]);
+        }
+    for (geom::DView& v : kept)
+        if (v.parent >= 0) v.parent = newIndex[size_t(v.parent)];
+    std::vector<geom::DDim> dims;
+    for (geom::DDim d : s.dims)
+        if (d.view >= 0 && d.view < int(newIndex.size()) && newIndex[size_t(d.view)] >= 0) {
+            d.view = newIndex[size_t(d.view)];
+            dims.push_back(d);
+        }
+    s.views = std::move(kept);
+    s.dims = std::move(dims);
+}
+
+// Place une nouvelle vue dans la feuille (centre ramené dans le cadre).
+void clampToSheet(const geom::DSheet& s, double& x, double& y) {
+    const geom::PaperFormat& f = geom::paperFormat(s.paper);
+    x = std::clamp(x, geom::kFrameLeft + 20, f.width - geom::kFrameMargin - 20);
+    y = std::clamp(y, geom::kFrameMargin + geom::kTitleBlockHeight + 20, f.height - geom::kFrameMargin - 20);
+}
+
+// Place libre la plus proche de « pref » pour une vue de w × h mm : dans le cadre, hors du cartouche, à 10 mm au
+// moins des vues déjà posées (cotes et légendes autour).
+void freeSpot(const geom::DSheet& s, const std::vector<geom::DViewBox>& boxes, double w, double h, double& x, double& y) {
+    const geom::PaperFormat& f = geom::paperFormat(s.paper);
+    const double x0 = geom::kFrameLeft + 5, x1 = f.width - geom::kFrameMargin - 5, y0 = geom::kFrameMargin + 5,
+                 y1 = f.height - geom::kFrameMargin - 5;
+    const double tbx = f.width - geom::kFrameMargin - geom::kTitleBlockWidth, tby = geom::kFrameMargin + geom::kTitleBlockHeight;
+    auto ok = [&](double cx, double cy) {
+        const double a = cx - w / 2, b = cy - h / 2, c = cx + w / 2, d = cy + h / 2;
+        if (a < x0 || c > x1 || b < y0 || d > y1) return false;
+        if (c > tbx && b < tby + 5) return false;   // cartouche
+        for (const geom::DViewBox& v : boxes) {
+            if (!v.rect.valid) continue;
+            if (a < v.rect.xmax + 12 && c > v.rect.xmin - 12 && b < v.rect.ymax + 12 && d > v.rect.ymin - 12) return false;
+        }
+        return true;
+    };
+    for (double dist = 0; dist < 600; dist += 5)
+        for (int k = 0; k < (dist == 0 ? 1 : 24); ++k) {
+            const double t = k * 2 * 3.14159265358979 / 24;
+            const double cx = x + dist * std::cos(t), cy = y + dist * std::sin(t);
+            if (ok(cx, cy)) {
+                x = cx;
+                y = cy;
+                return;
+            }
+        }
+    clampToSheet(s, x, y);   // feuille pleine : à l'endroit voulu
+}
+
+} // namespace
+
+DrawingEditor::DrawingEditor(geom::Document& doc, DrawingHost host, QWidget* parent)
+    : QWidget(parent, Qt::Window), m_doc(doc), m_host(std::move(host)), m_cache(std::make_shared<geom::DrawingCache>()) {
+    setWindowTitle(vt("Mise en plan"));
+    resize(1280, 860);
+    auto* lay = new QVBoxLayout(this);
+    lay->setContentsMargins(0, 0, 0, 0);
+    lay->setSpacing(0);
+    m_bar = new QToolBar(this);
+    m_bar->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+    m_bar->setIconSize(QSize(28, 28));
+    lay->addWidget(m_bar);
+    auto icon = [this](const char* n) { return m_host.icon ? m_host.icon(QLatin1String(n)) : QIcon(); };
+    auto act = [&](const char* ic, const QString& text, const QString& tip, std::function<void()> f) {
+        QAction* a = m_bar->addAction(icon(ic), text);
+        a->setToolTip(tip);
+        connect(a, &QAction::triggered, this, f);
+        return a;
+    };
+    act("dp-feuille-ajouter", vt("Feuille"), vt("Nouvelle feuille : 3 vues des pièces sélectionnées dans l'arbre (sinon de toutes)"),
+        [this] { addSheet(); });
+    act("dp-feuille", vt("Cartouche"), vt("Format, échelle, cartouche et nomenclature de la feuille"), [this] { sheetProperties(); });
+    m_bar->addSeparator();
+    act("dp-vue", vt("Vue"), vt("Ajouter une vue des pièces (face, dessus, gauche…)"), [this] { addStandardView(); });
+    auto modeAct = [&](Mode m, const char* ic, const QString& text, const QString& tip) {
+        QAction* a = act(ic, text, tip, [this, m] { setMode(m_mode == m ? Mode::Select : m); });
+        a->setCheckable(true);
+        m_modeActions.push_back({m, a});
+    };
+    modeAct(Mode::CutH, "dp-coupe-h", vt("Coupe H"), vt("Coupe par un trait horizontal : cliquez dans une vue à la hauteur du plan de coupe"));
+    modeAct(Mode::CutV, "dp-coupe-v", vt("Coupe V"), vt("Coupe par un trait vertical : cliquez dans une vue à l'endroit du plan de coupe"));
+    modeAct(Mode::Detail, "dp-detail", vt("Détail"), vt("Vue de détail agrandie : cliquez le centre puis le bord du cercle"));
+    m_bar->addSeparator();
+    modeAct(Mode::DimH, "dp-cote-h", vt("Horizontale"), vt("Cote horizontale : deux points, puis la place de la cote"));
+    modeAct(Mode::DimV, "dp-cote-v", vt("Verticale"), vt("Cote verticale : deux points, puis la place de la cote"));
+    modeAct(Mode::DimAligned, "dp-cote-alignee", vt("Alignée"), vt("Cote alignée sur deux points, puis la place de la cote"));
+    modeAct(Mode::DimDiameter, "dp-cote-diametre", vt("Diamètre"), vt("Cote de diamètre : un cercle, puis la place du texte"));
+    modeAct(Mode::DimRadius, "dp-cote-rayon", vt("Rayon"), vt("Cote de rayon : un cercle ou un arc, puis la place du texte"));
+    m_bar->addSeparator();
+    act("supprimer", vt("Supprimer"), vt("Supprimer la vue ou la cote sélectionnée (Suppr)"), [this] { deleteSelection(); });
+    act("dp-maj", vt("Mettre à jour"), vt("Recalculer toutes les vues depuis les pièces"), [this] {
+        m_cache->clear();
+        recompose();
+    });
+    m_bar->addSeparator();
+    act("dp-pdf", vt("PDF"), vt("Exporter toutes les feuilles en PDF (une page par feuille)"), [this] { exportDrawing(true); });
+    act("dp-dxf", vt("DXF"), vt("Exporter toutes les feuilles en DXF (vraie grandeur, côte à côte)"), [this] { exportDrawing(false); });
+    auto* undo = new QAction(this);
+    undo->setShortcut(QKeySequence::Undo);
+    undo->setShortcutContext(Qt::WindowShortcut);
+    connect(undo, &QAction::triggered, this, [this] { if (m_host.undo) m_host.undo(); });
+    addAction(undo);
+    auto* redo = new QAction(this);
+    redo->setShortcuts({QKeySequence::Redo, QKeySequence(Qt::CTRL | Qt::Key_Y)});
+    redo->setShortcutContext(Qt::WindowShortcut);
+    connect(redo, &QAction::triggered, this, [this] { if (m_host.redo) m_host.redo(); });
+    addAction(redo);
+
+    m_tabs = new QTabBar(this);
+    m_tabs->setExpanding(false);
+    m_tabs->setDrawBase(false);
+    lay->addWidget(m_tabs);
+    connect(m_tabs, &QTabBar::currentChanged, this, [this](int i) {
+        if (i < 0 || i == m_sheet) return;
+        m_sheet = i;
+        m_selDim = m_selView = -1;
+        m_picks.clear();
+                recompose();
+        fit();
+    });
+    connect(m_tabs, &QTabBar::tabBarDoubleClicked, this, [this](int) { sheetProperties(); });
+    m_canvas = new SheetCanvas(this);
+    lay->addWidget(m_canvas, 1);
+    m_status = new QLabel(this);
+    m_status->setContentsMargins(8, 3, 8, 3);
+    m_status->setWordWrap(true);
+    lay->addWidget(m_status);
+}
+
+DrawingEditor::~DrawingEditor() {
+    if (m_cancel) m_cancel->store(true);
+}
+
+void DrawingEditor::showEvent(QShowEvent* e) {
+    QWidget::showEvent(e);
+    rebuildTabs();
+    recompose();
+    if (!m_userView) QMetaObject::invokeMethod(this, [this] { fit(); }, Qt::QueuedConnection);
+}
+
+void DrawingEditor::closeEvent(QCloseEvent* e) {
+    setMode(Mode::Select);
+    QWidget::closeEvent(e);
+}
+
+void DrawingEditor::showEditor() {
+    if (m_doc.drawing().empty() && m_doc.count() > 0) addSheet();
+    show();
+    raise();
+    activateWindow();
+}
+
+void DrawingEditor::documentChanged() {
+    if (!isVisible()) return;
+    m_live.reset();
+    rebuildTabs();
+    recompose();
+}
+
+void DrawingEditor::resetForNewDocument() {
+    if (m_cancel) m_cancel->store(true);
+    m_cache = std::make_shared<geom::DrawingCache>();
+    m_sheet = 0;
+    m_haveResult = false;
+    m_selDim = m_selView = -1;
+    m_picks.clear();
+    m_live.reset();
+        if (isVisible()) {
+        rebuildTabs();
+        recompose();
+    }
+}
+
+void DrawingEditor::rebuildTabs() {
+    const int n = int(m_doc.drawing().sheets.size());
+    m_tabs->blockSignals(true);
+    while (m_tabs->count() > n) m_tabs->removeTab(m_tabs->count() - 1);
+    while (m_tabs->count() < n) m_tabs->addTab(QString());
+    for (int i = 0; i < n; ++i) m_tabs->setTabText(i, vt("Feuille %1").arg(i + 1));
+    m_sheet = std::clamp(m_sheet, 0, std::max(0, n - 1));
+    if (n > 0) m_tabs->setCurrentIndex(m_sheet);
+    m_tabs->blockSignals(false);
+}
+
+std::vector<geom::DrawPart> DrawingEditor::drawParts() const {
+    // Toutes les pièces (masquées comprises : le plan ne dépend pas de l'affichage 3D), sauf les maillages vides.
+    std::vector<geom::DrawPart> out;
+    for (const geom::Part& p : m_doc.parts())
+        if (!p.shape.IsNull()) out.push_back({p.name, p.shape, p.history});
+    return out;
+}
+
+geom::ComposeOptions DrawingEditor::composeOptions() const {
+    geom::ComposeOptions o;
+    o.decimalComma = QLocale().decimalPoint() == QLatin1Char(',');
+    o.threads = core::TaskScheduler::instance().threadCount();
+    return o;
+}
+
+geom::DSheet DrawingEditor::preparedSheet(int i) const {
+    const geom::DrawingModel& m = model();
+    geom::DSheet s = m.sheets[size_t(i)];
+    geom::TitleBlock& t = s.title;
+    t.lTitle = vt("Titre").toStdString();
+    t.lNumber = vt("N° de plan").toStdString();
+    t.lAuthor = vt("Dessiné par").toStdString();
+    t.lCompany = vt("Société").toStdString();
+    t.lMaterial = vt("Matériau").toStdString();
+    t.lDate = vt("Date").toStdString();
+    t.lScale = vt("Échelle").toStdString();
+    t.lFormat = vt("Format").toStdString();
+    t.lMass = vt("Masse").toStdString();
+    t.lSheet = vt("Feuille").toStdString();
+    t.sheet = std::to_string(i + 1) + "/" + std::to_string(m.sheets.size());
+    if (t.mass.empty() && m_host.mass) {   // masse des pièces de la feuille, recalculée
+        std::vector<std::string> names;
+        bool all = false;
+        for (const geom::DView& v : s.views)
+            if (v.kind == geom::DViewKind::Standard) {
+                if (v.parts.empty()) all = true;
+                for (const std::string& n : v.parts)
+                    if (std::find(names.begin(), names.end(), n) == names.end()) names.push_back(n);
+            }
+        t.mass = m_host.mass(all ? std::vector<std::string>{} : names);
+    }
+    return s;
+}
+
+void DrawingEditor::recompose() {
+    if (!isVisible()) return;
+    if (m_busy) {
+        m_again = true;
+        return;
+    }
+    const geom::DrawingModel& m = model();
+    if (m.sheets.empty()) {
+        m_haveResult = false;
+        updateStatus();
+        m_canvas->update();
+        return;
+    }
+    m_sheet = std::clamp(m_sheet, 0, int(m.sheets.size()) - 1);
+    geom::DSheet sheet = preparedSheet(m_sheet);
+    std::vector<geom::DrawPart> parts = drawParts();
+    geom::ComposeOptions opt = composeOptions();
+    if (sheet.bom && m_host.bom) {
+        opt.bom = m_host.bom();
+        if (m_host.bomHeaders) opt.bomHeaders = m_host.bomHeaders();
+    }
+    const unsigned long long rev = m_doc.revision();
+    if (geom::isCached(sheet, parts, opt, *m_cache)) {
+        geom::ComposedSheet r = geom::composeSheet(sheet, parts, opt, *m_cache);
+        apply(std::move(r), sheet, rev, m_sheet);
+        return;
+    }
+    // Vues à projeter : calcul en arrière-plan, la feuille précédente reste affichée.
+    m_busy = true;
+    m_cancel = std::make_shared<std::atomic_bool>(false);
+    opt.cancel = m_cancel.get();
+    updateStatus();
+    m_canvas->update();
+    QPointer<DrawingEditor> self(this);
+    auto cache = m_cache;
+    auto cancel = m_cancel;
+    const int index = m_sheet;
+    core::TaskScheduler::instance().submit([self, sheet, parts, opt, cache, cancel, rev, index](const core::CancelToken&) mutable {
+        auto r = std::make_shared<geom::ComposedSheet>(geom::composeSheet(sheet, parts, opt, *cache));
+        QMetaObject::invokeMethod(qApp, [self, r, sheet, rev, index, cancel] {
+            if (!self) return;
+            self->m_busy = false;
+            if (!cancel->load()) self->apply(std::move(*r), sheet, rev, index);
+            if (self->m_again || cancel->load()) {
+                self->m_again = false;
+                self->recompose();
+            }
+        }, Qt::QueuedConnection);
+    });
+}
+
+void DrawingEditor::apply(geom::ComposedSheet r, const geom::DSheet& composed, unsigned long long rev, int sheet) {
+    if (sheet != m_sheet) {
+        recompose();
+        return;
+    }
+    m_result = std::move(r);
+    m_resultSheet = composed;
+    m_haveResult = true;
+    // Cotes qui ont suivi la pièce, direction des coupes : reportées dans le document (sans point d'annulation).
+    if (!m_live && rev == m_doc.revision() && sheet < int(m_doc.drawing().sheets.size())) {
+        const geom::DSheet& cur = m_doc.drawing().sheets[size_t(sheet)];
+        bool diff = false;
+        if (cur.dims.size() == composed.dims.size() && cur.views.size() == composed.views.size()) {
+            for (size_t i = 0; i < cur.dims.size() && !diff; ++i)
+                for (int k = 0; k < 3; ++k)
+                    diff = diff || std::abs(cur.dims[i].a.p[k] - composed.dims[i].a.p[k]) > 1e-9 ||
+                           std::abs(cur.dims[i].b.p[k] - composed.dims[i].b.p[k]) > 1e-9 ||
+                           std::abs(cur.dims[i].a.rel[k] - composed.dims[i].a.rel[k]) > 1e-9 ||
+                           std::abs(cur.dims[i].b.rel[k] - composed.dims[i].b.rel[k]) > 1e-9;
+            for (size_t i = 0; i < cur.views.size() && !diff; ++i) diff = cur.views[i].view != composed.views[i].view;
+            if (diff) {
+                geom::DrawingModel m = m_doc.drawing();
+                geom::DSheet& s = m.sheets[size_t(sheet)];
+                for (size_t i = 0; i < s.dims.size(); ++i) {
+                    s.dims[i].a = composed.dims[i].a;
+                    s.dims[i].b = composed.dims[i].b;
+                }
+                for (size_t i = 0; i < s.views.size(); ++i) s.views[i].view = composed.views[i].view;
+                m_doc.setDrawing(std::move(m));
+                if (m_host.changed) m_host.changed();
+            }
+        }
+    }
+    updateStatus();
+    m_canvas->update();
+}
+
+void DrawingEditor::edit(const std::function<void(geom::DrawingModel&)>& f, const QString& what) {
+    geom::DrawingModel m = m_doc.drawing();
+    f(m);
+    m_live.reset();
+    m_doc.checkpoint();
+    m_doc.setDrawing(std::move(m));
+    rebuildTabs();
+    if (m_host.changed) m_host.changed();
+    if (!what.isEmpty()) m_status->setText(what);
+    recompose();
+}
+
+void DrawingEditor::updateStatus() {
+    QString s;
+    if (m_busy) s = vt("Calcul des vues…");
+    else if (model().sheets.empty()) s = vt("Plan vide : « Feuille » crée une feuille avec 3 vues.");
+    else if (m_haveResult) {
+        s = vt("%1 vue(s), %2 cote(s)").arg(m_result.views.size()).arg(m_result.dims.size());
+        if (m_result.dangling > 0)
+            s += QStringLiteral(" — ") + vt("%1 cote(s) en l'air (point introuvable dans la pièce modifiée) : en rouge, à supprimer ou refaire").arg(m_result.dangling);
+        for (size_t i = 0; i < m_result.views.size(); ++i)
+            if (!m_result.views[i].ok && !m_result.views[i].message.empty())
+                s += QStringLiteral(" — ") + vt("vue %1 : %2").arg(i + 1).arg(QString::fromStdString(m_result.views[i].message));
+    }
+    QString hint;
+    switch (m_mode) {
+    case Mode::Select: hint = vt("Clic : sélectionner ; glisser : déplacer une vue ou une cote ; double-clic : propriétés ; molette : zoom ; F : ajuster."); break;
+    case Mode::DimH:
+    case Mode::DimV:
+    case Mode::DimAligned:
+        hint = m_picks.size() < 2 ? vt("Cliquez le point %1 (sommet ou centre, dans une même vue).").arg(m_picks.size() + 1)
+                                  : vt("Cliquez la place de la ligne de cote.");
+        break;
+    case Mode::DimDiameter:
+    case Mode::DimRadius:
+        hint = m_picks.empty() ? vt("Cliquez un cercle ou un arc (ou son centre).") : vt("Cliquez la place du texte.");
+        break;
+    case Mode::CutH:
+    case Mode::CutV: hint = vt("Cliquez dans une vue, là où passe le plan de coupe (accroché aux points proches)."); break;
+    case Mode::Detail: hint = m_haveDetailCenter ? vt("Cliquez le bord du cercle du détail.") : vt("Cliquez le centre du détail dans une vue."); break;
+    }
+    m_status->setText(s.isEmpty() ? hint : s + QStringLiteral("\n") + hint);
+}
+
+void DrawingEditor::setMode(Mode m) {
+    m_mode = m;
+    m_picks.clear();
+    m_haveDetailCenter = false;
+    for (auto& [mode, a] : m_modeActions) a->setChecked(mode == m && m != Mode::Select);
+    m_canvas->setCursor(m == Mode::Select ? Qt::ArrowCursor : Qt::CrossCursor);
+    updateStatus();
+    m_canvas->update();
+}
+
+// ---- Feuilles et vues --------------------------------------------------------------------------------------------
+
+void DrawingEditor::addSheet() {
+    const std::vector<geom::DrawPart> parts = drawParts();
+    if (parts.empty()) {
+        QMessageBox::information(this, vt("Mise en plan"), vt("Ouvrez ou créez d'abord une pièce."));
+        return;
+    }
+    std::vector<std::string> names = m_host.selectedParts ? m_host.selectedParts() : std::vector<std::string>{};
+    geom::TitleBlock tb = m_host.titleDefaults ? m_host.titleDefaults() : geom::TitleBlock{};
+    if (names.size() == 1) tb.title = names.front();
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    geom::DSheet sh = geom::defaultSheet(parts, names, tb, names.size() != 1 && parts.size() > 1);
+    QApplication::restoreOverrideCursor();
+    edit([&](geom::DrawingModel& m) { m.sheets.push_back(sh); }, vt("Feuille ajoutée : 3 vues."));
+    m_sheet = int(m_doc.drawing().sheets.size()) - 1;
+    rebuildTabs();
+        fit();
+    recompose();
+}
+
+void DrawingEditor::deleteSelection() {
+    if (m_selDim >= 0) {
+        const int d = m_selDim;
+        m_selDim = -1;
+        edit([&](geom::DrawingModel& m) {
+            auto& dims = m.sheets[size_t(m_sheet)].dims;
+            if (d < int(dims.size())) dims.erase(dims.begin() + d);
+        }, vt("Cote supprimée (Ctrl+Z pour annuler)."));
+    } else if (m_selView >= 0) {
+        const int v = m_selView;
+        m_selView = -1;
+        edit([&](geom::DrawingModel& m) {
+            if (v < int(m.sheets[size_t(m_sheet)].views.size())) removeView(m.sheets[size_t(m_sheet)], v);
+        }, vt("Vue supprimée avec ses coupes, détails et cotes (Ctrl+Z pour annuler)."));
+    } else if (!model().sheets.empty()) {
+        deleteSheet();
+    }
+}
+
+void DrawingEditor::deleteSheet() {
+    if (model().sheets.empty()) return;
+    if (QMessageBox::question(this, vt("Mise en plan"), vt("Supprimer la feuille %1 et tout ce qu'elle contient ?").arg(m_sheet + 1)) != QMessageBox::Yes)
+        return;
+    const int s = m_sheet;
+    edit([&](geom::DrawingModel& m) { m.sheets.erase(m.sheets.begin() + s); }, vt("Feuille supprimée (Ctrl+Z pour annuler)."));
+}
+
+void DrawingEditor::sheetProperties() {
+    if (model().sheets.empty()) return;
+    const geom::DSheet cur = model().sheets[size_t(m_sheet)];
+    QDialog dlg(this);
+    dlg.setWindowTitle(vt("Feuille %1").arg(m_sheet + 1));
+    auto* form = new QFormLayout(&dlg);
+    auto* paper = new QComboBox(&dlg);
+    for (int i = 0; i < geom::paperCount(); ++i) {
+        const geom::PaperFormat& f = geom::paperFormat(i);
+        paper->addItem(QStringLiteral("%1 (%2 × %3 mm)").arg(QLatin1String(f.name)).arg(f.width).arg(f.height));
+    }
+    paper->setCurrentIndex(cur.paper);
+    auto* scale = new QComboBox(&dlg);
+    for (double v : geom::standardScales()) scale->addItem(QString::fromStdString(geom::scaleText(v)), v);
+    for (int i = 0; i < scale->count(); ++i)
+        if (std::abs(scale->itemData(i).toDouble() - cur.scale) < 1e-9) scale->setCurrentIndex(i);
+    auto line = [&](const std::string& v) { return new QLineEdit(QString::fromStdString(v), &dlg); };
+    auto* title = line(cur.title.title);
+    auto* number = line(cur.title.drawingNumber);
+    auto* author = line(cur.title.author);
+    auto* company = line(cur.title.company);
+    auto* material = line(cur.title.material);
+    auto* mass = line(cur.title.mass);
+    mass->setPlaceholderText(vt("calculée (pièces de la feuille)"));
+    auto* date = line(cur.title.date);
+    auto* bom = new QCheckBox(vt("Nomenclature au-dessus du cartouche"), &dlg);
+    bom->setChecked(cur.bom);
+    form->addRow(vt("Format"), paper);
+    form->addRow(vt("Échelle"), scale);
+    form->addRow(vt("Titre"), title);
+    form->addRow(vt("N° de plan"), number);
+    form->addRow(vt("Dessiné par"), author);
+    form->addRow(vt("Société"), company);
+    form->addRow(vt("Matériau"), material);
+    form->addRow(vt("Masse"), mass);
+    form->addRow(vt("Date"), date);
+    form->addRow(QString(), bom);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    QPushButton* del = buttons->addButton(vt("Supprimer la feuille"), QDialogButtonBox::DestructiveRole);
+    bool deleteIt = false;
+    connect(del, &QPushButton::clicked, &dlg, [&] { deleteIt = true; dlg.reject(); });
+    connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    form->addRow(buttons);
+    if (dlg.exec() != QDialog::Accepted) {
+        if (deleteIt) deleteSheet();
+        return;
+    }
+    const double oldScale = cur.scale, newScale = scale->currentData().toDouble();
+    edit([&](geom::DrawingModel& m) {
+        geom::DSheet& s = m.sheets[size_t(m_sheet)];
+        s.paper = paper->currentIndex();
+        s.scale = newScale;
+        s.title.title = title->text().trimmed().toStdString();
+        s.title.drawingNumber = number->text().trimmed().toStdString();
+        s.title.author = author->text().trimmed().toStdString();
+        s.title.company = company->text().trimmed().toStdString();
+        s.title.material = material->text().trimmed().toStdString();
+        s.title.mass = mass->text().trimmed().toStdString();
+        s.title.date = date->text().trimmed().toStdString();
+        s.bom = bom->isChecked();
+        // Changement d'échelle : les vues gardent leur centre, cotes rapprochées ou écartées d'autant.
+        if (std::abs(newScale - oldScale) > 1e-12)
+            for (geom::DDim& d : s.dims) {
+                d.px *= newScale / oldScale;
+                d.py *= newScale / oldScale;
+            }
+    }, vt("Feuille modifiée."));
+    QSettings st;
+    st.setValue(QStringLiteral("drawing/author"), author->text().trimmed());
+    st.setValue(QStringLiteral("drawing/company"), company->text().trimmed());
+        fit();
+}
+
+void DrawingEditor::addStandardView() {
+    if (model().sheets.empty()) {
+        addSheet();
+        return;
+    }
+    QDialog dlg(this);
+    dlg.setWindowTitle(vt("Ajouter une vue"));
+    auto* form = new QFormLayout(&dlg);
+    auto* dir = new QComboBox(&dlg);
+    for (geom::ProjView v : {geom::ProjView::Front, geom::ProjView::Top, geom::ProjView::Left, geom::ProjView::Right,
+                             geom::ProjView::Bottom, geom::ProjView::Back})
+        dir->addItem(viewLabel(v), int(v));
+    form->addRow(vt("Direction"), dir);
+    const std::vector<std::string> sel = m_host.selectedParts ? m_host.selectedParts() : std::vector<std::string>{};
+    auto* which = new QComboBox(&dlg);
+    which->addItem(vt("Toutes les pièces"));
+    if (!sel.empty()) which->addItem(vt("Pièces sélectionnées (%1)").arg(sel.size()));
+    which->setCurrentIndex(sel.empty() ? 0 : 1);
+    form->addRow(vt("Pièces"), which);
+    auto* autoDims = new QCheckBox(vt("Cotation automatique (encombrement, perçages)"), &dlg);
+    form->addRow(QString(), autoDims);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    form->addRow(buttons);
+    if (dlg.exec() != QDialog::Accepted) return;
+    geom::DView v;
+    v.view = geom::ProjView(dir->currentData().toInt());
+    if (which->currentIndex() == 1) v.parts = sel;
+    v.autoDims = autoDims->isChecked();
+    // Au centre de la zone visible de la feuille ; à déplacer ensuite.
+    const QPointF c = toPaper(QPointF(m_canvas->width() / 2.0, m_canvas->height() / 2.0));
+    v.x = c.x();
+    v.y = c.y();
+    clampToSheet(model().sheets[size_t(m_sheet)], v.x, v.y);
+    edit([&](geom::DrawingModel& m) { m.sheets[size_t(m_sheet)].views.push_back(v); }, vt("Vue ajoutée : glissez-la à sa place."));
+    m_selView = int(model().sheets[size_t(m_sheet)].views.size()) - 1;
+    m_selDim = -1;
+}
+
+void DrawingEditor::viewProperties(int i) {
+    if (model().sheets.empty() || i < 0 || i >= int(model().sheets[size_t(m_sheet)].views.size())) return;
+    const geom::DView cur = model().sheets[size_t(m_sheet)].views[size_t(i)];
+    QDialog dlg(this);
+    dlg.setWindowTitle(vt("Vue %1").arg(i + 1));
+    auto* form = new QFormLayout(&dlg);
+    QComboBox* dir = nullptr;
+    QCheckBox *autoDims = nullptr, *flip = nullptr;
+    QLineEdit* label = nullptr;
+    QDoubleSpinBox *magnify = nullptr, *radius = nullptr, *cut = nullptr;
+    if (cur.kind == geom::DViewKind::Standard) {
+        dir = new QComboBox(&dlg);
+        for (geom::ProjView v : {geom::ProjView::Front, geom::ProjView::Top, geom::ProjView::Left, geom::ProjView::Right,
+                                 geom::ProjView::Bottom, geom::ProjView::Back}) {
+            dir->addItem(viewLabel(v), int(v));
+            if (v == cur.view) dir->setCurrentIndex(dir->count() - 1);
+        }
+        form->addRow(vt("Direction"), dir);
+        if (!cur.parts.empty()) {
+            QStringList names;
+            for (const std::string& n : cur.parts) names << QString::fromStdString(n);
+            auto* l = new QLabel(names.join(QStringLiteral(", ")), &dlg);
+            l->setWordWrap(true);
+            form->addRow(vt("Pièces"), l);
+        }
+        autoDims = new QCheckBox(vt("Cotation automatique (encombrement, perçages)"), &dlg);
+        autoDims->setChecked(cur.autoDims);
+        form->addRow(QString(), autoDims);
+    } else {
+        label = new QLineEdit(QString::fromStdString(cur.label), &dlg);
+        label->setMaxLength(3);
+        form->addRow(vt("Repère"), label);
+    }
+    if (cur.kind == geom::DViewKind::Section) {
+        cut = new QDoubleSpinBox(&dlg);
+        cut->setRange(-1e6, 1e6);
+        cut->setDecimals(3);
+        cut->setSuffix(QStringLiteral(" mm"));
+        cut->setValue(cur.cut);
+        form->addRow(cur.horizontal ? vt("Hauteur du trait de coupe") : vt("Position du trait de coupe"), cut);
+        flip = new QCheckBox(vt("Regarder de l'autre côté"), &dlg);
+        flip->setChecked(cur.flip);
+        form->addRow(QString(), flip);
+    } else if (cur.kind == geom::DViewKind::Detail) {
+        magnify = new QDoubleSpinBox(&dlg);
+        magnify->setRange(1.1, 50);
+        magnify->setDecimals(1);
+        magnify->setValue(cur.magnify);
+        form->addRow(vt("Agrandissement"), magnify);
+        radius = new QDoubleSpinBox(&dlg);
+        radius->setRange(0.1, 1e5);
+        radius->setDecimals(2);
+        radius->setSuffix(QStringLiteral(" mm"));
+        radius->setValue(cur.radius);
+        form->addRow(vt("Rayon du cercle"), radius);
+    }
+    auto* hidden = new QCheckBox(vt("Arêtes cachées en pointillés"), &dlg);
+    hidden->setChecked(cur.hiddenLines);
+    if (cur.kind != geom::DViewKind::Detail) form->addRow(QString(), hidden);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    form->addRow(buttons);
+    if (dlg.exec() != QDialog::Accepted) return;
+    edit([&](geom::DrawingModel& m) {
+        geom::DView& v = m.sheets[size_t(m_sheet)].views[size_t(i)];
+        if (dir) v.view = geom::ProjView(dir->currentData().toInt());
+        if (autoDims) v.autoDims = autoDims->isChecked();
+        if (label && !label->text().trimmed().isEmpty()) v.label = label->text().trimmed().toUpper().toStdString();
+        if (cut) v.cut = cut->value();
+        if (flip) v.flip = flip->isChecked();
+        if (magnify) v.magnify = magnify->value();
+        if (radius) v.radius = radius->value();
+        v.hiddenLines = hidden->isChecked();
+    }, vt("Vue modifiée."));
+}
+
+void DrawingEditor::editDimText(int i) {
+    if (model().sheets.empty() || i < 0 || i >= int(model().sheets[size_t(m_sheet)].dims.size())) return;
+    bool ok = false;
+    const QString t = QInputDialog::getText(
+        this, vt("Texte de la cote"),
+        vt("Texte affiché : « <> » est remplacé par la valeur mesurée (ex. « <> H7 », « 4 × <> »). Vide : la valeur seule."),
+        QLineEdit::Normal, QString::fromStdString(model().sheets[size_t(m_sheet)].dims[size_t(i)].text), &ok);
+    if (!ok) return;
+    edit([&](geom::DrawingModel& m) { m.sheets[size_t(m_sheet)].dims[size_t(i)].text = t.trimmed().toStdString(); }, vt("Cote modifiée."));
+}
+
+void DrawingEditor::exportDrawing(bool pdf) {
+    const geom::DrawingModel m = model();
+    if (m.sheets.empty()) return;
+    QString base = QString::fromStdString(m.sheets.front().title.drawingNumber.empty() ? m.sheets.front().title.title
+                                                                                       : m.sheets.front().title.drawingNumber);
+    if (base.isEmpty()) base = vt("plan");
+    QString path = QFileDialog::getSaveFileName(this, pdf ? vt("Enregistrer le plan PDF") : vt("Enregistrer le plan DXF"),
+                                                inLastDir(DirKind::Save, base), pdf ? vt("PDF (*.pdf)") : vt("DXF (*.dxf)"));
+    if (path.isEmpty()) return;
+    const QString ext = pdf ? QStringLiteral(".pdf") : QStringLiteral(".dxf");
+    if (!path.endsWith(ext, Qt::CaseInsensitive)) path += ext;
+    rememberDir(DirKind::Save, path);
+    std::vector<geom::DSheet> sheets;
+    for (int i = 0; i < int(m.sheets.size()); ++i) sheets.push_back(preparedSheet(i));
+    std::vector<geom::DrawPart> parts = drawParts();
+    geom::ComposeOptions opt = composeOptions();
+    if (m_host.bom) opt.bom = m_host.bom();
+    if (m_host.bomHeaders) opt.bomHeaders = m_host.bomHeaders();
+    if (m_busy) m_cancel->store(true);
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    geom::IoResult r{true, {}};
+    std::vector<print::DrawingPage> pages;
+    int dangling = 0;
+    for (geom::DSheet& s : sheets) {
+        geom::ComposeOptions o = opt;
+        if (!s.bom) o.bom.clear();
+        geom::ComposedSheet c = geom::composeSheet(s, parts, o, *m_cache);
+        if (!c.status.ok) { r = c.status; break; }
+        dangling += c.dangling;
+        print::DrawingPage pg;
+        pg.drawing = std::move(c.drawing);
+        pg.texts = std::move(c.texts);
+        pg.sheet.paper = s.paper;
+        pg.sheet.scale = 1;   // plan composé en mm papier
+        pages.push_back(std::move(pg));
+    }
+    if (r.ok) {
+        if (pdf) {
+            r = print::writeDrawingPdf(path.toStdString(), pages, m.sheets.front().title.title.empty() ? "VLCAD" : m.sheets.front().title.title);
+        } else {
+            // DXF : chaque feuille en vraie grandeur (÷ échelle), côte à côte, espacées d'un dixième de feuille.
+            geom::Drawing all;
+            std::vector<geom::DxfText> texts;
+            double right = 0;
+            for (size_t k = 0; k < pages.size(); ++k) {
+                print::DrawingPage pg = pages[k];
+                geom::scaleDrawing(pg.drawing, pg.texts, 1.0 / sheets[k].scale);
+                const geom::Bounds2D b = geom::drawingBounds(pg.drawing, pg.texts);
+                const double dx = k == 0 || !b.valid ? 0 : right + 0.1 * (b.xmax - b.xmin) - b.xmin;
+                geom::translate(pg.drawing, dx, 0);
+                for (geom::DxfText& t : pg.texts) t.x += dx;
+                if (b.valid) right = b.xmax + dx;
+                all.entities.insert(all.entities.end(), pg.drawing.entities.begin(), pg.drawing.entities.end());
+                texts.insert(texts.end(), pg.texts.begin(), pg.texts.end());
+            }
+            r = geom::writeDxf(path.toStdString(), all, texts);
+        }
+    }
+    QApplication::restoreOverrideCursor();
+    if (!r.ok) {
+        QMessageBox::warning(this, vt("Mise en plan"), QString::fromStdString(r.message));
+        return;
+    }
+    QString msg = vt("Plan enregistré : %1 (%2 feuille(s)).").arg(QDir::toNativeSeparators(path)).arg(pages.size());
+    if (dangling > 0) msg += QLatin1Char(' ') + vt("%1 cote(s) en l'air non dessinée(s).").arg(dangling);
+    m_status->setText(msg);
+    recompose();
+}
+
+// ---- Dessin et souris --------------------------------------------------------------------------------------------
+
+QPointF DrawingEditor::toScreen(double x, double y) const {
+    const double h = model().sheets.empty() ? 297 : geom::paperFormat(model().sheets[size_t(m_sheet)].paper).height;
+    return {m_pan.x() + x * m_zoom, m_pan.y() + (h - y) * m_zoom};
+}
+
+QPointF DrawingEditor::toPaper(const QPointF& s) const {
+    const double h = model().sheets.empty() ? 297 : geom::paperFormat(model().sheets[size_t(m_sheet)].paper).height;
+    return {(s.x() - m_pan.x()) / m_zoom, h - (s.y() - m_pan.y()) / m_zoom};
+}
+
+void DrawingEditor::fit() {
+    if (model().sheets.empty() || m_canvas->width() < 50) return;
+    const geom::PaperFormat& f = geom::paperFormat(model().sheets[size_t(m_sheet)].paper);
+    m_zoom = std::min((m_canvas->width() - 40.0) / f.width, (m_canvas->height() - 40.0) / f.height);
+    m_pan = {(m_canvas->width() - f.width * m_zoom) / 2, (m_canvas->height() - f.height * m_zoom) / 2};
+    m_userView = false;
+    m_canvas->update();
+}
+
+QPointF DrawingEditor::dimLabelPos(int i) const {
+    const geom::DSheet& s = m_resultSheet;
+    if (i < 0 || i >= int(s.dims.size())) return {};
+    const geom::DDim& d = s.dims[size_t(i)];
+    double cx = 0, cy = 0;
+    if (d.view >= 0 && d.view < int(s.views.size())) {
+        cx = s.views[size_t(d.view)].x;
+        cy = s.views[size_t(d.view)].y;
+    }
+    return {cx + d.px, cy + d.py};
+}
+
+int DrawingEditor::snapAt(const QPointF& screen, int view, bool circles) const {
+    if (!m_haveResult) return -1;
+    int best = -1;
+    double bestD = 12;   // pixels
+    for (int i = 0; i < int(m_result.snaps.size()); ++i) {
+        const geom::DSnap& sn = m_result.snaps[size_t(i)];
+        if (view >= 0 && sn.view != view) continue;
+        if (circles && sn.anchor.kind != 1) continue;
+        const QPointF p = toScreen(sn.at.x, sn.at.y);
+        double d = std::hypot(p.x() - screen.x(), p.y() - screen.y());
+        if (circles && sn.view >= 0 && sn.view < int(m_result.views.size())) {
+            // Clic sur le cercle lui-même.
+            const double r = sn.anchor.radius * m_result.views[size_t(sn.view)].k *
+                             (m_resultSheet.views[size_t(sn.view)].kind == geom::DViewKind::Detail ? m_resultSheet.views[size_t(sn.view)].magnify : 1.0) *
+                             m_zoom;
+            d = std::min(d, std::abs(d - r));
+        }
+        if (d < bestD) {
+            bestD = d;
+            best = i;
+        }
+    }
+    return best;
+}
+
+int DrawingEditor::viewAt(const QPointF& paper) const {
+    if (!m_haveResult) return -1;
+    int best = -1;
+    double area = 1e300;
+    for (int i = 0; i < int(m_result.views.size()); ++i) {
+        const geom::Bounds2D& b = m_result.views[size_t(i)].rect;
+        if (!contains(b, paper, 3)) continue;
+        const double a = (b.xmax - b.xmin) * (b.ymax - b.ymin);
+        if (a < area) { area = a; best = i; }
+    }
+    return best;
+}
+
+int DrawingEditor::dimAt(const QPointF& paper) const {
+    if (!m_haveResult) return -1;
+    int best = -1;
+    double area = 1e300;
+    for (int i = 0; i < int(m_result.dims.size()); ++i) {
+        const geom::DDimBox& d = m_result.dims[size_t(i)];
+        geom::Bounds2D b = d.rect;
+        if (d.dangling) {
+            const QPointF c = dimLabelPos(i);
+            b = {true, c.x() - 3, c.y() - 3, c.x() + 40, c.y() + 5};
+        }
+        if (!contains(b, paper, 1.0)) continue;
+        const double a = (b.xmax - b.xmin) * (b.ymax - b.ymin);
+        if (a < area) { area = a; best = i; }
+    }
+    return best;
+}
+
+void DrawingEditor::paintCanvas(QPainter& p) {
+    p.fillRect(m_canvas->rect(), QColor(120, 124, 130));
+    if (model().sheets.empty()) {
+        p.setPen(Qt::white);
+        p.drawText(m_canvas->rect(), Qt::AlignCenter, vt("Plan vide : cliquez « Feuille » pour créer une feuille avec 3 vues."));
+        return;
+    }
+    p.setRenderHint(QPainter::Antialiasing);
+    const geom::PaperFormat& f = geom::paperFormat(model().sheets[size_t(m_sheet)].paper);
+    const QRectF paper(toScreen(0, f.height), toScreen(f.width, 0));
+    p.fillRect(paper.translated(4, 4), QColor(0, 0, 0, 60));
+    p.fillRect(paper, Qt::white);
+    if (m_haveResult && m_resultSheet.paper == model().sheets[size_t(m_sheet)].paper) {
+        const QTransform T(m_zoom, 0, 0, -m_zoom, m_pan.x(), m_pan.y() + f.height * m_zoom);
+        print::paintDrawing(p, m_result.drawing, m_result.texts, T, 1.0, m_canvas);
+        // Vues impossibles et cotes en l'air, en rouge.
+        p.setPen(QColor(200, 30, 30));
+        QFont small = p.font();
+        p.setFont(small);
+        for (size_t i = 0; i < m_result.views.size() && i < m_resultSheet.views.size(); ++i) {
+            if (m_result.views[i].ok) continue;
+            const geom::DView& v = m_resultSheet.views[i];
+            const QPointF c = toScreen(v.x, v.y);
+            const QString msg = vt("Vue %1 impossible : %2").arg(i + 1).arg(QString::fromStdString(m_result.views[i].message));
+            p.drawText(QRectF(c.x() - 150, c.y() - 30, 300, 60), Qt::AlignCenter | Qt::TextWordWrap, msg);
+        }
+        for (int i = 0; i < int(m_result.dims.size()); ++i) {
+            if (!m_result.dims[size_t(i)].dangling) continue;
+            const QPointF c = toScreen(dimLabelPos(i).x(), dimLabelPos(i).y());
+            p.drawText(c, vt("⚠ cote en l'air"));
+        }
+    }
+    // Sélection, survol.
+    auto rectOf = [&](const geom::Bounds2D& b, double margin) {
+        return QRectF(toScreen(b.xmin - margin, b.ymax + margin), toScreen(b.xmax + margin, b.ymin - margin));
+    };
+    if (m_haveResult) {
+        const QColor blue(11, 111, 214);
+        if (m_mode == Mode::Select && m_hoverView >= 0 && m_hoverView < int(m_result.views.size()) && m_hoverView != m_selView) {
+            p.setPen(QPen(QColor(11, 111, 214, 120), 1, Qt::DashLine));
+            p.setBrush(Qt::NoBrush);
+            p.drawRect(rectOf(m_result.views[size_t(m_hoverView)].rect, 3));
+        }
+        if (m_selView >= 0 && m_selView < int(m_result.views.size())) {
+            p.setPen(QPen(blue, 1.5, Qt::DashLine));
+            p.setBrush(QColor(11, 111, 214, 18));
+            p.drawRect(rectOf(m_result.views[size_t(m_selView)].rect, 3));
+        }
+        if (m_selDim >= 0 && m_selDim < int(m_result.dims.size())) {
+            const geom::DDimBox& d = m_result.dims[size_t(m_selDim)];
+            geom::Bounds2D b = d.rect;
+            if (d.dangling) {
+                const QPointF c = dimLabelPos(m_selDim);
+                b = {true, c.x() - 3, c.y() - 3, c.x() + 40, c.y() + 5};
+            }
+            p.setPen(QPen(blue, 1.5));
+            p.setBrush(QColor(11, 111, 214, 25));
+            p.drawRect(rectOf(b, 1));
+        }
+        // Points accrochables : tous discrets en mode cote, celui survolé en orange, ceux choisis en bleu.
+        const bool dimMode = m_mode != Mode::Select;
+        if (dimMode && m_mode != Mode::Detail) {
+            p.setPen(Qt::NoPen);
+            p.setBrush(QColor(11, 111, 214, 90));
+            for (const geom::DSnap& sn : m_result.snaps) {
+                if (!m_picks.empty() && sn.view != m_picks.front().view) continue;
+                if ((m_mode == Mode::DimDiameter || m_mode == Mode::DimRadius) && sn.anchor.kind != 1) continue;
+                p.drawEllipse(toScreen(sn.at.x, sn.at.y), 2.2, 2.2);
+            }
+        }
+        if (m_hoverSnap >= 0 && m_hoverSnap < int(m_result.snaps.size())) {
+            const geom::DSnap& sn = m_result.snaps[size_t(m_hoverSnap)];
+            p.setPen(QPen(QColor(224, 112, 0), 2));
+            p.setBrush(Qt::NoBrush);
+            p.drawEllipse(toScreen(sn.at.x, sn.at.y), 6, 6);
+        }
+        p.setPen(QPen(blue, 2));
+        for (const geom::DSnap& sn : m_picks) p.drawEllipse(toScreen(sn.at.x, sn.at.y), 5, 5);
+        if (m_haveDetailCenter) p.drawEllipse(toScreen(m_detailCenter.x(), m_detailCenter.y()), 4, 4);
+    }
+    if (m_busy) {
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(255, 255, 255, 200));
+        const QRectF box(10, 10, 220, 28);
+        p.drawRoundedRect(box, 4, 4);
+        p.setPen(Qt::black);
+        p.drawText(box, Qt::AlignCenter, vt("Calcul des vues…"));
+    }
+}
+
+void DrawingEditor::mousePress(QMouseEvent* e) {
+    m_canvas->setFocus();
+    const QPointF pos = e->position();
+    const QPointF paper = toPaper(pos);
+    if (e->button() == Qt::MiddleButton) {
+        m_drag = Drag::Pan;
+        m_dragScreen = pos;
+        return;
+    }
+    if (e->button() == Qt::RightButton) {
+        if (m_mode != Mode::Select) setMode(Mode::Select);
+        else contextMenu(pos.toPoint());
+        return;
+    }
+    if (e->button() != Qt::LeftButton || model().sheets.empty()) return;
+    const geom::DSheet& sheet = model().sheets[size_t(m_sheet)];
+    switch (m_mode) {
+    case Mode::Select: {
+        m_selDim = dimAt(paper);
+        m_selView = m_selDim >= 0 ? -1 : viewAt(paper);
+        m_dragStart = paper;
+        m_dragScreen = pos;
+        m_dragMoved = false;
+        m_drag = m_selDim >= 0 ? Drag::Dim : m_selView >= 0 ? Drag::View : Drag::Pan;
+        m_canvas->update();
+        return;
+    }
+    case Mode::DimH:
+    case Mode::DimV:
+    case Mode::DimAligned:
+    case Mode::DimDiameter:
+    case Mode::DimRadius: {
+        const bool circle = m_mode == Mode::DimDiameter || m_mode == Mode::DimRadius;
+        const size_t need = circle ? 1 : 2;
+        if (m_picks.size() < need) {
+            const int s = snapAt(pos, m_picks.empty() ? -1 : m_picks.front().view, circle);
+            if (s < 0) return;
+            const geom::DSnap& sn = m_result.snaps[size_t(s)];
+            if (!m_picks.empty() && sn.anchor.kind == m_picks.front().anchor.kind &&
+                std::hypot(sn.at.x - m_picks.front().at.x, sn.at.y - m_picks.front().at.y) < 1e-6)
+                return;   // même point
+            m_picks.push_back(sn);
+            updateStatus();
+            m_canvas->update();
+            return;
+        }
+        geom::DDim d;
+        d.kind = m_mode == Mode::DimH ? geom::DDimKind::Horizontal : m_mode == Mode::DimV ? geom::DDimKind::Vertical
+                 : m_mode == Mode::DimAligned ? geom::DDimKind::Aligned : m_mode == Mode::DimDiameter ? geom::DDimKind::Diameter
+                                                                                                    : geom::DDimKind::Radius;
+        d.view = m_picks.front().view;
+        d.a = m_picks[0].anchor;
+        if (!circle) d.b = m_picks[1].anchor;
+        const geom::DView& v = sheet.views[size_t(d.view)];
+        d.px = paper.x() - v.x;
+        d.py = paper.y() - v.y;
+        m_picks.clear();
+        edit([&](geom::DrawingModel& m) { m.sheets[size_t(m_sheet)].dims.push_back(d); }, QString());
+        updateStatus();
+        return;
+    }
+    case Mode::CutH:
+    case Mode::CutV: {
+        const int vi = viewAt(paper);
+        if (vi < 0 || sheet.views[size_t(vi)].kind == geom::DViewKind::Detail || !m_result.views[size_t(vi)].ok) return;
+        const geom::DViewBox& box = m_result.views[size_t(vi)];
+        QPointF at = paper;
+        const int s = snapAt(pos, vi);
+        if (s >= 0) at = QPointF(m_result.snaps[size_t(s)].at.x, m_result.snaps[size_t(s)].at.y);
+        geom::DView c;
+        c.kind = geom::DViewKind::Section;
+        c.parent = vi;
+        c.horizontal = m_mode == Mode::CutH;
+        c.cut = c.horizontal ? (at.y() - box.origin.y) / box.k : (at.x() - box.origin.x) / box.k;
+        c.label = geom::nextViewLabel(model());
+        // Coupe horizontale : sous la vue mère ; verticale : à sa droite (à déplacer ensuite).
+        const geom::Bounds2D& r = box.rect;
+        c.x = c.horizontal ? (r.xmin + r.xmax) / 2 : r.xmax + (r.xmax - r.xmin) / 2 + 25;
+        c.y = c.horizontal ? r.ymin - (r.ymax - r.ymin) / 2 - 30 : (r.ymin + r.ymax) / 2;
+        freeSpot(sheet, m_result.views, r.xmax - r.xmin, r.ymax - r.ymin + 10, c.x, c.y);
+        edit([&](geom::DrawingModel& m) { m.sheets[size_t(m_sheet)].views.push_back(c); },
+             vt("Coupe %1-%1 ajoutée : glissez-la à sa place, double-clic pour la retourner.").arg(QString::fromStdString(c.label)));
+        m_selView = int(model().sheets[size_t(m_sheet)].views.size()) - 1;
+        setMode(Mode::Select);
+        return;
+    }
+    case Mode::Detail: {
+        if (!m_haveDetailCenter) {
+            const int vi = viewAt(paper);
+            if (vi < 0 || sheet.views[size_t(vi)].kind == geom::DViewKind::Detail || !m_result.views[size_t(vi)].ok) return;
+            const int s = snapAt(pos, vi);
+            m_detailCenter = s >= 0 ? QPointF(m_result.snaps[size_t(s)].at.x, m_result.snaps[size_t(s)].at.y) : paper;
+            m_detailView = vi;
+            m_haveDetailCenter = true;
+            updateStatus();
+            m_canvas->update();
+            return;
+        }
+        const geom::DViewBox& box = m_result.views[size_t(m_detailView)];
+        const double rPaper = std::hypot(paper.x() - m_detailCenter.x(), paper.y() - m_detailCenter.y());
+        if (rPaper < 1) return;
+        geom::DView d;
+        d.kind = geom::DViewKind::Detail;
+        d.parent = m_detailView;
+        d.center = {(m_detailCenter.x() - box.origin.x) / box.k, (m_detailCenter.y() - box.origin.y) / box.k};
+        d.radius = rPaper / box.k;
+        d.magnify = 2;
+        d.label = geom::nextViewLabel(model());
+        d.x = box.rect.xmax + rPaper * d.magnify + 25;
+        d.y = (box.rect.ymin + box.rect.ymax) / 2;
+        freeSpot(sheet, m_result.views, 2 * rPaper * d.magnify, 2 * rPaper * d.magnify + 10, d.x, d.y);
+        edit([&](geom::DrawingModel& m) { m.sheets[size_t(m_sheet)].views.push_back(d); },
+             vt("Détail %1 ajouté (2:1) : double-clic pour changer l'agrandissement.").arg(QString::fromStdString(d.label)));
+        m_selView = int(model().sheets[size_t(m_sheet)].views.size()) - 1;
+        setMode(Mode::Select);
+        return;
+    }
+    }
+}
+
+void DrawingEditor::mouseMove(QMouseEvent* e) {
+    const QPointF pos = e->position();
+    const QPointF paper = toPaper(pos);
+    if (m_drag == Drag::Pan) {
+        m_pan += pos - m_dragScreen;
+        m_dragScreen = pos;
+        m_userView = true;
+        m_canvas->update();
+        return;
+    }
+    if (m_drag == Drag::View || m_drag == Drag::Dim) {
+        if (!m_dragMoved && std::hypot(pos.x() - m_dragScreen.x(), pos.y() - m_dragScreen.y()) < 4) return;
+        m_dragMoved = true;
+        const QPointF d = paper - m_dragStart;
+        geom::DrawingModel m = m_doc.drawing();
+        geom::DSheet& s = m.sheets[size_t(m_sheet)];
+        if (m_drag == Drag::View && m_selView < int(s.views.size())) {
+            s.views[size_t(m_selView)].x += d.x();
+            s.views[size_t(m_selView)].y += d.y();
+        } else if (m_drag == Drag::Dim && m_selDim < int(s.dims.size())) {
+            s.dims[size_t(m_selDim)].px += d.x();
+            s.dims[size_t(m_selDim)].py += d.y();
+        }
+        m_live = std::move(m);
+        recompose();
+        return;
+    }
+    // Survol.
+    int snap = -1, view = -1;
+    if (m_mode == Mode::Select) view = dimAt(paper) >= 0 ? -1 : viewAt(paper);
+    else if (m_mode != Mode::Detail || m_haveDetailCenter == false)
+        snap = snapAt(pos, m_picks.empty() ? -1 : m_picks.front().view, m_mode == Mode::DimDiameter || m_mode == Mode::DimRadius);
+    if (m_picks.size() >= ((m_mode == Mode::DimDiameter || m_mode == Mode::DimRadius) ? 1u : 2u)) snap = -1;
+    if (snap != m_hoverSnap || view != m_hoverView) {
+        m_hoverSnap = snap;
+        m_hoverView = view;
+        m_canvas->update();
+    }
+}
+
+void DrawingEditor::mouseRelease(QMouseEvent*) {
+    const Drag d = m_drag;
+    m_drag = Drag::None;
+    if ((d == Drag::View || d == Drag::Dim) && m_dragMoved && m_live) {
+        geom::DrawingModel m = *m_live;
+        m_live.reset();
+        m_doc.checkpoint();
+        m_doc.setDrawing(std::move(m));
+        if (m_host.changed) m_host.changed();
+        recompose();
+    }
+    m_dragMoved = false;
+}
+
+void DrawingEditor::mouseDouble(QMouseEvent* e) {
+    if (m_mode != Mode::Select || e->button() != Qt::LeftButton) return;
+    const QPointF paper = toPaper(e->position());
+    const int d = dimAt(paper);
+    if (d >= 0) {
+        editDimText(d);
+        return;
+    }
+    const int v = viewAt(paper);
+    if (v >= 0) viewProperties(v);
+    else sheetProperties();
+}
+
+void DrawingEditor::wheel(QWheelEvent* e) {
+    const QPointF pos = e->position();
+    const QPointF before = toPaper(pos);
+    const double f = std::pow(1.0015, e->angleDelta().y());
+    m_zoom = std::clamp(m_zoom * f, 0.2, 80.0);
+    const QPointF after = toScreen(before.x(), before.y());
+    m_pan += pos - after;
+    m_userView = true;
+    m_canvas->update();
+}
+
+void DrawingEditor::contextMenu(const QPoint& at) {
+    if (model().sheets.empty()) return;
+    const QPointF paper = toPaper(at);
+    QMenu menu(this);
+    const int d = dimAt(paper);
+    const int v = d >= 0 ? -1 : viewAt(paper);
+    m_selDim = d;
+    m_selView = v;
+    m_canvas->update();
+    if (d >= 0) {
+        menu.addAction(vt("Modifier le texte…"), this, [this, d] { editDimText(d); });
+        menu.addAction(vt("Supprimer la cote"), this, [this] { deleteSelection(); });
+    } else if (v >= 0) {
+        menu.addAction(vt("Propriétés de la vue…"), this, [this, v] { viewProperties(v); });
+        const geom::DView& view = model().sheets[size_t(m_sheet)].views[size_t(v)];
+        if (view.kind == geom::DViewKind::Standard) {
+            QAction* a = menu.addAction(vt("Cotation automatique"));
+            a->setCheckable(true);
+            a->setChecked(view.autoDims);
+            connect(a, &QAction::toggled, this, [this, v](bool on) {
+                edit([&](geom::DrawingModel& m) { m.sheets[size_t(m_sheet)].views[size_t(v)].autoDims = on; }, QString());
+            });
+        }
+        if (view.kind == geom::DViewKind::Section)
+            menu.addAction(vt("Retourner la coupe"), this, [this, v] {
+                edit([&](geom::DrawingModel& m) {
+                    auto& w = m.sheets[size_t(m_sheet)].views[size_t(v)];
+                    w.flip = !w.flip;
+                }, QString());
+            });
+        menu.addAction(vt("Supprimer la vue"), this, [this] { deleteSelection(); });
+    } else {
+        menu.addAction(vt("Propriétés de la feuille…"), this, [this] { sheetProperties(); });
+        menu.addAction(vt("Ajouter une vue…"), this, [this] { addStandardView(); });
+        menu.addAction(vt("Ajuster à la fenêtre"), this, [this] { fit(); });
+        menu.addSeparator();
+        menu.addAction(vt("Supprimer la feuille"), this, [this] { deleteSheet(); });
+    }
+    menu.exec(m_canvas->mapToGlobal(at));
+}
+
+} // namespace cao::ui

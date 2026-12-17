@@ -1,5 +1,36 @@
 # Historique des versions de VLCAD
 
+## beta 0.11 — 17 décembre 2026
+
+### Mise en plan éditable (Fichier > Mise en plan, ruban Mise en plan)
+- **Le plan devient un document**, enregistré dans le projet (.vlcad, ou l'assemblage principal .vlasm ; format 10) :
+  une fenêtre de mise en plan avec ses feuilles en onglets, chaque feuille avec son format, son échelle, son cartouche
+  et, au choix, la nomenclature. Une feuille neuve reçoit 3 vues (face, dessus, gauche, méthode européenne) des pièces
+  sélectionnées dans l'arbre, sinon de toutes, au plus petit format où elles tiennent à 1:1.
+- **Les vues suivent le modèle** : elles sont recalculées quand une pièce change (en arrière-plan, les vues déjà
+  calculées restent en mémoire) ; glisser une vue la déplace ; double-clic : direction, cotation automatique, arêtes
+  cachées.
+- **Cotes manuelles** : horizontale, verticale, alignée (deux points), diamètre et rayon (un cercle), accrochées aux
+  sommets et aux centres de cercles des pièces (le point le plus proche de l'observateur), placées d'un clic, déplacées
+  à la souris, texte modifiable (« <> H7 », « 4 × <> »), Suppr pour effacer. **Associatives** : accrochées aux points
+  3D des pièces, elles suivent la pièce quand elle change de taille ou bouge (point retrouvé à la même place relative
+  dans la pièce) ; un point disparu (trou supprimé) laisse la cote « en l'air », signalée en rouge.
+- **Vues de coupe** (ISO 128-40 / 128-50) : trait de coupe horizontal ou vertical cliqué dans une vue, matière côté
+  observateur retirée, section hachurée à 45° (orientation et pas alternés d'une pièce à l'autre), trait de coupe
+  mixte à extrémités fortes, flèches et lettres sur la vue mère, « COUPE A-A » sous la vue ; retournable.
+- **Vues de détail** : cercle cliqué sur une vue (centre puis bord), agrandi 2:1 par défaut (au choix), cercle et
+  lettre sur la vue mère, « DÉTAIL B (2:1) » ; les cotes d'un détail donnent la vraie valeur.
+- Les nouvelles vues se posent sur une place libre de la feuille. Ctrl+Z commun avec la 3D. Export PDF (une page par
+  feuille, chacune à son format) et DXF (feuilles côte à côte en vraie grandeur).
+
+### Assemblages, finitions
+- **Contraintes gardées pour un composant introuvable** : au lieu d'être écartées, elles restent en attente, sont
+  réécrites à l'enregistrement et reviennent quand le composant est retrouvé (« Rechercher… » dans l'arbre).
+- **Sous-ensembles vides** : clic droit dans l'arbre > « Nouveau sous-ensemble vide… » ; un sous-ensemble ne
+  disparaît plus avec sa dernière pièce (glisser-déposer, sortir, supprimer) ; enregistré en .vlasm sans composant.
+- **Plan 2D > Plusieurs feuilles** : une feuille par sous-ensemble (ses pièces, sa nomenclature, n° « -SE1 »…) entre
+  le plan d'ensemble et les feuilles de pièces.
+
 ## beta 0.10 — 16 décembre 2026
 
 ### Assemblages, suite

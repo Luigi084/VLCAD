@@ -8,6 +8,7 @@
 #include <QPainterPath>
 #include <QPdfWriter>
 #include "geom/Drafting.h"
+#include "geom/DrawingModel.h"
 #include "geom/Projection.h"
 #include "geom/Text.h"
 
@@ -28,7 +29,7 @@ Style styleOf(const std::string& layer) {
     if (layer == geom::kCenterLayer || layer == geom::kAxisLayer) return {thin, {32, 6, 2, 6}};  // 8 / 1,5 / 0,5 / 1,5 mm
     if (layer == geom::kFrameLayer) return {0.7, {}};
     if (layer == geom::kDimLayer || layer == geom::kThreadLayer || layer == geom::kTitleLayer || layer == "NOMENCLATURE" ||
-        layer == "TEXTE")
+        layer == "TEXTE" || layer == geom::kHatchLayer)
         return {thin, {}};
     return {thick, {}};   // contours (CONTOUR, calques des pièces)
 }
@@ -83,17 +84,19 @@ QPageLayout layoutOf(const geom::PaperFormat& f) {
 
 void drawPage(QPainter& p, QPdfWriter& pdf, int dpi, const DrawingPage& pg) {
     const geom::SheetPlacement& s = pg.sheet;
-    const geom::Drawing& d = pg.drawing;
-    const std::vector<geom::DxfText>& texts = pg.texts;
     const geom::PaperFormat& f = geom::paperFormat(s.paper);
-    p.resetTransform();
     // Modèle -> papier (mm) : (x - x0) × échelle ; papier -> page : y vers le bas, 1200 points par pouce.
     const double k = dpi / 25.4;
     const QTransform model(s.scale, 0, 0, s.scale, -s.x0 * s.scale, -s.y0 * s.scale);
     const QTransform page(k, 0, 0, -k, 0, f.height * k);
-    p.setTransform(model * page);
-    const double toModel = 1.0 / s.scale;   // épaisseurs en mm papier -> unités du modèle
+    paintDrawing(p, pg.drawing, pg.texts, model * page, 1.0 / s.scale, &pdf);
+}
+} // namespace
 
+void paintDrawing(QPainter& p, const geom::Drawing& d, const std::vector<geom::DxfText>& texts, const QTransform& toDevice,
+                  double toModel, QPaintDevice* metrics) {
+    p.save();
+    p.setTransform(toDevice);
     for (const geom::Entity2D& e : d.entities) {
         const Style st = styleOf(e.layer);
         QPen pen(Qt::black, st.width * toModel, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
@@ -134,7 +137,7 @@ void drawPage(QPainter& p, QPdfWriter& pdf, int dpi, const DrawingPage& pg) {
     font.setFamilies({QStringLiteral("Arial"), QStringLiteral("Liberation Sans"), QStringLiteral("DejaVu Sans"),
                       QStringLiteral("Helvetica")});
     font.setPixelSize(1000);
-    const QFontMetricsF fm(font, &pdf);
+    const QFontMetricsF fm(font, metrics);
     const double cap = fm.capHeight() > 0 ? fm.capHeight() : fm.ascent() * 0.7;
     p.setFont(font);
     p.setPen(QPen(Qt::black));
@@ -150,8 +153,8 @@ void drawPage(QPainter& p, QPdfWriter& pdf, int dpi, const DrawingPage& pg) {
         p.drawText(QPointF(x, 0), str);
         p.restore();
     }
+    p.restore();
 }
-} // namespace
 
 geom::IoResult writeDrawingPdf(const std::string& path, const std::vector<DrawingPage>& pages, const std::string& title) {
     if (pages.empty()) return {false, geom::trf("Impossible d'écrire le fichier : %1", {path})};

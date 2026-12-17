@@ -180,6 +180,63 @@ Entity2D arc(Vec2 c, double r, double a0, double a1, const char* layer) {
 
 } // namespace
 
+void drawLinearDim(Drawing& lines, std::vector<DxfText>& texts, double u, double textHeight, Vec2 p1, Vec2 p2, Vec2 d,
+                   Vec2 at, const std::string& label) {
+    DraftOptions o;
+    o.textHeight = textHeight;
+    Ann a{lines, texts, o, u};
+    const double dl = std::hypot(d.x, d.y);
+    if (dl < 1e-12) return;
+    d = {d.x / dl, d.y / dl};
+    // Texte lisible : direction de mesure vers la droite (ou vers le haut pour une ligne verticale).
+    if (d.x < -1e-9 || (std::abs(d.x) <= 1e-9 && d.y < 0)) d = {-d.x, -d.y};
+    const Vec2 n{-d.y, d.x};
+    auto dot = [](Vec2 p, Vec2 q) { return p.x * q.x + p.y * q.y; };
+    double s1 = dot(p1, d), s2 = dot(p2, d);
+    if (s2 < s1) { std::swap(s1, s2); std::swap(p1, p2); }
+    if (s2 - s1 < 1e-6) return;
+    const double t = dot(at, n);
+    auto P = [&](double s, double tt) { return Vec2{d.x * s + n.x * tt, d.y * s + n.y * tt}; };
+    for (Vec2 p : {p1, p2}) {   // lignes d'attache : jour de 1 mm, dépassement de 2 mm
+        const double tp = dot(p, n), sp = dot(p, d);
+        if (std::abs(t - tp) < 1e-9) continue;
+        const double sg = t > tp ? 1 : -1;
+        line(a, P(sp, tp + sg * 1.0 * u), P(sp, t + sg * 2.0 * u));
+    }
+    const Vec2 q1 = P(s1, t), q2 = P(s2, t);
+    if (s2 - s1 >= 8 * u) {
+        line(a, q1, q2);
+        arrow(a, q1, {-d.x, -d.y});
+        arrow(a, q2, d);
+    } else {
+        line(a, P(s1 - 6 * u, t), P(s2 + 6 * u, t));
+        arrow(a, q1, d);
+        arrow(a, q2, {-d.x, -d.y});
+    }
+    const Vec2 m = P((s1 + s2) / 2, t + 1.0 * u);
+    text(a, m.x, m.y, label, std::atan2(d.y, d.x) * 180 / kPi, 1);
+}
+
+void drawCircleDim(Drawing& lines, std::vector<DxfText>& texts, double u, double textHeight, Vec2 c, double r, Vec2 at,
+                   const std::string& label, bool diameter) {
+    DraftOptions o;
+    o.textHeight = textHeight;
+    Ann a{lines, texts, o, u};
+    double dx = at.x - c.x, dy = at.y - c.y, l = std::hypot(dx, dy);
+    if (l < 1e-9) { dx = kSqrtHalf; dy = kSqrtHalf; l = 1; }
+    const Vec2 v{dx / l, dy / l};
+    const Vec2 near{c.x + v.x * r, c.y + v.y * r}, far{c.x - v.x * r, c.y - v.y * r};
+    const Vec2 end = l > r ? at : near;   // texte hors du cercle : ligne prolongée jusqu'à lui
+    line(a, diameter ? far : c, end);
+    arrow(a, near, v);
+    if (diameter) arrow(a, far, {-v.x, -v.y});
+    const double w = textWidth(label, textHeight * u);
+    const double sign = v.x >= 0 ? 1 : -1;
+    const Vec2 shoulder{end.x + sign * (w + 2 * u), end.y};
+    line(a, end, shoulder);
+    text(a, sign > 0 ? end.x + 1 * u : shoulder.x + 1 * u, end.y + 0.8 * u, label);
+}
+
 std::string dimText(double v, bool decimalComma) {
     std::string s = fixedNumber(std::round(v * 100.0) / 100.0 + 0.0, 2);   // indépendant de la langue du système
     while (!s.empty() && s.back() == '0') s.pop_back();

@@ -31,11 +31,34 @@ struct MissingComponent {
     QJsonObject component;            // tel qu'il était dans le .vlasm (réécrit tel quel)
 };
 
+// Bout d'une contrainte en attente (bêta 0.11) : une pièce présente (identifiant), ou une pièce d'un composant
+// introuvable (indice dans FileLinks::missing, puis chemin dans ce composant s'il est un sous-ensemble).
+struct MateEnd {
+    unsigned part = 0;
+    int missing = -1;
+    std::vector<int> sub;
+};
+
+// Contrainte qui cite un composant introuvable : gardée telle quelle, réécrite à l'enregistrement, rétablie quand le
+// composant est retrouvé.
+struct PendingMate {
+    QJsonObject mate;   // JSON de la contrainte (références remplacées à l'écriture)
+    MateEnd a, b;
+};
+
 // Ce que le document sait de ses fichiers, en plus des pièces (Part::file).
 struct FileLinks {
     std::map<std::vector<std::string>, QString> groupFiles;   // sous-ensemble -> son .vlasm (chemin absolu)
     std::vector<MissingComponent> missing;
+    std::vector<PendingMate> pendingMates;
 };
+
+// Composant introuvable retiré de FileLinks::missing (retrouvé ou supprimé) : indices des contraintes en attente
+// décalés ; celles qui le citaient sont renvoyées (pour être rétablies) et retirées.
+std::vector<PendingMate> takePendingMates(FileLinks& links, int missingIndex);
+
+// Contrainte en attente dont tous les bouts sont des pièces présentes : contrainte du document.
+bool pendingToMate(const PendingMate& pm, geom::Mate& out);
 
 struct AssemblyReport {
     int filesRead = 0;
@@ -44,6 +67,7 @@ struct AssemblyReport {
     QStringList written;     // écriture : fichiers réécrits
     int unchanged = 0;       // écriture : fichiers laissés tels quels
     QStringList warnings;    // conflits, fichiers modifiés ailleurs, contraintes ignorées…
+    int matesPending = 0;    // lecture : contraintes citant un composant introuvable, gardées en attente
     std::vector<int> updated;   // écriture : pièces mises à jour depuis le fichier d'un autre exemplaire
 };
 
@@ -75,7 +99,8 @@ ProjectResult savePartFile(const QString& path, ProjectData& data, const QString
 // leur sous-ensemble complet (Part::assembly) ; liens des sous-ensembles lus. Les contraintes lues gardent les
 // identifiants de out.parts.
 ProjectResult loadMissingComponent(const MissingComponent& mc, const QString& file, ProjectData& out, FileLinks& links,
-                                   AssemblyReport& report, const LocateFile& locate = {});
+                                   AssemblyReport& report, const LocateFile& locate = {},
+                                   std::map<std::vector<int>, unsigned>* partBySub = nullptr);
 // Nom affiché d'un composant introuvable.
 QString componentLabel(const MissingComponent& m);
 

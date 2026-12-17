@@ -1,0 +1,280 @@
+// Mise en plan éditable (bêta 0.11) : vues standard, coupe hachurée, détail, cotes manuelles associatives.
+#include <QtTest>
+#include <cmath>
+#include <BRepAlgoAPI_Cut.hxx>
+#include <BRepPrimAPI_MakeBox.hxx>
+#include <BRepPrimAPI_MakeCylinder.hxx>
+#include <gp_Ax2.hxx>
+#include "geom/Drafting.h"
+#include "geom/DrawingModel.h"
+
+using namespace cao::geom;
+
+namespace {
+
+// Bloc L × 60 × 40 percé d'un trou Ø20 traversant selon Y, centré en x = L / 2, z = 20.
+TopoDS_Shape block(double L = 100) {
+    const TopoDS_Shape box = BRepPrimAPI_MakeBox(L, 60, 40).Shape();
+    const TopoDS_Shape cyl = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(L / 2, -1, 20), gp_Dir(0, 1, 0)), 10, 62).Shape();
+    return BRepAlgoAPI_Cut(box, cyl).Shape();
+}
+
+DSheet oneView(ProjView v = ProjView::Front) {
+    DSheet s;
+    s.paper = 2;   // A3
+    s.scale = 1;
+    DView view;
+    view.view = v;
+    view.x = 150;
+    view.y = 200;
+    s.views.push_back(view);
+    return s;
+}
+
+const DSnap* snapAt(const ComposedSheet& c, int view, int kind, double x, double y, double z) {
+    for (const DSnap& s : c.snaps)
+        if (s.view == view && s.anchor.kind == kind && std::abs(s.anchor.p[0] - x) < 1e-6 && std::abs(s.anchor.p[1] - y) < 1e-6 &&
+            std::abs(s.anchor.p[2] - z) < 1e-6)
+            return &s;
+    return nullptr;
+}
+
+int countLayer(const Drawing& d, const char* layer) {
+    return int(std::count_if(d.entities.begin(), d.entities.end(), [&](const Entity2D& e) { return e.layer == layer; }));
+}
+
+bool hasText(const ComposedSheet& c, const std::string& t) {
+    return std::any_of(c.texts.begin(), c.texts.end(), [&](const DxfText& x) { return x.text == t; });
+}
+
+} // namespace
+
+class TestDrawingModel : public QObject {
+    Q_OBJECT
+private slots:
+    void standardViewAndSnaps() {
+        std::vector<DrawPart> parts{{"Bloc", block(), {}}};
+        DSheet s = oneView();
+        DrawingCache cache;
+        QVERIFY(!isCached(s, parts, {}, cache));
+        ComposedSheet c = composeSheet(s, parts, {}, cache);
+        QVERIFY(isCached(s, parts, {}, cache));
+        QVERIFY(c.status.ok);
+        QCOMPARE(int(c.views.size()), 1);
+        QVERIFY(c.views[0].ok);
+        // Vue de face : 100 × 40 à 1:1, centrée sur (150, 200).
+        QVERIFY(std::abs(c.views[0].rect.xmin - 100) < 1e-3 && std::abs(c.views[0].rect.xmax - 200) < 1e-3);
+        QVERIFY(std::abs(c.views[0].rect.ymin - 180) < 1e-3 && std::abs(c.views[0].rect.ymax - 220) < 1e-3);
+        // Sommet (100, 0, 40) : en face, u = 100, v = 40 -> papier (200, 220). Le sommet de devant (y = 0) est gardé.
+        const DSnap* corner = snapAt(c, 0, 0, 100, 0, 40);
+        QVERIFY(corner);
+        QVERIFY(std::abs(corner->at.x - 200) < 1e-6 && std::abs(corner->at.y - 220) < 1e-6);
+        QVERIFY(!snapAt(c, 0, 0, 100, 60, 40));   // même point vu, derrière
+        QVERIFY(snapAt(c, 0, 1, 50, 0, 20));       // centre du trou
+        // Feuille : cadre et cartouche à l'échelle « 1:1 ».
+        QVERIFY(countLayer(c.drawing, kFrameLayer) > 0);
+        QVERIFY(hasText(c, "1:1"));
+        // Même calcul : vue reprise du cache.
+        QCOMPARE(int(cache.views.size()), 1);
+        composeSheet(s, parts, {}, cache);
+        QCOMPARE(int(cache.views.size()), 1);
+    }
+
+    void manualDimsFollowThePart() {
+        std::vector<DrawPart> parts{{"Bloc", block(100), {}}};
+        DSheet s = oneView();
+        DrawingCache cache;
+        ComposedSheet c = composeSheet(s, parts, {}, cache);
+        const DSnap* a = snapAt(c, 0, 0, 0, 0, 0);
+        const DSnap* b = snapAt(c, 0, 0, 100, 0, 0);
+        const DSnap* hole = snapAt(c, 0, 1, 50, 0, 20);
+        QVERIFY(a && b && hole);
+        DDim len;
+        len.kind = DDimKind::Horizontal;
+        len.a = a->anchor;
+        len.b = b->anchor;
+        len.py = -35;   // sous la vue
+        DDim dia;
+        dia.kind = DDimKind::Diameter;
+        dia.a = hole->anchor;
+        dia.px = 40;
+        dia.py = 40;
+        dia.text = "<> H7";
+        s.dims = {len, dia};
+        c = composeSheet(s, parts, {}, cache);
+        QCOMPARE(c.dangling, 0);
+        QVERIFY(std::abs(c.dims[0].value - 100) < 1e-6);
+        QVERIFY(std::abs(c.dims[1].value - 20) < 1e-6);
+        QVERIFY(hasText(c, "100"));
+        QVERIFY(hasText(c, "\xC3\x98" "20 H7"));
+        QVERIFY(c.dims[0].rect.valid && c.dims[0].rect.ymin < 170);
+
+        // La pièce s'allonge (120) : la cote suit (sommet retrouvé par sa place dans la pièce), le trou aussi.
+        parts[0].shape = block(120);
+        c = composeSheet(s, parts, {}, cache);
+        QCOMPARE(c.dangling, 0);
+        QVERIFY(std::abs(c.dims[0].value - 120) < 1e-6);
+        QVERIFY(std::abs(s.dims[0].b.p[0] - 120) < 1e-6);   // ancre mise à jour
+        QVERIFY(std::abs(c.dims[1].value - 20) < 1e-6);
+        QVERIFY(std::abs(s.dims[1].a.p[0] - 60) < 1e-6);
+
+        // Plus de trou : la cote de diamètre est « en l'air », l'autre reste.
+        parts[0].shape = BRepPrimAPI_MakeBox(120, 60, 40).Shape();
+        c = composeSheet(s, parts, {}, cache);
+        QCOMPARE(c.dangling, 1);
+        QVERIFY(!c.dims[0].dangling);
+        QVERIFY(c.dims[1].dangling);
+        // Pièce renommée / absente : les deux en l'air.
+        parts[0].name = "Autre";
+        c = composeSheet(s, parts, {}, cache);
+        QVERIFY(!c.views[0].ok || c.dangling == 2);
+    }
+
+    void sectionView() {
+        std::vector<DrawPart> parts{{"Bloc", block(), {}}};
+        DSheet s = oneView();
+        DView cut;
+        cut.kind = DViewKind::Section;
+        cut.parent = 0;
+        cut.horizontal = true;
+        cut.cut = 20;   // z = 20 : par l'axe du trou
+        cut.label = "A";
+        cut.x = 150;
+        cut.y = 100;
+        s.views.push_back(cut);
+        DrawingCache cache;
+        ComposedSheet c = composeSheet(s, parts, {}, cache);
+        QVERIFY(isCached(s, parts, {}, cache));
+        s.views[1].cut = 25;
+        QVERIFY(!isCached(s, parts, {}, cache));
+        s.views[1].cut = 20;
+        QVERIFY2(c.views[1].ok, c.views[1].message.c_str());
+        QVERIFY(s.views[1].view == ProjView::Top);   // observateur au-dessus du trait, regarde vers le bas
+        QVERIFY(hasText(c, "COUPE A-A"));
+        QCOMPARE(int(std::count_if(c.texts.begin(), c.texts.end(), [](const DxfText& t) { return t.text == "A"; })), 2);
+        QVERIFY(countLayer(c.drawing, kCutLineLayer) == 2);
+        // Hachures : seulement dans la matière (de part et d'autre du trou, x de 0 à 40 et de 60 à 100).
+        const Bounds2D r = c.views[1].rect;   // 100 × 60, centrée sur (150, 100)
+        QVERIFY(std::abs((r.xmax - r.xmin) - 100) < 1e-3 && std::abs((r.ymax - r.ymin) - 60) < 1e-3);
+        int hatches = 0;
+        for (const Entity2D& e : c.drawing.entities) {
+            if (e.layer != kHatchLayer) continue;
+            ++hatches;
+            const double x1 = e.a.x - r.xmin, x2 = e.b.x - r.xmin;   // abscisse dans la pièce
+            QVERIFY2(!(std::min(x1, x2) < 40 - 1e-6 && std::max(x1, x2) > 60 + 1e-6), "hachure à travers le trou");
+            QVERIFY(!(x1 > 40 + 1e-6 && x1 < 60 - 1e-6));
+            QVERIFY(std::abs(std::abs(e.b.y - e.a.y) - std::abs(e.b.x - e.a.x)) < 1e-6);   // 45°
+        }
+        QVERIFY(hatches > 20);
+        // Retournée : on regarde du dessous, la vue change.
+        s.views[1].flip = true;
+        c = composeSheet(s, parts, {}, cache);
+        QVERIFY(c.views[1].ok);
+        QVERIFY(s.views[1].view == ProjView::Bottom);
+        // Trait hors de la pièce : vue impossible, signalée, le reste dessiné.
+        s.views[1].cut = 80;
+        s.views[1].flip = false;
+        c = composeSheet(s, parts, {}, cache);
+        QVERIFY(!c.views[1].ok);
+        QVERIFY(!c.views[1].message.empty());
+        QVERIFY(c.views[0].ok);
+        QCOMPARE(sectionDirection(ProjView::Front, false, false), ProjView::Right);   // trait vertical, observateur à +X
+    }
+
+    void detailView() {
+        std::vector<DrawPart> parts{{"Bloc", block(), {}}};
+        DSheet s = oneView();
+        DView det;
+        det.kind = DViewKind::Detail;
+        det.parent = 0;
+        det.center = {50, 20};   // le trou, vu de face
+        det.radius = 15;
+        det.magnify = 2;
+        det.label = "B";
+        det.x = 300;
+        det.y = 150;
+        s.views.push_back(det);
+        DrawingCache cache;
+        ComposedSheet c = composeSheet(s, parts, {}, cache);
+        QVERIFY(c.views[1].ok);
+        QVERIFY(hasText(c, "D\xC3\x89TAIL B (2:1)"));
+        // Le trou (Ø20) agrandi 2 fois : un cercle de rayon 20 centré sur la vue ; rien au-delà du cercle de 30.
+        bool hole = false;
+        for (const Entity2D& e : c.drawing.entities) {
+            if (e.kind == EntityKind::Circle && std::abs(e.center.x - 300) < 1e-6 && std::abs(e.center.y - 150) < 1e-6 &&
+                std::abs(e.radius - 20) < 1e-6)
+                hole = true;
+        }
+        QVERIFY(hole);
+        QVERIFY(c.views[1].rect.xmax - c.views[1].rect.xmin < 60 + 1e-6);
+        // Cote du diamètre dans le détail : vraie valeur (20), dessinée agrandie.
+        const DSnap* centre = nullptr;
+        for (const DSnap& sn : c.snaps)
+            if (sn.view == 1 && sn.anchor.kind == 1) centre = &sn;
+        QVERIFY(centre);
+        QVERIFY(std::abs(centre->at.x - 300) < 1e-6);
+        DDim d;
+        d.kind = DDimKind::Diameter;
+        d.view = 1;
+        d.a = centre->anchor;
+        d.px = 30;
+        d.py = 30;
+        s.dims.push_back(d);
+        c = composeSheet(s, parts, {}, cache);
+        QVERIFY(std::abs(c.dims[0].value - 20) < 1e-6);
+        // Cercle du détail sur la vue de face : rayon 15 à 1:1.
+        bool ring = false;
+        for (const Entity2D& e : c.drawing.entities)
+            if (e.kind == EntityKind::Circle && e.layer == kDimLayer && std::abs(e.radius - 15) < 1e-6) ring = true;
+        QVERIFY(ring);
+    }
+
+    void helpers() {
+        DrawingModel m;
+        QCOMPARE(nextViewLabel(m), std::string("A"));
+        m.sheets.push_back({});
+        DView v;
+        v.label = "A";
+        m.sheets[0].views.push_back(v);
+        v.label = "B";
+        m.sheets[0].views.push_back(v);
+        QCOMPARE(nextViewLabel(m), std::string("C"));
+        DDim d;
+        d.kind = DDimKind::Radius;
+        QCOMPARE(dimLabel(d, 5, true), std::string("R5"));
+        d.kind = DDimKind::Horizontal;
+        d.text = "<> \xC2\xB1" "0,1";
+        QCOMPARE(dimLabel(d, 12.5, true), std::string("12,5 \xC2\xB1" "0,1"));
+        d.text = "Ref.";
+        QCOMPARE(dimLabel(d, 12.5, true), std::string("Ref."));
+
+        // Feuille par défaut : 3 vues alignées (face, dessus dessous, gauche à droite), petit bloc à 1:1 sur A4.
+        std::vector<DrawPart> parts{{"Bloc", block(), {}}};
+        TitleBlock tb;
+        tb.title = "Bloc";
+        const DSheet sh = defaultSheet(parts, {}, tb, false);
+        QCOMPARE(int(sh.views.size()), 3);
+        QCOMPARE(sh.scale, 1.0);
+        QVERIFY(sh.paper <= 1);   // A4
+        QVERIFY(std::abs(sh.views[0].x - sh.views[1].x) < 1e-6);   // face et dessus alignés
+        QVERIFY(sh.views[1].y < sh.views[0].y);
+        QVERIFY(std::abs(sh.views[0].y - sh.views[2].y) < 1e-6);   // face et gauche alignées
+        QVERIFY(sh.views[2].x > sh.views[0].x);
+        DSheet copy = sh;
+        DrawingCache cache;
+        const ComposedSheet c = composeSheet(copy, parts, {}, cache);
+        for (const DViewBox& b : c.views) {
+            QVERIFY(b.ok);
+            const PaperFormat& f = paperFormat(sh.paper);
+            QVERIFY(b.rect.xmin > 20 && b.rect.xmax < f.width - 10 && b.rect.ymin > 10 && b.rect.ymax < f.height - 10);
+        }
+        // DXF en vraie grandeur.
+        Drawing d2 = c.drawing;
+        std::vector<DxfText> t2 = c.texts;
+        scaleDrawing(d2, t2, 0.5);
+        QVERIFY(std::abs(boundsOf(d2).xmax - boundsOf(c.drawing).xmax * 0.5) < 1e-9);
+    }
+};
+
+QTEST_GUILESS_MAIN(TestDrawingModel)
+#include "test_drawingmodel.moc"

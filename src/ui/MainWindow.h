@@ -275,6 +275,11 @@ private:
     void moveToGroup(const std::vector<int>& parts, const std::vector<std::string>& path);   // vide : racine
     void renameGroup(const std::vector<std::string>& path, const std::string& name);
     void dissolveGroup(const std::vector<std::string>& path);
+    void newEmptyGroup(const std::vector<std::string>& parent);   // sous-ensemble vide (bêta 0.11)
+    // Sous-ensembles vidés par un déplacement ou une suppression : gardés vides ; liste normalisée (sans ceux qui ont
+    // des pièces ni ceux qu'un sous-ensemble vide plus profond désigne déjà). Sans point d'annulation.
+    void keepEmptied(const std::vector<std::vector<std::string>>& sources);
+    bool groupExists(const std::vector<std::string>& path) const;
     std::vector<int> partsInGroup(const std::vector<std::string>& path) const;
     bool dropOnTree(QTreeWidgetItem* target, bool onItem);   // glisser-déposer dans l'arbre
     void renameGroupLinks(const std::vector<std::string>& path, const std::function<void(std::vector<std::string>&)>& change);
@@ -304,6 +309,7 @@ private:
     geom::Drawing m_sketchClip;               // entités d'esquisse copiées
     int m_pasteCount = 0;                     // collages depuis la dernière copie (décalage croissant)
     void projectTo2D(bool toSketch);
+    void openDrawingEditor();               // mise en plan éditable (bêta 0.11)
     void beginBusy(const QString& text);   // barre d'activité de la barre d'état (tâches en arrière-plan)
     void endBusy();
     void openQuote();
@@ -386,12 +392,14 @@ private:
     class Updater* m_updater = nullptr;
     bool m_quitting = false;
     QString m_projectPath;                 // projet .vlcad ouvert / enregistré (vide : pas encore enregistré)
+    class DrawingEditor* m_drawingEditor = nullptr;
     project::FileLinks m_links;            // assemblage de fichiers (.vlasm, bêta 0.9) : fichiers des sous-ensembles, manquants
     void insertComponent();                // « Insérer une pièce ou un sous-ensemble… »
     void packAndGo();                      // copie de l'assemblage et de tous ses fichiers dans un dossier
     project::ProjectData projectData() const;   // le document tel qu'il s'enregistre
     void relocateMissing(int k);           // composant introuvable : « Rechercher… »
-    int mergeComponents(project::ProjectData& data, project::FileLinks& links, const std::vector<std::string>& prefix, int dropMissing);
+    int mergeComponents(project::ProjectData& data, project::FileLinks& links, const std::vector<std::string>& prefix, int dropMissing,
+                        const std::map<std::vector<int>, unsigned>* bySub = nullptr);
     void applySavedLinks(const project::ProjectData& data, const project::AssemblyReport& rep);
     QString locateMissing(const QString& path);   // fichier introuvable : l'utilisateur le cherche (fil de l'interface)
     void showAssemblyReport(const project::AssemblyReport& rep, bool reading);

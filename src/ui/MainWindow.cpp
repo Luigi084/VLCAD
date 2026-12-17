@@ -11,6 +11,7 @@
 #include "OcctViewport.h"
 #include "SketchCanvas.h"
 #include "core/TaskScheduler.h"
+#include "DrawingEditor.h"
 #include "core/Version.h"
 #include "geom/Dxf.h"
 #include "geom/FaceOutline.h"
@@ -590,6 +591,7 @@ void MainWindow::buildMenus() {
     add(file, vt("Importer un profil &DXF et l'extruder…"), {}, [this] { importDxfExtrude(); });
     ic("contour-face-dxf", add(file, vt("Exporter le contour de la &face sélectionnée (DXF)…"), {}, [this] { exportFaceDxf(); }));
     m_modelOnly << ic("plan-2d", add(file, vt("Exporter les pièces en plan &2D (DXF, PDF, projection)…"), {}, [this] { projectTo2D(false); }));
+    ic("mise-en-plan", add(file, vt("&Mise en plan (feuilles, coupes, cotes)…"), {}, [this] { openDrawingEditor(); }));
     file->addSeparator();
     add(file, vt("&Quitter"), QKeySequence::Quit, [this] { close(); });
 
@@ -2182,7 +2184,12 @@ void MainWindow::deleteFeature(int part, int feature) {
 
 void MainWindow::showTreeMenu(const QPoint& pos) {
     QTreeWidgetItem* item = m_tree->itemAt(pos);
-    if (!item) return;
+    if (!item) {
+        QMenu menu(this);
+        menu.addAction(ribbonIcon(QStringLiteral("asm-sous-ensemble")), vt("Nouveau sous-ensemble vide…"), this, [this] { newEmptyGroup({}); });
+        menu.exec(m_tree->viewport()->mapToGlobal(pos));
+        return;
+    }
     if (item->data(0, Qt::UserRole + 2).toInt() == 11) {
         m_tree->setCurrentItem(item);
         refPlaneMenu(item->data(0, Qt::UserRole + 1).toInt(), m_tree->viewport()->mapToGlobal(pos));
@@ -2239,6 +2246,7 @@ void MainWindow::showTreeMenu(const QPoint& pos) {
         menu.addAction(ribbonIcon(QStringLiteral("asm-sous-ensemble")), vt("Regrouper en sous-ensemble…"), this,
                        [this, parts] { groupParts(parts); });
         menu.addAction(vt("Dissoudre (garder les pièces)"), this, [this, path] { dissolveGroup(path); });
+        menu.addAction(vt("Nouveau sous-ensemble vide dedans…"), this, [this, path] { newEmptyGroup(path); });
         menu.exec(m_tree->viewport()->mapToGlobal(pos));
         return;
     }
@@ -2257,6 +2265,8 @@ void MainWindow::showTreeMenu(const QPoint& pos) {
             std::set<std::vector<std::string>> paths;
             for (const geom::Part& p : m_doc.parts())
                 for (size_t n = 1; n <= p.assembly.size(); ++n) paths.insert({p.assembly.begin(), p.assembly.begin() + static_cast<std::ptrdiff_t>(n)});
+            for (const auto& g : m_doc.emptyGroups())
+                for (size_t n = 1; n <= g.size(); ++n) paths.insert({g.begin(), g.begin() + static_cast<std::ptrdiff_t>(n)});
             if (!paths.empty()) {
                 QMenu* into = sub->addMenu(vt("Placer dans"));
                 into->addAction(vt("Racine du document"), this, [this, targets] { moveToGroup(targets, {}); });
@@ -2816,6 +2826,7 @@ void MainWindow::newProject() {
     if (m_sectionDlg) m_sectionDlg->close();   // la coupe porte sur les anciennes pièces
     setExploded(false, false);
     m_doc.clear();
+    if (m_drawingEditor) m_drawingEditor->resetForNewDocument();
     syncFromDocument();
     m_canvas->newSketch();
     m_canvas->setReference(geom::Drawing{});
@@ -2889,6 +2900,12 @@ void MainWindow::openProjectFile(const QString& path) {
             m_doc.setRefPoints(data->refPoints);
             m_doc.setVariables(data->variables);
             m_doc.setMates(data->mates);
+            m_doc.setDrawing(data->drawing);
+            m_doc.setEmptyGroups(data->emptyGroups);
+            if (m_drawingEditor) {
+                m_drawingEditor->resetForNewDocument();
+                m_drawingEditor->setWindowTitle(vt("Mise en plan — %1").arg(QFileInfo(path).fileName()));
+            }
             syncFromDocument();
             m_viewport->fitAll();
             const project::SketchState& sk = data->sketch;
@@ -2940,6 +2957,8 @@ project::ProjectData MainWindow::projectData() const {
     data.refPoints = m_doc.refPoints();
     data.variables = m_doc.variables();
     data.mates = m_doc.mates();
+    data.drawing = m_doc.drawing();
+    data.emptyGroups = m_doc.emptyGroups();
     project::SketchState& sk = data.sketch;
     sk.exists = m_hasSketch;
     if (m_hasSketch) {
@@ -3131,7 +3150,7 @@ void MainWindow::insertComponent() {
 }
 
 int MainWindow::mergeComponents(project::ProjectData& data, project::FileLinks& links, const std::vector<std::string>& prefix,
-                                int dropMissing) {
+                                int dropMissing, const std::map<std::vector<int>, unsigned>* bySub) {
     // Pièces lues ajoutées au document, sous « prefix » ; identifiants neufs, contraintes renumérotées.
     unsigned next = 1;
     for (const geom::Part& p : m_doc.parts()) next = std::max(next, p.id + 1);
@@ -3150,7 +3169,7 @@ int MainWindow::mergeComponents(project::ProjectData& data, project::FileLinks& 
         m.b.part = ids[m.b.part];
         mates.push_back(m);
     }
-    m_doc.setMates(std::move(mates));
+    m_doc.setMates(mates);
     std::vector<geom::NamedValue> vars = m_doc.variables();
     for (const geom::NamedValue& v : data.variables)
         if (std::none_of(vars.begin(), vars.end(), [&v](const geom::NamedValue& x) { return x.name == v.name; })) vars.push_back(v);
@@ -3160,12 +3179,45 @@ int MainWindow::mergeComponents(project::ProjectData& data, project::FileLinks& 
         a.insert(a.end(), g.begin(), g.end());
         if (!a.empty()) m_links.groupFiles[a] = f;
     }
-    if (dropMissing >= 0 && dropMissing < static_cast<int>(m_links.missing.size()))
+    // Contraintes en attente (bêta 0.11) : celles qui citaient le composant retrouvé désignent ses pièces.
+    int restored = 0;
+    if (dropMissing >= 0 && dropMissing < static_cast<int>(m_links.missing.size())) {
+        std::vector<project::PendingMate> back = project::takePendingMates(m_links, dropMissing);
         m_links.missing.erase(m_links.missing.begin() + dropMissing);
+        for (project::PendingMate& pm : back) {
+            bool lost = false;
+            for (project::MateEnd* e : {&pm.a, &pm.b}) {
+                if (e->missing != dropMissing) continue;   // (indices déjà décalés : -1 n'est jamais égal)
+                if (!bySub) { lost = true; continue; }
+                const auto it = bySub->find(e->sub);
+                if (it == bySub->end() || !ids.count(it->second)) { lost = true; continue; }
+                *e = {ids[it->second], -1, {}};
+            }
+            if (lost) continue;
+            geom::Mate m;
+            if (pm.a.missing < 0 && pm.b.missing < 0) {
+                if (project::pendingToMate(pm, m) && m_doc.indexOfId(m.a.part) >= 0 && m_doc.indexOfId(m.b.part) >= 0) {
+                    mates.push_back(m);
+                    ++restored;
+                }
+            } else {
+                m_links.pendingMates.push_back(std::move(pm));   // l'autre bout manque encore
+            }
+        }
+    }
+    const int base = static_cast<int>(m_links.missing.size());
     for (project::MissingComponent mc : links.missing) {
         mc.group.insert(mc.group.begin(), prefix.begin(), prefix.end());
         m_links.missing.push_back(mc);
     }
+    for (project::PendingMate pm : links.pendingMates) {   // celles du fichier inséré
+        for (project::MateEnd* e : {&pm.a, &pm.b}) {
+            if (e->missing >= 0) e->missing += base;
+            else e->part = ids.count(e->part) ? ids[e->part] : 0;
+        }
+        m_links.pendingMates.push_back(std::move(pm));
+    }
+    if (restored) m_doc.setMates(mates);
     syncFromDocument();
     rebuildTree(first < m_doc.count() ? first : currentPart());
     return first;
@@ -3180,18 +3232,19 @@ void MainWindow::relocateMissing(int k) {
     project::FileLinks links;
     project::AssemblyReport report;
     QApplication::setOverrideCursor(Qt::WaitCursor);
+    std::map<std::vector<int>, unsigned> bySub;
     const project::ProjectResult r = project::loadMissingComponent(mc, chosen, data, links, report, [this](const QString& m) {
         QApplication::restoreOverrideCursor();
         const QString c = locateMissing(m);
         QApplication::setOverrideCursor(Qt::WaitCursor);
         return c;
-    });
+    }, &bySub);
     QApplication::restoreOverrideCursor();
     if (!r.ok) {
         showError(vt("Fichier non retenu"), r.message);
         return;
     }
-    mergeComponents(data, links, {}, k);
+    mergeComponents(data, links, {}, k, &bySub);
     // Les autres exemplaires du même fichier introuvable sont retrouvés avec lui.
     const QString want = mc.component.value("absolute").toString();
     int more = 0;
@@ -3202,8 +3255,9 @@ void MainWindow::relocateMissing(int k) {
             continue;
         project::ProjectData d2;
         project::FileLinks l2;
-        if (!project::loadMissingComponent(o, chosen, d2, l2, report).ok) continue;
-        mergeComponents(d2, l2, {}, j);
+        std::map<std::vector<int>, unsigned> sub2;
+        if (!project::loadMissingComponent(o, chosen, d2, l2, report, {}, &sub2).ok) continue;
+        mergeComponents(d2, l2, {}, j, &sub2);
         ++more;
     }
     if (!report.relocated.isEmpty() || !report.missing.isEmpty() || !report.warnings.isEmpty()) showAssemblyReport(report, true);
@@ -3571,6 +3625,12 @@ void MainWindow::rebuildTree(int current) {
         mi->setToolTip(0, vt("Fichier introuvable : %1\nGardé dans l'assemblage. Clic droit > Rechercher… pour le retrouver.")
                               .arg(QDir::toNativeSeparators(mc.component.value("absolute").toString())));
     }
+    // Sous-ensembles vides (bêta 0.11).
+    for (const auto& g : m_doc.emptyGroups())
+        if (QTreeWidgetItem* gi = groupItem(g)) {
+            gi->setToolTip(0, gi->toolTip(0) + QLatin1Char('\n') + vt("Vide : glissez-y des pièces."));
+            gi->setForeground(0, m_tree->palette().color(QPalette::Disabled, QPalette::Text));
+        }
     addMateTreeItems();
     updateGroupChecks();
     m_treeSync = true;
@@ -3580,6 +3640,81 @@ void MainWindow::rebuildTree(int current) {
     showProps(cur ? current : -1);
     hideMiniBar();
     updateActionStates();
+    if (m_drawingEditor) m_drawingEditor->documentChanged();   // le plan suit les pièces
+}
+
+bool MainWindow::groupExists(const std::vector<std::string>& path) const {
+    auto under = [&path](const std::vector<std::string>& a) { return a.size() >= path.size() && std::equal(path.begin(), path.end(), a.begin()); };
+    if (path.empty()) return true;
+    for (const geom::Part& p : m_doc.parts())
+        if (under(p.assembly)) return true;
+    for (const auto& g : m_doc.emptyGroups())
+        if (under(g)) return true;
+    for (const project::MissingComponent& m : m_links.missing)
+        if (under(m.group)) return true;
+    return false;
+}
+
+void MainWindow::keepEmptied(const std::vector<std::vector<std::string>>& sources) {
+    std::vector<std::vector<std::string>> e = m_doc.emptyGroups();
+    for (const auto& src : sources)
+        for (size_t n = src.size(); n >= 1; --n) {   // le plus profond d'abord : il désigne aussi ses parents
+            const std::vector<std::string> g(src.begin(), src.begin() + static_cast<std::ptrdiff_t>(n));
+            bool exists = false;
+            auto under = [&g](const std::vector<std::string>& a) { return a.size() >= g.size() && std::equal(g.begin(), g.end(), a.begin()); };
+            for (const geom::Part& p : m_doc.parts()) exists = exists || under(p.assembly);
+            for (const auto& x : e) exists = exists || under(x);
+            for (const project::MissingComponent& m : m_links.missing) exists = exists || under(m.group);
+            if (!exists) e.push_back(g);
+        }
+    // Normalisation : ni sous-ensemble qui a des pièces (ou un introuvable), ni parent d'un autre vide, ni doublon.
+    std::vector<std::vector<std::string>> out;
+    for (const auto& g : e) {
+        if (g.empty()) continue;
+        auto strictlyUnder = [&g](const std::vector<std::string>& a) {
+            return a.size() >= g.size() && std::equal(g.begin(), g.end(), a.begin());
+        };
+        bool used = false;
+        for (const geom::Part& p : m_doc.parts()) used = used || strictlyUnder(p.assembly);
+        for (const project::MissingComponent& m : m_links.missing) used = used || strictlyUnder(m.group);
+        for (const auto& x : e) used = used || (x.size() > g.size() && strictlyUnder(x));
+        if (!used && std::find(out.begin(), out.end(), g) == out.end()) out.push_back(g);
+    }
+    if (out != m_doc.emptyGroups()) m_doc.setEmptyGroups(std::move(out));
+}
+
+void MainWindow::newEmptyGroup(const std::vector<std::string>& parent) {
+    std::set<std::string> taken;   // noms déjà pris à ce niveau
+    auto collect = [&](const std::vector<std::string>& a) {
+        if (a.size() > parent.size() && std::equal(parent.begin(), parent.end(), a.begin())) taken.insert(a[parent.size()]);
+    };
+    for (const geom::Part& p : m_doc.parts()) {
+        collect(p.assembly);
+        if (p.assembly == parent) taken.insert(p.name);
+    }
+    for (const auto& g : m_doc.emptyGroups()) collect(g);
+    QString def;
+    for (int n = 1;; ++n) {
+        def = vt("Sous-ensemble %1").arg(n);
+        if (!taken.count(def.toStdString())) break;
+    }
+    bool ok = false;
+    const QString name = QInputDialog::getText(this, vt("Nouveau sous-ensemble"), vt("Nom du sous-ensemble (vide, à remplir en y glissant des pièces) :"),
+                                               QLineEdit::Normal, def, &ok).trimmed();
+    if (!ok || name.isEmpty()) return;
+    std::vector<std::string> path = parent;
+    path.push_back(name.toStdString());
+    if (groupExists(path)) {
+        statusBar()->showMessage(vt("Ce sous-ensemble existe déjà."), 5000);
+        return;
+    }
+    m_doc.checkpoint();
+    std::vector<std::vector<std::string>> e = m_doc.emptyGroups();
+    e.push_back(path);
+    m_doc.setEmptyGroups(std::move(e));
+    keepEmptied({});   // le parent n'est plus à garder vide à part
+    rebuildTree(currentPart());
+    statusBar()->showMessage(vt("Sous-ensemble « %1 » créé, vide : glissez-y des pièces (Ctrl+Z pour annuler).").arg(name), 6000);
 }
 
 void MainWindow::showAssistant() {
@@ -3593,6 +3728,59 @@ void MainWindow::syncFromDocument() {
     const int cur = std::min(currentPart(), m_doc.count() - 1);
     m_viewport->setParts(m_doc.parts());
     rebuildTree(cur);
+}
+
+void MainWindow::openDrawingEditor() {
+    if (!m_drawingEditor) {
+        DrawingHost h;
+        h.bom = [this] { return computeBom({}); };
+        h.bomHeaders = [this] { return bomHeaders(true); };
+        h.titleDefaults = [this] {
+            // Cartouche prérempli : nom du projet, numéro = nom du fichier, matériau s'il est unique, auteur et société
+            // mémorisés, date ISO 8601 (ISO 7200). Masse vide : calculée à chaque affichage.
+            geom::TitleBlock t;
+            const QString base = QFileInfo(m_projectPath).completeBaseName();
+            t.title = (!base.isEmpty() ? base : m_doc.empty() ? QString() : QString::fromStdString(m_doc.part(0).name)).toStdString();
+            t.drawingNumber = base.toStdString();
+            std::string mat;
+            bool unique = true;
+            for (const geom::Part& p : m_doc.parts()) {
+                if (mat.empty()) mat = p.material;
+                else if (p.material != mat) unique = false;
+            }
+            if (unique) t.material = mat;
+            QSettings st;
+            t.author = st.value(QStringLiteral("drawing/author")).toString().toStdString();
+            t.company = st.value(QStringLiteral("drawing/company")).toString().toStdString();
+            t.date = QDate::currentDate().toString(Qt::ISODate).toStdString();
+            return t;
+        };
+        h.mass = [this](const std::vector<std::string>& names) {
+            std::vector<int> idx;
+            for (int i = 0; i < m_doc.count(); ++i)
+                if (names.empty() || std::find(names.begin(), names.end(), m_doc.part(i).name) != names.end()) idx.push_back(i);
+            if (idx.empty()) return std::string();
+            double mass = 0;
+            for (const geom::BomLine& l : computeBom({}, &idx)) {
+                if (l.unitMass < 0) return std::string();
+                mass += l.unitMass * l.quantity;
+            }
+            return (num(mass, 3) + QStringLiteral(" kg")).toStdString();
+        };
+        h.selectedParts = [this] {
+            std::vector<std::string> names;
+            for (int i : selectedParts()) names.push_back(m_doc.part(i).name);
+            return names;
+        };
+        h.changed = [this] { updateTitle(); };
+        h.undo = [this] { undoAction(); };
+        h.redo = [this] { redoAction(); };
+        h.icon = [](const QString& n) { return ribbonIcon(n); };
+        m_drawingEditor = new DrawingEditor(m_doc, std::move(h), this);
+    }
+    const QString name = QFileInfo(m_projectPath).fileName();
+    m_drawingEditor->setWindowTitle(name.isEmpty() ? vt("Mise en plan") : vt("Mise en plan — %1").arg(name));
+    m_drawingEditor->showEditor();
 }
 
 void MainWindow::undoAction() {
@@ -3856,7 +4044,7 @@ void MainWindow::buildRibbon() {
         {"eclater-piece", VT_NOOP("Éclater en corps")}, {"supprimer", VT_NOOP("Supprimer")}, {"longueur", VT_NOOP("Longueur")},
         {"trou-diametre", VT_NOOP("Ø du trou")}, {"trou-deplacer", VT_NOOP("Déplacer un trou")}, {"arrondi-rayon", VT_NOOP("Rayon d'arrondi")},
         {"aide", VT_NOOP("Comment faire ?")}, {"sel-pieces", VT_NOOP("Pièces")}, {"sel-faces", VT_NOOP("Faces")}, {"mesurer", VT_NOOP("Mesure")},
-        {"cote-garder", VT_NOOP("Conserver la cote")}, {"cotes-effacer", VT_NOOP("Effacer les cotes")}, {"plan-2d", VT_NOOP("Plan 2D (DXF)")},
+        {"cote-garder", VT_NOOP("Conserver la cote")}, {"cotes-effacer", VT_NOOP("Effacer les cotes")}, {"plan-2d", VT_NOOP("Plan 2D (DXF)")}, {"mise-en-plan", VT_NOOP("Mise en plan")},
         {"contour-face-dxf", VT_NOOP("Contour de face (DXF)")}, {"devis", VT_NOOP("Nouveau devis")}, {"tarifs", VT_NOOP("Tarifs")},
         {"dossier", VT_NOOP("Devis enregistrés")}, {"deplacer", VT_NOOP("Déplacer")}, {"f-conge", VT_NOOP("Congé")}, {"f-chanfrein", VT_NOOP("Chanfrein")},
         {"f-coque", VT_NOOP("Coque")}, {"f-repetition-lineaire", VT_NOOP("Linéaire")}, {"f-repetition-circulaire", VT_NOOP("Circulaire")},
@@ -4033,6 +4221,7 @@ void MainWindow::buildRibbon() {
 
     const int drawing = m_ribbon->addTab(vt("Mise en plan"));
     g = m_ribbon->addGroup(drawing, vt("Plan"));
+    g->addLarge(A("mise-en-plan"));
     g->addLarge(A("projection"));
     g->addLarge(A("plan-2d"));
     g->addLarge(A("contour-face-dxf"));
@@ -5474,6 +5663,9 @@ bool MainWindow::dropOnTree(QTreeWidgetItem* target, bool onItem) {
     for (int i : parts) change = change || m_doc.part(i).assembly != dest;
     for (const auto& g : groups) change = change || !(g.size() == dest.size() + 1 && std::equal(dest.begin(), dest.end(), g.begin()));
     if (!change) return false;
+    std::vector<std::vector<std::string>> sources;   // sous-ensembles qui peuvent se vider
+    for (int i : parts) sources.push_back(m_doc.part(i).assembly);
+    for (const auto& g : groups) sources.push_back({g.begin(), g.end() - 1});
     m_doc.checkpoint();
     for (int i : parts) m_doc.setAssembly(i, dest);
     int moved = static_cast<int>(parts.size());
@@ -5493,6 +5685,7 @@ bool MainWindow::dropOnTree(QTreeWidgetItem* target, bool onItem) {
             p = std::move(a);
         });
     }
+    keepEmptied(sources);
     rebuildTree(parts.empty() ? currentPart() : parts.front());
     QString where = vt("racine");
     if (!dest.empty()) {
@@ -5545,6 +5738,12 @@ void MainWindow::renameGroupLinks(const std::vector<std::string>& path, const st
     m_links.groupFiles = std::move(files);
     for (project::MissingComponent& m : m_links.missing)
         if (under(m.group)) change(m.group);
+    std::vector<std::vector<std::string>> e;   // sous-ensembles vides (bêta 0.11)
+    for (std::vector<std::string> g : m_doc.emptyGroups()) {
+        if (under(g)) change(g);
+        if (!g.empty()) e.push_back(std::move(g));
+    }
+    if (e != m_doc.emptyGroups()) m_doc.setEmptyGroups(std::move(e));
 }
 
 void MainWindow::groupParts(const std::vector<int>& parts) {
@@ -5581,8 +5780,11 @@ void MainWindow::moveToGroup(const std::vector<int>& parts, const std::vector<st
     bool change = false;
     for (int i : parts) change = change || m_doc.part(i).assembly != path;
     if (!change) return;
+    std::vector<std::vector<std::string>> sources;
+    for (int i : parts) sources.push_back(m_doc.part(i).assembly);
     m_doc.checkpoint();
     for (int i : parts) m_doc.setAssembly(i, path);
+    keepEmptied(sources);
     rebuildTree(parts.front());
     QString where = vt("racine");
     if (!path.empty()) {
@@ -5596,7 +5798,7 @@ void MainWindow::moveToGroup(const std::vector<int>& parts, const std::vector<st
 void MainWindow::renameGroup(const std::vector<std::string>& path, const std::string& name) {
     if (path.empty() || name.empty() || name == path.back()) return;
     const std::vector<int> parts = partsInGroup(path);
-    if (parts.empty()) return;
+    if (!groupExists(path)) return;
     m_doc.checkpoint();
     for (int i : parts) {
         std::vector<std::string> a = m_doc.part(i).assembly;
@@ -5605,12 +5807,13 @@ void MainWindow::renameGroup(const std::vector<std::string>& path, const std::st
     }
     // Assemblage de fichiers : le sous-ensemble garde son fichier (.vlasm), sous son nouveau nom.
     renameGroupLinks(path, [&path, &name](std::vector<std::string>& g) { g[path.size() - 1] = name; });
+    keepEmptied({});
     rebuildTree(currentPart());
 }
 
 void MainWindow::dissolveGroup(const std::vector<std::string>& path) {
     const std::vector<int> parts = partsInGroup(path);
-    if (path.empty() || parts.empty()) return;
+    if (path.empty() || !groupExists(path)) return;
     m_doc.checkpoint();
     for (int i : parts) {   // pièces et sous-ensembles inclus remontent d'un niveau
         std::vector<std::string> a = m_doc.part(i).assembly;
@@ -5618,8 +5821,14 @@ void MainWindow::dissolveGroup(const std::vector<std::string>& path) {
         m_doc.setAssembly(i, std::move(a));
     }
     m_links.groupFiles.erase(path);   // son .vlasm n'est plus utilisé (laissé sur le disque)
+    // Un sous-ensemble vide dissous disparaît ; ceux qu'il contenait remontent.
+    std::vector<std::vector<std::string>> e;
+    for (auto g : m_doc.emptyGroups())
+        if (g != path) e.push_back(std::move(g));
+    m_doc.setEmptyGroups(std::move(e));
     renameGroupLinks(path, [&path](std::vector<std::string>& g) { g.erase(g.begin() + static_cast<std::ptrdiff_t>(path.size() - 1)); });
-    rebuildTree(parts.front());
+    keepEmptied({});
+    rebuildTree(parts.empty() ? currentPart() : parts.front());
     statusBar()->showMessage(vt("Sous-ensemble « %1 » dissous : ses pièces restent (Ctrl+Z pour annuler).")
                                  .arg(QString::fromStdString(path.back())), 6000);
 }
@@ -5742,9 +5951,12 @@ void MainWindow::deletePart() {
     if (parts.empty()) return;
     const QString name = parts.size() == 1 ? vt("« %1 » supprimée").arg(QString::fromStdString(m_doc.part(parts.front()).name))
                                            : vt("%1 pièces supprimées").arg(parts.size());
+    std::vector<std::vector<std::string>> sources;
+    for (int i : parts) sources.push_back(m_doc.part(i).assembly);
     m_doc.checkpoint();
     std::sort(parts.rbegin(), parts.rend());
     for (int i : parts) m_doc.remove(i);
+    keepEmptied(sources);
     m_viewport->setParts(m_doc.parts());
     rebuildTree(std::min(parts.back(), m_doc.count() - 1));
     statusBar()->showMessage(name + vt(" (Ctrl+Z pour annuler)."), 6000);
@@ -5955,8 +6167,8 @@ bool askProjection(QWidget* parent, bool hasSelection, ProjectionChoice& c) {
                                   "filetages selon ISO 6410)"), &dlg);
     dims->setChecked(QSettings().value(QStringLiteral("drawing/dims"), true).toBool());
     form->addRow(QString(), dims);
-    auto* multiSheet = new QCheckBox(vt("Plusieurs feuilles : plan d'ensemble, puis une feuille par pièce (3 vues, cartouche à "
-                                        "son nom, repère de la nomenclature)"), &dlg);
+    auto* multiSheet = new QCheckBox(vt("Plusieurs feuilles : plan d'ensemble, une feuille par sous-ensemble, puis une par pièce (3 vues, "
+                                        "cartouche à son nom, repère de la nomenclature)"), &dlg);
     multiSheet->setChecked(st.value(QStringLiteral("drawing/multiSheet"), false).toBool());
     form->addRow(QString(), multiSheet);
     // Feuille : format, échelle, cartouche (ISO 5457, 5455, 7200).
@@ -6246,6 +6458,45 @@ void MainWindow::projectTo2D(bool toSketch) {
         if (known) c.title.mass = (num(mass, 3) + QStringLiteral(" kg")).toStdString();
     }
     const std::vector<geom::BomLine> partsBom = c.multiSheet ? bom : std::vector<geom::BomLine>{};   // une feuille par ligne
+    // Bêta 0.11 : une feuille par sous-ensemble (ses pièces, sa nomenclature), entre l'ensemble et les pièces.
+    struct GroupSheet {
+        std::string name;
+        std::vector<size_t> at;   // positions dans « parts »
+        std::vector<geom::BomLine> bom;
+        std::string mass;
+    };
+    std::vector<GroupSheet> groupSheets;
+    if (c.multiSheet && c.sheet && !c.toSketch) {
+        std::vector<std::vector<std::string>> paths;   // ordre du document, parent avant enfants
+        for (int idx : projected) {
+            const auto& a = m_doc.part(idx).assembly;
+            for (size_t n = 1; n <= a.size(); ++n) {
+                std::vector<std::string> g(a.begin(), a.begin() + static_cast<std::ptrdiff_t>(n));
+                if (std::find(paths.begin(), paths.end(), g) == paths.end()) paths.push_back(std::move(g));
+            }
+        }
+        for (const auto& g : paths) {
+            GroupSheet gs;
+            gs.name = g.back();
+            std::vector<int> idxs;
+            for (size_t k = 0; k < projected.size(); ++k) {
+                const auto& a = m_doc.part(projected[k]).assembly;
+                if (a.size() >= g.size() && std::equal(g.begin(), g.end(), a.begin())) {
+                    gs.at.push_back(k);
+                    idxs.push_back(projected[k]);
+                }
+            }
+            gs.bom = computeBom({}, &idxs);
+            double mass = 0;
+            bool known = !gs.bom.empty();
+            for (const geom::BomLine& l : gs.bom) {
+                if (l.unitMass < 0) known = false;
+                else mass += l.unitMass * l.quantity;
+            }
+            if (known) gs.mass = (num(mass, 3) + QStringLiteral(" kg")).toStdString();
+            groupSheets.push_back(std::move(gs));
+        }
+    }
     if (!c.bom) bom.clear();
     const std::vector<std::string> bomHead = bomHeaders(true);
     // Fenêtre de progression : pièces projetées / total, temps écoulé, annulation.
@@ -6267,7 +6518,7 @@ void MainWindow::projectTo2D(bool toSketch) {
     beginBusy(vt("Projection en cours…"));
     const int threads = core::TaskScheduler::instance().threadCount();
     core::TaskScheduler::instance().submit([this, parts, c, dxfPath, pdfPath, cancel, dlg, timer, threads, bom, bomHead, histories,
-                                            comma, projected, partsBom](const core::CancelToken&) mutable {
+                                            comma, projected, partsBom, groupSheets](const core::CancelToken&) mutable {
         geom::Drawing d;
         geom::ProjReport rep;
         geom::ProjControl ctl;
@@ -6287,20 +6538,56 @@ void MainWindow::projectTo2D(bool toSketch) {
         bool sheetOk = false;
         // Plusieurs feuilles (bêta 0.10) : feuille 1 = ensemble, puis une feuille par ligne de nomenclature.
         const bool multi = c.multiSheet && c.sheet && !c.toSketch && !partsBom.empty();
-        const int sheets = multi ? 1 + int(partsBom.size()) : 1;
+        const int sheets = multi ? 1 + int(groupSheets.size()) + int(partsBom.size()) : 1;
         ProjectionChoice main = c;
         if (multi) main.title.sheet = "1/" + std::to_string(sheets);
         geom::IoResult r = composeDrawing(parts, histories, main, bom, bomHead, comma, ctl, d, texts, rep, sheet, sheetOk);
         std::vector<print::DrawingPage> pages;
         if (r.ok && !c.toSketch && sheetOk) pages.push_back({d, texts, sheet});
+        const int firstPart = 2 + int(groupSheets.size());   // numéro de la première feuille de pièce
+        for (size_t g = 0; multi && r.ok && sheetOk && g < groupSheets.size() && !cancel->load(); ++g) {
+            const GroupSheet& gs = groupSheets[g];
+            QMetaObject::invokeMethod(qApp, [dlg, cancel, g, sheets, name = gs.name] {
+                if (!dlg || cancel->load()) return;
+                dlg->setLabelText(vt("Feuille %1 / %2 : %3").arg(int(g) + 2).arg(sheets).arg(QString::fromStdString(name)));
+            }, Qt::QueuedConnection);
+            // Plan du sous-ensemble : même disposition que l'ensemble, sa nomenclature, format et échelle automatiques.
+            ProjectionChoice sub = c;
+            sub.paper = -1;
+            sub.scale = 0;
+            sub.title.title = gs.name;
+            const std::string num = "SE" + std::to_string(g + 1);
+            sub.title.drawingNumber = c.title.drawingNumber.empty() ? num : c.title.drawingNumber + "-" + num;
+            sub.title.material.clear();
+            sub.title.mass = gs.mass;
+            sub.title.sheet = std::to_string(g + 2) + "/" + std::to_string(sheets);
+            std::vector<geom::NamedShape> sp;
+            std::vector<std::vector<geom::Feature>> sh;
+            for (size_t k : gs.at) {
+                sp.push_back(parts[k]);
+                sh.push_back(histories[k]);
+            }
+            geom::ProjControl quiet;
+            quiet.cancel = cancel.get();
+            quiet.threads = threads;
+            print::DrawingPage pg;
+            geom::ProjReport pr;
+            bool ok = false;
+            r = composeDrawing(sp, sh, sub, gs.bom, bomHead, comma, quiet, pg.drawing, pg.texts, pr, pg.sheet, ok);
+            if (r.ok && !ok) r = {false, vt("Le sous-ensemble « %1 » ne tient sur aucun format (A4 à A0).").arg(QString::fromStdString(gs.name)).toStdString()};
+            if (!r.ok) break;
+            rep.visible += pr.visible;
+            rep.hidden += pr.hidden;
+            pages.push_back(std::move(pg));
+        }
         for (int k = 0; multi && r.ok && sheetOk && k < int(partsBom.size()) && !cancel->load(); ++k) {
             const geom::BomLine& l = partsBom[size_t(k)];
             const auto at = std::find(projected.begin(), projected.end(), l.parts.front());
             if (at == projected.end()) continue;
             const size_t i = size_t(at - projected.begin());
-            QMetaObject::invokeMethod(qApp, [dlg, cancel, k, sheets, name = l.name] {
+            QMetaObject::invokeMethod(qApp, [dlg, cancel, k, sheets, firstPart, name = l.name] {
                 if (!dlg || cancel->load()) return;
-                dlg->setLabelText(vt("Feuille %1 / %2 : %3").arg(k + 2).arg(sheets).arg(QString::fromStdString(name)));
+                dlg->setLabelText(vt("Feuille %1 / %2 : %3").arg(k + firstPart).arg(sheets).arg(QString::fromStdString(name)));
             }, Qt::QueuedConnection);
             // Plan de définition : 3 vues de la pièce, format et échelle automatiques, cartouche à son nom.
             ProjectionChoice one = c;
@@ -6312,7 +6599,7 @@ void MainWindow::projectTo2D(bool toSketch) {
             one.title.drawingNumber = c.title.drawingNumber.empty() ? item : c.title.drawingNumber + "-" + item;
             one.title.material = l.material;
             one.title.mass = l.unitMass >= 0 ? (num(l.unitMass, 3) + QStringLiteral(" kg")).toStdString() : std::string();
-            one.title.sheet = std::to_string(k + 2) + "/" + std::to_string(sheets);
+            one.title.sheet = std::to_string(k + firstPart) + "/" + std::to_string(sheets);
             geom::ProjControl quiet;
             quiet.cancel = cancel.get();
             quiet.threads = threads;
@@ -6386,8 +6673,8 @@ void MainWindow::projectTo2D(bool toSketch) {
                     if (!pdfPath.isEmpty()) files << pdfPath;
                     msg = vt("Plan enregistré (%1 ; %2, échelle %3) : %4")
                               .arg(summary, fmt, QString::fromStdString(geom::scaleText(sheet.scale)), files.join(QStringLiteral(", ")));
-                    if (pageCount > 1) msg += QStringLiteral(" — ") + vt("%1 feuilles : plan d'ensemble (format et échelle ci-dessus) et "
-                                                                    "une feuille par pièce.").arg(pageCount);
+                    if (pageCount > 1) msg += QStringLiteral(" — ") + vt("%1 feuilles : plan d'ensemble (format et échelle ci-dessus), une "
+                                                                    "feuille par sous-ensemble et une par pièce.").arg(pageCount);
                 } else {
                     const geom::Bounds2D b = geom::boundsOf(d);
                     msg = vt("Plan DXF enregistré (%1 ; %2 × %3 mm) : %4")

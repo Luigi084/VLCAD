@@ -9,7 +9,16 @@
 #include "geom/IoResult.h"
 #include "geom/Sheet.h"
 
+class QPainter;
+class QPaintDevice;
+class QTransform;
+
 namespace cao::print {
+
+// Dessin d'un plan avec un QPainter (PDF, écran) : toDevice = unités du plan -> appareil ; toModel = unités du plan par
+// mm papier (épaisseurs ISO à taille papier) ; metrics : appareil des mesures de police (bêta 0.11, éditeur de plan).
+void paintDrawing(QPainter& p, const geom::Drawing& d, const std::vector<geom::DxfText>& texts, const QTransform& toDevice,
+                  double toModel, QPaintDevice* metrics);
 
 // Bêta 0.10 : plan de plusieurs feuilles, une page par feuille, chacune à son format.
 struct DrawingPage {

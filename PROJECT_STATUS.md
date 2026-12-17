@@ -1,6 +1,6 @@
 # PROJECT_STATUS — VLCAD
 
-Version actuelle : **beta 0.10** (CMake : 0.10.0). Historique détaillé : `CHANGELOG.md`.
+Version actuelle : **beta 0.11** (CMake : 0.11.0). Historique détaillé : `CHANGELOG.md`.
 
 ## Architecture
 - `cao_core` : tâches en arrière-plan (`TaskScheduler`), registre des commandes texte, version générée (`core/Version.h`). Sans GUI, sans OpenCASCADE.
@@ -60,6 +60,7 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Barre d'outils au clic sur face / arête, menu clic droit d'arête, mesure au survol, commandes grisées selon la sélection | **alpha 0.26** | essai GUI (M200) |
 | Assistant IA (Claude, ChatGPT, Ollama) : 17 outils sur le document (axes, points et fin jusqu'à une face en 0.30), notice, coffre des clés, plan d'abord, un Ctrl+Z par demande | **alpha 0.29** | 8 tests (`test_ai`) + essai GUI avec un faux serveur Ollama |
 | Axes de référence (arête, cercle, cylindre / cône, 2 points, 2 plans) et points (sommet, point cliqué, centre de cercle / face, milieu d'arête, coordonnées) ; plan perpendiculaire à un axe ; extrusion jusqu'à une face courbe prolongée | **alpha 0.30** | 4 tests (`test_refplanes`, `test_ai`) + essai GUI (tube Ø 40) |
+| Mise en plan éditable enregistrée dans le projet (format 10) : feuilles, vues standard qui suivent le modèle, cotes manuelles associatives (horizontale, verticale, alignée, Ø, R), vues de coupe hachurées et de détail, export PDF / DXF ; contraintes gardées pour un composant introuvable ; sous-ensembles vides ; une feuille par sous-ensemble | **beta 0.11** | 7 tests (`test_drawingmodel`), 1 (`test_project`), 2 (`test_fileassembly`) + essai GUI (boîte : 3 vues, cotes 100 et 40, coupe A-A, détail B, glisser + Ctrl+Z, enregistré, rouvert, PDF / DXF ; sous-ensemble vide créé, rempli, vidé, enregistré en .vlasm et relu ; contrainte en attente rétablie par « Rechercher… » ; plan de 7 feuilles) |
 | Glisser-déposer dans l'arbre, nomenclature par sous-ensemble (indentée), sous-ensemble utilisé deux fois = un seul .vlasm placé deux fois, Pack and Go ; plan sur plusieurs feuilles (ensemble + une feuille par pièce, PDF multipage, DXF côte à côte) | **beta 0.10** | 2 tests (`test_fileassembly`), 1 (`test_bom`), 1 (`test_sheet`) + essai GUI (Socle glissé dans Visserie puis à la racine, Ctrl+Z ; nomenclature indentée de Machine ; plan 3 vues de Machine en 4 feuilles DXF + PDF relus par pdfinfo / pdftoppm / ezdxf) |
 | Assemblage de fichiers : .vlasm (assemblages, sous-ensembles) -> .vlpart (+ .step) par chemins relatifs / absolus / dossier / recherche, composants introuvables gardés, fichiers modifiés seuls réécrits, exemplaires mis à jour, conflits, insertion d'un fichier existant | **beta 0.9** | 7 tests (`test_fileassembly`) + essai GUI (.vlcad éclaté en 10 fichiers, rouvert, fichier introuvable puis retrouvé, réenregistré sans réécriture, sous-ensemble inséré dans un autre assemblage) |
 | Arborescence d'assemblage : sous-ensembles dans l'arbre (regrouper, placer, sortir, renommer, dissoudre, visibilité), import et export STEP avec l'arbre, les noms et les exemplaires, format 9 | **beta 0.8** | 1 test (`test_editing`), 2 tests (`test_project`) + essai GUI (STEP Machine / Bras ouvert, pièces déplacées, regroupées, annulées, renommées, enregistrées, exportées et relues) |
@@ -82,22 +83,55 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Clic droit sur face / pièce (mesures, vue normale, esquisse, édition directe, masquer / isoler) | **alpha 0.16** | essai GUI Linux (M200 et 3MF) |
 | Import SVG dans l'esquisse (logos), courbes en segments + arcs | **alpha 0.11** | 12 tests + 1 500 SVG réels + essai GUI Linux (import puis extrusion) |
 
-## En préparation pour la bêta 0.11
-- Proposé : cotation manuelle sur le plan (ajouter, déplacer, supprimer une cote), vues de coupe et de détail sur le
-  plan.
-- Assemblage de fichiers : contraintes gardées pour une pièce introuvable (aujourd'hui écartées et signalées) ;
-  sous-ensemble vide (il disparaît avec sa dernière pièce).
-- Limites connues du plan sur plusieurs feuilles : une feuille par ligne de nomenclature, pièce représentée par son
-  premier exemplaire, 3 vues imposées ; format et échelle des feuilles de pièce toujours automatiques (le format et
-  l'échelle choisis valent pour le plan d'ensemble) ; pas de feuille par sous-ensemble.
-- Limites connues du plan imprimable : format paysage seulement à partir de l'A3 ; le plan est centré au-dessus du
-  cartouche (sinon à sa gauche), sans recherche d'une meilleure place ; les cases trop longues du cartouche sont
-  réduites jusqu'à 2,5 mm puis abrégées.
-- Assistant IA : à essayer contre le vrai serveur (révision 9 testée contre un faux serveur seulement).
+## En préparation pour la bêta 0.12
+- Mise en plan : cotes d'angle et de chanfrein, tolérances et symboles (état de surface, soudure), annotations libres
+  (texte, repères de nomenclature à bulle), coupes brisées ou obliques, demi-coupes, vues auxiliaires, alignement des
+  vues projetées (aujourd'hui libres une fois déplacées), nomenclature déplaçable.
+- Limites connues de la mise en plan éditable : cotes accrochées aux sommets et aux centres de cercles seulement (pas
+  aux arêtes ni aux points milieux) ; une cote suit la pièce si son point garde la même place relative dans la pièce
+  (allongement, déplacement), sinon elle est « en l'air » à refaire ; coupes par un trait horizontal ou vertical
+  seulement ; hachures de pièces voisines alternées (45° / 135°, deux pas) sans recherche de contact ; vues placées
+  librement (pas de rappel de projection) ; le plan éditable n'existe que pour l'ensemble ouvert (un .vlpart n'en a pas).
+- Limites connues du plan sur plusieurs feuilles (export « Plan 2D ») : pièce représentée par son premier exemplaire,
+  3 vues imposées ; format et échelle des feuilles de sous-ensemble et de pièce toujours automatiques.
+- Limites connues du plan imprimable : format paysage seulement à partir de l'A3 ; les cases trop longues du cartouche
+  sont réduites jusqu'à 2,5 mm puis abrégées.
+- Assistant IA : à essayer contre le vrai serveur (révision 9 testée contre un faux serveur seulement) ; pas encore
+  d'outil pour la mise en plan éditable.
 - Limites connues de la cotation automatique : cotes de position depuis les bords de la vue seulement (pas de cotes
   entre trous, pas de cotes de trous obliques) ; repères des trous qui ne sont des cercles dans aucune vue omis ;
   phase des filets fixée par l'axe X du repère du filetage.
-- Numérotation : bêta 0.11 = 0.11.0 ; une correction de la bêta 0.10 serait la bêta 0.10.1 (0.10.1).
+- Numérotation : bêta 0.12 = 0.12.0 ; une correction de la bêta 0.11 serait la bêta 0.11.1 (0.11.1).
+
+## Vérifié pour la bêta 0.11
+- `test_drawingmodel` (7 cas, nouveau) : bloc 100 × 60 × 40 percé Ø20 ; vue de face posée à 1:1 sur A3 (emprise 100 ×
+  40 centrée), sommet (100, 0, 40) accrochable en (200, 220) mm papier, sommet caché derrière non proposé, centre du
+  trou accrochable ; vue reprise du cache. Cote horizontale 100 et cote « Ø20 H7 » ; pièce allongée à 120 : la cote
+  suit (120, ancre mise à jour), le trou aussi (centre en x = 60) ; trou supprimé : la cote de diamètre « en l'air »,
+  l'autre gardée. Coupe horizontale par l'axe du trou : vue de dessus, « COUPE A-A », deux lettres A, deux traits forts,
+  hachures à 45° seulement dans la matière (aucune ne traverse le trou), plus de 20 ; retournée : vue de dessous ;
+  trait hors de la pièce : vue signalée impossible, le reste dessiné ; trait vertical sur la face : vue de droite.
+  Détail du trou à 2:1 : « DÉTAIL B (2:1) », cercle de rayon 20 au centre de la vue, cote de diamètre du détail = 20,
+  cercle de rayon 15 sur la vue mère. Lettres (A, B, C), textes de cote (« R5 », « 12,5 ±0,1 », texte imposé), feuille
+  par défaut (3 vues alignées, A4 à 1:1, dans le cadre), mise en vraie grandeur pour le DXF, cache (`isCached`).
+- `test_project` (`drawingAndEmptyGroupsAreRestored`, nouveau) : format 10 seulement avec un plan ou un sous-ensemble
+  vide ; feuilles, format, échelle, cartouche, nomenclature, vues (standard, coupe retournée verticale, détail),
+  cotes (alignée avec texte, rayon), sous-ensembles vides relus à l'identique.
+- `test_fileassembly` (10 cas, 1 nouveau, 1 complété) : vis introuvable -> contrainte en attente (Plaque, composant
+  manquant 0), réécrite à l'enregistrement avec les chemins du nouveau fichier ([0, 1]), revenue avec la vis
+  retrouvée à la lecture ; retrouvée depuis l'arbre : redevenue contrainte (même type, même nom) ; sous-ensemble
+  introuvable : contrainte dont les deux bouts sont dedans gardée et rétablie par les chemins du composant. Sous-
+  ensembles vides « Réserve » et « Bras / Carter » : .vlasm sans composant, relus vides, contrainte de Bras intacte,
+  réenregistrement sans écriture.
+- Essai GUI (Xvfb) : boîte 100 × 60 × 40, Fichier > Mise en plan : feuille A4 1:1, 3 vues ; cotes horizontale (100)
+  et verticale (40) cliquées ; coupe A-A posée sur une place libre, hachurée ; détail B ; vue glissée puis Ctrl+Z ;
+  projet enregistré (format 10), rouvert : plan et cote retrouvés ; export PDF (A4, 1 page) et DXF (calques CONTOUR,
+  COTES, CADRE, CARTOUCHE). machine.vlcad : sous-ensemble vide « Reserve » créé (clic droit dans l'arbre), Socle glissé
+  dedans puis ressorti (Reserve reste, grisé), enregistré en .vlasm (Reserve.vlasm sans composant) et rouvert ;
+  contrainte ajoutée au .vlasm, vis rendue introuvable : contrainte annoncée en attente, « Rechercher… » -> la
+  contrainte revient dans l'arbre. Plan 2D « Plusieurs feuilles » : PDF de 7 pages (ensemble A2, sous-ensembles
+  Machine B A2, Bras A4, Visserie A4 avec leur nomenclature, n° machine-SE1 à SE3, puis 3 pièces).
+- 40 tests sur 40 (C et fr_FR) ; vérification clang des sources modifiées.
 
 ## Vérifié pour la bêta 0.10
 - `test_fileassembly` (9 cas, 2 nouveaux) : Chariot { Roue (1), Roue (2) } (Jante + Écrou, roues décalées de 280 mm)

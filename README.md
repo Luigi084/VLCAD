@@ -146,8 +146,11 @@ The screenshots show the French interface; every label also exists in English, G
   countersinks), hole position dimensions, centre lines, threads drawn per ISO 6410.
 - Printable drawing: vector PDF to scale (and/or DXF) on an ISO 5457 sheet from A4 to A0, automatic or forced
   ISO 5455 scale, ISO 7200 title block (title, number, author, company, material, scale, mass, date, first-angle
-  symbol), bill of materials above the title block; several sheets (assembly drawing, then one sheet per part,
-  multi-page PDF).
+  symbol), bill of materials above the title block; several sheets (assembly drawing, one sheet per subassembly,
+  then one per part, multi-page PDF).
+- Editable drawings (File > Drawing), saved in the project: sheets, views that follow the parts, associative manual
+  dimensions (horizontal, vertical, aligned, diameter, radius), hatched section views and enlarged detail views, PDF
+  and DXF export.
 - Modelled threads (Features > Thread, or right-click a cylindrical face): real helical external threads on shafts
   and internal threads in holes, ISO 261 / 262 sizes from M1.6 to M30 with coarse and fine pitches, or any diameter
   and pitch; left-hand threads; tapped holes of the hole wizard can be modelled too.
@@ -233,9 +236,9 @@ After the meeting of 3 December 2026 with Vincent (SolidWorks / CATIA demonstrat
 interference detection, then constrained assemblies.
 
 4. **Complete drawings**: ~~title block, printable PDF to scale~~ (**available since beta 0.7**); ~~several sheets~~
-   (**available since beta 0.10**); ~~bill of materials~~ (**available since beta 0.4**, link to
-   quotes still to come); ~~automatic dimensioning, hole callouts, ISO 6410 threads~~ (**available since beta 0.6**,
-   manual dimensioning still to come).
+   (**available since beta 0.10**); ~~manual dimensioning, section and detail views~~ (**available since beta
+   0.11**); ~~bill of materials~~ (**available since beta 0.4**, link to quotes still to come); ~~automatic
+   dimensioning, hole callouts, ISO 6410 threads~~ (**available since beta 0.6**).
 5. **Assemblies** with mates between parts: ~~coincident, distance, concentric~~ (**available since beta 0.2**);
    ~~parallel, angle, tangent, automatic repositioning~~ (**available since beta 0.3**); ~~subassembly tree kept in
    STEP import and export~~ (**available since beta 0.8**); ~~assemblies made of separate part files (.vlasm, .vlpart
@@ -254,7 +257,7 @@ interference detection, then constrained assemblies.
 - Details (in French): [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md), [docs/INSTALLATEUR.md](docs/INSTALLATEUR.md),
   [docs/APPIMAGE.md](docs/APPIMAGE.md). Publishing a version: [docs/PUBLIER.md](docs/PUBLIER.md).
 
-C++20, Qt 6, Open CASCADE Technology. 39 automatic test suites (`ctest`).
+C++20, Qt 6, Open CASCADE Technology. 40 automatic test suites (`ctest`).
 
 **Translations**: texts are written in French in the source code (`vt("…")`); the catalogues
 `src/resources/i18n/<language>.json` hold their translations. `python3 tools/i18n/i18n.py check` verifies that no

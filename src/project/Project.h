@@ -8,6 +8,7 @@
 #include <QStringList>
 
 #include "geom/Document.h"
+#include "geom/DrawingModel.h"
 #include "geom/Entity2D.h"
 
 namespace cao::project {
@@ -18,11 +19,12 @@ namespace cao::project {
 // Un projet qui n'utilise pas ces options est encore écrit en version 1 (lisible par les versions précédentes).
 // Un fichier d'une version plus récente est refusé avec un message clair.
 // Version 3 (alpha 0.30) : extrusion « jusqu'à une face » (la face visée est enregistrée avec la géométrie).
-constexpr int kFormatVersion = 9;   // 4 : coque, répétitions, symétrie (alpha 0.34) ; 5 : balayage, cotes nommées (0.35) ;
+constexpr int kFormatVersion = 10;   // 4 : coque, répétitions, symétrie (alpha 0.34) ; 5 : balayage, cotes nommées (0.35) ;
                                     // 6 : perçages, contraintes d'assemblage (bêta 0.2) ;
                                     // 7 : parallélisme, angle, tangence (bêta 0.3) ;
                                     // 8 : filetages et taraudages modélisés (bêta 0.5)
                                     // 9 : arborescence d'assemblage, sous-ensembles (bêta 0.8)
+                                    // 10 : mise en plan éditable, sous-ensembles vides (bêta 0.11)
 inline const char* kExtension = "vlcad";
 
 struct SketchState {
@@ -45,6 +47,8 @@ struct ProjectData {
     std::vector<geom::Mate> mates;             // contraintes d'assemblage (bêta 0.2)
     int matesDropped = 0;            // lecture : contraintes illisibles ou citant une pièce absente (ignorées)
     SketchState sketch;
+    geom::DrawingModel drawing;      // mise en plan (bêta 0.11)
+    std::vector<std::vector<std::string>> emptyGroups;   // sous-ensembles sans pièce (bêta 0.11), chemin complet
     int historyDropped = 0;          // lecture : pièces dont l'historique était illisible (formes conservées)
     QString createdBy;               // lecture : « VLCAD beta 0.5 »… (vide si le fichier ne le dit pas)
 };
@@ -65,5 +69,8 @@ QJsonObject mateToJson(const geom::Mate& m, const QString& refKey, const std::fu
 bool mateFromJson(const QJsonObject& o, const QString& refKey, const std::function<bool(const QJsonValue&, unsigned&)>& resolve,
                   geom::Mate& m);
 ProjectResult projectFromJson(const QByteArray& json, ProjectData& out);
+// Mise en plan <-> JSON (bêta 0.11).
+QJsonObject drawingModelToJson(const geom::DrawingModel& m);
+void drawingModelFromJson(const QJsonObject& o, geom::DrawingModel& m);
 
 } // namespace cao::project

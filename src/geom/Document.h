@@ -7,6 +7,7 @@
 #include "RefGeometry.h"
 #include "Assembly.h"
 #include "ShapeIO.h"
+#include "DrawingModel.h"
 
 namespace cao::geom {
 
@@ -62,6 +63,12 @@ public:
     // Contraintes d'assemblage (bêta 0.2), annulables comme les pièces. Une pièce supprimée emporte les siennes.
     const std::vector<Mate>& mates() const { return m_mates; }
     void setMates(std::vector<Mate> m) { m_mates = std::move(m); ++m_rev; }
+    // Mise en plan (bêta 0.11), annulable comme les pièces.
+    const DrawingModel& drawing() const { return m_drawing; }
+    void setDrawing(DrawingModel d) { m_drawing = std::move(d); ++m_rev; }
+    // Sous-ensembles sans pièce (bêta 0.11) : chemins complets ; ceux qui ont des pièces n'y sont pas.
+    const std::vector<std::vector<std::string>>& emptyGroups() const { return m_groups; }
+    void setEmptyGroups(std::vector<std::vector<std::string>> g) { m_groups = std::move(g); ++m_rev; }
     // Mouvement rigide d'une pièce (forme transformée, ou fonction « Déplacement » si elle a un historique) ;
     // ses références de contraintes suivent. Ne fait pas de point d'annulation (appeler checkpoint() avant).
     void moveRigid(int index, const gp_Trsf& t, const std::string& moveName);
@@ -113,6 +120,8 @@ private:
         std::vector<RefPoint> points;
         std::vector<NamedValue> vars;
         std::vector<Mate> mates;
+        DrawingModel drawing;
+        std::vector<std::vector<std::string>> groups;
     };
     void ensurePartIds();
     std::vector<Part> m_parts;
@@ -121,6 +130,8 @@ private:
     std::vector<RefPoint> m_points;
     std::vector<NamedValue> m_vars;
     std::vector<Mate> m_mates;
+    DrawingModel m_drawing;
+    std::vector<std::vector<std::string>> m_groups;
     std::vector<Snapshot> m_undo, m_redo;
     unsigned long long m_rev = 0;
     static constexpr size_t kMaxHistory = 100;

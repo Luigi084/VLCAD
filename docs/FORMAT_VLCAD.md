@@ -227,6 +227,52 @@ pièce-type, et les pièces qui partagent la même géométrie un seul produit S
 tel quel : noms des sous-ensembles, nom d'exemplaire (sinon de la pièce-type), deux exemplaires d'un même
 sous-ensemble numérotés « Roue (1) », « Roue (2) ».
 
+## Extensions de la bêta 0.11 (`formatVersion` 10)
+
+Un fichier passe au format 10 seulement s'il a une mise en plan ou un sous-ensemble vide.
+
+**Sous-ensembles vides** : `"emptyGroups": [["Machine", "Carter"], ["Réserve"]]`, chemins complets des sous-ensembles
+qui n'ont aucune pièce (un parent qui n'a que des sous-ensembles vides n'y figure pas : leur chemin le désigne).
+
+**Mise en plan** (`drawing`) :
+
+```json
+"drawing": { "sheets": [ {
+  "paper": 1, "scale": 1, "bom": false,
+  "title": { "title": "Bride", "number": "B-12", "author": "…", "company": "…", "material": "…", "date": "2026-12-17",
+             "mass": "", "sheet": "1/2" },
+  "views": [
+    { "kind": "standard", "view": "front", "at": [113.5, 160], "parts": ["Bride"], "autoDims": true },
+    { "kind": "section", "view": "top", "at": [113.5, 90], "parent": 0, "label": "A", "horizontal": true, "cut": 20 },
+    { "kind": "detail", "view": "top", "at": [250, 120], "parent": 1, "label": "B", "center": [15, 15], "radius": 10,
+      "magnify": 2 }
+  ],
+  "dims": [
+    { "kind": "horizontal", "view": 0, "at": [0, -32],
+      "a": { "part": "Bride", "p": [0, 0, 0], "rel": [0, 0, 0] }, "b": { "part": "Bride", "p": [100, 0, 0], "rel": [1, 0, 0] } },
+    { "kind": "diameter", "view": 0, "at": [35, 35], "text": "<> H7",
+      "a": { "part": "Bride", "kind": "center", "p": [50, 0, 20], "rel": [0.5, 0, 0.5], "radius": 10 } }
+  ] } ] }
+```
+
+- `paper` : 0 A4 vertical, 1 A4 horizontal, 2 A3, 3 A2, 4 A1, 5 A0 ; `scale` : échelle ISO 5455 (2:1 = 2, 1:2 =
+  0,5) ; `bom` : nomenclature au-dessus du cartouche. `title.mass` vide : masse calculée à l'affichage ; `title.sheet`
+  est recalculé (« 1/2 »).
+- Vues : `kind` `standard` (projection, `view` = `front`, `back`, `top`, `bottom`, `left` ou `right` ; `parts` : noms
+  des pièces, absent = toutes), `section` (coupe de la vue `parent`, trait `horizontal` ou vertical à la coordonnée
+  `cut` de la vue mère, `flip` = regarder de l'autre côté ; `view` = direction résultante, recalculée) ou `detail`
+  (cercle `center` / `radius` de la vue mère, agrandi `magnify` fois). `at` : centre de la vue sur la feuille (mm
+  papier, origine en bas à gauche). `parent` désigne une vue d'indice plus petit. `hiddenLines` : arêtes cachées.
+- Cotes : `kind` `horizontal`, `vertical`, `aligned`, `diameter` ou `radius` ; `view` : indice de la vue ; `at` :
+  point de la ligne de cote ou du texte, relatif au centre de la vue (mm papier) ; `text` : texte imposé, « <> »
+  remplacé par la valeur. Ancres `a` (et `b` pour les cotes linéaires) : pièce (`part`, par son nom), point 3D (`p`,
+  repère du document), place relative dans la boîte englobante de la pièce (`rel`, 0 à 1 par axe) ; `kind` `center`
+  et `radius` pour un centre de cercle (sinon un sommet). À l'ouverture d'une feuille, une ancre est cherchée à sa
+  position exacte, sinon à sa place relative dans la pièce (un seul point proche) ; introuvable, la cote est « en
+  l'air » et n'est pas dessinée.
+
+Dans un assemblage de fichiers, la mise en plan est dans le `document` de l'assemblage principal.
+
 ## Assemblage de fichiers : `.vlasm` et `.vlpart` (bêta 0.9)
 
 Comme SolidWorks (`.sldasm` → `.sldprt`), un assemblage peut être enregistré en plusieurs fichiers qui se désignent
@@ -282,6 +328,12 @@ sa place ; si deux exemplaires ont été modifiés différemment, le second part
 fichier modifié ailleurs depuis l'ouverture puis réécrit est signalé. Une version de VLCAD antérieure à la bêta 0.9
 n'ouvre pas les `.vlasm` (« ce n'est pas un projet VLCAD ») ; un `.vlpart` renommé en `.vlcad` s'y ouvre.
 
+**Contraintes et composants introuvables** (bêta 0.11) : une contrainte qui désigne une pièce d'un composant
+introuvable est gardée telle quelle, réécrite à l'enregistrement avec les chemins du nouveau fichier (le composant
+introuvable vient après les composants présents de son niveau) et rétablie quand le composant est retrouvé.
+
+**Sous-ensemble vide** (bêta 0.11) : un `.vlasm` sans composant (`"components": []`).
+
 **Pack and Go** (bêta 0.10, Fichier > Pack and Go…) : écrit l'assemblage ouvert dans un autre dossier comme un
 enregistrement neuf (tous les fichiers à plat dans ce dossier, pièces de bibliothèque comprises, chemins relatifs),
 sans écraser de fichier existant (« Plaque (2).vlpart ») ; un composant introuvable n'est pas copié, sa référence est
@@ -296,3 +348,5 @@ gardée.
   elle reconstruirait sinon les taraudages modélisés sans leur filet.
 - Un fichier au format 9 est refusé par une version antérieure à la bêta 0.8 : elle perdrait les sous-ensembles au
   prochain enregistrement.
+- Un fichier au format 10 est refusé par une version antérieure à la bêta 0.11 : elle perdrait la mise en plan et les
+  sous-ensembles vides au prochain enregistrement.

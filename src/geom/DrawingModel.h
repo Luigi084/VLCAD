@@ -1,0 +1,171 @@
+#pragma once
+// Mise en plan éditable (bêta 0.11) : un plan enregistré dans le projet, fait de feuilles, de vues et de cotes
+// manuelles. Les vues sont recalculées depuis le modèle (elles suivent les pièces) ; les cotes manuelles sont
+// accrochées à des points 3D des pièces (sommets, centres de cercles) et suivent la pièce quand elle change.
+//
+// Vues :
+//  - standard : projection des pièces dans une des 6 directions (Projection.h), avec cotation automatique au choix ;
+//  - coupe (ISO 128-40) : trait de coupe horizontal ou vertical dans une vue mère ; la matière côté observateur est
+//    retirée, la section est hachurée à 45° (une orientation / un pas par pièce), trait de coupe et flèches dessinés
+//    sur la vue mère, « COUPE A-A » sous la vue ;
+//  - détail : cercle d'une vue mère agrandi (2:1, 5:1…), cercle et lettre sur la vue mère, « DÉTAIL B (2:1) ».
+//
+// Coordonnées : une vue est calculée dans son repère (mm du modèle, Projection.h) puis posée sur la feuille
+// (mm papier, origine en bas à gauche) : papier = centre de la vue + (point - centre des arêtes) × échelle.
+// Le plan composé est en mm papier ; DXF : ramené en vraie grandeur (÷ échelle de la feuille).
+#include <atomic>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+#include <TopoDS_Shape.hxx>
+#include <gp_Pnt.hxx>
+#include "Bom.h"
+#include "Dxf.h"
+#include "Entity2D.h"
+#include "Feature.h"
+#include "IoResult.h"
+#include "Projection.h"
+#include "Sheet.h"
+
+namespace cao::geom {
+
+enum class DViewKind { Standard, Section, Detail };
+
+struct DView {
+    DViewKind kind = DViewKind::Standard;
+    ProjView view = ProjView::Front;   // standard : direction ; coupe : direction résultante (recalculée)
+    std::vector<std::string> parts;    // standard : pièces montrées (noms) ; vide : toutes les pièces visibles
+    int parent = -1;                   // coupe, détail : vue mère (indice dans la feuille)
+    bool horizontal = true;            // coupe : trait de coupe horizontal dans la vue mère (sinon vertical)
+    double cut = 0;                    // coupe : position du trait, coordonnée de la vue mère (v si horizontal, u sinon)
+    bool flip = false;                 // coupe : regarder de l'autre côté du trait
+    Vec2 center;                       // détail : centre du cercle (coordonnées de la vue mère)
+    double radius = 10;                // détail : rayon du cercle (mm du modèle)
+    double magnify = 2;                // détail : agrandissement par rapport à la feuille
+    std::string label;                 // coupe, détail : lettre (« A »)
+    double x = 0, y = 0;               // centre de la vue sur la feuille (mm papier)
+    bool autoDims = false;             // standard : cotation automatique (Drafting.h)
+    bool hiddenLines = false;          // arêtes cachées
+};
+
+// Point d'accroche d'une cote : sommet ou centre de cercle d'une pièce, en 3D (repère du document). rel : position
+// relative dans la boîte englobante de la pièce (0 à 1 par axe), pour retrouver le point quand la pièce change.
+struct DAnchor {
+    std::string part;
+    int kind = 0;                      // 0 : sommet ; 1 : centre de cercle / d'arc
+    double p[3] = {0, 0, 0};
+    double rel[3] = {0, 0, 0};
+    double radius = 0;                 // centre de cercle : rayon
+};
+
+enum class DDimKind { Horizontal, Vertical, Aligned, Diameter, Radius };
+
+struct DDim {
+    DDimKind kind = DDimKind::Horizontal;
+    int view = 0;                      // indice de la vue dans la feuille
+    DAnchor a, b;                      // diamètre, rayon : a seulement (centre du cercle)
+    double px = 0, py = 0;             // ligne de cote / texte : point en mm papier, relatif au centre de la vue
+    std::string text;                  // texte imposé ; « <> » y est remplacé par la valeur ; vide : la valeur
+};
+
+struct DSheet {
+    int paper = 2;                     // Sheet.h : 0 A4 vertical … 5 A0
+    double scale = 1;                  // échelle ISO 5455 (mm papier par mm du modèle)
+    TitleBlock title;
+    bool bom = false;                  // nomenclature au-dessus du cartouche
+    std::vector<DView> views;
+    std::vector<DDim> dims;
+};
+
+struct DrawingModel {
+    std::vector<DSheet> sheets;
+    bool empty() const { return sheets.empty(); }
+};
+
+// Pièce à dessiner : forme (repère du document), historique (filetages ISO 6410, repères de perçage).
+struct DrawPart {
+    std::string name;
+    TopoDS_Shape shape;
+    std::vector<Feature> history;
+};
+
+struct ComposeOptions {
+    bool decimalComma = false;
+    bool exact = true;                 // projection exacte (sinon rapide, sur maillage)
+    std::vector<BomLine> bom;          // nomenclature (si la feuille la demande)
+    std::vector<std::string> bomHeaders;
+    const std::atomic_bool* cancel = nullptr;
+    int threads = 0;
+};
+
+// Point accrochable d'une vue (mm papier) et son ancre.
+struct DSnap {
+    Vec2 at;
+    int view = -1;
+    DAnchor anchor;
+};
+
+struct DViewBox {
+    bool ok = false;
+    std::string message;               // vue impossible (aucune pièce, coupe hors de la matière…)
+    Bounds2D rect;                     // emprise sur la feuille (mm papier)
+    Vec2 origin;                       // point (0, 0) du repère de la vue sur la feuille (mm papier)
+    double k = 1;                      // mm papier par mm du repère de la vue (détail : repère déjà agrandi)
+};
+
+struct DDimBox {
+    Bounds2D rect;                     // emprise de la cote (mm papier)
+    bool dangling = false;             // point d'accroche introuvable : cote « en l'air », non dessinée
+    double value = 0;                  // valeur mesurée (mm du modèle)
+};
+
+struct ComposedSheet {
+    IoResult status{true, {}};
+    Drawing drawing;                   // mm papier
+    std::vector<DxfText> texts;
+    std::vector<DViewBox> views;       // une par vue de la feuille
+    std::vector<DDimBox> dims;         // une par cote de la feuille
+    std::vector<DSnap> snaps;
+    int dangling = 0;
+};
+
+// Vues déjà calculées (projections, coupes, points d'accroche), réutilisées tant que les pièces et les réglages de la
+// vue ne changent pas. Un cache ne doit servir qu'à un calcul à la fois.
+class DrawingCache {
+public:
+    struct Entry;
+    std::map<std::string, std::shared_ptr<const Entry>> views;
+    std::map<const void*, std::pair<TopoDS_Shape, TopoDS_Shape>> plain;   // pièce -> forme sans filets modélisés
+    void clear() { views.clear(); plain.clear(); }
+};
+
+// Compose une feuille. Les ancres des cotes retrouvées par leur position relative sont mises à jour dans « sheet »
+// (la cote suit la pièce). La coupe recalcule aussi la direction de sa vue (DView::view).
+ComposedSheet composeSheet(DSheet& sheet, const std::vector<DrawPart>& parts, const ComposeOptions& opt,
+                           DrawingCache& cache);
+
+// Vrai si toutes les vues de la feuille sont déjà dans le cache (composition immédiate, sans projection).
+bool isCached(const DSheet& sheet, const std::vector<DrawPart>& parts, const ComposeOptions& opt, const DrawingCache& cache);
+
+// Direction de la vue de coupe tracée dans la vue mère « parent » (trait horizontal ou vertical, côté retenu).
+ProjView sectionDirection(ProjView parent, bool horizontal, bool flip);
+
+// Valeur affichée d'une cote : texte imposé (« <> » remplacé par la valeur) ou valeur, avec Ø / R.
+std::string dimLabel(const DDim& d, double value, bool decimalComma);
+
+// Lettre suivante libre pour une coupe ou un détail (A, B… Z, puis AA…), sur toutes les feuilles.
+std::string nextViewLabel(const DrawingModel& m);
+
+// Plan d'une feuille en vraie grandeur (DXF) : mm papier ÷ échelle.
+void scaleDrawing(Drawing& d, std::vector<DxfText>& texts, double k);
+
+// Feuille par défaut pour des pièces : 3 vues (face, dessus sous la face, gauche à droite), format et échelle
+// choisis pour que les vues tiennent (plus petit format à 1:1, sinon réduction), centres des vues placés.
+DSheet defaultSheet(const std::vector<DrawPart>& parts, const std::vector<std::string>& names, const TitleBlock& title,
+                    bool bom);
+
+constexpr const char* kHatchLayer = "HACHURES";
+constexpr const char* kCutLineLayer = "COUPE";
+
+} // namespace cao::geom

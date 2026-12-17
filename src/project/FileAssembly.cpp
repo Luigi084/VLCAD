@@ -231,6 +231,7 @@ bool partFromComponent(const QJsonObject& c, const ProjectData& fileData, const 
 // Arbre lu : pièce (index dans out.parts) ou sous-ensemble ; -1 sans enfant : composant manquant.
 struct Node {
     int part = -1;
+    int missing = -1;   // composant introuvable : indice dans FileLinks::missing
     std::vector<Node> kids;
 };
 
@@ -315,6 +316,7 @@ struct Loader {
             const QString file = resolve(c, dir);
             if (file.isEmpty()) {
                 links.missing.push_back({group, c});
+                n.missing = static_cast<int>(links.missing.size()) - 1;
                 node.kids.push_back(n);
                 continue;
             }
@@ -322,6 +324,7 @@ struct Loader {
                 if (std::find(stack.begin(), stack.end(), key(file)) != stack.end()) {
                     report.warnings << vt("« %1 » se contient lui-même : ignoré.").arg(file);
                     links.missing.push_back({group, c});
+                    n.missing = static_cast<int>(links.missing.size()) - 1;
                     node.kids.push_back(n);
                     continue;
                 }
@@ -334,6 +337,7 @@ struct Loader {
                 if (!trsfFromJson(c.value("placement"), Tc)) {
                     report.warnings << vt("« %1 » : position illisible.").arg(file);
                     links.missing.push_back({group, c});
+                    n.missing = static_cast<int>(links.missing.size()) - 1;
                     node.kids.push_back(n);
                     continue;
                 }
@@ -341,6 +345,10 @@ struct Loader {
                 if (!r.ok) {
                     report.warnings << r.message;
                     links.missing.push_back({group, c});
+                    n.missing = static_cast<int>(links.missing.size()) - 1;
+                    n.kids.clear();
+                } else if (n.kids.empty()) {
+                    out.emptyGroups.push_back(sub);   // sous-ensemble vide (bêta 0.11)
                 }
                 node.kids.push_back(std::move(n));
                 continue;
@@ -351,6 +359,7 @@ struct Loader {
             if (!partFile(file, pd, err) || !partFromComponent(c, *pd, file, group, p, T)) {
                 report.warnings << (err.isEmpty() ? vt("« %1 » : position illisible.").arg(file) : err);
                 links.missing.push_back({group, c});
+                n.missing = static_cast<int>(links.missing.size()) - 1;
                 node.kids.push_back(n);
                 continue;
             }
@@ -364,22 +373,41 @@ struct Loader {
         }
         if (top) {
             // Contraintes : pièces désignées par leur chemin dans l'arbre (indices des composants).
-            for (const QJsonValue& v : root.value("mates").toArray()) {
-                geom::Mate m;
-                const bool okm = mateFromJson(v.toObject(), QStringLiteral("component"), [&](const QJsonValue& r, unsigned& id) {
-                    const Node* cur = &node;
-                    const QJsonArray path = r.toArray();
-                    if (path.isEmpty()) return false;
-                    for (const QJsonValue& i : path) {
-                        const int k = i.toInt(-1);
-                        if (k < 0 || k >= static_cast<int>(cur->kids.size())) return false;
-                        cur = &cur->kids[static_cast<size_t>(k)];
+            // Bout d'une contrainte : pièce présente, ou pièce d'un composant introuvable (bêta 0.11 : contrainte
+            // gardée en attente au lieu d'être écartée).
+            auto endOf = [&](const QJsonValue& r, MateEnd& e) {
+                const Node* cur = &node;
+                const QJsonArray path = r.toArray();
+                if (path.isEmpty()) return false;
+                for (int j = 0; j < path.size(); ++j) {
+                    const int k = path[j].toInt(-1);
+                    if (k < 0 || k >= static_cast<int>(cur->kids.size())) return false;
+                    cur = &cur->kids[static_cast<size_t>(k)];
+                    if (cur->missing >= 0) {
+                        e.missing = cur->missing;
+                        for (int q = j + 1; q < path.size(); ++q) e.sub.push_back(path[q].toInt(-1));
+                        return true;
                     }
-                    if (cur->part < 0) return false;
-                    id = out.parts[static_cast<size_t>(cur->part)].id;
-                    return true;
-                }, m);
-                if (okm) out.mates.push_back(std::move(m));
+                }
+                if (cur->part < 0) return false;
+                e.part = out.parts[static_cast<size_t>(cur->part)].id;
+                return true;
+            };
+            for (const QJsonValue& v : root.value("mates").toArray()) {
+                const QJsonObject mo = v.toObject();
+                PendingMate pm;
+                pm.mate = mo;
+                if (!endOf(mo.value("a").toObject().value("component"), pm.a) || !endOf(mo.value("b").toObject().value("component"), pm.b)) {
+                    ++out.matesDropped;
+                    continue;
+                }
+                if (pm.a.missing >= 0 || pm.b.missing >= 0) {
+                    links.pendingMates.push_back(std::move(pm));
+                    ++report.matesPending;
+                    continue;
+                }
+                geom::Mate m;
+                if (pendingToMate(pm, m)) out.mates.push_back(std::move(m));
                 else ++out.matesDropped;
             }
             if (root.contains("document")) {   // plans, axes, points, cotes nommées, esquisse
@@ -397,6 +425,7 @@ struct Loader {
                         else out.variables.push_back(nv);
                     }
                     out.sketch = extras.sketch;
+                    out.drawing = extras.drawing;   // mise en plan (bêta 0.11)
                     if (out.sketch.target >= static_cast<int>(out.parts.size())) out.sketch.target = -1;
                 }
             }
@@ -485,9 +514,38 @@ ProjectResult loadFileAssembly(const QString& path, ProjectData& out, FileLinks&
     Node root;
     const ProjectResult r = ld.load(QDir::cleanPath(QFileInfo(path).absoluteFilePath()), {}, true, root);
     if (!r.ok) return r;
+    if (report.matesPending > 0)
+        report.warnings << vt("%1 contrainte(s) citant un composant introuvable : gardée(s), elle(s) reviendra(ont) quand il sera "
+                              "retrouvé.").arg(report.matesPending);
     out = std::move(data);
     links = std::move(l);
     return ok();
+}
+
+bool pendingToMate(const PendingMate& pm, geom::Mate& out) {
+    if (pm.a.missing >= 0 || pm.b.missing >= 0 || !pm.a.part || !pm.b.part) return false;
+    QJsonObject o = pm.mate;
+    for (const char* side : {"a", "b"}) {
+        QJsonObject r = o.value(QLatin1String(side)).toObject();
+        r["component"] = static_cast<qint64>(side[0] == 'a' ? pm.a.part : pm.b.part);
+        o[QLatin1String(side)] = r;
+    }
+    return mateFromJson(o, QStringLiteral("component"), [](const QJsonValue& v, unsigned& id) {
+        id = static_cast<unsigned>(v.toInteger(0));
+        return id != 0;
+    }, out);
+}
+
+std::vector<PendingMate> takePendingMates(FileLinks& links, int k) {
+    std::vector<PendingMate> taken, kept;
+    for (PendingMate& pm : links.pendingMates) {
+        const bool cites = pm.a.missing == k || pm.b.missing == k;
+        for (MateEnd* e : {&pm.a, &pm.b})
+            if (e->missing > k) --e->missing;
+        (cites ? taken : kept).push_back(std::move(pm));
+    }
+    links.pendingMates = std::move(kept);
+    return taken;
 }
 
 QString componentLabel(const MissingComponent& m) {
@@ -497,7 +555,7 @@ QString componentLabel(const MissingComponent& m) {
 }
 
 ProjectResult loadMissingComponent(const MissingComponent& mc, const QString& file, ProjectData& out, FileLinks& links,
-                                   AssemblyReport& report, const LocateFile& locate) {
+                                   AssemblyReport& report, const LocateFile& locate, std::map<std::vector<int>, unsigned>* partBySub) {
     const QString abs = QDir::cleanPath(QFileInfo(file).absoluteFilePath());
     ProjectData data;
     FileLinks l;
@@ -508,6 +566,18 @@ ProjectResult loadMissingComponent(const MissingComponent& mc, const QString& fi
         Node root;
         const ProjectResult r = ld.load(abs, {}, true, root, Tc);
         if (!r.ok) return r;
+        if (partBySub) {   // chemin dans le composant -> pièce lue (contraintes en attente)
+            std::function<void(const Node&, std::vector<int>&)> walk = [&](const Node& n, std::vector<int>& path) {
+                if (n.part >= 0) (*partBySub)[path] = data.parts[static_cast<size_t>(n.part)].id;
+                for (size_t k = 0; k < n.kids.size(); ++k) {
+                    path.push_back(static_cast<int>(k));
+                    walk(n.kids[k], path);
+                    path.pop_back();
+                }
+            };
+            std::vector<int> path;
+            walk(root, path);
+        }
         std::vector<std::string> prefix = mc.group;
         prefix.push_back(componentLabel(mc).toStdString());
         for (geom::Part& p : data.parts) p.assembly.insert(p.assembly.begin(), prefix.begin(), prefix.end());
@@ -540,6 +610,7 @@ ProjectResult loadMissingComponent(const MissingComponent& mc, const QString& fi
     p.id = 1;
     data.parts.push_back(std::move(p));
     data.variables = fileData.variables;
+    if (partBySub) (*partBySub)[{}] = 1;
     out = std::move(data);
     links = {};
     return ok();
@@ -558,6 +629,7 @@ ProjectResult packAndGo(const QString& folder, const QString& name, const Projec
     }
     FileLinks l;
     l.missing = links.missing;   // introuvables : gardés tels quels (leur chemin absolu reste valable s'ils réapparaissent)
+    l.pendingMates = links.pendingMates;
     std::set<QString> none, used;
     const QString top = freePath(dir, sanitize(name.toStdString(), QStringLiteral("Assemblage")), kAssemblyExtension, none, used);
     if (topPath) *topPath = top;
@@ -705,6 +777,7 @@ ProjectResult saveFileAssembly(const QString& path, ProjectData& data, FileLinks
     };
     for (const geom::Part& p : parts) addLevels(p.assembly);
     for (const MissingComponent& m : links.missing) addLevels(m.group);
+    for (const auto& g : data.emptyGroups) addLevels(g);   // sous-ensembles vides (bêta 0.11) : un .vlasm sans composant
     struct Entry {
         int part = -1;                     // pièce, ou
         std::vector<std::string> group;    // sous-ensemble
@@ -723,10 +796,16 @@ ProjectResult saveFileAssembly(const QString& path, ProjectData& data, FileLinks
             }
         }
     }
-    for (const MissingComponent& m : links.missing)   // sous-ensembles qui n'ont plus que des composants manquants
-        for (size_t d = 0; d < m.group.size(); ++d) {
-            const std::vector<std::string> l(m.group.begin(), m.group.begin() + static_cast<std::ptrdiff_t>(d));
-            const std::vector<std::string> g(m.group.begin(), m.group.begin() + static_cast<std::ptrdiff_t>(d + 1));
+    std::vector<std::vector<std::string>> groupsOnly;   // sous-ensembles qui n'ont plus que des composants manquants, vides
+    for (const MissingComponent& m : links.missing) groupsOnly.push_back(m.group);
+    for (const auto& g : data.emptyGroups) {
+        groupsOnly.push_back(g);
+        entries[g];   // niveau présent, sans composant
+    }
+    for (const auto& gpath : groupsOnly)
+        for (size_t d = 0; d < gpath.size(); ++d) {
+            const std::vector<std::string> l(gpath.begin(), gpath.begin() + static_cast<std::ptrdiff_t>(d));
+            const std::vector<std::string> g(gpath.begin(), gpath.begin() + static_cast<std::ptrdiff_t>(d + 1));
             auto& list = entries[l];
             if (std::none_of(list.begin(), list.end(), [&g](const Entry& e) { return e.part < 0 && e.group == g; })) list.push_back({-1, g});
         }
@@ -900,6 +979,46 @@ ProjectResult saveFileAssembly(const QString& path, ProjectData& data, FileLinks
                 return QJsonValue(a);
             }));
         }
+        if (l.empty()) {
+            // Contraintes en attente (composant introuvable) : réécrites avec les chemins de ce nouvel enregistrement.
+            // Un composant introuvable est écrit après les composants présents de son niveau, dans l'ordre de « missing ».
+            auto groupPath = [&](const std::vector<std::string>& g, QJsonArray& out) {
+                for (size_t d = 0; d < g.size(); ++d) {
+                    const std::vector<std::string> lv(g.begin(), g.begin() + static_cast<std::ptrdiff_t>(d));
+                    const std::vector<std::string> sub(g.begin(), g.begin() + static_cast<std::ptrdiff_t>(d + 1));
+                    const auto& list = entries[lv];
+                    const auto it = std::find_if(list.begin(), list.end(), [&sub](const Entry& e) { return e.part < 0 && e.group == sub; });
+                    if (it == list.end()) return false;
+                    out.append(static_cast<int>(it - list.begin()));
+                }
+                return true;
+            };
+            auto endPath = [&](const MateEnd& e, QJsonArray& out) {
+                if (e.missing < 0) {
+                    for (size_t i = 0; i < n; ++i)
+                        if (parts[i].id == e.part) return indexPath({}, static_cast<int>(i), out);
+                    return false;
+                }
+                if (e.missing >= static_cast<int>(links.missing.size())) return false;
+                const MissingComponent& mc = links.missing[static_cast<size_t>(e.missing)];
+                if (!groupPath(mc.group, out)) return false;
+                int rank = 0;
+                for (int k = 0; k < e.missing; ++k) rank += links.missing[static_cast<size_t>(k)].group == mc.group;
+                out.append(static_cast<int>(entries[mc.group].size()) + rank);
+                for (int q : e.sub) out.append(q);
+                return true;
+            };
+            for (const PendingMate& pm : links.pendingMates) {
+                QJsonArray pa, pb;
+                if (!endPath(pm.a, pa) || !endPath(pm.b, pb)) continue;
+                QJsonObject o = pm.mate, ra = o.value("a").toObject(), rb = o.value("b").toObject();
+                ra["component"] = pa;
+                rb["component"] = pb;
+                o["a"] = ra;
+                o["b"] = rb;
+                mates.append(o);
+            }
+        }
         if (!mates.isEmpty()) root["mates"] = mates;
         if (l.empty()) {   // assemblage principal : plans, axes, points, cotes nommées, esquisse
             ProjectData extras;
@@ -908,6 +1027,7 @@ ProjectResult saveFileAssembly(const QString& path, ProjectData& data, FileLinks
             extras.refPoints = data.refPoints;
             extras.variables = data.variables;
             extras.sketch = data.sketch;
+            extras.drawing = data.drawing;
             const auto pos = std::find(readOrder.begin(), readOrder.end(), data.sketch.target);
             extras.sketch.target = data.sketch.target < 0 || pos == readOrder.end() ? -1 : static_cast<int>(pos - readOrder.begin());
             root["document"] = withoutStamps(QJsonDocument::fromJson(projectToJson(extras)).object());

@@ -150,8 +150,11 @@ concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, d
   fraisures), cotes de position des trous, axes, filetages dessinés selon ISO 6410.
 - Plan imprimable : PDF vectoriel à l'échelle (et / ou DXF) sur une feuille ISO 5457 de l'A4 à l'A0, échelle ISO 5455
   automatique ou imposée, cartouche ISO 7200 (titre, numéro, auteur, société, matériau, échelle, masse, date, symbole
-  de projection européenne), nomenclature au-dessus du cartouche ; plusieurs feuilles (plan d'ensemble puis une
-  feuille par pièce, PDF de plusieurs pages).
+  de projection européenne), nomenclature au-dessus du cartouche ; plusieurs feuilles (plan d'ensemble, une feuille
+  par sous-ensemble puis une par pièce, PDF de plusieurs pages).
+- Mise en plan éditable (Fichier > Mise en plan), enregistrée dans le projet : feuilles, vues qui suivent les pièces,
+  cotes manuelles associatives (horizontale, verticale, alignée, diamètre, rayon), vues de coupe hachurées et vues de
+  détail agrandies, export PDF et DXF.
 - Filetages modélisés (Fonctions > Filetage, ou clic droit sur une face cylindrique) : filet hélicoïdal réel sur un
   arbre ou dans un trou, désignations ISO 261 / 262 de M1,6 à M30 en pas gros et fins, ou diamètre et pas libres ;
   filet à gauche ; les taraudages de l'assistant de perçage peuvent aussi être modélisés.
@@ -238,9 +241,10 @@ et masse par pièce, plans de référence, coque, répétitions, symétrie, bala
 assemblages contraints.
 
 4. **Mise en plan complète** : ~~cartouche, PDF à l'échelle à imprimer~~ (**disponibles depuis la bêta 0.7**) ;
-   ~~plusieurs feuilles~~ (**disponible depuis la bêta 0.10**) ; ~~nomenclature (BOM)~~ (**disponible depuis la
+   ~~plusieurs feuilles~~ (**disponible depuis la bêta 0.10**) ; ~~cotation manuelle, vues de coupe et de détail~~
+   (**disponibles depuis la bêta 0.11**) ; ~~nomenclature (BOM)~~ (**disponible depuis la
    bêta 0.4**, liaison aux devis à venir) ; ~~cotation automatique, repères de perçage, filetages ISO 6410~~
-   (**disponibles depuis la bêta 0.6**, cotation manuelle à venir).
+   (**disponibles depuis la bêta 0.6**).
 5. **Assemblages** avec contraintes entre pièces : ~~coïncidence, distance, concentricité~~ (**disponibles depuis la
    bêta 0.2**) ; ~~parallélisme, angle, tangence, recalage automatique~~ (**disponibles depuis la bêta 0.3**) ;
    ~~arborescence de sous-ensembles gardée à l'import et à l'export STEP~~ (**disponible depuis la bêta 0.8**) ;
@@ -260,7 +264,7 @@ assemblages contraints.
 - Détails : [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md), [docs/INSTALLATEUR.md](docs/INSTALLATEUR.md),
   [docs/APPIMAGE.md](docs/APPIMAGE.md). Publication d'une version : [docs/PUBLIER.md](docs/PUBLIER.md).
 
-C++20, Qt 6, Open CASCADE Technology. 39 suites de tests automatiques (`ctest`).
+C++20, Qt 6, Open CASCADE Technology. 40 suites de tests automatiques (`ctest`).
 
 **Traductions** : les textes sont écrits en français dans les sources (`vt("…")`) ; les catalogues
 `src/resources/i18n/<langue>.json` donnent leur traduction. `python3 tools/i18n/i18n.py check` vérifie qu'aucun

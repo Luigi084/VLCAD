@@ -82,6 +82,16 @@ bool drawingShape(const std::vector<Feature>& history, TopoDS_Shape& out);
 void annotateDrawing(const std::vector<ViewPlacement>& views, ProjLayout layout, const std::vector<DraftPart>& parts,
                      const DraftOptions& opt, Drawing& lines, std::vector<DxfText>& texts);
 
+// Cotes manuelles (bêta 0.11), mêmes règles de dessin (ISO 129) ; u : unités du dessin par mm papier.
+// Cote linéaire mesurée selon la direction unitaire d (horizontale (1, 0), verticale (0, 1) ou alignée) entre p1 et
+// p2 ; ligne de cote passant par « at ». Texte au milieu, au-dessus (à gauche d'une ligne verticale).
+void drawLinearDim(Drawing& lines, std::vector<DxfText>& texts, double u, double textHeight, Vec2 p1, Vec2 p2, Vec2 d,
+                   Vec2 at, const std::string& label);
+// Cote de diamètre (ligne qui traverse le cercle, flèches sur le cercle) ou de rayon (du centre au cercle), prolongée
+// jusqu'au texte posé en « at », avec épaulement.
+void drawCircleDim(Drawing& lines, std::vector<DxfText>& texts, double u, double textHeight, Vec2 c, double r, Vec2 at,
+                   const std::string& label, bool diameter);
+
 // Texte d'une cote : 2 décimales au plus, zéros inutiles retirés (« 60 », « 6.6 », « 12.25 »).
 std::string dimText(double v, bool decimalComma);
 

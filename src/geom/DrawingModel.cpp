@@ -10,6 +10,8 @@
 #include <tuple>
 
 #include <BRepAdaptor_Curve.hxx>
+#include <BRepAdaptor_Surface.hxx>
+#include <gp_Ax3.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepBndLib.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
@@ -304,6 +306,13 @@ void addText(std::vector<DxfText>& t, double x, double y, double h, const std::s
     t.push_back(x0);
 }
 
+double textWidthOf(const std::string& s, double h) {
+    int n = 0;
+    for (unsigned char c : s)
+        if ((c & 0xC0) != 0x80) ++n;
+    return n * 0.7 * h;
+}
+
 Bounds2D unite(Bounds2D a, const Bounds2D& b) {
     if (!b.valid) return a;
     if (!a.valid) return b;
@@ -318,7 +327,8 @@ Bounds2D unite(Bounds2D a, const Bounds2D& b) {
 
 struct DrawingCache::Entry {
     IoResult status{true, {}};
-    ProjView dir = ProjView::Front;
+    ProjView dir = ProjView::Front;   // direction standard (coupe : celle de même normale, s'il y en a une)
+    VF frame = frameOf(ProjView::Front);   // repère de la vue (vue auxiliaire : quelconque)
     Drawing lines;                    // arêtes et hachures (repère de la vue, mm du modèle)
     Drawing ann;                      // annotations automatiques (cotes, filets)
     std::vector<DxfText> texts;
@@ -342,15 +352,55 @@ ProjView sectionDirection(ProjView parent, bool horizontal, bool flip) {
     return ProjView::Top;
 }
 
+namespace {
+std::string signedText(double v, bool comma) {
+    if (std::abs(v) < 5e-7) return "0";
+    return (v > 0 ? "+" : "-") + dimText(std::abs(v), comma);
+}
+} // namespace
+
 std::string dimLabel(const DDim& d, double value, bool comma) {
     std::string v = dimText(value, comma);
     if (d.kind == DDimKind::Diameter) v = "\xC3\x98" + v;
     else if (d.kind == DDimKind::Radius) v = "R" + v;
+    else if (d.kind == DDimKind::Angle) v += "\xC2\xB0";
+    if (d.tol.kind == 1) v += " \xC2\xB1" + dimText(std::abs(d.tol.upper), comma) + (d.kind == DDimKind::Angle ? "\xC2\xB0" : "");
+    else if (d.tol.kind == 3 && !d.tol.fit.empty()) v += " " + d.tol.fit;
+    else if (d.tol.kind == 4) v.clear();   // cotes limites : seulement les valeurs superposées
     if (d.text.empty()) return v;
     std::string t = d.text;
     const size_t at = t.find("<>");
     if (at != std::string::npos) t.replace(at, 2, v);
     return t;
+}
+
+DimTolText dimTolerance(const DDim& d, double value, bool comma) {
+    DimTolText t;
+    if (d.tol.kind == 2) {
+        t.upper = signedText(d.tol.upper, comma);
+        t.lower = signedText(d.tol.lower, comma);
+    } else if (d.tol.kind == 4) {
+        const std::string pre = d.kind == DDimKind::Diameter ? "\xC3\x98" : d.kind == DDimKind::Radius ? "R" : "";
+        t.upper = pre + dimText(value + d.tol.upper, comma);
+        t.lower = pre + dimText(value + d.tol.lower, comma);
+    }
+    return t;
+}
+
+std::string chamferLabel(double dx, double dy, bool comma) {
+    if (dx < 1e-9 || dy < 1e-9) return dimText(std::max(dx, dy), comma);
+    if (std::abs(dx - dy) < 1e-3) return dimText(dx, comma) + " \xC3\x97 45\xC2\xB0";
+    return dimText(dx, comma) + " \xC3\x97 " + dimText(std::atan2(dy, dx) * 180 / kPi, comma) + "\xC2\xB0";
+}
+
+ProjView projectedDirection(ProjView parent, double dx, double dy) {
+    // Méthode européenne : la vue posée à droite est vue de gauche (observateur à -x), etc.
+    const VF f = frameOf(parent);
+    gp_Vec dir = std::abs(dx) >= std::abs(dy) ? gp_Vec(f.x) * (dx >= 0 ? -1.0 : 1.0) : gp_Vec(f.y) * (dy >= 0 ? -1.0 : 1.0);
+    const gp_Dir n(dir);
+    for (ProjView w : {ProjView::Front, ProjView::Back, ProjView::Top, ProjView::Bottom, ProjView::Left, ProjView::Right})
+        if (frameOf(w).n.IsEqual(n, 1e-9)) return w;
+    return parent;
 }
 
 std::string nextViewLabel(const DrawingModel& m) {
@@ -401,6 +451,7 @@ std::shared_ptr<const Entry> standardView(const DView& v, const std::vector<cons
                                           const ComposeOptions& opt, DrawingCache& cache) {
     auto e = std::make_shared<Entry>();
     e->dir = v.view;
+    e->frame = frameOf(v.view);
     std::vector<NamedShape> shapes;
     std::vector<const DrawPart*> used;
     for (const DrawPart* p : parts) {
@@ -439,17 +490,64 @@ std::shared_ptr<const Entry> standardView(const DView& v, const std::vector<cons
     return e;
 }
 
-std::shared_ptr<const Entry> sectionView(const DView& v, ProjView parentDir, const std::vector<const DrawPart*>& parts,
+// Projection dans un repère quelconque (x, y, n) : les pièces sont tournées pour que ce repère devienne celui de la
+// vue de face, puis projetées de face (coordonnées identiques : P · x, P · y).
+IoResult projectInFrame(std::vector<NamedShape> shapes, const VF& f, const DView& v, const ComposeOptions& opt, Drawing& out) {
+    const VF front = frameOf(ProjView::Front);
+    gp_Trsf t;
+    t.SetDisplacement(gp_Ax3(gp_Pnt(0, 0, 0), f.n, f.x), gp_Ax3(gp_Pnt(0, 0, 0), front.n, front.x));
+    for (NamedShape& s : shapes) s.shape = rigidMoved(s.shape, t);
+    ProjOptions po;
+    po.hiddenLines = v.hiddenLines;
+    po.exact = opt.exact;
+    ProjControl ctl;
+    ctl.cancel = opt.cancel;
+    ctl.threads = opt.threads;
+    return projectParts(shapes, ProjView::Front, ProjLayout::Together, po, out, nullptr, &ctl);
+}
+
+// Repère standard dont la normale est n, sinon repère construit (y donné).
+VF frameFacing(const gp_Dir& n, const gp_Dir& keepY) {
+    for (ProjView w : {ProjView::Front, ProjView::Back, ProjView::Top, ProjView::Bottom, ProjView::Left, ProjView::Right})
+        if (frameOf(w).n.IsEqual(n, 1e-9)) return frameOf(w);
+    const gp_Dir x = keepY.Crossed(n);
+    return {x, keepY, n};
+}
+
+VF sectionFrame(const VF& pf, bool horizontal, bool flip) {
+    const gp_Dir Nl = horizontal ? pf.y : pf.x;
+    const gp_Dir obs = flip ? Nl.Reversed() : Nl;
+    return horizontal ? frameFacing(obs, obs.Crossed(pf.x)) : frameFacing(obs, pf.y);
+}
+
+bool auxFrame(const VF& pf, Vec2 a, Vec2 b, bool flip, VF& out) {
+    const double dx = b.x - a.x, dy = b.y - a.y, l = std::hypot(dx, dy);
+    if (l < 1e-9) return false;
+    gp_Vec m = gp_Vec(pf.x) * (-dy / l) + gp_Vec(pf.y) * (dx / l);
+    if (flip) m.Reverse();
+    const gp_Dir n(m);
+    // x le long de l'arête (vraie grandeur), y = n × x : la profondeur de la vue mère devient la hauteur.
+    const gp_Dir x = pf.n.Crossed(n);
+    out = {x, n.Crossed(x), n};
+    return true;
+}
+
+std::string frameKey(const VF& f) {
+    std::string k;
+    for (const gp_Dir& d : {f.x, f.y, f.n}) k += fmt(std::round(d.X() * 1e9) / 1e9) + "," + fmt(std::round(d.Y() * 1e9) / 1e9) + "," + fmt(std::round(d.Z() * 1e9) / 1e9) + ";";
+    return k;
+}
+
+std::shared_ptr<const Entry> sectionView(const DView& v, const VF& pf, const std::vector<const DrawPart*>& parts,
                                          double sheetScale, const ComposeOptions& opt, DrawingCache& cache) {
     auto e = std::make_shared<Entry>();
-    const VF pf = frameOf(parentDir);
-    const gp_Dir nrm = v.horizontal ? pf.y : pf.x;
-    const gp_Dir obs = v.flip ? nrm.Reversed() : nrm;
-    e->dir = sectionDirection(parentDir, v.horizontal, v.flip);
-    const VF f = frameOf(e->dir);
-    const gp_Pnt origin(nrm.X() * v.cut, nrm.Y() * v.cut, nrm.Z() * v.cut);
-    const gp_Pln plane(origin, nrm);
-    // Boîte qui retire la matière côté observateur.
+    // Sens principal du trait (A) et normale des plans de coupe (Nl) dans le repère de la vue mère.
+    const gp_Dir A = v.horizontal ? pf.x : pf.y;
+    const gp_Dir Nl = v.horizontal ? pf.y : pf.x;
+    const gp_Dir obs = v.flip ? Nl.Reversed() : Nl;
+    e->frame = sectionFrame(pf, v.horizontal, v.flip);
+    for (ProjView w : {ProjView::Front, ProjView::Back, ProjView::Top, ProjView::Bottom, ProjView::Left, ProjView::Right})
+        if (frameOf(w).n.IsEqual(obs, 1e-9)) e->dir = w;
     double size = 100;
     std::vector<TopoDS_Shape> plain;
     for (const DrawPart* p : parts) {
@@ -459,12 +557,42 @@ std::shared_ptr<const Entry> sectionView(const DView& v, ProjView parentDir, con
         for (int k = 0; k < 3; ++k) size = std::max(size, std::abs(b[size_t(k)]) + std::abs(b[size_t(k + 3)]));
     }
     const double L = 4 * size + 1000;
-    const gp_Dir lx = std::abs(obs.Dot(gp_Dir(0, 0, 1))) < 0.9 ? obs.Crossed(gp_Dir(0, 0, 1)) : obs.Crossed(gp_Dir(1, 0, 0));
-    const gp_Dir ly = obs.Crossed(lx);
-    const gp_Pnt corner = origin.Translated(gp_Vec(lx) * (-L / 2) + gp_Vec(ly) * (-L / 2));
-    TopoDS_Shape box;
+    // Trait : segments principaux (a0..a1 au niveau « level ») et raccords perpendiculaires (coordonnée a).
+    struct Main { double a0, a1, level; };
+    struct Joint { double a; bool terminal; };
+    std::vector<Main> mains;
+    std::vector<Joint> joints;
+    auto along = [&](Vec2 q) { return v.horizontal ? q.x : q.y; };
+    auto level = [&](Vec2 q) { return v.horizontal ? q.y : q.x; };
+    if (v.path.size() < 2) {
+        mains.push_back({-L, L, v.cut});
+    } else {
+        const size_t n = v.path.size() - 1;
+        for (size_t i = 0; i < n; ++i) {
+            const Vec2 p = v.path[i], q = v.path[i + 1];
+            const bool isMain = std::abs(level(q) - level(p)) <= std::abs(along(q) - along(p));
+            if (isMain) {
+                double a0 = along(p), a1 = along(q);
+                if (i == 0) a0 = a0 < a1 ? -L : L;       // début du trait prolongé
+                if (i + 1 == n) a1 = a1 > a0 ? L : -L;   // fin du trait prolongée
+                mains.push_back({std::min(a0, a1), std::max(a0, a1), level(p)});
+            } else {
+                joints.push_back({along(p), i == 0 || i + 1 == n});
+            }
+        }
+    }
+    if (mains.empty()) {
+        e->status = {false, tr("Coupe impossible.")};
+        return e;
+    }
+    TopTools_ListOfShape tools;
     try {
-        box = BRepPrimAPI_MakeBox(gp_Ax2(corner, obs, lx), L, L, L).Shape();
+        for (const Main& m : mains) {
+            const gp_Dir ay = obs.Crossed(A);
+            const gp_Pnt corner(A.X() * m.a0 + Nl.X() * m.level - ay.X() * L / 2, A.Y() * m.a0 + Nl.Y() * m.level - ay.Y() * L / 2,
+                                A.Z() * m.a0 + Nl.Z() * m.level - ay.Z() * L / 2);
+            tools.Append(BRepPrimAPI_MakeBox(gp_Ax2(corner, obs, A), m.a1 - m.a0, L, L).Shape());
+        }
     } catch (const Standard_Failure&) {
         e->status = {false, tr("Coupe impossible.")};
         return e;
@@ -477,9 +605,8 @@ std::shared_ptr<const Entry> sectionView(const DView& v, ProjView parentDir, con
         TopoDS_Shape kept;
         try {
             BRepAlgoAPI_Cut cut;
-            TopTools_ListOfShape args, tools;
+            TopTools_ListOfShape args;
             args.Append(plain[i]);
-            tools.Append(box);
             cut.SetArguments(args);
             cut.SetTools(tools);
             cut.SetNonDestructive(true);   // pièces partagées avec l'affichage : jamais modifiées
@@ -494,23 +621,56 @@ std::shared_ptr<const Entry> sectionView(const DView& v, ProjView parentDir, con
         ns.name = parts[i]->name;
         ns.shape = kept;
         shapes.push_back(ns);
+        // Faces de coupe : faces planes de la pièce coupée posées sur un plan de coupe, dans la plage de son segment.
         std::vector<Seg> segs;
-        const SectionProps sp = sectionOf(plain[i], plane);
-        if (sp.ok) faceSegments(sp.faces, f, segs);
+        for (TopExp_Explorer fx(kept, TopAbs_FACE); fx.More(); fx.Next()) {
+            const TopoDS_Face& face = TopoDS::Face(fx.Current());
+            BRepAdaptor_Surface sf(face, false);
+            if (sf.GetType() != GeomAbs_Plane) continue;
+            const gp_Pln pl = sf.Plane();
+            if (!pl.Axis().Direction().IsParallel(Nl, 1e-9)) continue;
+            Bnd_Box fb;
+            BRepBndLib::Add(face, fb, false);
+            if (fb.IsVoid()) continue;
+            double x0, y0, z0, x1, y1, z1;
+            fb.Get(x0, y0, z0, x1, y1, z1);
+            const gp_Pnt c((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+            const double lv = dot3(pl.Location(), Nl), ac = dot3(c, A);
+            const bool onCut = std::any_of(mains.begin(), mains.end(), [&](const Main& m) {
+                return std::abs(lv - m.level) < 1e-6 && ac >= m.a0 - 1e-6 && ac <= m.a1 + 1e-6;
+            });
+            if (onCut) faceSegments(face, e->frame, segs);
+        }
         sections.push_back(std::move(segs));
     }
     if (shapes.empty()) {
         e->status = {false, tr("Le plan de coupe ne laisse aucune matière à dessiner.")};
         return e;
     }
-    ProjOptions po;
-    po.hiddenLines = v.hiddenLines;
-    po.exact = opt.exact;
-    ProjControl ctl;
-    ctl.cancel = opt.cancel;
-    ctl.threads = opt.threads;
-    e->status = projectParts(shapes, e->dir, ProjLayout::Together, po, e->lines, nullptr, &ctl);
+    e->status = projectInFrame(shapes, e->frame, v, opt, e->lines);
     if (!e->status.ok) return e;
+    // Raccords d'une coupe brisée : arêtes des marches effacées (ISO 128-44) ; raccord final d'une demi-coupe :
+    // trait d'axe à la limite entre la moitié coupée et la moitié extérieure.
+    if (!joints.empty()) {
+        const bool onX = std::abs(e->frame.x.Dot(A)) > 0.5;
+        const double sgnA = (onX ? e->frame.x.Dot(A) : e->frame.y.Dot(A)) > 0 ? 1 : -1;
+        std::vector<Entity2D> kept;
+        for (Entity2D& en : e->lines.entities) {
+            bool drop = false;
+            if (en.kind == EntityKind::Line && (en.layer == kVisibleLayer || en.layer == kHiddenLayer)) {
+                for (const Joint& j : joints) {
+                    const double c = sgnA * j.a;
+                    const double ca = onX ? en.a.x : en.a.y, cb = onX ? en.b.x : en.b.y;
+                    if (std::abs(ca - c) < 1e-6 && std::abs(cb - c) < 1e-6) {
+                        if (j.terminal) en.layer = kCenterLayer;
+                        else drop = true;
+                    }
+                }
+            }
+            if (!drop) kept.push_back(en);
+        }
+        e->lines.entities = std::move(kept);
+    }
     e->bounds = boundsOf(e->lines);
     // ISO 128-50 : hachures fines à 45°, orientation ou pas différents pour des pièces voisines.
     const double spacing = 2.5 / sheetScale;
@@ -524,7 +684,33 @@ std::shared_ptr<const Entry> sectionView(const DView& v, ProjView parentDir, con
         e->status = {false, tr("Le plan de coupe ne traverse aucune pièce.")};
         return e;
     }
-    for (const NamedShape& s : shapes) addSnaps(*e, f, s.name, s.shape);
+    for (const NamedShape& sh : shapes) addSnaps(*e, e->frame, sh.name, sh.shape);
+    return e;
+}
+
+// Vue auxiliaire : regarde perpendiculairement à l'arête A-B de la vue mère, dans le plan de celle-ci.
+std::shared_ptr<const Entry> auxiliaryView(const DView& v, const VF& pf, const std::vector<const DrawPart*>& parts,
+                                           const ComposeOptions& opt, DrawingCache& cache) {
+    auto e = std::make_shared<Entry>();
+    if (!auxFrame(pf, v.auxA, v.auxB, v.flip, e->frame)) {
+        e->status = {false, tr("Vue auxiliaire sans arête.")};
+        return e;
+    }
+    std::vector<NamedShape> shapes;
+    for (const DrawPart* p : parts) {
+        NamedShape ns;
+        ns.name = p->name;
+        ns.shape = plainShape(*p, cache);
+        if (!ns.shape.IsNull()) shapes.push_back(ns);
+    }
+    if (shapes.empty()) {
+        e->status = {false, tr("Aucune pièce à dessiner dans cette vue.")};
+        return e;
+    }
+    e->status = projectInFrame(shapes, e->frame, v, opt, e->lines);
+    if (!e->status.ok) return e;
+    e->bounds = boundsOf(e->lines);
+    for (const NamedShape& sh : shapes) addSnaps(*e, e->frame, sh.name, sh.shape);
     return e;
 }
 
@@ -578,6 +764,7 @@ struct Placed {
     Vec2 c;                           // centre des arêtes (repère de la vue)
     double k = 1;                     // mm papier par unité de la vue
     Vec2 at;                          // centre de la vue sur la feuille
+    VF frame = frameOf(ProjView::Front);
     bool ok = false;
     Vec2 toPaper(Vec2 uv) const { return {at.x + (uv.x - c.x) * k, at.y + (uv.y - c.y) * k}; }
 };
@@ -604,11 +791,31 @@ std::vector<const DrawPart*> partsOfView(const DSheet& sheet, const DView& v0, c
     return r;
 }
 
-// Clé de cache d'une vue standard ou d'une coupe (pdir : direction de la vue mère d'une coupe).
-std::string viewKey(const DView& v, ProjView pdir, const std::vector<const DrawPart*>& ps, const ComposeOptions& opt, double s) {
-    std::string k = v.kind == DViewKind::Standard
-                        ? "S" + std::to_string(int(v.view)) + std::to_string(int(v.autoDims))
-                        : "X" + std::to_string(int(pdir)) + std::to_string(int(v.horizontal)) + std::to_string(int(v.flip)) + fmt(v.cut);
+// Repère de chaque vue de la feuille (vues mères d'abord) ; faux pour une vue sans vue mère valable.
+std::vector<std::pair<bool, VF>> sheetFrames(const DSheet& sheet) {
+    std::vector<std::pair<bool, VF>> f(sheet.views.size(), {false, frameOf(ProjView::Front)});
+    for (size_t i = 0; i < sheet.views.size(); ++i) {
+        const DView& v = sheet.views[i];
+        if (v.kind == DViewKind::Standard) { f[i] = {true, frameOf(v.view)}; continue; }
+        if (v.parent < 0 || v.parent >= int(i) || !f[size_t(v.parent)].first) continue;
+        const VF& pf = f[size_t(v.parent)].second;
+        if (v.kind == DViewKind::Section) f[i] = {true, sectionFrame(pf, v.horizontal, v.flip)};
+        else if (v.kind == DViewKind::Detail) f[i] = {true, pf};
+        else f[i].first = auxFrame(pf, v.auxA, v.auxB, v.flip, f[i].second);
+    }
+    return f;
+}
+
+// Clé de cache d'une vue standard, d'une coupe ou d'une vue auxiliaire (pf : repère de la vue mère).
+std::string viewKey(const DView& v, const VF& pf, const std::vector<const DrawPart*>& ps, const ComposeOptions& opt, double s) {
+    std::string k;
+    if (v.kind == DViewKind::Standard) k = "S" + std::to_string(int(v.view)) + std::to_string(int(v.autoDims));
+    else if (v.kind == DViewKind::Section) {
+        k = "X" + frameKey(pf) + std::to_string(int(v.horizontal)) + std::to_string(int(v.flip)) + fmt(v.cut) + "/";
+        for (const Vec2& q : v.path) k += fmt(q.x) + "," + fmt(q.y) + ";";
+    } else {
+        k = "A" + frameKey(pf) + std::to_string(int(v.flip)) + fmt(v.auxA.x) + "," + fmt(v.auxA.y) + "," + fmt(v.auxB.x) + "," + fmt(v.auxB.y);
+    }
     k += "|" + std::to_string(int(v.hiddenLines)) + std::to_string(int(opt.exact)) + std::to_string(int(opt.decimalComma)) + "|" +
          fmt(s) + "|";
     for (const DrawPart* p : ps) k += p->name + "@" + shapeId(p->shape) + ";";
@@ -619,16 +826,12 @@ std::string viewKey(const DView& v, ProjView pdir, const std::vector<const DrawP
 
 bool isCached(const DSheet& sheet, const std::vector<DrawPart>& parts, const ComposeOptions& opt, const DrawingCache& cache) {
     const double s = sheet.scale > 0 ? sheet.scale : 1;
-    std::vector<ProjView> dirs(sheet.views.size(), ProjView::Front);
+    const auto frames = sheetFrames(sheet);
     for (size_t i = 0; i < sheet.views.size(); ++i) {
         const DView& v = sheet.views[i];
-        if (v.kind == DViewKind::Standard) dirs[i] = v.view;
-        else if (v.parent >= 0 && v.parent < int(i))
-            dirs[i] = v.kind == DViewKind::Section ? sectionDirection(dirs[size_t(v.parent)], v.horizontal, v.flip) : dirs[size_t(v.parent)];
-        else continue;
-        if (v.kind == DViewKind::Detail) continue;
-        const ProjView pdir = v.kind == DViewKind::Section ? dirs[size_t(v.parent)] : v.view;
-        if (!cache.views.count(viewKey(v, pdir, partsOfView(sheet, v, parts), opt, s))) return false;
+        if (v.kind == DViewKind::Detail || !frames[i].first) continue;
+        const VF pf = v.kind == DViewKind::Standard ? frames[i].second : frames[size_t(v.parent)].second;
+        if (!cache.views.count(viewKey(v, pf, partsOfView(sheet, v, parts), opt, s))) return false;
     }
     return true;
 }
@@ -638,6 +841,14 @@ ComposedSheet composeSheet(DSheet& sheet, const std::vector<DrawPart>& parts, co
     const double s = sheet.scale > 0 ? sheet.scale : 1;
     std::vector<Placed> placed(sheet.views.size());
     out.views.resize(sheet.views.size());
+    // Rappel de projection : une vue alignée prend l'abscisse (ou l'ordonnée) de sa vue d'alignement.
+    for (size_t i = 0; i < sheet.views.size(); ++i) {
+        DView& v = sheet.views[i];
+        if (v.align < 0 || v.align >= int(i)) continue;
+        const DView& a = sheet.views[size_t(v.align)];
+        if (v.alignX) v.x = a.x;
+        else v.y = a.y;
+    }
     // Vue standard ou coupe : vues mères d'abord (une coupe ou un détail désigne une vue d'indice plus petit).
     for (size_t i = 0; i < sheet.views.size(); ++i) {
         if (opt.cancel && opt.cancel->load()) { out.status = {false, tr("Projection annulée.")}; return out; }
@@ -651,18 +862,25 @@ ComposedSheet composeSheet(DSheet& sheet, const std::vector<DrawPart>& parts, co
         }
         if (v.kind == DViewKind::Standard) {
             const auto ps = partsOfView(sheet, v, parts);
-            const std::string k = viewKey(v, v.view, ps, opt, s);
+            const std::string k = viewKey(v, frameOf(v.view), ps, opt, s);
             auto it = cache.views.find(k);
             if (it == cache.views.end()) it = cache.views.emplace(k, standardView(v, ps, s, opt, cache)).first;
             p.e = it->second;
         } else if (v.kind == DViewKind::Section) {
             const auto ps = partsOfView(sheet, v, parts);
-            const ProjView pdir = placed[size_t(v.parent)].e->dir;
-            const std::string k = viewKey(v, pdir, ps, opt, s);
+            const VF pf = placed[size_t(v.parent)].frame;
+            const std::string k = viewKey(v, pf, ps, opt, s);
             auto it = cache.views.find(k);
-            if (it == cache.views.end()) it = cache.views.emplace(k, sectionView(v, pdir, ps, s, opt, cache)).first;
+            if (it == cache.views.end()) it = cache.views.emplace(k, sectionView(v, pf, ps, s, opt, cache)).first;
             p.e = it->second;
             v.view = p.e->dir;
+        } else if (v.kind == DViewKind::Auxiliary) {
+            const auto ps = partsOfView(sheet, v, parts);
+            const VF pf = placed[size_t(v.parent)].frame;
+            const std::string k = viewKey(v, pf, ps, opt, s);
+            auto it = cache.views.find(k);
+            if (it == cache.views.end()) it = cache.views.emplace(k, auxiliaryView(v, pf, ps, opt, cache)).first;
+            p.e = it->second;
         } else {
             const Placed& par = placed[size_t(v.parent)];
             if (v.radius <= 0 || v.magnify <= 0) { box.message = tr("Vue de détail sans cercle."); continue; }
@@ -679,6 +897,7 @@ ComposedSheet composeSheet(DSheet& sheet, const std::vector<DrawPart>& parts, co
                     p.detailSnaps.push_back(sn);
                 }
             p.e = par.e;   // ancres : mêmes pièces, même repère
+            p.frame = par.frame;
             p.bounds = {true, -ring.radius, -ring.radius, ring.radius, ring.radius};
             p.c = {0, 0};
             p.k = s;
@@ -695,6 +914,7 @@ ComposedSheet composeSheet(DSheet& sheet, const std::vector<DrawPart>& parts, co
             if (opt.cancel && opt.cancel->load()) { out.status = p.e->status; return out; }
             continue;
         }
+        p.frame = p.e->frame;
         p.bounds = p.e->bounds;
         p.c = {(p.bounds.xmin + p.bounds.xmax) / 2, (p.bounds.ymin + p.bounds.ymax) / 2};
         p.k = s;
@@ -732,27 +952,66 @@ ComposedSheet composeSheet(DSheet& sheet, const std::vector<DrawPart>& parts, co
         else if (v.kind == DViewKind::Detail)
             addText(out.texts, (r.xmin + r.xmax) / 2, r.ymin - 6 - big, big,
                     trf("DÉTAIL %1 (%2)", {v.label, scaleText(s * v.magnify)}), 1);
+        else if (v.kind == DViewKind::Auxiliary)
+            addText(out.texts, (r.xmin + r.xmax) / 2, r.ymin - 6 - big, big, trf("VUE %1", {v.label}), 1);
+        // Vue auxiliaire : flèche perpendiculaire à l'arête, au milieu, dans le sens d'observation, et sa lettre.
+        if (v.kind == DViewKind::Auxiliary) {
+            const Placed& par = placed[size_t(v.parent)];
+            const Vec2 A = par.toPaper(v.auxA), B = par.toPaper(v.auxB);
+            const double l = std::hypot(B.x - A.x, B.y - A.y);
+            if (l > 1e-9) {
+                const double sgn = v.flip ? -1 : 1;
+                const Vec2 nrm{-(B.y - A.y) / l * sgn, (B.x - A.x) / l * sgn};   // côté de l'observateur
+                const Vec2 mid{(A.x + B.x) / 2 + nrm.x * 4, (A.y + B.y) / 2 + nrm.y * 4};
+                const Vec2 tail{mid.x + nrm.x * 12, mid.y + nrm.y * 12};
+                out.drawing.entities.push_back(lineE(tail, mid, kDimLayer));
+                arrowHead(out.drawing, mid, {-nrm.x, -nrm.y}, 3.5);
+                addText(out.texts, tail.x + nrm.x * 3, tail.y + nrm.y * 3 - big / 2, big, v.label, 1);
+            }
+        }
         // Trait de coupe ou cercle de détail sur la vue mère.
         if (v.kind == DViewKind::Section) {
             const Placed& par = placed[size_t(v.parent)];
             const Bounds2D& pb = par.bounds;
             const double ext = 5 / par.k;
-            Vec2 a, b;
-            if (v.horizontal) { a = {pb.xmin - ext, v.cut}; b = {pb.xmax + ext, v.cut}; }
-            else { a = {v.cut, pb.ymin - ext}; b = {v.cut, pb.ymax + ext}; }
-            const Vec2 A = par.toPaper(a), B = par.toPaper(b);
-            const double len = std::hypot(B.x - A.x, B.y - A.y);
-            if (len < 1e-9) continue;
-            const Vec2 t{(B.x - A.x) / len, (B.y - A.y) / len};
-            out.drawing.entities.push_back(lineE(A, B, kCenterLayer));
-            out.drawing.entities.push_back(lineE(A, {A.x + t.x * 6, A.y + t.y * 6}, kCutLineLayer));
-            out.drawing.entities.push_back(lineE(B, {B.x - t.x * 6, B.y - t.y * 6}, kCutLineLayer));
+            // Trait (repère de la vue mère) : droit à « cut », ou brisé (path), prolongé à ses deux bouts jusqu'à 5 mm
+            // au-delà de la vue mère.
+            std::vector<Vec2> pts;
+            if (v.path.size() < 2) {
+                if (v.horizontal) pts = {{pb.xmin - ext, v.cut}, {pb.xmax + ext, v.cut}};
+                else pts = {{v.cut, pb.ymin - ext}, {v.cut, pb.ymax + ext}};
+            } else {
+                pts = v.path;
+                auto stretch = [&](Vec2& end, Vec2 prev) {
+                    const double dx = end.x - prev.x, dy = end.y - prev.y;
+                    if (std::abs(dx) >= std::abs(dy)) end.x = dx < 0 ? std::min(end.x, pb.xmin - ext) : std::max(end.x, pb.xmax + ext);
+                    else end.y = dy < 0 ? std::min(end.y, pb.ymin - ext) : std::max(end.y, pb.ymax + ext);
+                };
+                stretch(pts.front(), pts[1]);
+                stretch(pts.back(), pts[pts.size() - 2]);
+            }
+            std::vector<Vec2> P;
+            for (const Vec2& q : pts) P.push_back(par.toPaper(q));
+            auto unit = [](Vec2 a2, Vec2 b2) {
+                const double l = std::hypot(b2.x - a2.x, b2.y - a2.y);
+                return l < 1e-9 ? Vec2{0, 0} : Vec2{(b2.x - a2.x) / l, (b2.y - a2.y) / l};
+            };
+            // ISO 128-44 : trait mixte fin, fort aux extrémités et aux changements de direction.
+            for (size_t k = 0; k + 1 < P.size(); ++k) out.drawing.entities.push_back(lineE(P[k], P[k + 1], kCenterLayer));
+            const Vec2 t0 = unit(P[0], P[1]), t1 = unit(P[P.size() - 1], P[P.size() - 2]);
+            out.drawing.entities.push_back(lineE(P[0], {P[0].x + t0.x * 6, P[0].y + t0.y * 6}, kCutLineLayer));
+            out.drawing.entities.push_back(lineE(P.back(), {P.back().x + t1.x * 6, P.back().y + t1.y * 6}, kCutLineLayer));
+            for (size_t k = 1; k + 1 < P.size(); ++k) {
+                const Vec2 ta = unit(P[k], P[k - 1]), tb = unit(P[k], P[k + 1]);
+                out.drawing.entities.push_back(lineE({P[k].x + ta.x * 3, P[k].y + ta.y * 3}, P[k], kCutLineLayer));
+                out.drawing.entities.push_back(lineE(P[k], {P[k].x + tb.x * 3, P[k].y + tb.y * 3}, kCutLineLayer));
+            }
             // Flèches dans le sens d'observation (vers la matière gardée), côté observateur, lettres au bout. Repère de
             // la vue mère : le trait horizontal a pour normale l'axe v, le vertical l'axe u ; l'observateur est du côté
             // +normale (retourné : -normale) et regarde vers l'autre côté.
             const double sg = v.flip ? 1 : -1;
             const Vec2 look = v.horizontal ? Vec2{0, sg} : Vec2{sg, 0};
-            for (const Vec2 end : {Vec2{A.x + t.x * 3, A.y + t.y * 3}, Vec2{B.x - t.x * 3, B.y - t.y * 3}}) {
+            for (const Vec2 end : {Vec2{P[0].x + t0.x * 3, P[0].y + t0.y * 3}, Vec2{P.back().x + t1.x * 3, P.back().y + t1.y * 3}}) {
                 const Vec2 tail{end.x - look.x * 10, end.y - look.y * 10};
                 out.drawing.entities.push_back(lineE(tail, end, kDimLayer));
                 arrowHead(out.drawing, end, look, 3.5);
@@ -778,6 +1037,7 @@ ComposedSheet composeSheet(DSheet& sheet, const std::vector<DrawPart>& parts, co
         DDim& d = sheet.dims[i];
         DDimBox& db = out.dims[i];
         const bool circle = d.kind == DDimKind::Diameter || d.kind == DDimKind::Radius;
+        const bool angle = d.kind == DDimKind::Angle;
         if (d.view < 0 || d.view >= int(placed.size()) || !placed[size_t(d.view)].ok) { db.dangling = true; ++out.dangling; continue; }
         const Placed& p = placed[size_t(d.view)];
         const DView& v = sheet.views[size_t(d.view)];
@@ -788,16 +1048,34 @@ ComposedSheet composeSheet(DSheet& sheet, const std::vector<DrawPart>& parts, co
         };
         const Entry::Snap* sa = resolve(d.a, *p.e);
         const Entry::Snap* sb = circle ? sa : resolve(d.b, *p.e);
-        if (!sa || !sb) { db.dangling = true; ++out.dangling; continue; }
+        const Entry::Snap* sc = angle ? resolve(d.c, *p.e) : sa;
+        if (!sa || !sb || !sc) { db.dangling = true; ++out.dangling; continue; }
         const double toModel = 1.0 / (p.k * (v.kind == DViewKind::Detail ? v.magnify : 1.0));
-        const Vec2 A = p.toPaper(uvOfSnap(*sa)), B = p.toPaper(uvOfSnap(*sb));
+        const Vec2 A = p.toPaper(uvOfSnap(*sa)), B = p.toPaper(uvOfSnap(*sb)), C = p.toPaper(uvOfSnap(*sc));
         const Vec2 at{p.at.x + d.px, p.at.y + d.py};
         Drawing dl;
         std::vector<DxfText> dt;
         if (circle) {
             const double r = sa->c.radius * p.k * (v.kind == DViewKind::Detail ? v.magnify : 1.0);
             db.value = d.kind == DDimKind::Diameter ? 2 * sa->c.radius : sa->c.radius;
-            drawCircleDim(dl, dt, 1, th, A, r, at, dimLabel(d, db.value, opt.decimalComma), d.kind == DDimKind::Diameter);
+            drawCircleDim(dl, dt, 1, th, A, r, at, dimLabel(d, db.value, opt.decimalComma), d.kind == DDimKind::Diameter,
+                          dimTolerance(d, db.value, opt.decimalComma));
+        } else if (angle) {
+            db.value = angleSectorAt(A, B, C, at);
+            if (db.value < 1e-9) { db.dangling = true; ++out.dangling; continue; }
+            drawAngleDim(dl, dt, 1, th, A, B, C, at, dimLabel(d, db.value, opt.decimalComma), dimTolerance(d, db.value, opt.decimalComma));
+        } else if (d.kind == DDimKind::Chamfer) {
+            const double cx = std::abs(B.x - A.x) * toModel, cy = std::abs(B.y - A.y) * toModel;
+            if (cx < 1e-9 && cy < 1e-9) { db.dangling = true; ++out.dangling; continue; }
+            db.value = cx > 1e-9 ? cx : cy;
+            std::string label = chamferLabel(cx, cy, opt.decimalComma);
+            if (!d.text.empty()) {
+                std::string t = d.text;
+                const size_t pos = t.find("<>");
+                if (pos != std::string::npos) t.replace(pos, 2, label);
+                label = t;
+            }
+            drawLeaderText(dl, dt, 1, th, {(A.x + B.x) / 2, (A.y + B.y) / 2}, at, label, false);
         } else {
             Vec2 dir{1, 0};
             if (d.kind == DDimKind::Vertical) dir = {0, 1};
@@ -805,9 +1083,85 @@ ComposedSheet composeSheet(DSheet& sheet, const std::vector<DrawPart>& parts, co
             const double dl2 = std::hypot(dir.x, dir.y);
             if (dl2 < 1e-9) { db.dangling = true; ++out.dangling; continue; }
             db.value = std::abs((B.x - A.x) * dir.x + (B.y - A.y) * dir.y) / dl2 * toModel;
-            drawLinearDim(dl, dt, 1, th, A, B, dir, at, dimLabel(d, db.value, opt.decimalComma));
+            drawLinearDim(dl, dt, 1, th, A, B, dir, at, dimLabel(d, db.value, opt.decimalComma), dimTolerance(d, db.value, opt.decimalComma));
         }
         db.rect = drawingBounds(dl, dt);
+        out.drawing.entities.insert(out.drawing.entities.end(), dl.entities.begin(), dl.entities.end());
+        out.texts.insert(out.texts.end(), dt.begin(), dt.end());
+    }
+
+    // Annotations : texte, bulle de repère, état de surface.
+    out.notes.resize(sheet.notes.size());
+    for (size_t i = 0; i < sheet.notes.size(); ++i) {
+        DNote& n = sheet.notes[i];
+        DDimBox& nb = out.notes[i];
+        const Placed* p = n.view >= 0 && n.view < int(placed.size()) && placed[size_t(n.view)].ok ? &placed[size_t(n.view)] : nullptr;
+        if (n.view >= 0 && !p) { nb.dangling = true; continue; }
+        const Vec2 at = p ? Vec2{p->at.x + n.px, p->at.y + n.py} : Vec2{n.px, n.py};
+        // Point de repère : ancre retrouvée dans la vue (détail : ramené à son repère).
+        bool haveTarget = false;
+        Vec2 target;
+        if ((n.leader || n.kind == DNoteKind::Balloon) && p) {
+            if (const Entry::Snap* sn = resolve(n.anchor, *p->e)) {
+                const DView& v = sheet.views[size_t(n.view)];
+                Vec2 uv = sn->uv;
+                if (v.kind == DViewKind::Detail) uv = {(uv.x - v.center.x) * v.magnify, (uv.y - v.center.y) * v.magnify};
+                target = p->toPaper(uv);
+                haveTarget = true;
+            }
+        }
+        if ((n.leader || n.kind == DNoteKind::Balloon) && !haveTarget) nb.dangling = true;
+        const double h = n.height > 0 ? n.height : th;
+        Drawing dl;
+        std::vector<DxfText> dt;
+        if (n.kind == DNoteKind::Balloon) {
+            std::string num = n.text;
+            if (num.empty()) {
+                auto it = opt.partItems.find(n.anchor.part);
+                num = it != opt.partItems.end() ? std::to_string(it->second) : "?";
+            }
+            const double R = std::max(h * 1.1, textWidthOf(num, h) / 2 + 1.5);
+            Entity2D c;
+            c.kind = EntityKind::Circle;
+            c.layer = kDimLayer;
+            c.center = at;
+            c.radius = R;
+            dl.entities.push_back(c);
+            addText(dt, at.x, at.y - h / 2, h, num, 1, kDimLayer);
+            if (haveTarget) {
+                const double dx = target.x - at.x, dy = target.y - at.y, l = std::hypot(dx, dy);
+                if (l > R) drawLeaderText(dl, dt, 1, h, target, {at.x + dx / l * R, at.y + dy / l * R}, "", true);
+            }
+        } else if (n.kind == DNoteKind::Surface) {
+            // ISO 1302 : symbole de base (branches à 60°), fermé si enlèvement de matière exigé, trait horizontal
+            // portant l'exigence. La pointe est en « at » ; ligne de repère avec flèche vers la surface.
+            const double H1 = 1.4 * h, H2 = 2 * H1, t60 = std::tan(60.0 * kPi / 180);
+            const Vec2 L{at.x - H1 / t60, at.y + H1}, R{at.x + H2 / t60, at.y + H2};
+            dl.entities.push_back(lineE(L, at, kDimLayer));
+            dl.entities.push_back(lineE(at, R, kDimLayer));
+            if (n.removal) dl.entities.push_back(lineE(L, {at.x + H1 / t60, at.y + H1}, kDimLayer));
+            const double w = std::max(textWidthOf(n.text, h) + 1, 2 * h);
+            dl.entities.push_back(lineE(R, {R.x + w, R.y}, kDimLayer));
+            if (!n.text.empty()) addText(dt, R.x + 0.5, R.y - h - 0.6, h, n.text, 0, kDimLayer);
+            if (haveTarget) drawLeaderText(dl, dt, 1, h, target, at, "", false);
+        } else {
+            // Texte libre (plusieurs lignes), ligne de repère facultative.
+            std::vector<std::string> lines;
+            size_t a0 = 0;
+            for (;;) {
+                const size_t e = n.text.find('\n', a0);
+                lines.push_back(n.text.substr(a0, e == std::string::npos ? std::string::npos : e - a0));
+                if (e == std::string::npos) break;
+                a0 = e + 1;
+            }
+            for (size_t k = 0; k < lines.size(); ++k) addText(dt, at.x, at.y - double(k) * h * 1.6, h, lines[k], 0, kDimLayer);
+            if (haveTarget) {
+                const Vec2 from{at.x - 1, at.y + h / 2};
+                drawLeaderText(dl, dt, 1, h, target, from, "", false);
+            }
+        }
+        nb.rect = drawingBounds(dl, dt);
+        if (!nb.rect.valid) nb.rect = {true, at.x - 2, at.y - 2, at.x + 2, at.y + 2};
         out.drawing.entities.insert(out.drawing.entities.end(), dl.entities.begin(), dl.entities.end());
         out.texts.insert(out.texts.end(), dt.begin(), dt.end());
     }
@@ -915,6 +1269,10 @@ DSheet defaultSheet(const std::vector<DrawPart>& parts, const std::vector<std::s
     front.x = pf.x; front.y = pf.y;
     top.x = pt.x; top.y = pt.y;
     left.x = pl.x; left.y = pl.y;
+    top.align = 0;      // rappel de projection : dessus dans la colonne de la face, gauche dans sa rangée
+    top.alignX = true;
+    left.align = 0;
+    left.alignX = false;
     sh.views = {front, top, left};
     return sh;
 }

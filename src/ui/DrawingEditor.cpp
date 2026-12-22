@@ -27,10 +27,12 @@
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPlainTextEdit>
 #include <QPointer>
 #include <QSettings>
 #include <QTabBar>
 #include <QToolBar>
+#include <QToolButton>
 #include <QVBoxLayout>
 #include <QWheelEvent>
 
@@ -66,16 +68,8 @@ protected:
         if (!m_e->m_userView) m_e->fit();   // la feuille suit la taille de la fenêtre tant qu'on n'a pas zoomé
     }
     void keyPressEvent(QKeyEvent* ev) override {
-        if (ev->key() == Qt::Key_Escape) {
-            if (m_e->m_mode != DrawingEditor::Mode::Select || !m_e->m_picks.empty() || m_e->m_haveDetailCenter) m_e->setMode(DrawingEditor::Mode::Select);
-            else { m_e->m_selDim = m_e->m_selView = -1; update(); }
-        } else if (ev->key() == Qt::Key_Delete || ev->key() == Qt::Key_Backspace) {
-            m_e->deleteSelection();
-        } else if (ev->key() == Qt::Key_F && ev->modifiers() == Qt::NoModifier) {
-            m_e->fit();
-        } else {
-            QWidget::keyPressEvent(ev);
-        }
+        m_e->keyPress(ev);
+        if (!ev->isAccepted()) QWidget::keyPressEvent(ev);
     }
 
 private:
@@ -89,6 +83,19 @@ bool contains(const geom::Bounds2D& b, const QPointF& p, double margin = 0) {
 }
 
 QString viewLabel(geom::ProjView v) { return vt(geom::viewName(v)); }
+
+// Désignation d'une vue dans les menus : « Vue 2 — Dessus », « Vue 4 — Coupe A-A »…
+QString viewTitle(const geom::DView& v, int index) {
+    QString what;
+    const QString l = QString::fromStdString(v.label);
+    switch (v.kind) {
+    case geom::DViewKind::Section: what = vt("Coupe %1-%1").arg(l); break;
+    case geom::DViewKind::Detail: what = vt("Détail %1").arg(l); break;
+    case geom::DViewKind::Auxiliary: what = vt("Vue auxiliaire %1").arg(l); break;
+    default: what = viewLabel(v.view); break;
+    }
+    return vt("Vue %1 — %2").arg(index + 1).arg(what);
+}
 
 // Supprime la vue i, ses vues filles et leurs cotes ; indices renumérotés.
 void removeView(geom::DSheet& s, int i) {
@@ -112,8 +119,19 @@ void removeView(geom::DSheet& s, int i) {
             d.view = newIndex[size_t(d.view)];
             dims.push_back(d);
         }
+    std::vector<geom::DNote> notes;
+    for (geom::DNote n : s.notes) {
+        if (n.view >= 0) {
+            if (n.view >= int(newIndex.size()) || newIndex[size_t(n.view)] < 0) continue;
+            n.view = newIndex[size_t(n.view)];
+        }
+        notes.push_back(n);
+    }
+    for (geom::DView& v : kept)
+        if (v.align >= 0) v.align = v.align < int(newIndex.size()) ? newIndex[size_t(v.align)] : -1;
     s.views = std::move(kept);
     s.dims = std::move(dims);
+    s.notes = std::move(notes);
 }
 
 // Place une nouvelle vue dans la feuille (centre ramené dans le cadre).
@@ -130,27 +148,40 @@ void freeSpot(const geom::DSheet& s, const std::vector<geom::DViewBox>& boxes, d
     const double x0 = geom::kFrameLeft + 5, x1 = f.width - geom::kFrameMargin - 5, y0 = geom::kFrameMargin + 5,
                  y1 = f.height - geom::kFrameMargin - 5;
     const double tbx = f.width - geom::kFrameMargin - geom::kTitleBlockWidth, tby = geom::kFrameMargin + geom::kTitleBlockHeight;
-    auto ok = [&](double cx, double cy) {
-        const double a = cx - w / 2, b = cy - h / 2, c = cx + w / 2, d = cy + h / 2;
-        if (a < x0 || c > x1 || b < y0 || d > y1) return false;
-        if (c > tbx && b < tby + 5) return false;   // cartouche
-        for (const geom::DViewBox& v : boxes) {
-            if (!v.rect.valid) continue;
-            if (a < v.rect.xmax + 12 && c > v.rect.xmin - 12 && b < v.rect.ymax + 12 && d > v.rect.ymin - 12) return false;
-        }
-        return true;
+    auto overlap = [](double a, double b, double c, double d, double xa, double ya, double xb, double yb) {
+        const double ox = std::min(c, xb) - std::max(a, xa), oy = std::min(d, yb) - std::max(b, ya);
+        return ox > 0 && oy > 0 ? ox * oy : 0.0;
     };
+    // Coût d'une place : recouvrement des vues (marge de 12 mm) et du cartouche ; -1 si hors du cadre.
+    auto cost = [&](double cx, double cy) {
+        const double a = cx - w / 2, b = cy - h / 2, c = cx + w / 2, d = cy + h / 2;
+        if (a < x0 || c > x1 || b < y0 || d > y1) return -1.0;
+        double k = overlap(a, b, c, d, tbx, 0, f.width, tby + 5);
+        for (const geom::DViewBox& v : boxes)
+            if (v.rect.valid) k += overlap(a, b, c, d, v.rect.xmin - 12, v.rect.ymin - 12, v.rect.xmax + 12, v.rect.ymax + 12);
+        return k;
+    };
+    double best = -1, bx = x, by = y;
     for (double dist = 0; dist < 600; dist += 5)
         for (int k = 0; k < (dist == 0 ? 1 : 24); ++k) {
             const double t = k * 2 * 3.14159265358979 / 24;
             const double cx = x + dist * std::cos(t), cy = y + dist * std::sin(t);
-            if (ok(cx, cy)) {
+            const double c = cost(cx, cy);
+            if (c == 0) {
                 x = cx;
                 y = cy;
                 return;
             }
+            if (c > 0 && (best < 0 || c < best - 1e-9)) {
+                best = c;
+                bx = cx;
+                by = cy;
+            }
         }
-    clampToSheet(s, x, y);   // feuille pleine : à l'endroit voulu
+    // Feuille pleine : la place la moins encombrée (sinon à l'endroit voulu, ramené dans la feuille).
+    x = bx;
+    y = by;
+    if (best < 0) clampToSheet(s, x, y);
 }
 
 } // namespace
@@ -177,21 +208,66 @@ DrawingEditor::DrawingEditor(geom::Document& doc, DrawingHost host, QWidget* par
         [this] { addSheet(); });
     act("dp-feuille", vt("Cartouche"), vt("Format, échelle, cartouche et nomenclature de la feuille"), [this] { sheetProperties(); });
     m_bar->addSeparator();
-    act("dp-vue", vt("Vue"), vt("Ajouter une vue des pièces (face, dessus, gauche…)"), [this] { addStandardView(); });
-    auto modeAct = [&](Mode m, const char* ic, const QString& text, const QString& tip) {
-        QAction* a = act(ic, text, tip, [this, m] { setMode(m_mode == m ? Mode::Select : m); });
+    // Outils regroupés en boutons à menu : le bouton garde le dernier outil choisi (comme SolidWorks).
+    auto mkAct = [&](const char* ic, const QString& text, const QString& tip, std::function<void()> f) {
+        auto* a = new QAction(icon(ic), text, this);
+        a->setToolTip(tip);
+        a->setStatusTip(tip);
+        connect(a, &QAction::triggered, this, f);
+        return a;
+    };
+    auto mkMode = [&](Mode m, const char* ic, const QString& text, const QString& tip) {
+        QAction* a = mkAct(ic, text, tip, [this, m] { setMode(m_mode == m ? Mode::Select : m); });
         a->setCheckable(true);
         m_modeActions.push_back({m, a});
+        return a;
     };
-    modeAct(Mode::CutH, "dp-coupe-h", vt("Coupe H"), vt("Coupe par un trait horizontal : cliquez dans une vue à la hauteur du plan de coupe"));
-    modeAct(Mode::CutV, "dp-coupe-v", vt("Coupe V"), vt("Coupe par un trait vertical : cliquez dans une vue à l'endroit du plan de coupe"));
-    modeAct(Mode::Detail, "dp-detail", vt("Détail"), vt("Vue de détail agrandie : cliquez le centre puis le bord du cercle"));
+    auto group = [&](const std::vector<QAction*>& acts) {
+        auto* b = new QToolButton(m_bar);
+        b->setAutoRaise(true);   // même aspect que les autres boutons de la barre
+        b->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+        b->setIconSize(QSize(28, 28));
+        if (acts.size() > 1) {
+            b->setPopupMode(QToolButton::MenuButtonPopup);
+            // Entrées de menu non cochables (icône visible) qui déclenchent l'outil et le mettent sur le bouton.
+            auto* menu = new QMenu(b);
+            for (QAction* a : acts) {
+                QAction* m = menu->addAction(a->icon(), a->text());
+                m->setToolTip(a->toolTip());
+                m->setStatusTip(a->statusTip());
+                connect(m, &QAction::triggered, b, [a, b] {
+                    b->setDefaultAction(a);
+                    a->trigger();
+                });
+            }
+            menu->setToolTipsVisible(true);
+            b->setMenu(menu);
+        }
+        b->setDefaultAction(acts.front());
+        m_bar->addWidget(b);
+    };
+    group({mkAct("dp-vue", vt("Vue"), vt("Ajouter une vue des pièces (face, dessus, gauche…)"), [this] { addStandardView(); }),
+           mkMode(Mode::ViewProjected, "dp-vue-projetee", vt("Vue projetée"),
+                  vt("Vue projetée alignée : cliquez une vue, puis l'endroit (au-dessus, dessous, à gauche ou à droite)")),
+           mkMode(Mode::ViewAux, "dp-vue-auxiliaire", vt("Vue auxiliaire"),
+                  vt("Vue perpendiculaire à une arête inclinée : cliquez ses deux extrémités dans une vue"))});
+    group({mkMode(Mode::CutH, "dp-coupe-h", vt("Coupe H"), vt("Coupe par un trait horizontal : cliquez dans une vue à la hauteur du plan de coupe")),
+           mkMode(Mode::CutV, "dp-coupe-v", vt("Coupe V"), vt("Coupe par un trait vertical : cliquez dans une vue à l'endroit du plan de coupe")),
+           mkMode(Mode::CutPath, "dp-coupe-brisee", vt("Coupe brisée"),
+                  vt("Coupe à plans parallèles : cliquez les points du trait (marches à angle droit), double-clic ou Entrée pour finir")),
+           mkMode(Mode::CutHalf, "dp-demi-coupe", vt("Demi-coupe"), vt("Demi-coupe : cliquez le centre (axe) dans une vue"))});
+    group({mkMode(Mode::Detail, "dp-detail", vt("Détail"), vt("Vue de détail agrandie : cliquez le centre puis le bord du cercle"))});
     m_bar->addSeparator();
-    modeAct(Mode::DimH, "dp-cote-h", vt("Horizontale"), vt("Cote horizontale : deux points, puis la place de la cote"));
-    modeAct(Mode::DimV, "dp-cote-v", vt("Verticale"), vt("Cote verticale : deux points, puis la place de la cote"));
-    modeAct(Mode::DimAligned, "dp-cote-alignee", vt("Alignée"), vt("Cote alignée sur deux points, puis la place de la cote"));
-    modeAct(Mode::DimDiameter, "dp-cote-diametre", vt("Diamètre"), vt("Cote de diamètre : un cercle, puis la place du texte"));
-    modeAct(Mode::DimRadius, "dp-cote-rayon", vt("Rayon"), vt("Cote de rayon : un cercle ou un arc, puis la place du texte"));
+    group({mkMode(Mode::DimH, "dp-cote-h", vt("Horizontale"), vt("Cote horizontale : deux points, puis la place de la cote")),
+           mkMode(Mode::DimV, "dp-cote-v", vt("Verticale"), vt("Cote verticale : deux points, puis la place de la cote")),
+           mkMode(Mode::DimAligned, "dp-cote-alignee", vt("Alignée"), vt("Cote alignée sur deux points, puis la place de la cote")),
+           mkMode(Mode::DimDiameter, "dp-cote-diametre", vt("Diamètre"), vt("Cote de diamètre : un cercle, puis la place du texte")),
+           mkMode(Mode::DimRadius, "dp-cote-rayon", vt("Rayon"), vt("Cote de rayon : un cercle ou un arc, puis la place du texte")),
+           mkMode(Mode::DimAngle, "dp-cote-angle", vt("Angle"), vt("Cote d'angle : le sommet, un point de chaque côté, puis la place de l'arc (son côté choisit l'angle ou son supplément)")),
+           mkMode(Mode::DimChamfer, "dp-chanfrein", vt("Chanfrein"), vt("Cote de chanfrein (2 × 45°) : les deux extrémités de l'arête, puis la place du texte"))});
+    group({mkMode(Mode::NoteBalloon, "dp-bulle", vt("Bulle"), vt("Bulle de repère : cliquez un point de la pièce, puis la place de la bulle (numéro de la nomenclature)")),
+           mkMode(Mode::NoteSurface, "dp-surface", vt("État de surface"), vt("Symbole d'état de surface (ISO 1302) : cliquez la surface, puis la place du symbole")),
+           mkMode(Mode::NoteText, "dp-texte", vt("Texte"), vt("Texte libre : cliquez sa place sur la feuille"))});
     m_bar->addSeparator();
     act("supprimer", vt("Supprimer"), vt("Supprimer la vue ou la cote sélectionnée (Suppr)"), [this] { deleteSelection(); });
     act("dp-maj", vt("Mettre à jour"), vt("Recalculer toutes les vues depuis les pièces"), [this] {
@@ -300,6 +376,13 @@ geom::ComposeOptions DrawingEditor::composeOptions() const {
     geom::ComposeOptions o;
     o.decimalComma = QLocale().decimalPoint() == QLatin1Char(',');
     o.threads = core::TaskScheduler::instance().threadCount();
+    // Bulles : repère de nomenclature de chaque pièce (calculé seulement s'il y a des bulles).
+    bool balloons = false;
+    for (const geom::DSheet& s : model().sheets)
+        for (const geom::DNote& n : s.notes) balloons = balloons || n.kind == geom::DNoteKind::Balloon;
+    if (balloons && m_host.bom)
+        for (const geom::BomLine& l : m_host.bom())
+            for (const std::string& name : l.names) o.partItems[name] = l.item;
     return o;
 }
 
@@ -437,7 +520,7 @@ void DrawingEditor::updateStatus() {
     if (m_busy) s = vt("Calcul des vues…");
     else if (model().sheets.empty()) s = vt("Plan vide : « Feuille » crée une feuille avec 3 vues.");
     else if (m_haveResult) {
-        s = vt("%1 vue(s), %2 cote(s)").arg(m_result.views.size()).arg(m_result.dims.size());
+        s = vt("%1 vue(s), %2 cote(s), %3 annotation(s)").arg(m_result.views.size()).arg(m_result.dims.size()).arg(m_result.notes.size());
         if (m_result.dangling > 0)
             s += QStringLiteral(" — ") + vt("%1 cote(s) en l'air (point introuvable dans la pièce modifiée) : en rouge, à supprimer ou refaire").arg(m_result.dangling);
         for (size_t i = 0; i < m_result.views.size(); ++i)
@@ -460,6 +543,22 @@ void DrawingEditor::updateStatus() {
     case Mode::CutH:
     case Mode::CutV: hint = vt("Cliquez dans une vue, là où passe le plan de coupe (accroché aux points proches)."); break;
     case Mode::Detail: hint = m_haveDetailCenter ? vt("Cliquez le bord du cercle du détail.") : vt("Cliquez le centre du détail dans une vue."); break;
+    case Mode::DimAngle:
+        hint = m_picks.empty() ? vt("Cliquez le sommet de l'angle.") : m_picks.size() < 3 ? vt("Cliquez un point du côté %1.").arg(m_picks.size())
+                                                                                           : vt("Cliquez la place de l'arc de cote.");
+        break;
+    case Mode::DimChamfer:
+        hint = m_picks.size() < 2 ? vt("Cliquez l'extrémité %1 de l'arête du chanfrein.").arg(m_picks.size() + 1) : vt("Cliquez la place du texte.");
+        break;
+    case Mode::NoteBalloon:
+    case Mode::NoteSurface: hint = m_picks.empty() ? vt("Cliquez un point de la pièce (sommet ou centre).") : vt("Cliquez la place du symbole."); break;
+    case Mode::NoteText: hint = vt("Cliquez la place du texte."); break;
+    case Mode::ViewProjected: hint = m_haveDetailCenter ? vt("Cliquez la place de la vue projetée.") : vt("Cliquez la vue d'origine."); break;
+    case Mode::ViewAux: hint = vt("Cliquez l'extrémité %1 de l'arête inclinée.").arg(m_picks.size() + 1); break;
+    case Mode::CutPath:
+        hint = vt("Cliquez les points du trait de coupe (marches à angle droit) ; double-clic ou Entrée pour finir, Échap pour annuler.");
+        break;
+    case Mode::CutHalf: hint = vt("Cliquez le centre de la demi-coupe dans une vue."); break;
     }
     m_status->setText(s.isEmpty() ? hint : s + QStringLiteral("\n") + hint);
 }
@@ -468,6 +567,8 @@ void DrawingEditor::setMode(Mode m) {
     m_mode = m;
     m_picks.clear();
     m_haveDetailCenter = false;
+    m_cutPath.clear();
+    m_cutView = -1;
     for (auto& [mode, a] : m_modeActions) a->setChecked(mode == m && m != Mode::Select);
     m_canvas->setCursor(m == Mode::Select ? Qt::ArrowCursor : Qt::CrossCursor);
     updateStatus();
@@ -496,7 +597,14 @@ void DrawingEditor::addSheet() {
 }
 
 void DrawingEditor::deleteSelection() {
-    if (m_selDim >= 0) {
+    if (m_selNote >= 0) {
+        const int n = m_selNote;
+        m_selNote = -1;
+        edit([&](geom::DrawingModel& m) {
+            auto& notes = m.sheets[size_t(m_sheet)].notes;
+            if (n < int(notes.size())) notes.erase(notes.begin() + n);
+        }, vt("Annotation supprimée (Ctrl+Z pour annuler)."));
+    } else if (m_selDim >= 0) {
         const int d = m_selDim;
         m_selDim = -1;
         edit([&](geom::DrawingModel& m) {
@@ -679,6 +787,10 @@ void DrawingEditor::viewProperties(int i) {
         flip = new QCheckBox(vt("Regarder de l'autre côté"), &dlg);
         flip->setChecked(cur.flip);
         form->addRow(QString(), flip);
+    } else if (cur.kind == geom::DViewKind::Auxiliary) {
+        flip = new QCheckBox(vt("Regarder de l'autre côté"), &dlg);
+        flip->setChecked(cur.flip);
+        form->addRow(QString(), flip);
     } else if (cur.kind == geom::DViewKind::Detail) {
         magnify = new QDoubleSpinBox(&dlg);
         magnify->setRange(1.1, 50);
@@ -715,13 +827,140 @@ void DrawingEditor::viewProperties(int i) {
 
 void DrawingEditor::editDimText(int i) {
     if (model().sheets.empty() || i < 0 || i >= int(model().sheets[size_t(m_sheet)].dims.size())) return;
-    bool ok = false;
-    const QString t = QInputDialog::getText(
-        this, vt("Texte de la cote"),
-        vt("Texte affiché : « <> » est remplacé par la valeur mesurée (ex. « <> H7 », « 4 × <> »). Vide : la valeur seule."),
-        QLineEdit::Normal, QString::fromStdString(model().sheets[size_t(m_sheet)].dims[size_t(i)].text), &ok);
-    if (!ok) return;
-    edit([&](geom::DrawingModel& m) { m.sheets[size_t(m_sheet)].dims[size_t(i)].text = t.trimmed().toStdString(); }, vt("Cote modifiée."));
+    const geom::DDim cur = model().sheets[size_t(m_sheet)].dims[size_t(i)];
+    QDialog dlg(this);
+    dlg.setWindowTitle(vt("Cote"));
+    auto* form = new QFormLayout(&dlg);
+    auto* text = new QLineEdit(QString::fromStdString(cur.text), &dlg);
+    text->setPlaceholderText(vt("vide : la valeur seule"));
+    text->setToolTip(vt("Texte affiché : « <> » est remplacé par la valeur mesurée (ex. « <> H7 », « 4 × <> »). Vide : la valeur seule."));
+    form->addRow(vt("Texte"), text);
+    const bool tolOk = cur.kind != geom::DDimKind::Chamfer;
+    auto* kind = new QComboBox(&dlg);
+    kind->addItems({vt("Aucune"), vt("Symétrique (±)"), vt("Écarts supérieur / inférieur"), vt("Ajustement (H7, g6…)"), vt("Cotes limites")});
+    kind->setCurrentIndex(cur.tol.kind);
+    auto spin = [&](double v) {
+        auto* sp = new QDoubleSpinBox(&dlg);
+        sp->setRange(-1000, 1000);
+        sp->setDecimals(3);
+        sp->setSingleStep(0.01);
+        sp->setValue(v);
+        return sp;
+    };
+    auto* upper = spin(cur.tol.upper);
+    auto* lower = spin(cur.tol.lower);
+    auto* fit = new QLineEdit(QString::fromStdString(cur.tol.fit), &dlg);
+    fit->setPlaceholderText(QStringLiteral("H7"));
+    if (tolOk) {
+        form->addRow(vt("Tolérance"), kind);
+        form->addRow(vt("Écart supérieur"), upper);
+        form->addRow(vt("Écart inférieur"), lower);
+        form->addRow(vt("Ajustement"), fit);
+        auto states = [=] {
+            const int k = kind->currentIndex();
+            upper->setEnabled(k == 1 || k == 2 || k == 4);
+            lower->setEnabled(k == 2 || k == 4);
+            fit->setEnabled(k == 3);
+        };
+        connect(kind, &QComboBox::currentIndexChanged, &dlg, states);
+        states();
+    }
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    form->addRow(buttons);
+    if (dlg.exec() != QDialog::Accepted) return;
+    edit([&](geom::DrawingModel& m) {
+        geom::DDim& d = m.sheets[size_t(m_sheet)].dims[size_t(i)];
+        d.text = text->text().trimmed().toStdString();
+        if (tolOk) {
+            d.tol.kind = kind->currentIndex();
+            d.tol.upper = d.tol.kind == 1 ? std::abs(upper->value()) : upper->value();
+            d.tol.lower = lower->value();
+            d.tol.fit = fit->text().trimmed().toStdString();
+        }
+    }, vt("Cote modifiée."));
+}
+
+void DrawingEditor::editNote(int i) {
+    if (model().sheets.empty() || i < 0 || i >= int(model().sheets[size_t(m_sheet)].notes.size())) return;
+    const geom::DNote cur = model().sheets[size_t(m_sheet)].notes[size_t(i)];
+    QDialog dlg(this);
+    dlg.setWindowTitle(cur.kind == geom::DNoteKind::Balloon ? vt("Bulle") : cur.kind == geom::DNoteKind::Surface ? vt("État de surface") : vt("Texte"));
+    auto* form = new QFormLayout(&dlg);
+    auto* text = new QPlainTextEdit(QString::fromStdString(cur.text), &dlg);
+    text->setTabChangesFocus(true);
+    text->setMinimumHeight(cur.kind == geom::DNoteKind::Text ? 90 : 34);
+    if (cur.kind == geom::DNoteKind::Balloon) text->setPlaceholderText(vt("vide : repère de la nomenclature"));
+    if (cur.kind == geom::DNoteKind::Surface) text->setPlaceholderText(QStringLiteral("Ra 1,6"));
+    form->addRow(cur.kind == geom::DNoteKind::Surface ? vt("Exigence") : cur.kind == geom::DNoteKind::Balloon ? vt("Numéro") : vt("Texte"), text);
+    auto* height = new QDoubleSpinBox(&dlg);
+    height->setRange(1.8, 20);
+    height->setDecimals(1);
+    height->setSuffix(QStringLiteral(" mm"));
+    height->setValue(cur.height);
+    form->addRow(vt("Hauteur du texte"), height);
+    auto* removal = new QCheckBox(vt("Enlèvement de matière exigé"), &dlg);
+    removal->setChecked(cur.removal);
+    if (cur.kind == geom::DNoteKind::Surface) form->addRow(QString(), removal);
+    else removal->hide();
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    form->addRow(buttons);
+    if (dlg.exec() != QDialog::Accepted) return;
+    edit([&](geom::DrawingModel& m) {
+        geom::DNote& n = m.sheets[size_t(m_sheet)].notes[size_t(i)];
+        n.text = text->toPlainText().trimmed().toStdString();
+        n.height = height->value();
+        n.removal = removal->isChecked();
+    }, vt("Annotation modifiée."));
+}
+
+void DrawingEditor::finishCutPath(bool flip) {
+    if (m_cutPath.size() < 2 || m_cutView < 0 || m_cutView >= int(m_result.views.size())) {
+        setMode(Mode::Select);
+        return;
+    }
+    const geom::DViewBox& box = m_result.views[size_t(m_cutView)];
+    geom::DView c;
+    c.kind = geom::DViewKind::Section;
+    c.parent = m_cutView;
+    c.horizontal = m_cutMainH;
+    for (const QPointF& q : m_cutPath) c.path.push_back({(q.x() - box.origin.x) / box.k, (q.y() - box.origin.y) / box.k});
+    c.cut = m_cutMainH ? c.path.front().y : c.path.front().x;
+    c.label = geom::nextViewLabel(model());
+    c.flip = flip;
+    const geom::Bounds2D& r = box.rect;
+    // Vue posée du côté où regardent les flèches.
+    const double sx = r.xmax - r.xmin, sy = r.ymax - r.ymin;
+    c.x = c.horizontal ? (r.xmin + r.xmax) / 2 : flip ? r.xmin - sx / 2 - 25 : r.xmax + sx / 2 + 25;
+    c.y = c.horizontal ? (flip ? r.ymax + sy / 2 + 30 : r.ymin - sy / 2 - 30) : (r.ymin + r.ymax) / 2;
+    freeSpot(model().sheets[size_t(m_sheet)], m_result.views, r.xmax - r.xmin, r.ymax - r.ymin + 10, c.x, c.y);
+    m_cutPath.clear();
+    edit([&](geom::DrawingModel& m) { m.sheets[size_t(m_sheet)].views.push_back(c); },
+         vt("Coupe %1-%1 ajoutée : glissez-la à sa place, double-clic pour la retourner.").arg(QString::fromStdString(c.label)));
+    m_selView = int(model().sheets[size_t(m_sheet)].views.size()) - 1;
+    setMode(Mode::Select);
+}
+
+void DrawingEditor::keyPress(QKeyEvent* ev) {
+    ev->accept();
+    if (ev->key() == Qt::Key_Escape) {
+        if (m_mode != Mode::Select || !m_picks.empty() || m_haveDetailCenter) setMode(Mode::Select);
+        else {
+            m_selDim = m_selView = m_selNote = -1;
+            m_canvas->update();
+        }
+    } else if ((ev->key() == Qt::Key_Return || ev->key() == Qt::Key_Enter) && m_mode == Mode::CutPath) {
+        finishCutPath();
+    } else if (ev->key() == Qt::Key_Delete || ev->key() == Qt::Key_Backspace) {
+        deleteSelection();
+    } else if (ev->key() == Qt::Key_F && ev->modifiers() == Qt::NoModifier) {
+        fit();
+    } else {
+        ev->ignore();
+    }
 }
 
 void DrawingEditor::exportDrawing(bool pdf) {
@@ -882,6 +1121,19 @@ int DrawingEditor::dimAt(const QPointF& paper) const {
     return best;
 }
 
+int DrawingEditor::noteAt(const QPointF& paper) const {
+    if (!m_haveResult) return -1;
+    int best = -1;
+    double area = 1e300;
+    for (int i = 0; i < int(m_result.notes.size()); ++i) {
+        const geom::Bounds2D& b = m_result.notes[size_t(i)].rect;
+        if (!contains(b, paper, 1.0)) continue;
+        const double a = (b.xmax - b.xmin) * (b.ymax - b.ymin);
+        if (a < area) { area = a; best = i; }
+    }
+    return best;
+}
+
 void DrawingEditor::paintCanvas(QPainter& p) {
     p.fillRect(m_canvas->rect(), QColor(120, 124, 130));
     if (model().sheets.empty()) {
@@ -941,8 +1193,25 @@ void DrawingEditor::paintCanvas(QPainter& p) {
             p.setBrush(QColor(11, 111, 214, 25));
             p.drawRect(rectOf(b, 1));
         }
+        if (m_selNote >= 0 && m_selNote < int(m_result.notes.size())) {
+            p.setPen(QPen(blue, 1.5));
+            p.setBrush(QColor(11, 111, 214, 25));
+            p.drawRect(rectOf(m_result.notes[size_t(m_selNote)].rect, 1));
+        }
+        for (const geom::DDimBox& nb : m_result.notes)
+            if (nb.dangling) {   // repère introuvable : cadre rouge
+                p.setPen(QPen(QColor(200, 30, 30), 1.5, Qt::DashLine));
+                p.setBrush(Qt::NoBrush);
+                p.drawRect(rectOf(nb.rect, 1.5));
+            }
+        if (!m_cutPath.empty()) {   // coupe brisée en cours
+            p.setPen(QPen(QColor(224, 112, 0), 2, Qt::DashDotLine));
+            for (size_t k = 0; k + 1 < m_cutPath.size(); ++k)
+                p.drawLine(toScreen(m_cutPath[k].x(), m_cutPath[k].y()), toScreen(m_cutPath[k + 1].x(), m_cutPath[k + 1].y()));
+            for (const QPointF& q : m_cutPath) p.drawEllipse(toScreen(q.x(), q.y()), 3, 3);
+        }
         // Points accrochables : tous discrets en mode cote, celui survolé en orange, ceux choisis en bleu.
-        const bool dimMode = m_mode != Mode::Select;
+        const bool dimMode = m_mode != Mode::Select && m_mode != Mode::NoteText && m_mode != Mode::ViewProjected;
         if (dimMode && m_mode != Mode::Detail) {
             p.setPen(Qt::NoPen);
             p.setBrush(QColor(11, 111, 214, 90));
@@ -982,7 +1251,8 @@ void DrawingEditor::mousePress(QMouseEvent* e) {
         return;
     }
     if (e->button() == Qt::RightButton) {
-        if (m_mode != Mode::Select) setMode(Mode::Select);
+        if (m_mode == Mode::CutPath && m_cutPath.size() >= 2) finishCutPath();
+        else if (m_mode != Mode::Select) setMode(Mode::Select);
         else contextMenu(pos.toPoint());
         return;
     }
@@ -990,12 +1260,13 @@ void DrawingEditor::mousePress(QMouseEvent* e) {
     const geom::DSheet& sheet = model().sheets[size_t(m_sheet)];
     switch (m_mode) {
     case Mode::Select: {
-        m_selDim = dimAt(paper);
-        m_selView = m_selDim >= 0 ? -1 : viewAt(paper);
+        m_selNote = noteAt(paper);
+        m_selDim = m_selNote >= 0 ? -1 : dimAt(paper);
+        m_selView = m_selNote >= 0 || m_selDim >= 0 ? -1 : viewAt(paper);
         m_dragStart = paper;
         m_dragScreen = pos;
         m_dragMoved = false;
-        m_drag = m_selDim >= 0 ? Drag::Dim : m_selView >= 0 ? Drag::View : Drag::Pan;
+        m_drag = m_selNote >= 0 ? Drag::Note : m_selDim >= 0 ? Drag::Dim : m_selView >= 0 ? Drag::View : Drag::Pan;
         m_canvas->update();
         return;
     }
@@ -1003,34 +1274,184 @@ void DrawingEditor::mousePress(QMouseEvent* e) {
     case Mode::DimV:
     case Mode::DimAligned:
     case Mode::DimDiameter:
-    case Mode::DimRadius: {
+    case Mode::DimRadius:
+    case Mode::DimAngle:
+    case Mode::DimChamfer:
+    case Mode::NoteBalloon:
+    case Mode::NoteSurface: {
         const bool circle = m_mode == Mode::DimDiameter || m_mode == Mode::DimRadius;
-        const size_t need = circle ? 1 : 2;
+        const bool note = m_mode == Mode::NoteBalloon || m_mode == Mode::NoteSurface;
+        const size_t need = circle || note ? 1 : m_mode == Mode::DimAngle ? 3 : 2;
         if (m_picks.size() < need) {
             const int s = snapAt(pos, m_picks.empty() ? -1 : m_picks.front().view, circle);
             if (s < 0) return;
             const geom::DSnap& sn = m_result.snaps[size_t(s)];
-            if (!m_picks.empty() && sn.anchor.kind == m_picks.front().anchor.kind &&
-                std::hypot(sn.at.x - m_picks.front().at.x, sn.at.y - m_picks.front().at.y) < 1e-6)
-                return;   // même point
+            for (const geom::DSnap& q : m_picks)
+                if (sn.anchor.kind == q.anchor.kind && std::hypot(sn.at.x - q.at.x, sn.at.y - q.at.y) < 1e-6) return;   // même point
             m_picks.push_back(sn);
             updateStatus();
             m_canvas->update();
             return;
         }
+        const int view = m_picks.front().view;
+        const geom::DView& v = m_resultSheet.views[size_t(view)];   // centre effectif (rappel de projection compris)
+        if (note) {
+            geom::DNote n;
+            n.kind = m_mode == Mode::NoteBalloon ? geom::DNoteKind::Balloon : geom::DNoteKind::Surface;
+            n.view = view;
+            n.anchor = m_picks.front().anchor;
+            n.leader = true;
+            n.px = paper.x() - v.x;
+            n.py = paper.y() - v.y;
+            if (n.kind == geom::DNoteKind::Surface) {
+                bool ok = false;
+                const QString req = QInputDialog::getText(this, vt("État de surface"), vt("Exigence (ex. « Ra 1,6 », « Rz 6,3 ») :"),
+                                                          QLineEdit::Normal, QStringLiteral("Ra 3,2"), &ok);
+                if (!ok) return;
+                n.text = req.trimmed().toStdString();
+            }
+            m_picks.clear();
+            edit([&](geom::DrawingModel& m) { m.sheets[size_t(m_sheet)].notes.push_back(n); }, QString());
+            updateStatus();
+            return;
+        }
         geom::DDim d;
-        d.kind = m_mode == Mode::DimH ? geom::DDimKind::Horizontal : m_mode == Mode::DimV ? geom::DDimKind::Vertical
-                 : m_mode == Mode::DimAligned ? geom::DDimKind::Aligned : m_mode == Mode::DimDiameter ? geom::DDimKind::Diameter
-                                                                                                    : geom::DDimKind::Radius;
-        d.view = m_picks.front().view;
+        switch (m_mode) {
+        case Mode::DimH: d.kind = geom::DDimKind::Horizontal; break;
+        case Mode::DimV: d.kind = geom::DDimKind::Vertical; break;
+        case Mode::DimAligned: d.kind = geom::DDimKind::Aligned; break;
+        case Mode::DimDiameter: d.kind = geom::DDimKind::Diameter; break;
+        case Mode::DimRadius: d.kind = geom::DDimKind::Radius; break;
+        case Mode::DimAngle: d.kind = geom::DDimKind::Angle; break;
+        default: d.kind = geom::DDimKind::Chamfer; break;
+        }
+        d.view = view;
         d.a = m_picks[0].anchor;
         if (!circle) d.b = m_picks[1].anchor;
-        const geom::DView& v = sheet.views[size_t(d.view)];
+        if (m_mode == Mode::DimAngle) d.c = m_picks[2].anchor;
         d.px = paper.x() - v.x;
         d.py = paper.y() - v.y;
         m_picks.clear();
         edit([&](geom::DrawingModel& m) { m.sheets[size_t(m_sheet)].dims.push_back(d); }, QString());
         updateStatus();
+        return;
+    }
+    case Mode::NoteText: {
+        bool ok = false;
+        const QString t = QInputDialog::getMultiLineText(this, vt("Texte"), vt("Texte de la note :"), QString(), &ok);
+        if (!ok || t.trimmed().isEmpty()) return;
+        geom::DNote n;
+        n.kind = geom::DNoteKind::Text;
+        n.text = t.trimmed().toStdString();
+        n.px = paper.x();
+        n.py = paper.y();
+        edit([&](geom::DrawingModel& m) { m.sheets[size_t(m_sheet)].notes.push_back(n); }, vt("Texte ajouté : double-clic pour le modifier."));
+        m_selNote = int(model().sheets[size_t(m_sheet)].notes.size()) - 1;
+        setMode(Mode::Select);
+        return;
+    }
+    case Mode::ViewProjected: {
+        if (!m_haveDetailCenter) {
+            const int vi = viewAt(paper);
+            if (vi < 0 || sheet.views[size_t(vi)].kind != geom::DViewKind::Standard || !m_result.views[size_t(vi)].ok) return;
+            m_detailView = vi;
+            m_haveDetailCenter = true;
+            m_detailCenter = paper;
+            updateStatus();
+            return;
+        }
+        const geom::DView& par = m_resultSheet.views[size_t(m_detailView)];
+        const double dx = paper.x() - par.x, dy = paper.y() - par.y;
+        geom::DView v;
+        v.view = geom::projectedDirection(par.view, dx, dy);
+        v.parts = sheet.views[size_t(m_detailView)].parts;
+        v.align = m_detailView;
+        v.alignX = std::abs(dy) > std::abs(dx);
+        v.x = paper.x();
+        v.y = paper.y();
+        edit([&](geom::DrawingModel& m) { m.sheets[size_t(m_sheet)].views.push_back(v); },
+             vt("Vue projetée ajoutée (%1), alignée sur la vue %2.").arg(vt(geom::viewName(v.view))).arg(m_detailView + 1));
+        m_selView = int(model().sheets[size_t(m_sheet)].views.size()) - 1;
+        setMode(Mode::Select);
+        return;
+    }
+    case Mode::ViewAux: {
+        const int s = snapAt(pos, m_picks.empty() ? -1 : m_picks.front().view);
+        if (s < 0) return;
+        const geom::DSnap& sn = m_result.snaps[size_t(s)];
+        const int vi = sn.view;
+        if (sheet.views[size_t(vi)].kind == geom::DViewKind::Detail) return;
+        if (!m_picks.empty() && std::hypot(sn.at.x - m_picks.front().at.x, sn.at.y - m_picks.front().at.y) < 1e-6) return;
+        m_picks.push_back(sn);
+        if (m_picks.size() < 2) {
+            updateStatus();
+            m_canvas->update();
+            return;
+        }
+        const geom::DViewBox& box = m_result.views[size_t(vi)];
+        geom::DView a;
+        a.kind = geom::DViewKind::Auxiliary;
+        a.parent = vi;
+        a.auxA = {(m_picks[0].at.x - box.origin.x) / box.k, (m_picks[0].at.y - box.origin.y) / box.k};
+        a.auxB = {(m_picks[1].at.x - box.origin.x) / box.k, (m_picks[1].at.y - box.origin.y) / box.k};
+        // Observateur du côté extérieur de l'arête (à l'opposé du centre de la vue mère).
+        const double ex = m_picks[1].at.x - m_picks[0].at.x, ey = m_picks[1].at.y - m_picks[0].at.y;
+        const double mx = (m_picks[0].at.x + m_picks[1].at.x) / 2, my = (m_picks[0].at.y + m_picks[1].at.y) / 2;
+        const double cx = (box.rect.xmin + box.rect.xmax) / 2, cy = (box.rect.ymin + box.rect.ymax) / 2;
+        a.flip = (mx - cx) * -ey + (my - cy) * ex < 0;
+        a.label = geom::nextViewLabel(model());
+        const double l = std::hypot(ex, ey);
+        const double side = a.flip ? -1 : 1;
+        const double w = box.rect.xmax - box.rect.xmin, h = box.rect.ymax - box.rect.ymin;
+        a.x = mx + (-ey / l) * side * (std::max(w, h) / 2 + 40);
+        a.y = my + (ex / l) * side * (std::max(w, h) / 2 + 40);
+        freeSpot(sheet, m_result.views, std::max(w, h), std::max(w, h) + 10, a.x, a.y);
+        m_picks.clear();
+        edit([&](geom::DrawingModel& m) { m.sheets[size_t(m_sheet)].views.push_back(a); },
+             vt("Vue auxiliaire %1 ajoutée : glissez-la à sa place.").arg(QString::fromStdString(a.label)));
+        m_selView = int(model().sheets[size_t(m_sheet)].views.size()) - 1;
+        setMode(Mode::Select);
+        return;
+    }
+    case Mode::CutPath: {
+        int vi = m_cutView;
+        if (vi < 0) {
+            vi = viewAt(paper);
+            if (vi < 0 || sheet.views[size_t(vi)].kind == geom::DViewKind::Detail || !m_result.views[size_t(vi)].ok) return;
+        }
+        QPointF q = paper;
+        const int s = snapAt(pos, vi);
+        if (s >= 0) q = QPointF(m_result.snaps[size_t(s)].at.x, m_result.snaps[size_t(s)].at.y);
+        if (m_cutPath.empty()) {
+            m_cutView = vi;
+            m_cutPath.push_back(q);
+        } else {
+            if (m_cutPath.size() == 1) m_cutMainH = std::abs(q.x() - m_cutPath[0].x()) >= std::abs(q.y() - m_cutPath[0].y());
+            // Segments alternés : sens principal, puis marche perpendiculaire, etc.
+            const bool mainSeg = (m_cutPath.size() - 1) % 2 == 0;
+            const QPointF prev = m_cutPath.back();
+            const bool horiz = mainSeg == m_cutMainH;
+            if (horiz) q.setY(prev.y());
+            else q.setX(prev.x());
+            if (std::hypot(q.x() - prev.x(), q.y() - prev.y()) < 0.5) return;
+            m_cutPath.push_back(q);
+        }
+        updateStatus();
+        m_canvas->update();
+        return;
+    }
+    case Mode::CutHalf: {
+        const int vi = viewAt(paper);
+        if (vi < 0 || sheet.views[size_t(vi)].kind == geom::DViewKind::Detail || !m_result.views[size_t(vi)].ok) return;
+        const geom::DViewBox& box = m_result.views[size_t(vi)];
+        QPointF c = paper;
+        const int s = snapAt(pos, vi);
+        if (s >= 0) c = QPointF(m_result.snaps[size_t(s)].at.x, m_result.snaps[size_t(s)].at.y);
+        // Trait en L : du bord gauche au centre, puis vers le bas ; le quart compris entre les deux branches est enlevé.
+        m_cutView = vi;
+        m_cutMainH = true;
+        m_cutPath = {QPointF(box.rect.xmin - 5, c.y()), c, QPointF(c.x(), box.rect.ymin - 5)};
+        finishCutPath(true);   // observateur du côté de la branche verticale : quart avant gauche enlevé
         return;
     }
     case Mode::CutH:
@@ -1102,7 +1523,7 @@ void DrawingEditor::mouseMove(QMouseEvent* e) {
         m_canvas->update();
         return;
     }
-    if (m_drag == Drag::View || m_drag == Drag::Dim) {
+    if (m_drag == Drag::View || m_drag == Drag::Dim || m_drag == Drag::Note) {
         if (!m_dragMoved && std::hypot(pos.x() - m_dragScreen.x(), pos.y() - m_dragScreen.y()) < 4) return;
         m_dragMoved = true;
         const QPointF d = paper - m_dragStart;
@@ -1114,6 +1535,9 @@ void DrawingEditor::mouseMove(QMouseEvent* e) {
         } else if (m_drag == Drag::Dim && m_selDim < int(s.dims.size())) {
             s.dims[size_t(m_selDim)].px += d.x();
             s.dims[size_t(m_selDim)].py += d.y();
+        } else if (m_drag == Drag::Note && m_selNote < int(s.notes.size())) {
+            s.notes[size_t(m_selNote)].px += d.x();
+            s.notes[size_t(m_selNote)].py += d.y();
         }
         m_live = std::move(m);
         recompose();
@@ -1121,10 +1545,13 @@ void DrawingEditor::mouseMove(QMouseEvent* e) {
     }
     // Survol.
     int snap = -1, view = -1;
-    if (m_mode == Mode::Select) view = dimAt(paper) >= 0 ? -1 : viewAt(paper);
-    else if (m_mode != Mode::Detail || m_haveDetailCenter == false)
-        snap = snapAt(pos, m_picks.empty() ? -1 : m_picks.front().view, m_mode == Mode::DimDiameter || m_mode == Mode::DimRadius);
-    if (m_picks.size() >= ((m_mode == Mode::DimDiameter || m_mode == Mode::DimRadius) ? 1u : 2u)) snap = -1;
+    if (m_mode == Mode::Select || m_mode == Mode::ViewProjected) view = dimAt(paper) >= 0 || noteAt(paper) >= 0 ? -1 : viewAt(paper);
+    else if (m_mode != Mode::NoteText && (m_mode != Mode::Detail || m_haveDetailCenter == false))
+        snap = snapAt(pos, m_picks.empty() ? (m_cutView >= 0 ? m_cutView : -1) : m_picks.front().view,
+                      m_mode == Mode::DimDiameter || m_mode == Mode::DimRadius);
+    const size_t need = m_mode == Mode::DimDiameter || m_mode == Mode::DimRadius || m_mode == Mode::NoteBalloon || m_mode == Mode::NoteSurface ? 1u
+                        : m_mode == Mode::DimAngle ? 3u : 2u;
+    if (m_picks.size() >= need) snap = -1;
     if (snap != m_hoverSnap || view != m_hoverView) {
         m_hoverSnap = snap;
         m_hoverView = view;
@@ -1135,7 +1562,7 @@ void DrawingEditor::mouseMove(QMouseEvent* e) {
 void DrawingEditor::mouseRelease(QMouseEvent*) {
     const Drag d = m_drag;
     m_drag = Drag::None;
-    if ((d == Drag::View || d == Drag::Dim) && m_dragMoved && m_live) {
+    if ((d == Drag::View || d == Drag::Dim || d == Drag::Note) && m_dragMoved && m_live) {
         geom::DrawingModel m = *m_live;
         m_live.reset();
         m_doc.checkpoint();
@@ -1147,8 +1574,17 @@ void DrawingEditor::mouseRelease(QMouseEvent*) {
 }
 
 void DrawingEditor::mouseDouble(QMouseEvent* e) {
+    if (m_mode == Mode::CutPath && e->button() == Qt::LeftButton) {
+        finishCutPath();
+        return;
+    }
     if (m_mode != Mode::Select || e->button() != Qt::LeftButton) return;
     const QPointF paper = toPaper(e->position());
+    const int n = noteAt(paper);
+    if (n >= 0) {
+        editNote(n);
+        return;
+    }
     const int d = dimAt(paper);
     if (d >= 0) {
         editDimText(d);
@@ -1174,17 +1610,52 @@ void DrawingEditor::contextMenu(const QPoint& at) {
     if (model().sheets.empty()) return;
     const QPointF paper = toPaper(at);
     QMenu menu(this);
-    const int d = dimAt(paper);
-    const int v = d >= 0 ? -1 : viewAt(paper);
+    const int n = noteAt(paper);
+    const int d = n >= 0 ? -1 : dimAt(paper);
+    const int v = n >= 0 || d >= 0 ? -1 : viewAt(paper);
+    m_selNote = n;
     m_selDim = d;
     m_selView = v;
     m_canvas->update();
-    if (d >= 0) {
-        menu.addAction(vt("Modifier le texte…"), this, [this, d] { editDimText(d); });
+    if (n >= 0) {
+        menu.addAction(vt("Modifier…"), this, [this, n] { editNote(n); });
+        menu.addAction(vt("Supprimer l'annotation"), this, [this] { deleteSelection(); });
+    } else if (d >= 0) {
+        menu.addAction(vt("Texte et tolérance…"), this, [this, d] { editDimText(d); });
         menu.addAction(vt("Supprimer la cote"), this, [this] { deleteSelection(); });
     } else if (v >= 0) {
         menu.addAction(vt("Propriétés de la vue…"), this, [this, v] { viewProperties(v); });
         const geom::DView& view = model().sheets[size_t(m_sheet)].views[size_t(v)];
+        // Rappel de projection : aligner sur une vue précédente, ou rompre l'alignement.
+        if (view.align >= 0) {
+            menu.addAction(vt("Rompre l'alignement"), this, [this, v] {
+                edit([&](geom::DrawingModel& m) {
+                    geom::DView& w = m.sheets[size_t(m_sheet)].views[size_t(v)];
+                    w.x = m_resultSheet.views[size_t(v)].x;   // garde sa place actuelle
+                    w.y = m_resultSheet.views[size_t(v)].y;
+                    w.align = -1;
+                }, QString());
+            });
+        } else if (v > 0) {
+            QMenu* al = menu.addMenu(vt("Aligner sur"));
+            for (int k = 0; k < v; ++k) {
+                const QString t = viewTitle(model().sheets[size_t(m_sheet)].views[size_t(k)], k);
+                al->addAction(vt("%1, même colonne").arg(t), this, [this, v, k] {
+                    edit([&](geom::DrawingModel& m) {
+                        geom::DView& w = m.sheets[size_t(m_sheet)].views[size_t(v)];
+                        w.align = k;
+                        w.alignX = true;
+                    }, QString());
+                });
+                al->addAction(vt("%1, même rangée").arg(t), this, [this, v, k] {
+                    edit([&](geom::DrawingModel& m) {
+                        geom::DView& w = m.sheets[size_t(m_sheet)].views[size_t(v)];
+                        w.align = k;
+                        w.alignX = false;
+                    }, QString());
+                });
+            }
+        }
         if (view.kind == geom::DViewKind::Standard) {
             QAction* a = menu.addAction(vt("Cotation automatique"));
             a->setCheckable(true);

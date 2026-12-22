@@ -977,8 +977,13 @@ ProjectResult projectFromJson(const QByteArray& json, ProjectData& out) {
 
 namespace {
 const char* const kViewNames[] = {"top", "bottom", "front", "back", "left", "right"};
-const char* const kViewKinds[] = {"standard", "section", "detail"};
-const char* const kDimKinds[] = {"horizontal", "vertical", "aligned", "diameter", "radius"};
+const char* const kViewKinds[] = {"standard", "section", "detail", "auxiliary"};
+const char* const kDimKinds[] = {"horizontal", "vertical", "aligned", "diameter", "radius", "angle", "chamfer"};
+const char* const kNoteKinds[] = {"text", "balloon", "surface"};
+const char* const kTolKinds[] = {"none", "symmetric", "deviations", "fit", "limits"};
+
+QJsonArray pt(geom::Vec2 p) { return QJsonArray{p.x, p.y}; }
+geom::Vec2 ptOf(const QJsonValue& v) { return {v.toArray().at(0).toDouble(), v.toArray().at(1).toDouble()}; }
 
 template <size_t N>
 int indexOf(const char* const (&names)[N], const QString& s, int fallback) {
@@ -1026,6 +1031,10 @@ QJsonObject drawingModelToJson(const geom::DrawingModel& m) {
         for (const geom::DView& v : sh.views) {
             QJsonObject vo{{"kind", kViewKinds[int(v.kind)]}, {"view", kViewNames[int(v.view)]}, {"at", QJsonArray{v.x, v.y}}};
             if (v.hiddenLines) vo["hiddenLines"] = true;
+            if (v.align >= 0) {
+                vo["align"] = v.align;
+                vo["alignX"] = v.alignX;
+            }
             if (v.kind == geom::DViewKind::Standard) {
                 QJsonArray ps;
                 for (const std::string& n : v.parts) ps.append(QString::fromStdString(n));
@@ -1039,6 +1048,14 @@ QJsonObject drawingModelToJson(const geom::DrawingModel& m) {
                 vo["horizontal"] = v.horizontal;
                 vo["cut"] = v.cut;
                 if (v.flip) vo["flip"] = true;
+                if (v.path.size() >= 2) {
+                    QJsonArray path;
+                    for (const geom::Vec2& q : v.path) path.append(pt(q));
+                    vo["path"] = path;
+                }
+            } else if (v.kind == geom::DViewKind::Auxiliary) {
+                vo["edge"] = QJsonArray{pt(v.auxA), pt(v.auxB)};
+                if (v.flip) vo["flip"] = true;
             } else if (v.kind == geom::DViewKind::Detail) {
                 vo["center"] = QJsonArray{v.center.x, v.center.y};
                 vo["radius"] = v.radius;
@@ -1051,10 +1068,31 @@ QJsonObject drawingModelToJson(const geom::DrawingModel& m) {
         for (const geom::DDim& d : sh.dims) {
             QJsonObject dobj{{"kind", kDimKinds[int(d.kind)]}, {"view", d.view}, {"a", anchorToJson(d.a)}, {"at", QJsonArray{d.px, d.py}}};
             if (d.kind != geom::DDimKind::Diameter && d.kind != geom::DDimKind::Radius) dobj["b"] = anchorToJson(d.b);
+            if (d.kind == geom::DDimKind::Angle) dobj["c"] = anchorToJson(d.c);
             if (!d.text.empty()) dobj["text"] = QString::fromStdString(d.text);
+            if (d.tol.kind > 0 && d.tol.kind <= 4) {
+                QJsonObject t{{"kind", kTolKinds[d.tol.kind]}};
+                if (d.tol.kind == 3) t["fit"] = QString::fromStdString(d.tol.fit);
+                else {
+                    t["upper"] = d.tol.upper;
+                    if (d.tol.kind != 1) t["lower"] = d.tol.lower;
+                }
+                dobj["tolerance"] = t;
+            }
             dims.append(dobj);
         }
         if (!dims.isEmpty()) o["dims"] = dims;
+        QJsonArray notes;
+        for (const geom::DNote& n : sh.notes) {
+            QJsonObject no{{"kind", kNoteKinds[int(n.kind)]}, {"at", QJsonArray{n.px, n.py}}, {"height", n.height}};
+            if (n.view >= 0) no["view"] = n.view;
+            if (n.leader || n.kind == geom::DNoteKind::Balloon) no["anchor"] = anchorToJson(n.anchor);
+            if (n.leader) no["leader"] = true;
+            if (!n.text.empty()) no["text"] = QString::fromStdString(n.text);
+            if (n.kind == geom::DNoteKind::Surface && !n.removal) no["removal"] = false;
+            notes.append(no);
+        }
+        if (!notes.isEmpty()) o["notes"] = notes;
         sheets.append(o);
     }
     return QJsonObject{{"sheets", sheets}};
@@ -1096,6 +1134,13 @@ void drawingModelFromJson(const QJsonObject& root, geom::DrawingModel& m) {
             v.center = {vo.value("center").toArray().at(0).toDouble(), vo.value("center").toArray().at(1).toDouble()};
             v.radius = vo.value("radius").toDouble(10);
             v.magnify = vo.value("magnify").toDouble(2);
+            v.align = vo.value("align").toInt(-1);
+            v.alignX = vo.value("alignX").toBool(true);
+            for (const QJsonValue& q : vo.value("path").toArray()) v.path.push_back(ptOf(q));
+            if (vo.value("edge").isArray()) {
+                v.auxA = ptOf(vo.value("edge").toArray().at(0));
+                v.auxB = ptOf(vo.value("edge").toArray().at(1));
+            }
             sh.views.push_back(v);
         }
         for (const QJsonValue& dv : o.value("dims").toArray()) {
@@ -1108,7 +1153,27 @@ void drawingModelFromJson(const QJsonObject& root, geom::DrawingModel& m) {
             d.px = dobj.value("at").toArray().at(0).toDouble();
             d.py = dobj.value("at").toArray().at(1).toDouble();
             d.text = dobj.value("text").toString().toStdString();
+            anchorFromJson(dobj.value("c").toObject(), d.c);
+            const QJsonObject t = dobj.value("tolerance").toObject();
+            d.tol.kind = indexOf(kTolKinds, t.value("kind").toString(), 0);
+            d.tol.upper = t.value("upper").toDouble(0);
+            d.tol.lower = t.value("lower").toDouble(0);
+            d.tol.fit = t.value("fit").toString().toStdString();
             sh.dims.push_back(d);
+        }
+        for (const QJsonValue& nv : o.value("notes").toArray()) {
+            const QJsonObject no = nv.toObject();
+            geom::DNote n;
+            n.kind = geom::DNoteKind(indexOf(kNoteKinds, no.value("kind").toString(), 0));
+            n.view = no.value("view").toInt(-1);
+            n.leader = no.value("leader").toBool(false);
+            anchorFromJson(no.value("anchor").toObject(), n.anchor);
+            n.px = no.value("at").toArray().at(0).toDouble();
+            n.py = no.value("at").toArray().at(1).toDouble();
+            n.text = no.value("text").toString().toStdString();
+            n.height = no.value("height").toDouble(3.5);
+            n.removal = no.value("removal").toBool(true);
+            sh.notes.push_back(n);
         }
         m.sheets.push_back(std::move(sh));
     }

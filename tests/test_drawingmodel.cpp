@@ -4,6 +4,9 @@
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
+#include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepBuilderAPI_MakePolygon.hxx>
+#include <BRepPrimAPI_MakePrism.hxx>
 #include <gp_Ax2.hxx>
 #include "geom/Drafting.h"
 #include "geom/DrawingModel.h"
@@ -31,6 +34,8 @@ DSheet oneView(ProjView v = ProjView::Front) {
     return s;
 }
 
+bool contains(const Bounds2D& b, double x, double y) { return b.valid && x >= b.xmin && x <= b.xmax && y >= b.ymin && y <= b.ymax; }
+
 const DSnap* snapAt(const ComposedSheet& c, int view, int kind, double x, double y, double z) {
     for (const DSnap& s : c.snaps)
         if (s.view == view && s.anchor.kind == kind && std::abs(s.anchor.p[0] - x) < 1e-6 && std::abs(s.anchor.p[1] - y) < 1e-6 &&
@@ -45,6 +50,18 @@ int countLayer(const Drawing& d, const char* layer) {
 
 bool hasText(const ComposedSheet& c, const std::string& t) {
     return std::any_of(c.texts.begin(), c.texts.end(), [&](const DxfText& x) { return x.text == t; });
+}
+
+// Profil de face (XZ) avec un chanfrein 10 × 10 en haut à droite, épaisseur 60 selon Y.
+TopoDS_Shape chamfered() {
+    BRepBuilderAPI_MakePolygon poly;
+    for (auto [x, z] : std::vector<std::pair<double, double>>{{0, 0}, {100, 0}, {100, 30}, {90, 40}, {0, 40}}) poly.Add(gp_Pnt(x, 0, z));
+    poly.Close();
+    return BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(poly.Wire()).Face(), gp_Vec(0, 60, 0)).Shape();
+}
+
+int texts(const ComposedSheet& c, const std::string& t) {
+    return int(std::count_if(c.texts.begin(), c.texts.end(), [&](const DxfText& x) { return x.text == t; }));
 }
 
 } // namespace
@@ -229,6 +246,220 @@ private slots:
         QVERIFY(ring);
     }
 
+    void angleChamferAndTolerances() {
+        std::vector<DrawPart> parts{{"Bloc", chamfered(), {}}};
+        DSheet s = oneView();
+        DrawingCache cache;
+        ComposeOptions opt;
+        opt.decimalComma = true;
+        ComposedSheet c = composeSheet(s, parts, opt, cache);
+        auto anchor = [&](double x, double z) {
+            const DSnap* sn = snapAt(c, 0, 0, x, 0, z);
+            return sn ? sn->anchor : DAnchor{};
+        };
+        QVERIFY(snapAt(c, 0, 0, 100, 0, 30) && snapAt(c, 0, 0, 90, 0, 40) && snapAt(c, 0, 0, 100, 0, 0));
+        DDim ang;
+        ang.kind = DDimKind::Angle;
+        ang.a = anchor(100, 30);   // sommet
+        ang.b = anchor(100, 0);
+        ang.c = anchor(90, 40);
+        ang.px = 30;
+        ang.py = 5;
+        DDim sup = ang;   // au-dessus du sommet : secteur entre le prolongement du côté vertical et le chanfrein
+        sup.px = 48;
+        sup.py = 22;
+        DDim opp = ang;   // à droite du sommet : secteur opposé (135°) entre le prolongement du chanfrein et le haut
+        opp.px = 60;
+        opp.py = 10;
+        DDim ch;
+        ch.kind = DDimKind::Chamfer;
+        ch.a = anchor(100, 30);
+        ch.b = anchor(90, 40);
+        ch.px = 70;
+        ch.py = 40;
+        DDim sym;
+        sym.kind = DDimKind::Horizontal;
+        sym.a = anchor(0, 0);
+        sym.b = anchor(100, 0);
+        sym.py = -30;
+        sym.tol.kind = 1;
+        sym.tol.upper = 0.1;
+        DDim dev = sym;
+        dev.py = -45;
+        dev.tol = {2, 0.1, -0.05, {}};
+        DDim lim = sym;
+        lim.py = -60;
+        lim.tol = {4, 0.1, -0.05, {}};
+        DDim fit;
+        fit.kind = DDimKind::Vertical;
+        fit.a = anchor(0, 0);
+        fit.b = anchor(0, 40);
+        fit.px = -70;
+        fit.tol.kind = 3;
+        fit.tol.fit = "h9";
+        s.dims = {ang, ch, sym, dev, lim, fit, sup, opp};
+        c = composeSheet(s, parts, opt, cache);
+        QCOMPARE(c.dangling, 0);
+        QVERIFY(std::abs(c.dims[6].value - 45) < 1e-6);
+        QCOMPARE(texts(c, "45\xC2\xB0"), 1);
+        QVERIFY(std::abs(c.dims[7].value - 135) < 1e-6);
+        QVERIFY(std::abs(c.dims[0].value - 135) < 1e-6);
+        QCOMPARE(texts(c, "135\xC2\xB0"), 2);
+        QVERIFY(std::any_of(c.drawing.entities.begin(), c.drawing.entities.end(),
+                            [](const Entity2D& e) { return e.kind == EntityKind::Arc && e.layer == kDimLayer && std::abs(e.radius - std::hypot(20, 5)) < 1e-6; }));   // sommet en (200, 210), arc par (180, 205)
+        QVERIFY(std::abs(c.dims[1].value - 10) < 1e-6);
+        QCOMPARE(texts(c, "10 \xC3\x97 45\xC2\xB0"), 1);
+        QCOMPARE(texts(c, "100 \xC2\xB1" "0,1"), 1);
+        QCOMPARE(texts(c, "+0,1"), 1);          // écarts superposés
+        QCOMPARE(texts(c, "-0,05"), 1);
+        QCOMPARE(texts(c, "100,1"), 1);         // cotes limites
+        QCOMPARE(texts(c, "99,95"), 1);
+        QCOMPARE(texts(c, "100"), 1);           // la cote à écarts seulement
+        QCOMPARE(texts(c, "40 h9"), 1);
+        QCOMPARE(chamferLabel(2, 1.1547005, false), std::string("2 \xC3\x97 30\xC2\xB0"));
+        QCOMPARE(dimTolerance(dev, 100, true).upper, std::string("+0,1"));
+        // Écart nul : « 0 ».
+        dev.tol.lower = 0;
+        QCOMPARE(dimTolerance(dev, 100, true).lower, std::string("0"));
+    }
+
+    void notes() {
+        std::vector<DrawPart> parts{{"Bloc", block(), {}}};
+        DSheet s = oneView();
+        DrawingCache cache;
+        ComposeOptions opt;
+        opt.decimalComma = true;
+        opt.partItems["Bloc"] = 3;
+        ComposedSheet c = composeSheet(s, parts, opt, cache);
+        const DSnap* corner = snapAt(c, 0, 0, 0, 0, 40);
+        QVERIFY(corner);
+        DNote balloon;
+        balloon.kind = DNoteKind::Balloon;
+        balloon.view = 0;
+        balloon.anchor = corner->anchor;
+        balloon.px = -70;
+        balloon.py = 40;
+        DNote surf;
+        surf.kind = DNoteKind::Surface;
+        surf.view = 0;
+        surf.leader = true;
+        surf.anchor = corner->anchor;
+        surf.text = "Ra 1,6";
+        surf.px = -30;
+        surf.py = 35;
+        DNote txt;
+        txt.text = "Arêtes vives cassées\nTolérances générales ISO 2768-m";
+        txt.px = 30;
+        txt.py = 60;
+        DNote lost = balloon;
+        lost.anchor.part = "Absente";
+        s.notes = {balloon, surf, txt, lost};
+        c = composeSheet(s, parts, opt, cache);
+        QCOMPARE(int(c.notes.size()), 4);
+        QVERIFY(!c.notes[0].dangling && !c.notes[1].dangling && !c.notes[2].dangling);
+        QVERIFY(c.notes[3].dangling);
+        QCOMPARE(texts(c, "3"), 1);
+        QCOMPARE(texts(c, "?"), 1);   // pièce inconnue : bulle sans numéro, signalée
+        QCOMPARE(texts(c, "Ra 1,6"), 1);
+        QCOMPARE(texts(c, "Arêtes vives cassées"), 1);
+        QCOMPARE(texts(c, "Tolérances générales ISO 2768-m"), 1);
+        // Bulle : cercle au point posé (view 0 centrée en (150, 200)).
+        QVERIFY(std::any_of(c.drawing.entities.begin(), c.drawing.entities.end(), [](const Entity2D& e) {
+            return e.kind == EntityKind::Circle && std::abs(e.center.x - 80) < 1e-6 && std::abs(e.center.y - 240) < 1e-6;
+        }));
+        // Note de feuille : posée en (30, 60) mm de la feuille, quelle que soit la vue.
+        QVERIFY(c.notes[2].rect.xmin >= 30 - 1e-6 && c.notes[2].rect.xmin < 31);
+        QVERIFY(contains(c.notes[0].rect, 80, 240));
+    }
+
+    void alignmentAndAuxiliary() {
+        std::vector<DrawPart> parts{{"Bloc", chamfered(), {}}};
+        DSheet s = oneView();
+        DView top;
+        top.view = ProjView::Top;
+        top.x = 999;   // rappel de projection : abscisse de la vue de face
+        top.y = 100;
+        top.align = 0;
+        top.alignX = true;
+        s.views.push_back(top);
+        DView aux;
+        aux.kind = DViewKind::Auxiliary;
+        aux.parent = 0;
+        aux.auxA = {100, 30};   // l'arête du chanfrein, vue de face
+        aux.auxB = {90, 40};
+        aux.label = "C";
+        aux.x = 330;
+        aux.y = 250;
+        s.views.push_back(aux);
+        DrawingCache cache;
+        ComposedSheet c = composeSheet(s, parts, {}, cache);
+        QVERIFY(c.views[1].ok);
+        QVERIFY(std::abs((c.views[1].rect.xmin + c.views[1].rect.xmax) / 2 - 150) < 1e-6);   // alignée sous la face
+        QCOMPARE(s.views[1].x, 150.0);
+        QVERIFY2(c.views[2].ok, c.views[2].message.c_str());
+        // Vue perpendiculaire au chanfrein : largeur = étendue du profil le long de l'arête (99,0), hauteur = 60.
+        const double w = c.views[2].rect.xmax - c.views[2].rect.xmin, h = c.views[2].rect.ymax - c.views[2].rect.ymin;
+        QVERIFY2(std::abs(w - (100 + 40) / std::sqrt(2.0) + 0.0) < 0.05 || std::abs(h - (100 + 40) / std::sqrt(2.0)) < 0.05,
+                 qPrintable(QString("%1 x %2").arg(w).arg(h)));
+        QVERIFY(std::abs(w - 60) < 1e-3 || std::abs(h - 60) < 1e-3);
+        QCOMPARE(texts(c, "VUE C"), 1);
+        QCOMPARE(texts(c, "C"), 1);
+        QVERIFY(std::any_of(c.snaps.begin(), c.snaps.end(), [](const DSnap& sn) { return sn.view == 2; }));
+        QVERIFY(isCached(s, parts, {}, cache));
+        // Vues projetées, méthode européenne : à droite de la face, vue de gauche ; dessous : vue de dessus.
+        QCOMPARE(viewFrame(projectedDirection(ProjView::Front, 1, 0)).nx, -1.0);
+        QCOMPARE(viewFrame(projectedDirection(ProjView::Front, 0, -1)).nz, 1.0);
+    }
+
+    void steppedAndHalfSections() {
+        std::vector<DrawPart> parts{{"Bloc", block(), {}}};
+        DSheet s = oneView();
+        DView cut;
+        cut.kind = DViewKind::Section;
+        cut.parent = 0;
+        cut.horizontal = true;
+        cut.path = {{-10, 20}, {50, 20}, {50, 30}, {110, 30}};   // brisée : par l'axe du trou à gauche, 10 mm plus haut à droite
+        cut.label = "A";
+        cut.x = 150;
+        cut.y = 100;
+        s.views.push_back(cut);
+        DrawingCache cache;
+        ComposedSheet c = composeSheet(s, parts, {}, cache);
+        QVERIFY2(c.views[1].ok, c.views[1].message.c_str());
+        const Bounds2D r = c.views[1].rect;
+        QVERIFY(std::abs((r.xmax - r.xmin) - 100) < 1e-3);
+        int left = 0, right = 0;
+        for (const Entity2D& e : c.drawing.entities) {
+            if (e.layer != kHatchLayer || e.a.y < r.ymin - 1e-6 || e.a.y > r.ymax + 1e-6) continue;
+            const double x = (e.a.x + e.b.x) / 2 - r.xmin;
+            if (x < 40) ++left;
+            QVERIFY(!(x > 40 + 1e-6 && x < 50 - 1e-6));   // trou coupé par son axe : pas de matière
+            if (x > 50) ++right;
+        }
+        QVERIFY(left > 5 && right > 5);
+        // Marche du trait (x = 50) : pas d'arête dessinée dans la coupe.
+        for (const Entity2D& e : c.drawing.entities)
+            if (e.kind == EntityKind::Line && e.layer == kVisibleLayer && e.a.y >= r.ymin - 1e-6 && e.a.y <= r.ymax + 1e-6 &&
+                e.b.y >= r.ymin - 1e-6)
+                QVERIFY(!(std::abs(e.a.x - r.xmin - 50) < 1e-6 && std::abs(e.b.x - r.xmin - 50) < 1e-6));
+        QCOMPARE(countLayer(c.drawing, kCutLineLayer), 2 + 4);   // bouts et deux changements de direction
+        // Demi-coupe : la moitié gauche coupée, limite en trait d'axe.
+        s.views[1].path = {{-10, 20}, {50, 20}, {50, -10}};
+        c = composeSheet(s, parts, {}, cache);
+        QVERIFY(c.views[1].ok);
+        const Bounds2D r2 = c.views[1].rect;
+        bool axis = false;
+        for (const Entity2D& e : c.drawing.entities)
+            if (e.kind == EntityKind::Line && e.layer == kCenterLayer && std::abs(e.a.x - r2.xmin - 50) < 1e-6 &&
+                std::abs(e.b.x - r2.xmin - 50) < 1e-6 && e.a.y >= r2.ymin - 1e-6 && e.a.y <= r2.ymax + 1e-6)
+                axis = true;
+        QVERIFY(axis);
+        int hatchRight = 0;
+        for (const Entity2D& e : c.drawing.entities)
+            if (e.layer == kHatchLayer && e.a.y >= r2.ymin - 1e-6 && e.a.y <= r2.ymax + 1e-6 && (e.a.x + e.b.x) / 2 - r2.xmin > 50) ++hatchRight;
+        QCOMPARE(hatchRight, 0);   // moitié droite : vue extérieure, sans hachures
+    }
+
     void helpers() {
         DrawingModel m;
         QCOMPARE(nextViewLabel(m), std::string("A"));
@@ -260,6 +491,7 @@ private slots:
         QVERIFY(sh.views[1].y < sh.views[0].y);
         QVERIFY(std::abs(sh.views[0].y - sh.views[2].y) < 1e-6);   // face et gauche alignées
         QVERIFY(sh.views[2].x > sh.views[0].x);
+        QVERIFY(sh.views[1].align == 0 && sh.views[1].alignX && sh.views[2].align == 0 && !sh.views[2].alignX);
         DSheet copy = sh;
         DrawingCache cache;
         const ComposedSheet c = composeSheet(copy, parts, {}, cache);

@@ -59,7 +59,11 @@ protected:
 
 private:
     friend class SheetCanvas;
-    enum class Mode { Select, DimH, DimV, DimAligned, DimDiameter, DimRadius, CutH, CutV, Detail };
+    enum class Mode {
+        Select, DimH, DimV, DimAligned, DimDiameter, DimRadius, CutH, CutV, Detail,
+        // bêta 0.12
+        DimAngle, DimChamfer, NoteBalloon, NoteSurface, NoteText, ViewProjected, ViewAux, CutPath, CutHalf
+    };
 
     // Modèle courant (copie de travail pendant un glisser).
     const geom::DrawingModel& model() const { return m_live ? *m_live : m_doc.drawing(); }
@@ -76,7 +80,9 @@ private:
     void deleteSheet();
     void sheetProperties();
     void viewProperties(int view);
-    void editDimText(int dim);
+    void editDimText(int dim);   // texte et tolérance
+    void editNote(int note);
+    void finishCutPath(bool flip = false);
     void addStandardView();
     void deleteSelection();
     void exportDrawing(bool pdf);
@@ -95,6 +101,8 @@ private:
     int snapAt(const QPointF& screen, int view = -1, bool circles = false) const;
     int viewAt(const QPointF& paper) const;
     int dimAt(const QPointF& paper) const;
+    int noteAt(const QPointF& paper) const;
+    void keyPress(QKeyEvent* e);
     QPointF dimLabelPos(int dim) const;   // cote en l'air : où l'afficher
 
     geom::Document& m_doc;
@@ -119,9 +127,12 @@ private:
     bool m_haveDetailCenter = false;
     QPointF m_detailCenter;   // papier
     int m_detailView = -1;
-    int m_selView = -1, m_selDim = -1;
+    int m_selView = -1, m_selDim = -1, m_selNote = -1;
+    std::vector<QPointF> m_cutPath;   // coupe brisée en cours (mm papier)
+    int m_cutView = -1;
+    bool m_cutMainH = true;
     int m_hoverSnap = -1, m_hoverView = -1;
-    enum class Drag { None, View, Dim, Pan } m_drag = Drag::None;
+    enum class Drag { None, View, Dim, Note, Pan } m_drag = Drag::None;
     QPointF m_dragStart, m_dragScreen;
     bool m_dragMoved = false;
     double m_zoom = 2;          // pixels par mm papier

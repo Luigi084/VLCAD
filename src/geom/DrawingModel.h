@@ -21,6 +21,7 @@
 #include <TopoDS_Shape.hxx>
 #include <gp_Pnt.hxx>
 #include "Bom.h"
+#include "Drafting.h"
 #include "Dxf.h"
 #include "Entity2D.h"
 #include "Feature.h"
@@ -30,7 +31,7 @@
 
 namespace cao::geom {
 
-enum class DViewKind { Standard, Section, Detail };
+enum class DViewKind { Standard, Section, Detail, Auxiliary };
 
 struct DView {
     DViewKind kind = DViewKind::Standard;
@@ -47,6 +48,14 @@ struct DView {
     double x = 0, y = 0;               // centre de la vue sur la feuille (mm papier)
     bool autoDims = false;             // standard : cotation automatique (Drafting.h)
     bool hiddenLines = false;          // arêtes cachées
+    // Bêta 0.12
+    int align = -1;                    // rappel de projection : vue alignée sur cette vue (indice plus petit)
+    bool alignX = true;                // même abscisse que la vue d'alignement (colonne), sinon même ordonnée (rangée)
+    std::vector<Vec2> path;            // coupe brisée / demi-coupe : trait de coupe en plusieurs segments (repère de la
+                                       // vue mère), alternativement dans le sens principal (horizontal si « horizontal »)
+                                       // et perpendiculaires ; vide : un trait droit à « cut »
+    Vec2 auxA, auxB;                   // vue auxiliaire : arête de la vue mère ; la vue regarde perpendiculairement à
+                                       // elle, dans le plan de la vue mère (côté retourné si « flip »)
 };
 
 // Point d'accroche d'une cote : sommet ou centre de cercle d'une pièce, en 3D (repère du document). rel : position
@@ -59,14 +68,39 @@ struct DAnchor {
     double radius = 0;                 // centre de cercle : rayon
 };
 
-enum class DDimKind { Horizontal, Vertical, Aligned, Diameter, Radius };
+enum class DDimKind { Horizontal, Vertical, Aligned, Diameter, Radius, Angle, Chamfer };
+
+// Tolérance d'une cote (bêta 0.12, ISO 14405-1 / ISO 286) : aucune, symétrique (±upper), écarts (upper, lower,
+// superposés), ajustement (« H7 », « g6 »), cotes limites (max et min superposées).
+struct DTolerance {
+    int kind = 0;                      // 0 aucune, 1 symétrique, 2 écarts, 3 ajustement, 4 limites
+    double upper = 0, lower = 0;
+    std::string fit;
+};
 
 struct DDim {
     DDimKind kind = DDimKind::Horizontal;
     int view = 0;                      // indice de la vue dans la feuille
-    DAnchor a, b;                      // diamètre, rayon : a seulement (centre du cercle)
+    DAnchor a, b;                      // diamètre, rayon : a seulement (centre du cercle) ; angle : a sommet, b et c
+    DAnchor c;                         // un point de chaque côté ; chanfrein : a et b, extrémités de l'arête
     double px = 0, py = 0;             // ligne de cote / texte : point en mm papier, relatif au centre de la vue
     std::string text;                  // texte imposé ; « <> » y est remplacé par la valeur ; vide : la valeur
+    DTolerance tol;                    // bêta 0.12
+};
+
+// Annotation (bêta 0.12) : texte libre, bulle de repère de nomenclature (numéro de la pièce dans la nomenclature),
+// symbole d'état de surface (ISO 1302 / ISO 21920-1). Ligne de repère facultative vers un point d'une pièce.
+enum class DNoteKind { Text, Balloon, Surface };
+
+struct DNote {
+    DNoteKind kind = DNoteKind::Text;
+    int view = -1;                     // vue de rattachement (la note la suit) ; -1 : feuille
+    bool leader = false;               // ligne de repère vers « anchor » (toujours pour une bulle)
+    DAnchor anchor;
+    double px = 0, py = 0;             // position (mm papier), relative au centre de la vue, sinon à la feuille
+    std::string text;                  // texte ; état de surface : exigence (« Ra 1,6 ») ; bulle : numéro imposé
+    double height = 3.5;               // hauteur du texte (mm papier)
+    bool removal = true;               // état de surface : enlèvement de matière exigé (symbole fermé)
 };
 
 struct DSheet {
@@ -76,6 +110,7 @@ struct DSheet {
     bool bom = false;                  // nomenclature au-dessus du cartouche
     std::vector<DView> views;
     std::vector<DDim> dims;
+    std::vector<DNote> notes;          // bêta 0.12
 };
 
 struct DrawingModel {
@@ -95,6 +130,7 @@ struct ComposeOptions {
     bool exact = true;                 // projection exacte (sinon rapide, sur maillage)
     std::vector<BomLine> bom;          // nomenclature (si la feuille la demande)
     std::vector<std::string> bomHeaders;
+    std::map<std::string, int> partItems;   // bulles : repère de nomenclature de chaque pièce (par nom)
     const std::atomic_bool* cancel = nullptr;
     int threads = 0;
 };
@@ -126,6 +162,7 @@ struct ComposedSheet {
     std::vector<DxfText> texts;
     std::vector<DViewBox> views;       // une par vue de la feuille
     std::vector<DDimBox> dims;         // une par cote de la feuille
+    std::vector<DDimBox> notes;        // une par annotation (dangling : point de repère introuvable)
     std::vector<DSnap> snaps;
     int dangling = 0;
 };
@@ -151,8 +188,15 @@ bool isCached(const DSheet& sheet, const std::vector<DrawPart>& parts, const Com
 // Direction de la vue de coupe tracée dans la vue mère « parent » (trait horizontal ou vertical, côté retenu).
 ProjView sectionDirection(ProjView parent, bool horizontal, bool flip);
 
-// Valeur affichée d'une cote : texte imposé (« <> » remplacé par la valeur) ou valeur, avec Ø / R.
+// Valeur affichée d'une cote : texte imposé (« <> » remplacé par la valeur) ou valeur, avec Ø / R / °, tolérance
+// symétrique ou ajustement à la suite ; cotes limites : vide (les limites sont dans dimTolerance).
 std::string dimLabel(const DDim& d, double value, bool decimalComma);
+// Écarts ou limites superposés d'une cote (vides si aucune).
+DimTolText dimTolerance(const DDim& d, double value, bool decimalComma);
+// Chanfrein vu dans une vue : longueur horizontale dx et hauteur dy (mm du modèle) -> « 2 × 45° ».
+std::string chamferLabel(double dx, double dy, bool decimalComma);
+// Repère de vue projetée (méthode européenne) : vue posée du côté (dx, dy) de sa vue mère (repère papier).
+ProjView projectedDirection(ProjView parent, double dx, double dy);
 
 // Lettre suivante libre pour une coupe ou un détail (A, B… Z, puis AA…), sur toutes les feuilles.
 std::string nextViewLabel(const DrawingModel& m);

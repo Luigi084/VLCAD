@@ -703,6 +703,50 @@ def _():
 def _():
     return page() + text(16, 21, "DXF", "A", 7)
 
+# Mise en plan, bêta 0.12
+@icon("dp-cote-angle")
+def _():
+    return L((5, 27), (27, 27), c="S", w=1.8) + L((5, 27), (22, 8), c="S", w=1.8) + P("M18 27 A13 13 0 0 0 13.7 17.3", "A", 1.6) + \
+        arrow(15.5, 20, 13.7, 17.3, "A", 1.4, 2.5) + text(22, 21, "°", "A", 9)
+
+@icon("dp-chanfrein")
+def _():
+    return poly([(4, 28), (4, 8), (18, 8), (26, 16), (26, 28)], "S", "F", 1.8) + L((22, 12), (28, 4), c="A", w=1.4) + \
+        L((28, 4), (31, 4), c="A", w=1.4) + text(15, 24, "C", "A", 9)
+
+@icon("dp-bulle")
+def _():
+    return circ(20, 11, 7.5, "A", w=1.8) + text(20, 14.5, "1", "A", 10) + L((14.5, 16), (6, 27), c="S", w=1.4) + dot(6, 27, 1.8, "S")
+
+@icon("dp-surface")
+def _():
+    return L((5, 18), (9, 25), (20, 5), c="S", w=1.8) + L((5, 18), (13, 18), c="S", w=1.8) + L((20, 5), (30, 5), c="S", w=1.6) + \
+        text(24, 14, "Ra", "A", 7)
+
+@icon("dp-texte")
+def _():
+    return text(16, 22, "Aa", "A", 16) + L((5, 27), (27, 27), c="S", w=1.2)
+
+@icon("dp-vue-projetee")
+def _():
+    return rect(4, 4, 12, 10, "S", rx=0, sw=1.6) + rect(4, 19, 12, 9, "S", "F", rx=0, sw=1.6) + rect(20, 4, 8, 10, "S", rx=0, sw=1.6) + \
+        L((10, 15), (10, 18), c="A", w=1.2) + L((17, 9), (19, 9), c="A", w=1.2)
+
+@icon("dp-vue-auxiliaire")
+def _():
+    return poly([(3, 28), (3, 16), (13, 16), (19, 22), (19, 28)], "S", "F", 1.6) + arrow(25, 11, 18, 18, "A", 1.6, 3) + \
+        poly([(21, 3), (29, 11), (25, 15), (17, 7)], "A", "F", 1.4)
+
+@icon("dp-coupe-brisee")
+def _():
+    return rect(5, 9, 22, 18, "S", rx=0, sw=1.6) + L((2, 15), (14, 15), (14, 21), (30, 21), c="A", w=1.8) + \
+        arrow(3, 8, 3, 13, "A", 1.4, 2.5) + arrow(29, 14, 29, 19, "A", 1.4, 2.5)
+
+@icon("dp-demi-coupe")
+def _():
+    return rect(5, 6, 22, 20, "S", rx=0, sw=1.6) + L((7, 24), (12, 19), c="G", w=1.1) + L((11, 24), (15, 20), c="G", w=1.1) + \
+        L((16, 3), (16, 29), c="A", w=1.2) + L((5, 16), (16, 16), c="A", w=1.6)
+
 def main():
     import shutil
     if shutil.which("rsvg-convert") is None:

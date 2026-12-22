@@ -180,8 +180,169 @@ Entity2D arc(Vec2 c, double r, double a0, double a1, const char* layer) {
 
 } // namespace
 
+namespace {
+
+// Texte de cote centré en « base » (pied du texte), le long de d (normale n), suivi des écarts superposés.
+void labelAt(Ann& a, Vec2 base, Vec2 d, const std::string& label, const DimTolText& tol) {
+    const double h = a.o.textHeight * a.u, hs = 0.65 * h, gap = 0.6 * a.u;
+    const double rot = std::atan2(d.y, d.x) * 180 / kPi;
+    const Vec2 n{-d.y, d.x};
+    const bool stacked = !tol.upper.empty() || !tol.lower.empty();
+    const double w = label.empty() ? 0 : textWidth(label, h);
+    const double wt = stacked ? std::max(textWidth(tol.upper, hs), textWidth(tol.lower, hs)) : 0;
+    const double total = w + (stacked && w > 0 ? gap : 0) + wt;
+    const double s0 = -total / 2;   // début du bloc, relatif à base
+    auto P = [&](double s, double t) { return Vec2{base.x + d.x * s + n.x * t, base.y + d.y * s + n.y * t}; };
+    if (!label.empty()) {
+        const Vec2 c = P(s0 + w / 2, 0);
+        text(a, c.x, c.y, label, rot, 1);
+    }
+    if (stacked) {
+        const double st = s0 + w + (w > 0 ? gap : 0);
+        DxfText t;
+        t.height = hs;
+        t.layer = kDimLayer;
+        t.rotation = rot;
+        t.halign = 0;
+        if (!tol.upper.empty()) {
+            const Vec2 q = P(st, label.empty() ? 0.1 * h : 0.5 * h);
+            t.x = q.x;
+            t.y = q.y;
+            t.text = tol.upper;
+            a.t.push_back(t);
+        }
+        if (!tol.lower.empty()) {
+            const Vec2 q = P(st, label.empty() ? -0.8 * h : -0.2 * h);
+            t.x = q.x;
+            t.y = q.y;
+            t.text = tol.lower;
+            a.t.push_back(t);
+        }
+    }
+}
+
+} // namespace
+
+double angleBetween(Vec2 apex, Vec2 p1, Vec2 p2) {
+    const double a1 = std::atan2(p1.y - apex.y, p1.x - apex.x), a2 = std::atan2(p2.y - apex.y, p2.x - apex.x);
+    double d = std::abs(a2 - a1) * 180 / kPi;
+    if (d > 180) d = 360 - d;
+    return d;
+}
+
+double angleSectorAt(Vec2 apex, Vec2 p1, Vec2 p2, Vec2 at, int* s1, int* s2) {
+    const double a1 = std::atan2(p1.y - apex.y, p1.x - apex.x), a2 = std::atan2(p2.y - apex.y, p2.x - apex.x);
+    const double t = std::atan2(at.y - apex.y, at.x - apex.x);
+    auto norm = [](double x) { while (x < 0) x += 2 * kPi; while (x >= 2 * kPi) x -= 2 * kPi; return x; };
+    double best = -1;
+    int b1 = 1, b2 = 1;
+    for (int i : {1, -1})
+        for (int j : {1, -1}) {
+            const double r1 = a1 + (i < 0 ? kPi : 0), r2 = a2 + (j < 0 ? kPi : 0);
+            double sweep = norm(r2 - r1), from = r1;
+            if (sweep > kPi) { sweep = 2 * kPi - sweep; from = r2; }   // plus petit secteur entre ces deux demi-droites
+            if (sweep < 1e-9) continue;
+            if (norm(t - from) <= sweep + 1e-9 && (best < 0 || i + j > b1 + b2)) {
+                best = sweep;
+                b1 = i;
+                b2 = j;
+            }
+        }
+    if (best < 0) {   // côtés confondus : rien à coter
+        if (s1) *s1 = 1;
+        if (s2) *s2 = 1;
+        return angleBetween(apex, p1, p2);
+    }
+    if (s1) *s1 = b1;
+    if (s2) *s2 = b2;
+    return best * 180 / kPi;
+}
+
+void drawAngleDim(Drawing& lines, std::vector<DxfText>& texts, double u, double textHeight, Vec2 apex, Vec2 p1, Vec2 p2,
+                  Vec2 at, const std::string& label, const DimTolText& tol) {
+    int sg1 = 1, sg2 = 1;
+    angleSectorAt(apex, p1, p2, at, &sg1, &sg2);
+    // Côté prolongé au-delà du sommet : point miroir, et pas de géométrie à franchir (ligne d'attache depuis le sommet).
+    const bool ext1 = sg1 < 0, ext2 = sg2 < 0;
+    if (ext1) p1 = {2 * apex.x - p1.x, 2 * apex.y - p1.y};
+    if (ext2) p2 = {2 * apex.x - p2.x, 2 * apex.y - p2.y};
+    DraftOptions o;
+    o.textHeight = textHeight;
+    Ann a{lines, texts, o, u};
+    const double r = std::hypot(at.x - apex.x, at.y - apex.y);
+    const double l1 = std::hypot(p1.x - apex.x, p1.y - apex.y), l2 = std::hypot(p2.x - apex.x, p2.y - apex.y);
+    if (r < 1e-9 || l1 < 1e-9 || l2 < 1e-9) return;
+    double a1 = std::atan2(p1.y - apex.y, p1.x - apex.x), a2 = std::atan2(p2.y - apex.y, p2.x - apex.x);
+    double sweep = a2 - a1;
+    while (sweep < 0) sweep += 2 * kPi;
+    bool e1x = ext1, e2x = ext2;
+    if (sweep > kPi) {   // plus petit secteur, parcouru dans le sens trigonométrique
+        std::swap(a1, a2);
+        std::swap(p1, p2);
+        std::swap(e1x, e2x);
+        sweep = 2 * kPi - sweep;
+    }
+    if (sweep < 1e-9) return;
+    Entity2D arc;
+    arc.kind = EntityKind::Arc;
+    arc.layer = kDimLayer;
+    arc.center = apex;
+    arc.radius = r;
+    arc.startDeg = a1 * 180 / kPi;
+    arc.endDeg = (a1 + sweep) * 180 / kPi;
+    lines.entities.push_back(arc);
+    const double e1 = a1, e2 = a1 + sweep;
+    const Vec2 q1{apex.x + r * std::cos(e1), apex.y + r * std::sin(e1)}, q2{apex.x + r * std::cos(e2), apex.y + r * std::sin(e2)};
+    arrow(a, q1, {std::sin(e1), -std::cos(e1)});
+    arrow(a, q2, {-std::sin(e2), std::cos(e2)});
+    // Lignes d'attache : prolongement des côtés jusqu'à l'arc (+ 2 mm), au-delà de leur extrémité (jour de 1 mm).
+    for (int k = 0; k < 2; ++k) {
+        const double e = k == 0 ? e1 : e2;
+        const Vec2 dir{std::cos(e), std::sin(e)};
+        const Vec2 side = k == 0 ? p1 : p2;
+        const double ls = (k == 0 ? e1x : e2x) ? 0.0 : std::hypot(side.x - apex.x, side.y - apex.y);
+        if (r > ls + 1 * u) line(a, {apex.x + dir.x * (ls + 1 * u), apex.y + dir.y * (ls + 1 * u)}, {apex.x + dir.x * (r + 2 * u), apex.y + dir.y * (r + 2 * u)});
+    }
+    const double em = a1 + sweep / 2, rt = r + 1.5 * u;
+    const double h = textHeight * u;
+    Vec2 base{apex.x + rt * std::cos(em), apex.y + rt * std::sin(em)};
+    if (std::sin(em) < -0.3) base.y -= h;   // sous l'arc : texte en dessous
+    if (std::cos(em) > 0.5) base.x += textWidth(label, h) / 2;
+    else if (std::cos(em) < -0.5) base.x -= textWidth(label, h) / 2;
+    labelAt(a, base, {1, 0}, label, tol);
+}
+
+void drawLeaderText(Drawing& lines, std::vector<DxfText>& texts, double u, double textHeight, Vec2 target, Vec2 at,
+                    const std::string& label, bool dot) {
+    DraftOptions o;
+    o.textHeight = textHeight;
+    Ann a{lines, texts, o, u};
+    const double dx = target.x - at.x, dy = target.y - at.y, l = std::hypot(dx, dy);
+    if (l > 1e-9) {
+        line(a, at, target);
+        if (dot) {   // point : repère sur une surface (ISO 128-22)
+            Entity2D e;
+            e.kind = EntityKind::Polyline;
+            e.layer = kDimLayer;
+            e.closed = true;
+            for (int k = 0; k < 8; ++k)
+                e.points.push_back({target.x + 0.6 * u * std::cos(k * kPi / 4), target.y + 0.6 * u * std::sin(k * kPi / 4)});
+            e.bulges.assign(8, 0.0);
+            lines.entities.push_back(e);
+        } else {
+            arrow(a, target, {dx / l, dy / l});
+        }
+    }
+    if (label.empty()) return;
+    const double h = textHeight * u, w = textWidth(label, h);
+    const double sign = target.x <= at.x ? 1 : -1;   // épaulement à l'opposé de la cible
+    const Vec2 end{at.x + sign * (w + 2 * u), at.y};
+    line(a, at, end);
+    text(a, sign > 0 ? at.x + 1 * u : end.x + 1 * u, at.y + 0.8 * u, label);
+}
+
 void drawLinearDim(Drawing& lines, std::vector<DxfText>& texts, double u, double textHeight, Vec2 p1, Vec2 p2, Vec2 d,
-                   Vec2 at, const std::string& label) {
+                   Vec2 at, const std::string& label, const DimTolText& tol) {
     DraftOptions o;
     o.textHeight = textHeight;
     Ann a{lines, texts, o, u};
@@ -213,12 +374,11 @@ void drawLinearDim(Drawing& lines, std::vector<DxfText>& texts, double u, double
         arrow(a, q1, d);
         arrow(a, q2, {-d.x, -d.y});
     }
-    const Vec2 m = P((s1 + s2) / 2, t + 1.0 * u);
-    text(a, m.x, m.y, label, std::atan2(d.y, d.x) * 180 / kPi, 1);
+    labelAt(a, P((s1 + s2) / 2, t + 1.0 * u), d, label, tol);
 }
 
 void drawCircleDim(Drawing& lines, std::vector<DxfText>& texts, double u, double textHeight, Vec2 c, double r, Vec2 at,
-                   const std::string& label, bool diameter) {
+                   const std::string& label, bool diameter, const DimTolText& tol) {
     DraftOptions o;
     o.textHeight = textHeight;
     Ann a{lines, texts, o, u};
@@ -230,11 +390,14 @@ void drawCircleDim(Drawing& lines, std::vector<DxfText>& texts, double u, double
     line(a, diameter ? far : c, end);
     arrow(a, near, v);
     if (diameter) arrow(a, far, {-v.x, -v.y});
-    const double w = textWidth(label, textHeight * u);
+    const double h = textHeight * u, hs = 0.65 * h;
+    const double wt = tol.upper.empty() && tol.lower.empty() ? 0 : std::max(textWidth(tol.upper, hs), textWidth(tol.lower, hs)) + 0.6 * u;
+    const double w = textWidth(label, h) + wt;
     const double sign = v.x >= 0 ? 1 : -1;
     const Vec2 shoulder{end.x + sign * (w + 2 * u), end.y};
     line(a, end, shoulder);
-    text(a, sign > 0 ? end.x + 1 * u : shoulder.x + 1 * u, end.y + 0.8 * u, label);
+    const double x0 = sign > 0 ? end.x + 1 * u : shoulder.x + 1 * u;
+    labelAt(a, {x0 + w / 2, end.y + 0.8 * u}, {1, 0}, label, tol);
 }
 
 std::string dimText(double v, bool decimalComma) {

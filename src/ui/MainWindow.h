@@ -170,6 +170,7 @@ private:
     int sheetFeatureOf(int part) const;     // dernière fonction « Tôle » de la pièce, -1 sinon
     void exportFlatPattern(int part = -1);  // développé en DXF (pièce sélectionnée, ou la seule tôle du document)
     geom::SheetMetalSpec m_lastSheet;       // épaisseur, rayon et facteur K de la dernière tôle
+    int m_sheetPreselect = -1;              // côté à plier proposé à l'ouverture du dialogue (clic droit sur une arête)
     void backgroundDialog();           // couleurs du fond de la vue 3D (dégradé haut / bas ou uni)
     void showOrientationMenu();        // touche Espace : choix de l'orientation de la vue
     // Barre d'outils contextuelle (comme SolidWorks) : au clic sur une face ou une arête, quelques icônes à côté du

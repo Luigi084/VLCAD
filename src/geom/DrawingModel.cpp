@@ -66,7 +66,7 @@ struct Cand {
     double radius = 0;
 };
 
-// Points accrochables d'une forme : sommets et centres des cercles / arcs.
+// Points accrochables d'une forme : sommets (kind 0), centres des cercles / arcs (1), milieux des arêtes droites (2).
 std::vector<Cand> candidatesOf(const TopoDS_Shape& s) {
     std::vector<Cand> out;
     TopTools_IndexedMapOfShape vm, em;
@@ -79,6 +79,10 @@ std::vector<Cand> candidatesOf(const TopoDS_Shape& s) {
         if (BRep_Tool::Degenerated(e)) continue;
         try {
             BRepAdaptor_Curve c(e);
+            if (c.GetType() == GeomAbs_Line) {   // bêta 0.13 : milieu des arêtes droites
+                out.push_back({2, c.Value((c.FirstParameter() + c.LastParameter()) / 2), 0});
+                continue;
+            }
             if (c.GetType() != GeomAbs_Circle) continue;
             const gp_Circ ci = c.Circle();
             const Cand cand{1, ci.Location(), ci.Radius()};
@@ -315,6 +319,69 @@ double textWidthOf(const std::string& s, double h) {
 
 } // namespace
 
+namespace {
+void boxLines(Drawing& d, double x0, double y0, double x1, double y1) {
+    d.entities.push_back(lineE({x0, y0}, {x1, y0}, kDimLayer));
+    d.entities.push_back(lineE({x1, y0}, {x1, y1}, kDimLayer));
+    d.entities.push_back(lineE({x1, y1}, {x0, y1}, kDimLayer));
+    d.entities.push_back(lineE({x0, y1}, {x0, y0}, kDimLayer));
+}
+
+void circleE(Drawing& d, Vec2 c, double r) {
+    Entity2D e;
+    e.kind = EntityKind::Circle;
+    e.layer = kDimLayer;
+    e.center = c;
+    e.radius = r;
+    d.entities.push_back(e);
+}
+
+void arcE(Drawing& d, Vec2 c, double r, double a0, double a1) {
+    Entity2D e;
+    e.kind = EntityKind::Arc;
+    e.layer = kDimLayer;
+    e.center = c;
+    e.radius = r;
+    e.startDeg = a0;
+    e.endDeg = a1;
+    d.entities.push_back(e);
+}
+
+// Symbole de caractéristique ISO 1101 centré en c, de taille s (hauteur utile de la case).
+void gdtGlyph(Drawing& d, const std::string& key, Vec2 c, double s) {
+    auto P = [&](double x, double y) { return Vec2{c.x + x * s, c.y + y * s}; };
+    auto L = [&](double x0, double y0, double x1, double y1) { d.entities.push_back(lineE(P(x0, y0), P(x1, y1), kDimLayer)); };
+    const double c60 = std::cos(60 * kPi / 180), s60 = std::sin(60 * kPi / 180);
+    if (key == "straightness") L(-0.5, 0, 0.5, 0);
+    else if (key == "flatness") { L(-0.5, -0.22, 0.25, -0.22); L(0.25, -0.22, 0.5, 0.22); L(0.5, 0.22, -0.25, 0.22); L(-0.25, 0.22, -0.5, -0.22); }
+    else if (key == "circularity") circleE(d, c, 0.4 * s);
+    else if (key == "cylindricity") {
+        circleE(d, c, 0.28 * s);
+        for (double sg : {-1.0, 1.0}) {   // deux droites à 60°, tangentes au cercle
+            const double ox = -s60 * 0.28 * sg, oy = c60 * 0.28 * sg;
+            L(ox - c60 * 0.5, oy - s60 * 0.5, ox + c60 * 0.5, oy + s60 * 0.5);
+        }
+    } else if (key == "lineProfile") arcE(d, P(0, -0.2), 0.45 * s, 0, 180);
+    else if (key == "surfaceProfile") { arcE(d, P(0, -0.2), 0.45 * s, 0, 180); L(-0.45, -0.2, 0.45, -0.2); }
+    else if (key == "parallelism") { L(-0.45, -0.4, -0.05, 0.4); L(0.05, -0.4, 0.45, 0.4); }
+    else if (key == "perpendicularity") { L(-0.45, -0.4, 0.45, -0.4); L(0, -0.4, 0, 0.45); }
+    else if (key == "angularity") { L(-0.45, -0.4, 0.45, -0.4); L(-0.45, -0.4, 0.45, 0.12); }
+    else if (key == "position") { circleE(d, c, 0.28 * s); L(-0.5, 0, 0.5, 0); L(0, -0.5, 0, 0.5); }
+    else if (key == "concentricity") { circleE(d, c, 0.2 * s); circleE(d, c, 0.42 * s); }
+    else if (key == "symmetry") { L(-0.5, 0, 0.5, 0); L(-0.3, 0.25, 0.3, 0.25); L(-0.3, -0.25, 0.3, -0.25); }
+    else if (key == "circularRunout" || key == "totalRunout") {
+        const bool total = key == "totalRunout";
+        for (double dx : total ? std::vector<double>{-0.25, 0.15} : std::vector<double>{-0.05}) {
+            const Vec2 a = P(dx - 0.2, -0.4), b = P(dx + 0.2, 0.42);
+            d.entities.push_back(lineE(a, b, kDimLayer));
+            const double l = std::hypot(b.x - a.x, b.y - a.y);
+            arrowHead(d, b, {(b.x - a.x) / l, (b.y - a.y) / l}, 0.3 * s);
+        }
+        if (total) L(-0.45, -0.4, 0.35, -0.4);
+    }
+}
+} // namespace
+
 struct DrawingCache::Entry {
     IoResult status{true, {}};
     ProjView dir = ProjView::Front;   // direction standard (coupe : celle de même normale, s'il y en a une)
@@ -331,6 +398,7 @@ struct DrawingCache::Entry {
     };
     std::vector<Snap> snaps;
     std::map<std::string, std::array<double, 6>> boxes;   // boîte englobante de chaque pièce montrée
+    std::string caption;              // développé : « DÉVELOPPÉ — ÉP. 2 »
 };
 
 ProjView sectionDirection(ProjView parent, bool horizontal, bool flip) {
@@ -391,6 +459,45 @@ ProjView projectedDirection(ProjView parent, double dx, double dy) {
     for (ProjView w : {ProjView::Front, ProjView::Back, ProjView::Top, ProjView::Bottom, ProjView::Left, ProjView::Right})
         if (frameOf(w).n.IsEqual(n, 1e-9)) return w;
     return parent;
+}
+
+const std::vector<GdtSymbol>& gdtSymbols() {
+    // Noms groupés comme dans ISO 1101 (forme, orientation, position, battement).
+    static const std::vector<GdtSymbol> s{
+        {"straightness", GT_NOOP("Forme — rectitude"), false},
+        {"flatness", GT_NOOP("Forme — planéité"), false},
+        {"circularity", GT_NOOP("Forme — circularité"), false},
+        {"cylindricity", GT_NOOP("Forme — cylindricité"), false},
+        {"lineProfile", GT_NOOP("Forme — profil d'une ligne"), true},
+        {"surfaceProfile", GT_NOOP("Forme — profil d'une surface"), true},
+        {"parallelism", GT_NOOP("Orientation — parallélisme"), true},
+        {"perpendicularity", GT_NOOP("Orientation — perpendicularité"), true},
+        {"angularity", GT_NOOP("Orientation — inclinaison"), true},
+        {"position", GT_NOOP("Position — localisation"), true},
+        {"concentricity", GT_NOOP("Position — concentricité"), true},
+        {"symmetry", GT_NOOP("Position — symétrie"), true},
+        {"circularRunout", GT_NOOP("Battement — circulaire"), true},
+        {"totalRunout", GT_NOOP("Battement — total"), true}};
+    return s;
+}
+
+const std::vector<WeldSymbol>& weldSymbols() {
+    static const std::vector<WeldSymbol> s{{"fillet", GT_NOOP("Soudure d'angle")}, {"square", GT_NOOP("Soudure bord à bord (en I)")},
+                                           {"v", GT_NOOP("Soudure en V")},          {"bevel", GT_NOOP("Soudure en demi-V")}};
+    return s;
+}
+
+bool usesDrawingBeta13(const DrawingModel& m) {
+    for (const DSheet& s : m.sheets) {
+        if (s.bomMoved) return true;
+        for (const DNote& n : s.notes)
+            if (n.kind == DNoteKind::Gdt || n.kind == DNoteKind::Datum || n.kind == DNoteKind::Weld || n.anchor.kind == 2) return true;
+        for (const DDim& d : s.dims)
+            if (d.a.kind == 2 || d.b.kind == 2 || d.c.kind == 2) return true;
+        for (const DView& v : s.views)
+            if (v.kind == DViewKind::Flat) return true;
+    }
+    return false;
 }
 
 bool usesDrawingAnnotations(const DrawingModel& m) {
@@ -488,6 +595,68 @@ std::shared_ptr<const Entry> standardView(const DView& v, const std::vector<cons
     annotateDrawing(rep.placements, ProjLayout::Together, drafts, dopt, e->ann, e->texts);
     const VF f = frameOf(v.view);
     for (size_t i = 0; i < shapes.size(); ++i) addSnaps(*e, f, shapes[i].name, shapes[i].shape);
+    return e;
+}
+
+// Développé (bêta 0.13) de la première pièce de tôle de la vue, perçages et enlèvements compris ; points accrochables :
+// extrémités des segments et centres des cercles, en coordonnées du développé (z = 0).
+std::shared_ptr<const Entry> flatView(const std::vector<const DrawPart*>& parts, double sheetScale, const ComposeOptions& opt) {
+    auto e = std::make_shared<Entry>();
+    e->dir = ProjView::Top;
+    e->frame = frameOf(ProjView::Top);
+    const DrawPart* part = nullptr;
+    int sheet = -1;
+    for (const DrawPart* p : parts) {
+        for (int i = int(p->history.size()) - 1; i >= 0 && sheet < 0; --i)
+            if (p->history[size_t(i)].kind == FeatureKind::SheetMetal) sheet = i;
+        if (sheet >= 0) {
+            part = p;
+            break;
+        }
+    }
+    if (!part) {
+        e->status = {false, tr("Pas de pièce de tôle dans cette vue.")};
+        return e;
+    }
+    FlatPattern fp;
+    e->status = partFlatPattern(part->history, sheet, fp, opt.decimalComma);
+    if (!e->status.ok) return e;
+    for (Entity2D en : fp.drawing.entities) {
+        en.layer = en.layer == kBendLayer ? kCenterLayer : kVisibleLayer;
+        e->lines.entities.push_back(en);
+    }
+    for (DxfText t : fp.texts) {
+        t.layer = kDimLayer;
+        const double h = 2.5 / sheetScale;   // 2,5 mm sur le papier
+        t.height = h;
+        e->texts.push_back(t);
+    }
+    e->bounds = boundsOf(e->lines);
+    e->boxes[part->name] = {e->bounds.xmin, e->bounds.ymin, 0, e->bounds.xmax, e->bounds.ymax, 0};
+    auto snap = [&](Vec2 q, int kind, double radius) {
+        for (const Entry::Snap& s : e->snaps)
+            if (s.c.kind == kind && std::hypot(s.uv.x - q.x, s.uv.y - q.y) < 1e-6) return;
+        Entry::Snap sn;
+        sn.uv = q;
+        sn.part = part->name;
+        sn.c.kind = kind;
+        sn.c.p = gp_Pnt(q.x, q.y, 0);
+        sn.c.radius = radius;
+        e->snaps.push_back(sn);
+    };
+    for (const Entity2D& en : fp.drawing.entities) {
+        if (en.kind == EntityKind::Line) {
+            snap(en.a, 0, 0);
+            snap(en.b, 0, 0);
+            if (en.layer != kBendLayer) snap({(en.a.x + en.b.x) / 2, (en.a.y + en.b.y) / 2}, 2, 0);
+        } else if (en.kind == EntityKind::Circle || en.kind == EntityKind::Arc) {
+            snap(en.center, 1, en.radius);
+        } else {
+            for (const Vec2& q : en.points) snap(q, 0, 0);
+        }
+    }
+    const double t = part->history[size_t(sheet)].sheet.thickness;
+    e->caption = trf("DÉVELOPPÉ — ÉP. %1", {dimText(t, opt.decimalComma)});
     return e;
 }
 
@@ -798,6 +967,7 @@ std::vector<std::pair<bool, VF>> sheetFrames(const DSheet& sheet) {
     for (size_t i = 0; i < sheet.views.size(); ++i) {
         const DView& v = sheet.views[i];
         if (v.kind == DViewKind::Standard) { f[i] = {true, frameOf(v.view)}; continue; }
+        if (v.kind == DViewKind::Flat) { f[i] = {true, frameOf(ProjView::Top)}; continue; }   // plan du développé
         if (v.parent < 0 || v.parent >= int(i) || !f[size_t(v.parent)].first) continue;
         const VF& pf = f[size_t(v.parent)].second;
         if (v.kind == DViewKind::Section) f[i] = {true, sectionFrame(pf, v.horizontal, v.flip)};
@@ -811,6 +981,7 @@ std::vector<std::pair<bool, VF>> sheetFrames(const DSheet& sheet) {
 std::string viewKey(const DView& v, const VF& pf, const std::vector<const DrawPart*>& ps, const ComposeOptions& opt, double s) {
     std::string k;
     if (v.kind == DViewKind::Standard) k = "S" + std::to_string(int(v.view)) + std::to_string(int(v.autoDims));
+    else if (v.kind == DViewKind::Flat) k = "F";
     else if (v.kind == DViewKind::Section) {
         k = "X" + frameKey(pf) + std::to_string(int(v.horizontal)) + std::to_string(int(v.flip)) + fmt(v.cut) + "/";
         for (const Vec2& q : v.path) k += fmt(q.x) + "," + fmt(q.y) + ";";
@@ -831,7 +1002,7 @@ bool isCached(const DSheet& sheet, const std::vector<DrawPart>& parts, const Com
     for (size_t i = 0; i < sheet.views.size(); ++i) {
         const DView& v = sheet.views[i];
         if (v.kind == DViewKind::Detail || !frames[i].first) continue;
-        const VF pf = v.kind == DViewKind::Standard ? frames[i].second : frames[size_t(v.parent)].second;
+        const VF pf = v.kind == DViewKind::Standard || v.kind == DViewKind::Flat ? frames[i].second : frames[size_t(v.parent)].second;
         if (!cache.views.count(viewKey(v, pf, partsOfView(sheet, v, parts), opt, s))) return false;
     }
     return true;
@@ -856,7 +1027,7 @@ ComposedSheet composeSheet(DSheet& sheet, const std::vector<DrawPart>& parts, co
         DView& v = sheet.views[i];
         Placed& p = placed[i];
         DViewBox& box = out.views[i];
-        const bool child = v.kind != DViewKind::Standard;
+        const bool child = v.kind != DViewKind::Standard && v.kind != DViewKind::Flat;
         if (child && (v.parent < 0 || v.parent >= int(i) || !placed[size_t(v.parent)].ok || !placed[size_t(v.parent)].e)) {
             box.message = tr("Vue mère absente ou impossible.");
             continue;
@@ -866,6 +1037,12 @@ ComposedSheet composeSheet(DSheet& sheet, const std::vector<DrawPart>& parts, co
             const std::string k = viewKey(v, frameOf(v.view), ps, opt, s);
             auto it = cache.views.find(k);
             if (it == cache.views.end()) it = cache.views.emplace(k, standardView(v, ps, s, opt, cache)).first;
+            p.e = it->second;
+        } else if (v.kind == DViewKind::Flat) {
+            const auto ps = partsOfView(sheet, v, parts);
+            const std::string k = viewKey(v, frameOf(ProjView::Top), ps, opt, s);
+            auto it = cache.views.find(k);
+            if (it == cache.views.end()) it = cache.views.emplace(k, flatView(ps, s, opt)).first;
             p.e = it->second;
         } else if (v.kind == DViewKind::Section) {
             const auto ps = partsOfView(sheet, v, parts);
@@ -955,6 +1132,8 @@ ComposedSheet composeSheet(DSheet& sheet, const std::vector<DrawPart>& parts, co
                     trf("DÉTAIL %1 (%2)", {v.label, scaleText(s * v.magnify)}), 1);
         else if (v.kind == DViewKind::Auxiliary)
             addText(out.texts, (r.xmin + r.xmax) / 2, r.ymin - 6 - big, big, trf("VUE %1", {v.label}), 1);
+        else if (v.kind == DViewKind::Flat)
+            addText(out.texts, (r.xmin + r.xmax) / 2, r.ymin - 6 - big, big, p.e->caption, 1);
         // Vue auxiliaire : flèche perpendiculaire à l'arête, au milieu, dans le sens d'observation, et sa lettre.
         if (v.kind == DViewKind::Auxiliary) {
             const Placed& par = placed[size_t(v.parent)];
@@ -1102,7 +1281,8 @@ ComposedSheet composeSheet(DSheet& sheet, const std::vector<DrawPart>& parts, co
         // Point de repère : ancre retrouvée dans la vue (détail : ramené à son repère).
         bool haveTarget = false;
         Vec2 target;
-        if ((n.leader || n.kind == DNoteKind::Balloon) && p) {
+        const bool needsTarget = n.leader || n.kind == DNoteKind::Balloon || n.kind == DNoteKind::Datum || n.kind == DNoteKind::Weld;
+        if (needsTarget && p) {
             if (const Entry::Snap* sn = resolve(n.anchor, *p->e)) {
                 const DView& v = sheet.views[size_t(n.view)];
                 Vec2 uv = sn->uv;
@@ -1111,7 +1291,7 @@ ComposedSheet composeSheet(DSheet& sheet, const std::vector<DrawPart>& parts, co
                 haveTarget = true;
             }
         }
-        if ((n.leader || n.kind == DNoteKind::Balloon) && !haveTarget) nb.dangling = true;
+        if (needsTarget && !haveTarget) nb.dangling = true;
         const double h = n.height > 0 ? n.height : th;
         Drawing dl;
         std::vector<DxfText> dt;
@@ -1144,6 +1324,113 @@ ComposedSheet composeSheet(DSheet& sheet, const std::vector<DrawPart>& parts, co
             const double w = std::max(textWidthOf(n.text, h) + 1, 2 * h);
             dl.entities.push_back(lineE(R, {R.x + w, R.y}, kDimLayer));
             if (!n.text.empty()) addText(dt, R.x + 0.5, R.y - h - 0.6, h, n.text, 0, kDimLayer);
+            if (haveTarget) drawLeaderText(dl, dt, 1, h, target, at, "", false);
+        } else if (n.kind == DNoteKind::Gdt) {
+            // Cadre ISO 1101 : case du symbole, case de la tolérance (Ø, valeur, modificateur entouré), une case par
+            // référence. « at » : milieu du bord gauche ; ligne de repère fléchée depuis le bord le plus proche.
+            const double H = 2 * h, y0 = at.y - H / 2, y1 = at.y + H / 2;
+            double x = at.x;
+            std::vector<double> seps;
+            const double symW = H;
+            gdtGlyph(dl, n.symbol, {x + symW / 2, at.y}, 0.62 * H);
+            x += symW;
+            seps.push_back(x);
+            const std::string val = (n.diameter ? std::string("\xC3\x98") : std::string()) + n.text;
+            const double tw = 1.15 * textWidthOf(val, h);   // chiffres plus larges que la moyenne de textWidthOf
+            const double valW = tw + 2 + (n.modifier ? 0.9 * H : 0);
+            addText(dt, x + 1, at.y - h / 2, h, val, 0, kDimLayer);
+            if (n.modifier) {
+                const Vec2 mc{x + 1 + tw + 0.45 * H, at.y};
+                circleE(dl, mc, 0.36 * H);
+                addText(dt, mc.x, mc.y - 0.6 * h / 2, 0.6 * h, std::string(1, n.modifier), 1, kDimLayer);
+            }
+            x += std::max(valW, H);
+            const GdtSymbol* sym = nullptr;
+            for (const GdtSymbol& g : gdtSymbols())
+                if (n.symbol == g.key) sym = &g;
+            if (!sym || sym->datums) {
+                size_t a0 = 0;
+                while (!n.datums.empty()) {
+                    const size_t e = n.datums.find('|', a0);
+                    const std::string dname = n.datums.substr(a0, e == std::string::npos ? std::string::npos : e - a0);
+                    seps.push_back(x);
+                    const double w = std::max(H, textWidthOf(dname, h) + 2);
+                    addText(dt, x + w / 2, at.y - h / 2, h, dname, 1, kDimLayer);
+                    x += w;
+                    if (e == std::string::npos) break;
+                    a0 = e + 1;
+                }
+            }
+            boxLines(dl, at.x, y0, x, y1);
+            for (double sx : seps) dl.entities.push_back(lineE({sx, y0}, {sx, y1}, kDimLayer));
+            if (haveTarget) {
+                const Vec2 from = std::abs(target.x - at.x) <= std::abs(target.x - x) ? Vec2{at.x, at.y} : Vec2{x, at.y};
+                drawLeaderText(dl, dt, 1, h, target, from, "", false);
+            }
+        } else if (n.kind == DNoteKind::Datum) {
+            // Référence spécifiée : lettre dans un carré centré en « at », relié au triangle noirci posé sur la
+            // surface (pointe vers le carré).
+            const double H = 2 * h;
+            boxLines(dl, at.x - H / 2, at.y - H / 2, at.x + H / 2, at.y + H / 2);
+            addText(dt, at.x, at.y - h / 2, h, n.text, 1, kDimLayer);
+            if (haveTarget) {
+                const double dx = at.x - target.x, dy = at.y - target.y, l = std::hypot(dx, dy);
+                if (l > H) {
+                    const Vec2 u{dx / l, dy / l};
+                    const double side = 0.8 * H, ht = side * std::sqrt(3.0) / 2;
+                    Entity2D tri;
+                    tri.kind = EntityKind::Polyline;
+                    tri.layer = kDimLayer;   // fermé, calque des cotes : noirci
+                    tri.closed = true;
+                    tri.points = {{target.x - u.y * side / 2, target.y + u.x * side / 2}, {target.x + u.y * side / 2, target.y - u.x * side / 2},
+                                  {target.x + u.x * ht, target.y + u.y * ht}};
+                    tri.bulges.assign(3, 0.0);
+                    dl.entities.push_back(tri);
+                    // Trait du triangle au bord du carré le plus proche.
+                    const double tx = std::abs(u.x) > std::abs(u.y) ? H / 2 / std::abs(u.x) : H / 2 / std::abs(u.y);
+                    dl.entities.push_back(lineE({target.x + u.x * ht, target.y + u.y * ht}, {at.x - u.x * tx, at.y - u.y * tx}, kDimLayer));
+                }
+            }
+        } else if (n.kind == DNoteKind::Weld) {
+            // ISO 2553 : ligne de repère fléchée de la soudure au début de la ligne de référence (« at »), ligne de
+            // référence continue doublée d'une ligne d'identification en tirets (du côté opposé au symbole), symbole
+            // élémentaire sous la ligne (côté de la flèche) ou au-dessus (autre côté), cote à gauche, longueur à
+            // droite ; cercle « tout autour » et drapeau « chantier » à la jonction.
+            const double len = std::max(8 * h, textWidthOf(n.text, h) + textWidthOf(n.extra, h) + 6 * h);
+            const bool right = !haveTarget || target.x <= at.x;   // la ligne de référence part à l'opposé de la soudure
+            const double dir = right ? 1 : -1;
+            const Vec2 end{at.x + dir * len, at.y};
+            dl.entities.push_back(lineE(at, end, kDimLayer));
+            const double side = n.otherSide ? 1 : -1;   // côté du symbole (-1 : sous la ligne)
+            {   // ligne d'identification en tirets, de l'autre côté
+                const double yi = at.y - side * 0.9;
+                const double dash = 1.5, gap = 1;
+                for (double t0 = 0; t0 < len - 1e-9; t0 += dash + gap)
+                    dl.entities.push_back(lineE({at.x + dir * t0, yi}, {at.x + dir * std::min(len, t0 + dash), yi}, kDimLayer));
+            }
+            const double sx = at.x + dir * len * 0.45, H = 1.6 * h;
+            auto Ls = [&](double x0, double y0, double x1, double y1) {
+                dl.entities.push_back(lineE({sx + x0, at.y + side * y0}, {sx + x1, at.y + side * y1}, kDimLayer));
+            };
+            if (n.symbol == "fillet") { Ls(-H / 2, 0, -H / 2, H); Ls(-H / 2, H, H / 2, 0); }
+            else if (n.symbol == "square") { Ls(-H / 4, 0, -H / 4, H); Ls(H / 4, 0, H / 4, H); }
+            else if (n.symbol == "v") { Ls(0, 0, -H / 2, H); Ls(0, 0, H / 2, H); }
+            else if (n.symbol == "bevel") { Ls(-H / 4, 0, -H / 4, H); Ls(-H / 4, 0, H / 4, H); }
+            const double ty = side < 0 ? at.y - H / 2 - h / 2 : at.y + H / 2 - h / 2;
+            if (!n.text.empty()) addText(dt, sx - H / 2 - 1, ty, h, n.text, 2, kDimLayer);
+            if (!n.extra.empty()) addText(dt, sx + H / 2 + 1, ty, h, n.extra, 0, kDimLayer);
+            if (n.allAround) circleE(dl, at, 0.6 * h);
+            if (n.fieldWeld) {   // drapeau au sommet d'un mât vertical à la jonction
+                const Vec2 top{at.x, at.y + 2.2 * h};
+                dl.entities.push_back(lineE(at, top, kDimLayer));
+                Entity2D flag;
+                flag.kind = EntityKind::Polyline;
+                flag.layer = kDimLayer;
+                flag.closed = true;
+                flag.points = {top, {top.x + dir * 1.6 * h, top.y - 0.45 * h}, {top.x, top.y - 0.9 * h}};
+                flag.bulges.assign(3, 0.0);
+                dl.entities.push_back(flag);
+            }
             if (haveTarget) drawLeaderText(dl, dt, 1, h, target, at, "", false);
         } else {
             // Texte libre (plusieurs lignes), ligne de repère facultative.
@@ -1206,13 +1493,22 @@ ComposedSheet composeSheet(DSheet& sheet, const std::vector<DrawPart>& parts, co
     Drawing frame;
     std::vector<DxfText> ft;
     drawSheet(sp, sheet.title, frame, ft);
+    size_t bomFirst = 0, bomLast = 0;
     if (sheet.bom && !opt.bom.empty()) {
-        const Vec2 tr = titleBlockTopRight(sp);
+        Vec2 tr = titleBlockTopRight(sp);
+        if (sheet.bomMoved) tr = {sheet.bomX / s, sheet.bomY / s};   // coin bas droit choisi (mm papier)
         std::vector<TableText> tt;
+        bomFirst = frame.entities.size();
         bomTable(opt.bom, opt.bomHeaders, tr.x, tr.y, sp.toModel(3.5), frame, tt);
+        bomLast = frame.entities.size();
         for (const TableText& t : tt) ft.push_back({t.x, t.y, t.height, t.text, "NOMENCLATURE"});
     }
     scaleDrawing(frame, ft, s);
+    if (bomLast > bomFirst) {
+        Drawing bd;
+        bd.entities.assign(frame.entities.begin() + long(bomFirst), frame.entities.begin() + long(bomLast));
+        out.bom = boundsOf(bd);
+    }
     out.drawing.entities.insert(out.drawing.entities.end(), frame.entities.begin(), frame.entities.end());
     out.texts.insert(out.texts.end(), ft.begin(), ft.end());
     return out;

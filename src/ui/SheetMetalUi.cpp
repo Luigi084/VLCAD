@@ -227,6 +227,11 @@ bool MainWindow::askSheetMetal(const QString& title, geom::Feature& f) {
         const int i = geom::findSheetEdge(edges, w.flanges[k]);
         if (i >= 0 && rowFlange[size_t(i)] < 0) rowFlange[size_t(i)] = int(k);
     }
+    // Côté choisi par un clic droit sur son arête : rabat proposé (angle, longueur et sens par défaut).
+    if (m_sheetPreselect >= 0 && m_sheetPreselect < int(edges.size()) && rowFlange[size_t(m_sheetPreselect)] < 0) {
+        w.flanges.push_back(flangeFor(edges[size_t(m_sheetPreselect)]));
+        rowFlange[size_t(m_sheetPreselect)] = int(w.flanges.size()) - 1;
+    }
 
     QDialog dlg(this);
     dlg.setWindowTitle(title);
@@ -264,14 +269,15 @@ bool MainWindow::askSheetMetal(const QString& title, geom::Feature& f) {
     reverse->setChecked(w.reverse);
     form->addRow(QString(), reverse);
 
-    auto* table = new QTableWidget(int(edges.size()), 4, &dlg);
-    table->setHorizontalHeaderLabels({vt("Rabat"), vt("Angle"), vt("Longueur droite"), vt("Sens")});
+    auto* table = new QTableWidget(int(edges.size()), 5, &dlg);
+    table->setHorizontalHeaderLabels({vt("Rabat"), vt("Angle"), vt("Longueur droite"), vt("Rayon"), vt("Sens")});
     table->verticalHeader()->setVisible(false);
     table->setSelectionMode(QAbstractItemView::NoSelection);
     table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
     std::vector<QCheckBox*> on;
     std::vector<QDoubleSpinBox*> angle;
     std::vector<ExprSpinBox*> length;
+    std::vector<QDoubleSpinBox*> bendR;
     std::vector<QComboBox*> dir;
     for (size_t i = 0; i < edges.size(); ++i) {
         const geom::SheetFlange g = rowFlange[i] >= 0 ? w.flanges[size_t(rowFlange[i])] : geom::SheetFlange{};
@@ -284,13 +290,23 @@ bool MainWindow::askSheetMetal(const QString& title, geom::Feature& f) {
         a->setValue(g.angle);
         auto* l = mmBox(table, 0, 100000);
         l->setValue(g.length);
+        auto* rr = new QDoubleSpinBox(table);   // rayon propre au pli ; au minimum : celui de la tôle
+        rr->setRange(-1, 500);
+        rr->setDecimals(3);
+        rr->setSingleStep(0.5);
+        rr->setSuffix(QStringLiteral(" mm"));
+        rr->setSpecialValueText(vt("tôle"));
+        rr->setValue(g.radius >= 0 ? g.radius : -1);
+        rr->setToolTip(vt("Rayon intérieur de ce pli ; « tôle » : celui de la tôle. 0 avec 180° : ourlet écrasé."));
         auto* d = new QComboBox(table);
         d->addItems({vt("Vers le haut"), vt("Vers le bas")});
         d->setCurrentIndex(g.down ? 1 : 0);
         table->setCellWidget(int(i), 0, c);
         table->setCellWidget(int(i), 1, a);
         table->setCellWidget(int(i), 2, l);
-        table->setCellWidget(int(i), 3, d);
+        table->setCellWidget(int(i), 3, rr);
+        table->setCellWidget(int(i), 4, d);
+        bendR.push_back(rr);
         on.push_back(c);
         angle.push_back(a);
         length.push_back(l);
@@ -319,11 +335,13 @@ bool MainWindow::askSheetMetal(const QString& title, geom::Feature& f) {
             angle[i]->setEnabled(on[i]->isChecked());
             length[i]->setEnabled(on[i]->isChecked());
             dir[i]->setEnabled(on[i]->isChecked());
+            bendR[i]->setEnabled(on[i]->isChecked());
             if (!on[i]->isChecked()) continue;
             geom::SheetFlange g = flangeFor(edges[i]);
             g.angle = angle[i]->value();
             g.length = length[i]->value();
             g.down = dir[i]->currentIndex() == 1;
+            g.radius = bendR[i]->value() >= 0 ? bendR[i]->value() : -1;
             w.flanges.push_back(g);
         }
     };
@@ -362,6 +380,13 @@ bool MainWindow::askSheetMetal(const QString& title, geom::Feature& f) {
         connect(angle[i], &QDoubleSpinBox::valueChanged, &dlg, refresh);
         connect(length[i], &QDoubleSpinBox::valueChanged, &dlg, refresh);
         connect(dir[i], &QComboBox::currentIndexChanged, &dlg, refresh);
+        connect(bendR[i], &QDoubleSpinBox::valueChanged, &dlg, [&, i](double v) {
+            if (v < 0 && v > -1) {   // en dessous de 0 : directement « tôle »
+                const QSignalBlocker b(bendR[i]);
+                bendR[i]->setValue(-1);
+            }
+            refresh();
+        });
     }
     connect(thickness, &QDoubleSpinBox::valueChanged, &dlg, refresh);
     connect(radius, &QDoubleSpinBox::valueChanged, &dlg, refresh);
@@ -434,9 +459,9 @@ void MainWindow::exportFlatPattern(int part) {
             vt("Sélectionnez une pièce de tôle (faite avec « Tôle » dans l'esquisse) pour exporter son développé."));
         return;
     }
-    const geom::Feature& f = m_doc.part(part).history[size_t(fi)];
     geom::FlatPattern fp;
-    const geom::IoResult r = geom::flatPattern(f.sketch, f.sheet, fp, QLocale().decimalPoint() == QLatin1Char(','));
+    std::vector<std::string> skipped;
+    const geom::IoResult r = geom::partFlatPattern(m_doc.part(part).history, fi, fp, QLocale().decimalPoint() == QLatin1Char(','), &skipped);
     if (!r.ok) {
         showError(vt("Développé"), QString::fromStdString(r.message));
         return;
@@ -452,10 +477,15 @@ void MainWindow::exportFlatPattern(int part) {
         return;
     }
     QStringList notes;
-    if (fi + 1 < int(m_doc.part(part).history.size()))
-        notes << vt("Les fonctions ajoutées après « %1 » (perçages, enlèvements…) ne figurent pas dans le développé : "
-                    "dessinez les trous dans l'esquisse de la tôle pour qu'ils y soient.").arg(QString::fromStdString(f.name));
+    if (!skipped.empty()) {
+        QStringList names;
+        for (const std::string& n : skipped) names << QStringLiteral("« %1 »").arg(QString::fromStdString(n));
+        notes << vt("Non reprises dans le développé : %1. Seuls les perçages et enlèvements perpendiculaires à la plaque ou à "
+                    "la paroi d'un rabat, traversant la tôle et tenant entièrement dans cette zone, y sont reportés.")
+                     .arg(names.join(QStringLiteral(", ")));
+    }
     if (fp.overlap) notes << vt("Des rabats dépliés se chevauchent : vérifiez le développé.");
+    if (fp.pieces > 1) notes << vt("Le développé est en %1 morceaux séparés : une découpe coupe la tôle.").arg(fp.pieces);
     const QString msg = vt("Développé exporté : %1 × %2 mm, %3 pli(s) (calque PLIAGE) — %4")
                             .arg(loc(fp.bounds.xmax - fp.bounds.xmin), loc(fp.bounds.ymax - fp.bounds.ymin))
                             .arg(fp.bends)

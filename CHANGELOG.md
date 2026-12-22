@@ -1,5 +1,35 @@
 # Historique des versions de VLCAD
 
+## beta 0.13 — 22 décembre 2026
+
+### Tôlerie
+- **Perçages et enlèvements dans le développé** : les trous (assistant de perçage) et les enlèvements faits après la
+  tôle sont reportés sur le développé exporté, qu'ils soient dans la plaque ou dans la paroi d'un rabat (dépliés à
+  leur place). Un perçage débouchant traverse toutes les zones qu'il croise ; un perçage ou un enlèvement borgne d'au
+  moins l'épaisseur va dans la zone la plus proche de son esquisse. Les fonctions non reprises (trou oblique ou à
+  cheval sur un pli, enlèvement moins profond que la tôle, congés…) sont nommées à l'export ; une découpe qui coupe la
+  tôle en deux est signalée.
+- **Rabat en cliquant une arête** : clic droit sur un bord de la plaque en 3D > « Rabat sur ce côté de la tôle… » : le
+  dialogue de la tôle s'ouvre avec ce côté coché.
+- **Rayon propre à un pli** (colonne « Rayon » ; « tôle » = celui de la tôle) ; avec R 0 et 180° : **ourlet écrasé**.
+  Facteur K automatique calculé pli par pli.
+- **Développé dans la mise en plan** (Vue > Développé) : contour à plat, perçages compris, lignes de pliage en trait
+  mixte fin avec « HAUT 90° R2 », légende « DÉVELOPPÉ — ÉP. 2 », cotes associatives sur ses sommets, milieux et trous.
+- Contour du développé calculé par opérations booléennes 2D : côtés alignés fusionnés (bord de plaque et flanc de
+  rabat), plus de traits en double.
+
+### Mise en plan
+- **Tolérances géométriques ISO 1101** (Annotation > Tolérance géométrique) : cadre avec le symbole de la
+  caractéristique (14 : forme, orientation, position, battement), Ø de zone cylindrique, modificateur Ⓜ / Ⓛ, jusqu'à
+  trois références (pas de référence pour les tolérances de forme), ligne de repère fléchée.
+- **Références spécifiées** (A, B… ; lettre suivante proposée) : lettre dans un carré reliée à un triangle noirci posé
+  sur la surface.
+- **Symboles de soudure ISO 2553** : soudure d'angle, en I, en V, en demi-V, côté flèche ou autre côté (ligne
+  d'identification en tirets), cote et longueur, « tout autour », « sur chantier ».
+- **Accroche au milieu des arêtes droites** (points carrés) pour les cotes et les annotations.
+- **Nomenclature déplaçable** à la souris ; clic droit sur la feuille > « Remettre la nomenclature sur le cartouche ».
+- Projet au format 12 dès qu'un de ces éléments est utilisé (sinon 11 ou moins, lisible par la bêta 0.12).
+
 ## beta 0.12 — 22 décembre 2026
 
 ### Tôlerie (Esquisse > Tôle, onglet Fonctions > Tôlerie)

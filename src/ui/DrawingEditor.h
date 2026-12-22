@@ -62,7 +62,7 @@ private:
     enum class Mode {
         Select, DimH, DimV, DimAligned, DimDiameter, DimRadius, CutH, CutV, Detail,
         // bêta 0.12
-        DimAngle, DimChamfer, NoteBalloon, NoteSurface, NoteText, ViewProjected, ViewAux, CutPath, CutHalf
+        DimAngle, DimChamfer, NoteBalloon, NoteSurface, NoteText, ViewProjected, ViewAux, CutPath, CutHalf, ViewFlat, NoteGdt, NoteDatum, NoteWeld
     };
 
     // Modèle courant (copie de travail pendant un glisser).
@@ -82,6 +82,8 @@ private:
     void viewProperties(int view);
     void editDimText(int dim);   // texte et tolérance
     void editNote(int note);
+    bool noteDialog(geom::DNote& n);
+    geom::DNote m_lastGdt, m_lastWeld;   // derniers réglages, repris pour la suivante   // propriétés d'une annotation, modifiées sur place ; faux si annulé
     void finishCutPath(bool flip = false);
     void addStandardView();
     void deleteSelection();
@@ -132,7 +134,8 @@ private:
     int m_cutView = -1;
     bool m_cutMainH = true;
     int m_hoverSnap = -1, m_hoverView = -1;
-    enum class Drag { None, View, Dim, Note, Pan } m_drag = Drag::None;
+    enum class Drag { None, View, Dim, Note, Pan, Bom } m_drag = Drag::None;
+    QPointF m_bomStart;   // coin bas droit de la nomenclature au début du glissé
     QPointF m_dragStart, m_dragScreen;
     bool m_dragMoved = false;
     double m_zoom = 2;          // pixels par mm papier

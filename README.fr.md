@@ -154,12 +154,15 @@ concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, d
   par sous-ensemble puis une par pièce, PDF de plusieurs pages).
 - Mise en plan éditable (Fichier > Mise en plan), enregistrée dans le projet : feuilles, vues qui suivent les pièces,
   cotes manuelles associatives (horizontale, verticale, alignée, diamètre, rayon, angle, chanfrein) avec tolérances
-  (±, écarts, ajustements H7 / g6, cotes limites), bulles de repère, symboles d'état de surface ISO 1302 et texte
-  libre ; vues projetées alignées, vues auxiliaires, coupes hachurées (droites, brisées, demi-coupes) et vues de
-  détail agrandies ; export PDF et DXF.
+  (±, écarts, ajustements H7 / g6, cotes limites), bulles de repère, symboles d'état de surface ISO 1302, cadres de
+  tolérance géométrique ISO 1101 et références, symboles de soudure ISO 2553 et texte libre, accroche aux sommets,
+  centres et milieux d'arêtes ; vues projetées alignées, vues auxiliaires, coupes hachurées (droites, brisées,
+  demi-coupes), vues de détail agrandies et développés de tôle ; nomenclature déplaçable ; export PDF et DXF.
 - Tôlerie (Esquisse > Tôle) : le contour fermé d'une esquisse devient une plaque d'épaisseur constante, avec des
   rabats pliés sur les côtés cliqués (angle jusqu'à 180°, longueur droite, vers le haut ou le bas), rayon intérieur de
-  pliage et facteur K (DIN 6935 ou imposé) ; développé exporté en DXF avec les lignes de pliage (calque PLIAGE).
+  pliage et facteur K (DIN 6935 ou imposé), rayon propre à chaque pli (ourlets écrasés) ; rabat ajouté par clic droit
+  sur un bord de la plaque ; développé avec les perçages et enlèvements faits ensuite, exporté en DXF avec les lignes
+  de pliage (calque PLIAGE) ou montré dans la mise en plan.
 - Filetages modélisés (Fonctions > Filetage, ou clic droit sur une face cylindrique) : filet hélicoïdal réel sur un
   arbre ou dans un trou, désignations ISO 261 / 262 de M1,6 à M30 en pas gros et fins, ou diamètre et pas libres ;
   filet à gauche ; les taraudages de l'assistant de perçage peuvent aussi être modélisés.
@@ -258,8 +261,9 @@ assemblages contraints.
    ~~assemblages de fichiers de pièces séparés (.vlasm, .vlpart avec leur STEP, chemins relatifs et absolus)~~
    (**disponibles depuis la bêta 0.9**) ; ~~glisser-déposer dans l'arbre, nomenclature indentée, Pack and Go~~
    (**disponibles depuis la bêta 0.10**).
-6. ~~Tôlerie (plis, mise à plat)~~ (**disponible depuis la bêta 0.12** : plaque et rabats ; à venir : rabats sur une
-   tôle existante, dégagements d'angle, ourlets par type). Plus tard : import `.blend`.
+6. ~~Tôlerie (plis, mise à plat)~~ (**disponible depuis la bêta 0.12** : plaque et rabats ; **bêta 0.13** : perçages
+   dans le développé, rabat par clic sur une arête, rayon par pli et ourlets écrasés, développé dans la mise en plan ;
+   à venir : dégagements d'angle, rabats sur un rabat). Plus tard : import `.blend`.
 
 ## Compiler depuis les sources
 

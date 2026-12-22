@@ -1623,6 +1623,15 @@ void MainWindow::showViewportMenu(const QPoint& globalPos) {
                            [this, part, edge] { edgeFeatureDialog(part, false, nullptr, &edge); });
             menu.addAction(ribbonIcon(QStringLiteral("f-chanfrein")), vt("Chanfrein sur cette arête…"), this,
                            [this, part, edge] { edgeFeatureDialog(part, true, nullptr, &edge); });
+            if (const int sf = sheetFeatureOf(part); sf >= 0) {   // bord de la plaque d'une tôle : rabat sur ce côté
+                const int side = geom::sheetEdgeAt(m_doc.part(part).history, sf, edge);
+                if (side >= 0)
+                    menu.addAction(ribbonIcon(QStringLiteral("f-tole")), vt("Rabat sur ce côté de la tôle…"), this, [this, part, sf, side] {
+                        m_sheetPreselect = side;
+                        editFeature(part, sf);
+                        m_sheetPreselect = -1;
+                    });
+            }
             menu.addAction(ribbonIcon(QStringLiteral("mesurer")), vt("Mesurer cette arête"), this,
                            [this, em, edge, part] { showMeasure(em, edge, part); });
             const gp_Pnt at = cp.point;

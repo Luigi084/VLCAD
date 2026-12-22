@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
-project(VLCAD VERSION 0.12.0 LANGUAGES CXX)
+project(VLCAD VERSION 0.13.0 LANGUAGES CXX)
 # Libellé affiché à l'utilisateur (titre, À propos, installateur).
-set(VLCAD_VERSION_LABEL "beta 0.12")
+set(VLCAD_VERSION_LABEL "beta 0.13")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -73,7 +73,7 @@ add_library(cao_geom STATIC
     src/geom/Thread.cpp src/geom/Thread.h
     src/geom/Drafting.cpp src/geom/Drafting.h
     src/geom/DrawingModel.cpp src/geom/DrawingModel.h
-    src/geom/SheetMetal.cpp src/geom/SheetMetal.h
+    src/geom/SheetMetal.cpp src/geom/SheetMetal.h src/geom/SheetMetalFlat.cpp
     src/geom/Sheet.cpp src/geom/Sheet.h
     src/geom/Section.cpp src/geom/Section.h
     src/geom/RefGeometry.cpp src/geom/RefGeometry.h

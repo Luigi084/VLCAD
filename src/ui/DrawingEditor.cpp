@@ -92,6 +92,7 @@ QString viewTitle(const geom::DView& v, int index) {
     case geom::DViewKind::Section: what = vt("Coupe %1-%1").arg(l); break;
     case geom::DViewKind::Detail: what = vt("Détail %1").arg(l); break;
     case geom::DViewKind::Auxiliary: what = vt("Vue auxiliaire %1").arg(l); break;
+    case geom::DViewKind::Flat: what = vt("Développé"); break;
     default: what = viewLabel(v.view); break;
     }
     return vt("Vue %1 — %2").arg(index + 1).arg(what);
@@ -250,7 +251,9 @@ DrawingEditor::DrawingEditor(geom::Document& doc, DrawingHost host, QWidget* par
            mkMode(Mode::ViewProjected, "dp-vue-projetee", vt("Vue projetée"),
                   vt("Vue projetée alignée : cliquez une vue, puis l'endroit (au-dessus, dessous, à gauche ou à droite)")),
            mkMode(Mode::ViewAux, "dp-vue-auxiliaire", vt("Vue auxiliaire"),
-                  vt("Vue perpendiculaire à une arête inclinée : cliquez ses deux extrémités dans une vue"))});
+                  vt("Vue perpendiculaire à une arête inclinée : cliquez ses deux extrémités dans une vue")),
+           mkMode(Mode::ViewFlat, "f-developpe", vt("Développé"),
+                  vt("Développé d'une pièce de tôle, perçages compris, avec ses lignes de pliage : cliquez sa place sur la feuille"))});
     group({mkMode(Mode::CutH, "dp-coupe-h", vt("Coupe H"), vt("Coupe par un trait horizontal : cliquez dans une vue à la hauteur du plan de coupe")),
            mkMode(Mode::CutV, "dp-coupe-v", vt("Coupe V"), vt("Coupe par un trait vertical : cliquez dans une vue à l'endroit du plan de coupe")),
            mkMode(Mode::CutPath, "dp-coupe-brisee", vt("Coupe brisée"),
@@ -267,7 +270,13 @@ DrawingEditor::DrawingEditor(geom::Document& doc, DrawingHost host, QWidget* par
            mkMode(Mode::DimChamfer, "dp-chanfrein", vt("Chanfrein"), vt("Cote de chanfrein (2 × 45°) : les deux extrémités de l'arête, puis la place du texte"))});
     group({mkMode(Mode::NoteBalloon, "dp-bulle", vt("Bulle"), vt("Bulle de repère : cliquez un point de la pièce, puis la place de la bulle (numéro de la nomenclature)")),
            mkMode(Mode::NoteSurface, "dp-surface", vt("État de surface"), vt("Symbole d'état de surface (ISO 1302) : cliquez la surface, puis la place du symbole")),
-           mkMode(Mode::NoteText, "dp-texte", vt("Texte"), vt("Texte libre : cliquez sa place sur la feuille"))});
+           mkMode(Mode::NoteText, "dp-texte", vt("Texte"), vt("Texte libre : cliquez sa place sur la feuille")),
+           mkMode(Mode::NoteGdt, "dp-gdt", vt("Tolérance géométrique"),
+                  vt("Cadre de tolérance géométrique (ISO 1101) : cliquez la surface ou l'élément, puis la place du cadre")),
+           mkMode(Mode::NoteDatum, "dp-reference", vt("Référence"),
+                  vt("Référence spécifiée (A, B…) : cliquez la surface, puis la place de la lettre")),
+           mkMode(Mode::NoteWeld, "dp-soudure", vt("Soudure"),
+                  vt("Symbole de soudure (ISO 2553) : cliquez la soudure, puis le début de la ligne de référence"))});
     m_bar->addSeparator();
     act("supprimer", vt("Supprimer"), vt("Supprimer la vue ou la cote sélectionnée (Suppr)"), [this] { deleteSelection(); });
     act("dp-maj", vt("Mettre à jour"), vt("Recalculer toutes les vues depuis les pièces"), [this] {
@@ -551,10 +560,14 @@ void DrawingEditor::updateStatus() {
         hint = m_picks.size() < 2 ? vt("Cliquez l'extrémité %1 de l'arête du chanfrein.").arg(m_picks.size() + 1) : vt("Cliquez la place du texte.");
         break;
     case Mode::NoteBalloon:
+    case Mode::NoteGdt:
+    case Mode::NoteDatum:
+    case Mode::NoteWeld:
     case Mode::NoteSurface: hint = m_picks.empty() ? vt("Cliquez un point de la pièce (sommet ou centre).") : vt("Cliquez la place du symbole."); break;
     case Mode::NoteText: hint = vt("Cliquez la place du texte."); break;
     case Mode::ViewProjected: hint = m_haveDetailCenter ? vt("Cliquez la place de la vue projetée.") : vt("Cliquez la vue d'origine."); break;
     case Mode::ViewAux: hint = vt("Cliquez l'extrémité %1 de l'arête inclinée.").arg(m_picks.size() + 1); break;
+    case Mode::ViewFlat: hint = vt("Cliquez la place du développé."); break;
     case Mode::CutPath:
         hint = vt("Cliquez les points du trait de coupe (marches à angle droit) ; double-clic ou Entrée pour finir, Échap pour annuler.");
         break;
@@ -882,39 +895,133 @@ void DrawingEditor::editDimText(int i) {
     }, vt("Cote modifiée."));
 }
 
-void DrawingEditor::editNote(int i) {
-    if (model().sheets.empty() || i < 0 || i >= int(model().sheets[size_t(m_sheet)].notes.size())) return;
-    const geom::DNote cur = model().sheets[size_t(m_sheet)].notes[size_t(i)];
+bool DrawingEditor::noteDialog(geom::DNote& n) {
     QDialog dlg(this);
-    dlg.setWindowTitle(cur.kind == geom::DNoteKind::Balloon ? vt("Bulle") : cur.kind == geom::DNoteKind::Surface ? vt("État de surface") : vt("Texte"));
+    QString title;
+    switch (n.kind) {
+    case geom::DNoteKind::Balloon: title = vt("Bulle"); break;
+    case geom::DNoteKind::Surface: title = vt("État de surface"); break;
+    case geom::DNoteKind::Gdt: title = vt("Tolérance géométrique"); break;
+    case geom::DNoteKind::Datum: title = vt("Référence"); break;
+    case geom::DNoteKind::Weld: title = vt("Soudure"); break;
+    default: title = vt("Texte"); break;
+    }
+    dlg.setWindowTitle(title);
     auto* form = new QFormLayout(&dlg);
-    auto* text = new QPlainTextEdit(QString::fromStdString(cur.text), &dlg);
-    text->setTabChangesFocus(true);
-    text->setMinimumHeight(cur.kind == geom::DNoteKind::Text ? 90 : 34);
-    if (cur.kind == geom::DNoteKind::Balloon) text->setPlaceholderText(vt("vide : repère de la nomenclature"));
-    if (cur.kind == geom::DNoteKind::Surface) text->setPlaceholderText(QStringLiteral("Ra 1,6"));
-    form->addRow(cur.kind == geom::DNoteKind::Surface ? vt("Exigence") : cur.kind == geom::DNoteKind::Balloon ? vt("Numéro") : vt("Texte"), text);
+    QPlainTextEdit* text = nullptr;
+    QLineEdit* line = nullptr;
+    QComboBox* symbol = nullptr;
+    QComboBox* modifier = nullptr;
+    QCheckBox *removal = nullptr, *diameter = nullptr, *other = nullptr, *around = nullptr, *field = nullptr;
+    std::vector<QLineEdit*> datums;
+    QLineEdit* extra = nullptr;
+    if (n.kind == geom::DNoteKind::Text || n.kind == geom::DNoteKind::Balloon || n.kind == geom::DNoteKind::Surface) {
+        text = new QPlainTextEdit(QString::fromStdString(n.text), &dlg);
+        text->setTabChangesFocus(true);
+        text->setMinimumHeight(n.kind == geom::DNoteKind::Text ? 90 : 34);
+        if (n.kind == geom::DNoteKind::Balloon) text->setPlaceholderText(vt("vide : repère de la nomenclature"));
+        if (n.kind == geom::DNoteKind::Surface) text->setPlaceholderText(QStringLiteral("Ra 1,6"));
+        form->addRow(n.kind == geom::DNoteKind::Surface ? vt("Exigence") : n.kind == geom::DNoteKind::Balloon ? vt("Numéro") : vt("Texte"), text);
+        if (n.kind == geom::DNoteKind::Surface) {
+            removal = new QCheckBox(vt("Enlèvement de matière exigé"), &dlg);
+            removal->setChecked(n.removal);
+            form->addRow(QString(), removal);
+        }
+    } else if (n.kind == geom::DNoteKind::Gdt) {
+        symbol = new QComboBox(&dlg);
+        for (const geom::GdtSymbol& g : geom::gdtSymbols()) {
+            symbol->addItem(vt(g.name), QString::fromLatin1(g.key));
+            if (n.symbol == g.key) symbol->setCurrentIndex(symbol->count() - 1);
+        }
+        form->addRow(vt("Caractéristique"), symbol);
+        line = new QLineEdit(QString::fromStdString(n.text), &dlg);
+        line->setPlaceholderText(QStringLiteral("0,05"));
+        form->addRow(vt("Tolérance"), line);
+        diameter = new QCheckBox(vt("Zone cylindrique (Ø)"), &dlg);
+        diameter->setChecked(n.diameter);
+        form->addRow(QString(), diameter);
+        modifier = new QComboBox(&dlg);
+        modifier->addItems({vt("Aucun"), vt("Maximum de matière (M)"), vt("Minimum de matière (L)")});
+        modifier->setCurrentIndex(n.modifier == 'M' ? 1 : n.modifier == 'L' ? 2 : 0);
+        form->addRow(vt("Modificateur"), modifier);
+        const QStringList parts = QString::fromStdString(n.datums).split(QLatin1Char('|'));
+        for (int k = 0; k < 3; ++k) {
+            auto* d = new QLineEdit(k < parts.size() ? parts[k] : QString(), &dlg);
+            d->setMaxLength(5);
+            d->setPlaceholderText(k == 0 ? QStringLiteral("A") : k == 1 ? QStringLiteral("B") : QStringLiteral("C"));
+            form->addRow(vt("Référence %1").arg(k + 1), d);
+            datums.push_back(d);
+        }
+        auto sync = [&] {   // tolérances de forme : pas de référence
+            const int i = symbol->currentIndex();
+            const bool withDatums = i >= 0 && geom::gdtSymbols()[size_t(i)].datums;
+            for (QLineEdit* d : datums) d->setEnabled(withDatums);
+        };
+        connect(symbol, &QComboBox::currentIndexChanged, &dlg, sync);
+        sync();
+    } else if (n.kind == geom::DNoteKind::Datum) {
+        line = new QLineEdit(QString::fromStdString(n.text), &dlg);
+        line->setMaxLength(2);
+        form->addRow(vt("Lettre"), line);
+    } else if (n.kind == geom::DNoteKind::Weld) {
+        symbol = new QComboBox(&dlg);
+        for (const geom::WeldSymbol& w : geom::weldSymbols()) {
+            symbol->addItem(vt(w.name), QString::fromLatin1(w.key));
+            if (n.symbol == w.key) symbol->setCurrentIndex(symbol->count() - 1);
+        }
+        form->addRow(vt("Symbole"), symbol);
+        line = new QLineEdit(QString::fromStdString(n.text), &dlg);
+        line->setPlaceholderText(QStringLiteral("a5"));
+        form->addRow(vt("Cote (à gauche)"), line);
+        extra = new QLineEdit(QString::fromStdString(n.extra), &dlg);
+        extra->setPlaceholderText(QStringLiteral("100"));
+        form->addRow(vt("Longueur (à droite)"), extra);
+        other = new QCheckBox(vt("Autre côté (symbole au-dessus de la ligne)"), &dlg);
+        other->setChecked(n.otherSide);
+        form->addRow(QString(), other);
+        around = new QCheckBox(vt("Tout autour"), &dlg);
+        around->setChecked(n.allAround);
+        form->addRow(QString(), around);
+        field = new QCheckBox(vt("Sur chantier"), &dlg);
+        field->setChecked(n.fieldWeld);
+        form->addRow(QString(), field);
+    }
     auto* height = new QDoubleSpinBox(&dlg);
     height->setRange(1.8, 20);
     height->setDecimals(1);
     height->setSuffix(QStringLiteral(" mm"));
-    height->setValue(cur.height);
+    height->setValue(n.height);
     form->addRow(vt("Hauteur du texte"), height);
-    auto* removal = new QCheckBox(vt("Enlèvement de matière exigé"), &dlg);
-    removal->setChecked(cur.removal);
-    if (cur.kind == geom::DNoteKind::Surface) form->addRow(QString(), removal);
-    else removal->hide();
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
     connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
     form->addRow(buttons);
-    if (dlg.exec() != QDialog::Accepted) return;
-    edit([&](geom::DrawingModel& m) {
-        geom::DNote& n = m.sheets[size_t(m_sheet)].notes[size_t(i)];
-        n.text = text->toPlainText().trimmed().toStdString();
-        n.height = height->value();
-        n.removal = removal->isChecked();
-    }, vt("Annotation modifiée."));
+    if (dlg.exec() != QDialog::Accepted) return false;
+    if (text) n.text = text->toPlainText().trimmed().toStdString();
+    if (line) n.text = (n.kind == geom::DNoteKind::Datum ? line->text().trimmed().toUpper() : line->text().trimmed()).toStdString();
+    if (removal) n.removal = removal->isChecked();
+    if (symbol) n.symbol = symbol->currentData().toString().toStdString();
+    if (diameter) n.diameter = diameter->isChecked();
+    if (modifier) n.modifier = modifier->currentIndex() == 1 ? 'M' : modifier->currentIndex() == 2 ? 'L' : 0;
+    if (!datums.empty()) {
+        QStringList ds;
+        for (QLineEdit* d : datums)
+            if (d->isEnabled() && !d->text().trimmed().isEmpty()) ds << d->text().trimmed().toUpper();
+        n.datums = ds.join(QLatin1Char('|')).toStdString();
+    }
+    if (extra) n.extra = extra->text().trimmed().toStdString();
+    if (other) n.otherSide = other->isChecked();
+    if (around) n.allAround = around->isChecked();
+    if (field) n.fieldWeld = field->isChecked();
+    n.height = height->value();
+    return true;
+}
+
+void DrawingEditor::editNote(int i) {
+    if (model().sheets.empty() || i < 0 || i >= int(model().sheets[size_t(m_sheet)].notes.size())) return;
+    geom::DNote cur = model().sheets[size_t(m_sheet)].notes[size_t(i)];
+    if (!noteDialog(cur)) return;
+    edit([&](geom::DrawingModel& m) { m.sheets[size_t(m_sheet)].notes[size_t(i)] = cur; }, vt("Annotation modifiée."));
 }
 
 void DrawingEditor::finishCutPath(bool flip) {
@@ -1211,14 +1318,16 @@ void DrawingEditor::paintCanvas(QPainter& p) {
             for (const QPointF& q : m_cutPath) p.drawEllipse(toScreen(q.x(), q.y()), 3, 3);
         }
         // Points accrochables : tous discrets en mode cote, celui survolé en orange, ceux choisis en bleu.
-        const bool dimMode = m_mode != Mode::Select && m_mode != Mode::NoteText && m_mode != Mode::ViewProjected;
+        const bool dimMode = m_mode != Mode::Select && m_mode != Mode::NoteText && m_mode != Mode::ViewProjected && m_mode != Mode::ViewFlat;
         if (dimMode && m_mode != Mode::Detail) {
             p.setPen(Qt::NoPen);
             p.setBrush(QColor(11, 111, 214, 90));
             for (const geom::DSnap& sn : m_result.snaps) {
                 if (!m_picks.empty() && sn.view != m_picks.front().view) continue;
                 if ((m_mode == Mode::DimDiameter || m_mode == Mode::DimRadius) && sn.anchor.kind != 1) continue;
-                p.drawEllipse(toScreen(sn.at.x, sn.at.y), 2.2, 2.2);
+                const QPointF q = toScreen(sn.at.x, sn.at.y);
+                if (sn.anchor.kind == 2) p.drawRect(QRectF(q.x() - 2, q.y() - 2, 4, 4));   // milieu d'arête : carré
+                else p.drawEllipse(q, 2.2, 2.2);
             }
         }
         if (m_hoverSnap >= 0 && m_hoverSnap < int(m_result.snaps.size())) {
@@ -1267,6 +1376,11 @@ void DrawingEditor::mousePress(QMouseEvent* e) {
         m_dragScreen = pos;
         m_dragMoved = false;
         m_drag = m_selNote >= 0 ? Drag::Note : m_selDim >= 0 ? Drag::Dim : m_selView >= 0 ? Drag::View : Drag::Pan;
+        if (m_drag == Drag::Pan && m_haveResult && m_result.bom.valid && paper.x() >= m_result.bom.xmin && paper.x() <= m_result.bom.xmax &&
+            paper.y() >= m_result.bom.ymin && paper.y() <= m_result.bom.ymax) {
+            m_drag = Drag::Bom;   // nomenclature : déplacée par son coin bas droit
+            m_bomStart = QPointF(m_result.bom.xmax, m_result.bom.ymin);
+        }
         m_canvas->update();
         return;
     }
@@ -1278,9 +1392,13 @@ void DrawingEditor::mousePress(QMouseEvent* e) {
     case Mode::DimAngle:
     case Mode::DimChamfer:
     case Mode::NoteBalloon:
+    case Mode::NoteGdt:
+    case Mode::NoteDatum:
+    case Mode::NoteWeld:
     case Mode::NoteSurface: {
         const bool circle = m_mode == Mode::DimDiameter || m_mode == Mode::DimRadius;
-        const bool note = m_mode == Mode::NoteBalloon || m_mode == Mode::NoteSurface;
+        const bool note = m_mode == Mode::NoteBalloon || m_mode == Mode::NoteSurface || m_mode == Mode::NoteGdt ||
+                          m_mode == Mode::NoteDatum || m_mode == Mode::NoteWeld;
         const size_t need = circle || note ? 1 : m_mode == Mode::DimAngle ? 3 : 2;
         if (m_picks.size() < need) {
             const int s = snapAt(pos, m_picks.empty() ? -1 : m_picks.front().view, circle);
@@ -1297,7 +1415,11 @@ void DrawingEditor::mousePress(QMouseEvent* e) {
         const geom::DView& v = m_resultSheet.views[size_t(view)];   // centre effectif (rappel de projection compris)
         if (note) {
             geom::DNote n;
-            n.kind = m_mode == Mode::NoteBalloon ? geom::DNoteKind::Balloon : geom::DNoteKind::Surface;
+            n.kind = m_mode == Mode::NoteBalloon ? geom::DNoteKind::Balloon
+                     : m_mode == Mode::NoteGdt   ? geom::DNoteKind::Gdt
+                     : m_mode == Mode::NoteDatum ? geom::DNoteKind::Datum
+                     : m_mode == Mode::NoteWeld  ? geom::DNoteKind::Weld
+                                                 : geom::DNoteKind::Surface;
             n.view = view;
             n.anchor = m_picks.front().anchor;
             n.leader = true;
@@ -1309,6 +1431,29 @@ void DrawingEditor::mousePress(QMouseEvent* e) {
                                                           QLineEdit::Normal, QStringLiteral("Ra 3,2"), &ok);
                 if (!ok) return;
                 n.text = req.trimmed().toStdString();
+            }
+            if (n.kind == geom::DNoteKind::Datum) {   // première lettre libre de la feuille (A, B, C…)
+                std::string used;
+                for (const geom::DNote& o : model().sheets[size_t(m_sheet)].notes)
+                    if (o.kind == geom::DNoteKind::Datum && o.text.size() == 1) used += o.text;
+                char c = 'A';
+                while (c < 'Z' && used.find(c) != std::string::npos) ++c;
+                n.text = std::string(1, c);
+            }
+            if (n.kind == geom::DNoteKind::Gdt) {
+                n.symbol = m_lastGdt.symbol.empty() ? "position" : m_lastGdt.symbol;
+                n.text = m_lastGdt.text.empty() ? "0,1" : m_lastGdt.text;
+                n.diameter = m_lastGdt.symbol.empty() ? true : m_lastGdt.diameter;
+                n.datums = m_lastGdt.datums.empty() ? "A" : m_lastGdt.datums;
+                if (!noteDialog(n)) return;
+                m_lastGdt = n;
+            }
+            if (n.kind == geom::DNoteKind::Weld) {
+                n.symbol = m_lastWeld.symbol.empty() ? "fillet" : m_lastWeld.symbol;
+                n.text = m_lastWeld.symbol.empty() ? "a5" : m_lastWeld.text;
+                n.extra = m_lastWeld.extra;
+                if (!noteDialog(n)) return;
+                m_lastWeld = n;
             }
             m_picks.clear();
             edit([&](geom::DrawingModel& m) { m.sheets[size_t(m_sheet)].notes.push_back(n); }, QString());
@@ -1380,7 +1525,7 @@ void DrawingEditor::mousePress(QMouseEvent* e) {
         if (s < 0) return;
         const geom::DSnap& sn = m_result.snaps[size_t(s)];
         const int vi = sn.view;
-        if (sheet.views[size_t(vi)].kind == geom::DViewKind::Detail) return;
+        if (sheet.views[size_t(vi)].kind == geom::DViewKind::Detail || sheet.views[size_t(vi)].kind == geom::DViewKind::Flat) return;
         if (!m_picks.empty() && std::hypot(sn.at.x - m_picks.front().at.x, sn.at.y - m_picks.front().at.y) < 1e-6) return;
         m_picks.push_back(sn);
         if (m_picks.size() < 2) {
@@ -1417,7 +1562,9 @@ void DrawingEditor::mousePress(QMouseEvent* e) {
         int vi = m_cutView;
         if (vi < 0) {
             vi = viewAt(paper);
-            if (vi < 0 || sheet.views[size_t(vi)].kind == geom::DViewKind::Detail || !m_result.views[size_t(vi)].ok) return;
+            if (vi < 0 || sheet.views[size_t(vi)].kind == geom::DViewKind::Detail || sheet.views[size_t(vi)].kind == geom::DViewKind::Flat ||
+                !m_result.views[size_t(vi)].ok)
+                return;
         }
         QPointF q = paper;
         const int s = snapAt(pos, vi);
@@ -1440,9 +1587,47 @@ void DrawingEditor::mousePress(QMouseEvent* e) {
         m_canvas->update();
         return;
     }
+    case Mode::ViewFlat: {
+        // Pièce de tôle : celle sélectionnée dans l'arbre, la seule du document, sinon au choix.
+        QStringList sheets;
+        for (int i = 0; i < m_doc.count(); ++i)
+            for (const geom::Feature& f : m_doc.part(i).history)
+                if (f.kind == geom::FeatureKind::SheetMetal) {
+                    sheets << QString::fromStdString(m_doc.part(i).name);
+                    break;
+                }
+        if (sheets.isEmpty()) {
+            QMessageBox::information(this, vt("Développé"), vt("Aucune pièce de tôle dans le document (Esquisse > Tôle)."));
+            setMode(Mode::Select);
+            return;
+        }
+        QString name = sheets.size() == 1 ? sheets.front() : QString();
+        if (name.isEmpty() && m_host.selectedParts)
+            for (const std::string& n : m_host.selectedParts())
+                if (sheets.contains(QString::fromStdString(n))) {
+                    name = QString::fromStdString(n);
+                    break;
+                }
+        if (name.isEmpty()) {
+            bool ok = false;
+            name = QInputDialog::getItem(this, vt("Développé"), vt("Pièce de tôle :"), sheets, 0, false, &ok);
+            if (!ok) return;
+        }
+        geom::DView v;
+        v.kind = geom::DViewKind::Flat;
+        v.parts = {name.toStdString()};
+        v.x = paper.x();
+        v.y = paper.y();
+        edit([&](geom::DrawingModel& m) { m.sheets[size_t(m_sheet)].views.push_back(v); }, vt("Développé de « %1 » ajouté.").arg(name));
+        m_selView = int(model().sheets[size_t(m_sheet)].views.size()) - 1;
+        setMode(Mode::Select);
+        return;
+    }
     case Mode::CutHalf: {
         const int vi = viewAt(paper);
-        if (vi < 0 || sheet.views[size_t(vi)].kind == geom::DViewKind::Detail || !m_result.views[size_t(vi)].ok) return;
+        if (vi < 0 || sheet.views[size_t(vi)].kind == geom::DViewKind::Detail || sheet.views[size_t(vi)].kind == geom::DViewKind::Flat ||
+            !m_result.views[size_t(vi)].ok)
+            return;
         const geom::DViewBox& box = m_result.views[size_t(vi)];
         QPointF c = paper;
         const int s = snapAt(pos, vi);
@@ -1457,7 +1642,9 @@ void DrawingEditor::mousePress(QMouseEvent* e) {
     case Mode::CutH:
     case Mode::CutV: {
         const int vi = viewAt(paper);
-        if (vi < 0 || sheet.views[size_t(vi)].kind == geom::DViewKind::Detail || !m_result.views[size_t(vi)].ok) return;
+        if (vi < 0 || sheet.views[size_t(vi)].kind == geom::DViewKind::Detail || sheet.views[size_t(vi)].kind == geom::DViewKind::Flat ||
+            !m_result.views[size_t(vi)].ok)
+            return;
         const geom::DViewBox& box = m_result.views[size_t(vi)];
         QPointF at = paper;
         const int s = snapAt(pos, vi);
@@ -1523,7 +1710,7 @@ void DrawingEditor::mouseMove(QMouseEvent* e) {
         m_canvas->update();
         return;
     }
-    if (m_drag == Drag::View || m_drag == Drag::Dim || m_drag == Drag::Note) {
+    if (m_drag == Drag::View || m_drag == Drag::Dim || m_drag == Drag::Note || m_drag == Drag::Bom) {
         if (!m_dragMoved && std::hypot(pos.x() - m_dragScreen.x(), pos.y() - m_dragScreen.y()) < 4) return;
         m_dragMoved = true;
         const QPointF d = paper - m_dragStart;
@@ -1538,6 +1725,10 @@ void DrawingEditor::mouseMove(QMouseEvent* e) {
         } else if (m_drag == Drag::Note && m_selNote < int(s.notes.size())) {
             s.notes[size_t(m_selNote)].px += d.x();
             s.notes[size_t(m_selNote)].py += d.y();
+        } else if (m_drag == Drag::Bom) {
+            s.bomMoved = true;
+            s.bomX = m_bomStart.x() + (paper - m_dragStart).x();
+            s.bomY = m_bomStart.y() + (paper - m_dragStart).y();
         }
         m_live = std::move(m);
         recompose();
@@ -1549,7 +1740,9 @@ void DrawingEditor::mouseMove(QMouseEvent* e) {
     else if (m_mode != Mode::NoteText && (m_mode != Mode::Detail || m_haveDetailCenter == false))
         snap = snapAt(pos, m_picks.empty() ? (m_cutView >= 0 ? m_cutView : -1) : m_picks.front().view,
                       m_mode == Mode::DimDiameter || m_mode == Mode::DimRadius);
-    const size_t need = m_mode == Mode::DimDiameter || m_mode == Mode::DimRadius || m_mode == Mode::NoteBalloon || m_mode == Mode::NoteSurface ? 1u
+    const size_t need = m_mode == Mode::DimDiameter || m_mode == Mode::DimRadius || m_mode == Mode::NoteBalloon || m_mode == Mode::NoteSurface ||
+                                m_mode == Mode::NoteGdt || m_mode == Mode::NoteDatum || m_mode == Mode::NoteWeld
+                            ? 1u
                         : m_mode == Mode::DimAngle ? 3u : 2u;
     if (m_picks.size() >= need) snap = -1;
     if (snap != m_hoverSnap || view != m_hoverView) {
@@ -1562,7 +1755,7 @@ void DrawingEditor::mouseMove(QMouseEvent* e) {
 void DrawingEditor::mouseRelease(QMouseEvent*) {
     const Drag d = m_drag;
     m_drag = Drag::None;
-    if ((d == Drag::View || d == Drag::Dim || d == Drag::Note) && m_dragMoved && m_live) {
+    if ((d == Drag::View || d == Drag::Dim || d == Drag::Note || d == Drag::Bom) && m_dragMoved && m_live) {
         geom::DrawingModel m = *m_live;
         m_live.reset();
         m_doc.checkpoint();
@@ -1676,6 +1869,10 @@ void DrawingEditor::contextMenu(const QPoint& at) {
         menu.addAction(vt("Propriétés de la feuille…"), this, [this] { sheetProperties(); });
         menu.addAction(vt("Ajouter une vue…"), this, [this] { addStandardView(); });
         menu.addAction(vt("Ajuster à la fenêtre"), this, [this] { fit(); });
+        if (model().sheets[size_t(m_sheet)].bomMoved)
+            menu.addAction(vt("Remettre la nomenclature sur le cartouche"), this, [this] {
+                edit([&](geom::DrawingModel& m) { m.sheets[size_t(m_sheet)].bomMoved = false; }, QString());
+            });
         menu.addSeparator();
         menu.addAction(vt("Supprimer la feuille"), this, [this] { deleteSheet(); });
     }

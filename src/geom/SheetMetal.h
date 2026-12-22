@@ -14,6 +14,8 @@
 #include <string>
 #include <vector>
 #include <TopoDS_Shape.hxx>
+#include <gp_Dir.hxx>
+#include <gp_Trsf.hxx>
 #include "Dxf.h"
 #include "Entity2D.h"
 #include "IoResult.h"
@@ -26,6 +28,8 @@ struct SheetFlange {
     double angle = 90;       // angle de pliage (degrés, 1 à 180)
     double length = 20;      // longueur droite après le pli (mm, 0 : pli seul)
     bool down = false;       // vers -normale de l'esquisse
+    double radius = -1;      // bêta 0.13 : rayon intérieur propre à ce pli (négatif : celui de la tôle) — 0 : ourlet
+                             // écrasé avec un angle de 180°
 };
 
 struct SheetMetalSpec {
@@ -41,6 +45,9 @@ double sheetK(const SheetMetalSpec& s);
 double dinKFactor(double radius, double thickness);
 // Longueur développée d'un pli (mm).
 double bendAllowance(double angleDeg, double radius, double thickness, double k);
+// Rayon intérieur d'un pli : le sien, sinon celui de la tôle ; facteur K du pli (automatique : selon son rayon).
+double flangeRadius(const SheetMetalSpec& s, const SheetFlange& f);
+double flangeK(const SheetMetalSpec& s, const SheetFlange& f);
 
 // Côté droit du contour extérieur de la plaque, orienté, avec sa normale extérieure (unitaire).
 struct SheetEdge {
@@ -62,16 +69,34 @@ IoResult validateSheet(const Drawing& sketch, const SheetMetalSpec& s);
 // Solide de la tôle, dans le repère de l'esquisse.
 IoResult sheetMetalSolid(const Drawing& sketch, const SheetMetalSpec& s, TopoDS_Shape& out);
 
+// Zones planes de la tôle (bêta 0.13) : la plaque (flange = -1) et la paroi droite de chaque rabat. « unfold » envoie
+// un point du repère de l'esquisse (tôle pliée) sur le développé (x, y ; z = position dans l'épaisseur) ; « normal »
+// est la direction de l'épaisseur de la zone, tôle pliée. inZone : le point du développé est dans la zone (paroi
+// droite seulement pour un rabat, la zone pliée n'en fait pas partie).
+struct SheetZone {
+    int flange = -1;
+    gp_Trsf unfold;
+    gp_Dir normal;
+    double surface = 0;      // cote (axe normal) de la face supérieure de la zone, pour choisir la plus proche
+    Vec2 a, e, o;            // rabat : origine du côté, direction du côté, direction extérieure (développé)
+    double length = 0, from = 0, to = 0;   // rabat : longueur du côté, paroi entre from et to le long de o
+};
+std::vector<SheetZone> sheetZones(const Drawing& sketch, const SheetMetalSpec& s);
+bool inZone(const Drawing& sketch, const SheetZone& z, Vec2 flat);
+
 // Développé : contour à plat (calque 0 : plaque et rabats dépliés, trous compris), lignes de pliage au milieu de
-// chaque zone pliée (calque PLIAGE) avec leur texte (« HAUT 90° R2 »).
+// chaque zone pliée (calque PLIAGE) avec leur texte (« HAUT 90° R2 »). « cuts » : contours fermés à enlever, en
+// coordonnées du développé (perçages et enlèvements faits après la tôle, voir partFlatPattern).
 struct FlatPattern {
     Drawing drawing;
     std::vector<DxfText> texts;
     Bounds2D bounds;
     int bends = 0;
     bool overlap = false;    // des rabats dépliés se chevauchent (coin rentrant, angle aigu…)
+    int pieces = 1;          // morceaux séparés du développé (plus de 1 : une découpe coupe la tôle en deux)
 };
 inline constexpr const char* kBendLayer = "PLIAGE";
-IoResult flatPattern(const Drawing& sketch, const SheetMetalSpec& s, FlatPattern& out, bool decimalComma = false);
+IoResult flatPattern(const Drawing& sketch, const SheetMetalSpec& s, FlatPattern& out, bool decimalComma = false,
+                     const Drawing* cuts = nullptr);
 
 } // namespace cao::geom

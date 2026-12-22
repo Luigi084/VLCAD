@@ -2,6 +2,7 @@
 #include <map>
 #include <string>
 #include <vector>
+#include <TopoDS_Edge.hxx>
 #include <TopoDS_Shape.hxx>
 #include <gp_Trsf.hxx>
 #include "Entity2D.h"
@@ -210,5 +211,16 @@ void setSide1(Feature& f, const ExtrudeSide& s);
 bool usesExtendedExtrude(const Feature& f);
 // Vrai si l'extrusion va jusqu'à une face (alpha 0.30).
 bool usesUpToFace(const Feature& f);
+
+// Développé de la tôle history[sheet] avec les perçages et les enlèvements qui la suivent (bêta 0.13) : un trou ou un
+// profil d'enlèvement perpendiculaire à la plaque ou à la paroi d'un rabat, entièrement dans cette zone, est reporté
+// sur le développé (débouchant : dans toutes les zones traversées ; borgne d'au moins l'épaisseur : dans la zone la
+// plus proche du plan d'esquisse). « skipped » reçoit le nom des fonctions non reprises (autres fonctions, trous
+// obliques, profils à cheval sur un pli, enlèvements moins profonds que la tôle).
+IoResult partFlatPattern(const std::vector<Feature>& history, int sheet, FlatPattern& out, bool decimalComma = false,
+                         std::vector<std::string>* skipped = nullptr);
+// Côté de la tôle history[sheet] (rang dans sheetEdges) dont l'arête 3D « edge » de la pièce terminée est le bord
+// supérieur ou inférieur de la plaque, -1 sinon (pour ajouter un rabat en cliquant l'arête).
+int sheetEdgeAt(const std::vector<Feature>& history, int sheet, const TopoDS_Edge& edge);
 
 } // namespace cao::geom

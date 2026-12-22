@@ -31,7 +31,7 @@
 
 namespace cao::geom {
 
-enum class DViewKind { Standard, Section, Detail, Auxiliary };
+enum class DViewKind { Standard, Section, Detail, Auxiliary, Flat };   // Flat : développé d'une tôle (bêta 0.13)
 
 struct DView {
     DViewKind kind = DViewKind::Standard;
@@ -62,7 +62,7 @@ struct DView {
 // relative dans la boîte englobante de la pièce (0 à 1 par axe), pour retrouver le point quand la pièce change.
 struct DAnchor {
     std::string part;
-    int kind = 0;                      // 0 : sommet ; 1 : centre de cercle / d'arc
+    int kind = 0;                      // 0 : sommet ; 1 : centre de cercle / d'arc ; 2 : milieu d'une arête droite (0.13)
     double p[3] = {0, 0, 0};
     double rel[3] = {0, 0, 0};
     double radius = 0;                 // centre de cercle : rayon
@@ -90,7 +90,9 @@ struct DDim {
 
 // Annotation (bêta 0.12) : texte libre, bulle de repère de nomenclature (numéro de la pièce dans la nomenclature),
 // symbole d'état de surface (ISO 1302 / ISO 21920-1). Ligne de repère facultative vers un point d'une pièce.
-enum class DNoteKind { Text, Balloon, Surface };
+// Bêta 0.13 : Gdt = cadre de tolérance géométrique ISO 1101, Datum = référence spécifiée (lettre dans un carré, triangle
+// noirci sur la surface), Weld = symbole de soudure ISO 2553 (ligne de repère, ligne de référence, symbole élémentaire).
+enum class DNoteKind { Text, Balloon, Surface, Gdt, Datum, Weld };
 
 struct DNote {
     DNoteKind kind = DNoteKind::Text;
@@ -101,13 +103,32 @@ struct DNote {
     std::string text;                  // texte ; état de surface : exigence (« Ra 1,6 ») ; bulle : numéro imposé
     double height = 3.5;               // hauteur du texte (mm papier)
     bool removal = true;               // état de surface : enlèvement de matière exigé (symbole fermé)
+    // bêta 0.13
+    std::string symbol;                // tolérance géométrique : caractéristique (gdtSymbols) ; soudure : weldSymbols
+    std::string datums;                // tolérance géométrique : références « A », « A|B », « A-B|C »
+    std::string extra;                 // soudure : longueur / nombre × longueur, à droite du symbole
+    bool diameter = false;             // tolérance géométrique : zone cylindrique (Ø devant la valeur)
+    char modifier = 0;                 // tolérance géométrique : 'M' (maximum de matière), 'L' (minimum), 0 : aucun
+    bool otherSide = false;            // soudure : symbole au-dessus de la ligne de référence (autre côté)
+    bool allAround = false;            // soudure : sur tout le pourtour (cercle à la jonction)
+    bool fieldWeld = false;            // soudure : faite sur chantier (drapeau)
 };
+
+// Caractéristiques de tolérance géométrique (ISO 1101), dans l'ordre des listes de choix : clé enregistrée et nom
+// affiché ; références autorisées (forme : aucune).
+struct GdtSymbol { const char* key; const char* name; bool datums; };
+const std::vector<GdtSymbol>& gdtSymbols();
+// Symboles élémentaires de soudure (ISO 2553).
+struct WeldSymbol { const char* key; const char* name; };
+const std::vector<WeldSymbol>& weldSymbols();
 
 struct DSheet {
     int paper = 2;                     // Sheet.h : 0 A4 vertical … 5 A0
     double scale = 1;                  // échelle ISO 5455 (mm papier par mm du modèle)
     TitleBlock title;
     bool bom = false;                  // nomenclature au-dessus du cartouche
+    bool bomMoved = false;             // bêta 0.13 : nomenclature déplacée, coin bas droit en (bomX, bomY) mm papier
+    double bomX = 0, bomY = 0;
     std::vector<DView> views;
     std::vector<DDim> dims;
     std::vector<DNote> notes;          // bêta 0.12
@@ -165,6 +186,7 @@ struct ComposedSheet {
     std::vector<DDimBox> notes;        // une par annotation (dangling : point de repère introuvable)
     std::vector<DSnap> snaps;
     int dangling = 0;
+    Bounds2D bom;                      // bêta 0.13 : place de la nomenclature (mm papier), si elle est dessinée
 };
 
 // Vues déjà calculées (projections, coupes, points d'accroche), réutilisées tant que les pièces et les réglages de la
@@ -203,6 +225,9 @@ std::string nextViewLabel(const DrawingModel& m);
 // La mise en plan utilise-t-elle des éléments de la bêta 0.12 (annotations, cotes d'angle et de chanfrein,
 // tolérances, vues auxiliaires, coupes brisées) qu'une version antérieure perdrait ?
 bool usesDrawingAnnotations(const DrawingModel& m);
+// … des éléments de la bêta 0.13 (tolérances géométriques, références, soudures, accroches au milieu d'une arête,
+// développé, nomenclature déplacée) ?
+bool usesDrawingBeta13(const DrawingModel& m);
 
 // Plan d'une feuille en vraie grandeur (DXF) : mm papier ÷ échelle.
 void scaleDrawing(Drawing& d, std::vector<DxfText>& texts, double k);

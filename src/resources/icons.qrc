@@ -137,10 +137,16 @@
         <file>icons/ribbon/dark/dp-feuille-ajouter@2x.png</file>
         <file>icons/ribbon/dark/dp-feuille.png</file>
         <file>icons/ribbon/dark/dp-feuille@2x.png</file>
+        <file>icons/ribbon/dark/dp-gdt.png</file>
+        <file>icons/ribbon/dark/dp-gdt@2x.png</file>
         <file>icons/ribbon/dark/dp-maj.png</file>
         <file>icons/ribbon/dark/dp-maj@2x.png</file>
         <file>icons/ribbon/dark/dp-pdf.png</file>
         <file>icons/ribbon/dark/dp-pdf@2x.png</file>
+        <file>icons/ribbon/dark/dp-reference.png</file>
+        <file>icons/ribbon/dark/dp-reference@2x.png</file>
+        <file>icons/ribbon/dark/dp-soudure.png</file>
+        <file>icons/ribbon/dark/dp-soudure@2x.png</file>
         <file>icons/ribbon/dark/dp-surface.png</file>
         <file>icons/ribbon/dark/dp-surface@2x.png</file>
         <file>icons/ribbon/dark/dp-texte.png</file>
@@ -441,10 +447,16 @@
         <file>icons/ribbon/light/dp-feuille-ajouter@2x.png</file>
         <file>icons/ribbon/light/dp-feuille.png</file>
         <file>icons/ribbon/light/dp-feuille@2x.png</file>
+        <file>icons/ribbon/light/dp-gdt.png</file>
+        <file>icons/ribbon/light/dp-gdt@2x.png</file>
         <file>icons/ribbon/light/dp-maj.png</file>
         <file>icons/ribbon/light/dp-maj@2x.png</file>
         <file>icons/ribbon/light/dp-pdf.png</file>
         <file>icons/ribbon/light/dp-pdf@2x.png</file>
+        <file>icons/ribbon/light/dp-reference.png</file>
+        <file>icons/ribbon/light/dp-reference@2x.png</file>
+        <file>icons/ribbon/light/dp-soudure.png</file>
+        <file>icons/ribbon/light/dp-soudure@2x.png</file>
         <file>icons/ribbon/light/dp-surface.png</file>
         <file>icons/ribbon/light/dp-surface@2x.png</file>
         <file>icons/ribbon/light/dp-texte.png</file>

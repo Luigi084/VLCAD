@@ -3,6 +3,35 @@
 The complete history, since the first version, is in French in [CHANGELOG.md](CHANGELOG.md). This file holds the
 English release notes from alpha 0.33 onwards.
 
+## beta 0.13 — 22 December 2026
+
+### Sheet metal
+- **Holes and cuts in the flat pattern**: holes (hole wizard) and cuts made after the sheet metal are carried over to
+  the exported flat pattern, whether they are in the plate or in a flange wall (unfolded in place). A through hole
+  goes through every area it crosses; a blind hole or cut at least as deep as the thickness goes into the area closest
+  to its sketch. Features that are not carried over (hole at an angle or straddling a bend, cut shallower than the
+  sheet, fillets…) are named on export; a cut that splits the sheet in two is flagged.
+- **Flange by clicking an edge**: right-click an edge of the plate in 3D > “Flange on this side of the sheet…”: the
+  sheet metal dialog opens with that side checked.
+- **Radius per bend** (“Radius” column; “sheet” = the sheet's radius); with R 0 and 180°: **closed hem**. Automatic
+  K-factor computed bend by bend.
+- **Flat pattern in drawings** (View > Flat pattern): flat outline, holes included, bend lines as thin chain lines
+  with “UP 90° R2”, caption “FLAT PATTERN — THK. 2”, associative dimensions on its vertices, midpoints and holes.
+- Flat pattern outline computed with 2D Boolean operations: aligned sides merged (plate edge and flange side), no more
+  duplicate lines.
+
+### Drawings
+- **ISO 1101 geometric tolerances** (Annotation > Geometric tolerance): frame with the characteristic symbol (14:
+  form, orientation, location, run-out), Ø for a cylindrical zone, Ⓜ / Ⓛ modifier, up to three datums (none for form
+  tolerances), arrowed leader.
+- **Datum features** (A, B…; next letter suggested): letter in a square linked to a filled triangle on the surface.
+- **ISO 2553 weld symbols**: fillet, square (I), single-V, single-bevel, arrow side or other side (dashed
+  identification line), size and length, “all around”, “field weld”.
+- **Snap to the midpoint of straight edges** (square points) for dimensions and annotations.
+- **Movable bill of materials** with the mouse; right-click on the sheet > “Put the bill of materials back on the
+  title block”.
+- Project format 12 as soon as one of these is used (otherwise 11 or lower, readable by beta 0.12).
+
 ## beta 0.12 — 22 December 2026
 
 ### Sheet metal (Sketch > Sheet metal, Features tab > Sheet metal)

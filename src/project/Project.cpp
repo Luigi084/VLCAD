@@ -285,6 +285,7 @@ QJsonObject featureToJson(const geom::Feature& f, std::vector<TopoDS_Shape>& sha
                 go["angle"] = g.angle;
                 go["length"] = g.length;
                 go["direction"] = g.down ? "down" : "up";
+                if (g.radius >= 0) go["radius"] = g.radius;   // bêta 0.13 : rayon propre au pli
                 fl.append(go);
             }
             so["flanges"] = fl;
@@ -478,6 +479,7 @@ bool featureFromJson(const QJsonObject& o, const std::vector<TopoDS_Shape>& shap
                 g.angle = go.value("angle").toDouble(90);
                 g.length = go.value("length").toDouble(0);
                 g.down = go.value("direction").toString() == QLatin1String("down");
+                g.radius = go.value("radius").toDouble(-1);
                 if (g.edgeId == 0 && g.edgeIndex < 0) return false;
                 sm.flanges.push_back(g);
             }
@@ -716,9 +718,14 @@ QByteArray projectToJson(const ProjectData& data, const QString& createdBy) {
         for (const geom::Part& p : data.parts) beta8 = beta8 || !p.assembly.empty();
         const bool beta11 = !data.drawing.empty() || !data.emptyGroups.empty();   // mise en plan, sous-ensembles vides
         bool beta12 = geom::usesDrawingAnnotations(data.drawing);   // annotations, vues avancées : perdues avant 0.12
+        bool beta13 = geom::usesDrawingBeta13(data.drawing);        // tolérances géométriques, soudures, développé…
         for (const geom::Part& p : data.parts)
-            for (const geom::Feature& f : p.history) beta12 = beta12 || f.kind == geom::FeatureKind::SheetMetal;
-        root["formatVersion"] = beta12 ? 11 : beta11 ? 10 : beta8 ? 9 : beta5 ? 8 : beta3 ? 7 : beta2 ? 6 : sweep ? 5 : patterns ? 4 : face ? 3 : extended ? 2 : 1;
+            for (const geom::Feature& f : p.history) {
+                beta12 = beta12 || f.kind == geom::FeatureKind::SheetMetal;
+                if (f.kind == geom::FeatureKind::SheetMetal)   // rayon propre à un pli : ignoré (pièce fausse) avant 0.13
+                    for (const geom::SheetFlange& g : f.sheet.flanges) beta13 = beta13 || g.radius >= 0;
+            }
+        root["formatVersion"] = beta13 ? 12 : beta12 ? 11 : beta11 ? 10 : beta8 ? 9 : beta5 ? 8 : beta3 ? 7 : beta2 ? 6 : sweep ? 5 : patterns ? 4 : face ? 3 : extended ? 2 : 1;
     }
     if (!createdBy.isEmpty()) root["createdBy"] = createdBy;
     root["savedAt"] = QDateTime::currentDateTime().toString(Qt::ISODate);
@@ -1022,9 +1029,9 @@ ProjectResult projectFromJson(const QByteArray& json, ProjectData& out) {
 
 namespace {
 const char* const kViewNames[] = {"top", "bottom", "front", "back", "left", "right"};
-const char* const kViewKinds[] = {"standard", "section", "detail", "auxiliary"};
+const char* const kViewKinds[] = {"standard", "section", "detail", "auxiliary", "flat"};
 const char* const kDimKinds[] = {"horizontal", "vertical", "aligned", "diameter", "radius", "angle", "chamfer"};
-const char* const kNoteKinds[] = {"text", "balloon", "surface"};
+const char* const kNoteKinds[] = {"text", "balloon", "surface", "gdt", "datum", "weld"};
 const char* const kTolKinds[] = {"none", "symmetric", "deviations", "fit", "limits"};
 
 QJsonArray pt(geom::Vec2 p) { return QJsonArray{p.x, p.y}; }
@@ -1043,13 +1050,16 @@ QJsonObject anchorToJson(const geom::DAnchor& a) {
     if (a.kind == 1) {
         o["kind"] = "center";
         o["radius"] = a.radius;
+    } else if (a.kind == 2) {
+        o["kind"] = "mid";   // bêta 0.13 : milieu d'une arête droite
     }
     return o;
 }
 
 void anchorFromJson(const QJsonObject& o, geom::DAnchor& a) {
     a.part = o.value("part").toString().toStdString();
-    a.kind = o.value("kind").toString() == QLatin1String("center") ? 1 : 0;
+    const QString kind = o.value("kind").toString();
+    a.kind = kind == QLatin1String("center") ? 1 : kind == QLatin1String("mid") ? 2 : 0;
     a.radius = o.value("radius").toDouble(0);
     const QJsonArray p = o.value("p").toArray(), rel = o.value("rel").toArray();
     for (int k = 0; k < 3; ++k) {
@@ -1080,7 +1090,7 @@ QJsonObject drawingModelToJson(const geom::DrawingModel& m) {
                 vo["align"] = v.align;
                 vo["alignX"] = v.alignX;
             }
-            if (v.kind == geom::DViewKind::Standard) {
+            if (v.kind == geom::DViewKind::Standard || v.kind == geom::DViewKind::Flat) {
                 QJsonArray ps;
                 for (const std::string& n : v.parts) ps.append(QString::fromStdString(n));
                 if (!ps.isEmpty()) vo["parts"] = ps;
@@ -1131,13 +1141,24 @@ QJsonObject drawingModelToJson(const geom::DrawingModel& m) {
         for (const geom::DNote& n : sh.notes) {
             QJsonObject no{{"kind", kNoteKinds[int(n.kind)]}, {"at", QJsonArray{n.px, n.py}}, {"height", n.height}};
             if (n.view >= 0) no["view"] = n.view;
-            if (n.leader || n.kind == geom::DNoteKind::Balloon) no["anchor"] = anchorToJson(n.anchor);
+            const bool anchored = n.leader || n.kind == geom::DNoteKind::Balloon || n.kind == geom::DNoteKind::Datum ||
+                                  n.kind == geom::DNoteKind::Weld;
+            if (anchored) no["anchor"] = anchorToJson(n.anchor);
             if (n.leader) no["leader"] = true;
             if (!n.text.empty()) no["text"] = QString::fromStdString(n.text);
             if (n.kind == geom::DNoteKind::Surface && !n.removal) no["removal"] = false;
+            if (!n.symbol.empty()) no["symbol"] = QString::fromStdString(n.symbol);   // bêta 0.13
+            if (!n.datums.empty()) no["datums"] = QString::fromStdString(n.datums);
+            if (!n.extra.empty()) no["extra"] = QString::fromStdString(n.extra);
+            if (n.diameter) no["diameter"] = true;
+            if (n.modifier) no["modifier"] = QString(QChar(n.modifier));
+            if (n.otherSide) no["otherSide"] = true;
+            if (n.allAround) no["allAround"] = true;
+            if (n.fieldWeld) no["fieldWeld"] = true;
             notes.append(no);
         }
         if (!notes.isEmpty()) o["notes"] = notes;
+        if (sh.bomMoved) o["bomAt"] = QJsonArray{sh.bomX, sh.bomY};
         sheets.append(o);
     }
     return QJsonObject{{"sheets", sheets}};
@@ -1152,6 +1173,11 @@ void drawingModelFromJson(const QJsonObject& root, geom::DrawingModel& m) {
         sh.scale = o.value("scale").toDouble(1);
         if (!(sh.scale > 0)) sh.scale = 1;
         sh.bom = o.value("bom").toBool(false);
+        if (o.value("bomAt").isArray()) {   // bêta 0.13 : nomenclature déplacée
+            sh.bomMoved = true;
+            sh.bomX = o.value("bomAt").toArray().at(0).toDouble();
+            sh.bomY = o.value("bomAt").toArray().at(1).toDouble();
+        }
         const QJsonObject t = o.value("title").toObject();
         sh.title.title = t.value("title").toString().toStdString();
         sh.title.drawingNumber = t.value("number").toString().toStdString();
@@ -1218,6 +1244,15 @@ void drawingModelFromJson(const QJsonObject& root, geom::DrawingModel& m) {
             n.text = no.value("text").toString().toStdString();
             n.height = no.value("height").toDouble(3.5);
             n.removal = no.value("removal").toBool(true);
+            n.symbol = no.value("symbol").toString().toStdString();
+            n.datums = no.value("datums").toString().toStdString();
+            n.extra = no.value("extra").toString().toStdString();
+            n.diameter = no.value("diameter").toBool(false);
+            const QString mod = no.value("modifier").toString();
+            n.modifier = mod == QLatin1String("M") ? 'M' : mod == QLatin1String("L") ? 'L' : 0;
+            n.otherSide = no.value("otherSide").toBool(false);
+            n.allAround = no.value("allAround").toBool(false);
+            n.fieldWeld = no.value("fieldWeld").toBool(false);
             sh.notes.push_back(n);
         }
         m.sheets.push_back(std::move(sh));

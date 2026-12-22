@@ -6,7 +6,11 @@
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepGProp.hxx>
 #include <GProp_GProps.hxx>
+#include <BRep_Tool.hxx>
+#include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
+#include <TopoDS.hxx>
+#include <TopoDS_Vertex.hxx>
 #include "geom/Feature.h"
 #include "geom/SheetMetal.h"
 
@@ -201,7 +205,10 @@ private slots:
             }
         }
         QCOMPARE(bendLines, 2);
-        QCOMPARE(outline, 2 + 3 * 2);   // côtés 3 et 4 gardés, 3 segments par rabat
+        // Côtés alignés fusionnés : gauche (côté 4 + flanc du rabat 1), bas et flanc droit du rabat 1, bas et bout du
+        // rabat 2, haut (côté 3 + flanc du rabat 2).
+        QCOMPARE(outline, 6);
+        QCOMPARE(fp.pieces, 1);
         QCOMPARE(int(fp.texts.size()), 2);
         bool up = false, down = false;
         for (const DxfText& t : fp.texts) {
@@ -228,6 +235,172 @@ private slots:
         s.flanges = {flange(3, 90, 20), flange(4, 90, 20)};
         QVERIFY(flatPattern(l, s, fp).ok);
         QVERIFY(fp.overlap);
+    }
+
+    void flangeRadiusAndHem() {
+        // Rayon propre à un pli : R 6 sur le côté bas (R 2 pour la tôle) ; ourlet écrasé (R 0, 180°) sur le haut.
+        SheetMetalSpec s;
+        SheetFlange a = flange(1, 90, 20);
+        a.radius = 6;
+        SheetFlange h = flange(3, 180, 15);
+        h.radius = 0;
+        s.flanges = {a, h};
+        QVERIFY(std::abs(flangeRadius(s, a) - 6) < 1e-12 && std::abs(flangeRadius(s, h)) < 1e-12);
+        QVERIFY(std::abs(flangeK(s, a) - dinKFactor(6, 2)) < 1e-12);
+        TopoDS_Shape out;
+        QVERIFY(sheetMetalSolid(rect(), s, out).ok);
+        QCOMPARE(solids(out), 1);
+        double x0, y0, z0, x1, y1, z1;
+        box(out).Get(x0, y0, z0, x1, y1, z1);
+        QVERIFY(std::abs(y0 + 8) < 1e-6);    // R 6 + t
+        QVERIFY(std::abs(z1 - 28) < 1e-6);   // t + 6 + 20
+        QVERIFY(std::abs(y1 - 62) < 1e-6);   // ourlet : demi-disque de rayon t au bord
+        FlatPattern fp;
+        QVERIFY(flatPattern(rect(), s, fp).ok);
+        const double baA = kPi / 2 * (6 + dinKFactor(6, 2) * 2), baH = kPi * (0 + 0.325 * 2);
+        QVERIFY(std::abs(fp.bounds.ymin + (baA + 20)) < 1e-9);
+        QVERIFY(std::abs(fp.bounds.ymax - (60 + baH + 15)) < 1e-9);
+        bool r6 = false, r0 = false;
+        for (const DxfText& t : fp.texts) {
+            r6 = r6 || t.text == "HAUT 90\xC2\xB0 R6";
+            r0 = r0 || t.text == "HAUT 180\xC2\xB0 R0";
+        }
+        QVERIFY(r6 && r0);
+    }
+
+    void cutsInFlat() {
+        // Tôle 100 × 60 (plan XY), rabat d'équerre de 20 vers le haut sur le côté bas (paroi dans le plan y = -4,
+        // de z = 4 à 24), puis perçages et enlèvements.
+        Feature sheet;
+        sheet.kind = FeatureKind::SheetMetal;
+        sheet.op = FeatureOp::NewBody;
+        sheet.name = "Tôle 1";
+        sheet.sketch = rect();
+        sheet.sheet.flanges = {flange(1, 90, 20)};
+        auto circle = [](double x, double y, double r) {
+            Entity2D e;
+            e.kind = EntityKind::Circle;
+            e.center = {x, y};
+            e.radius = r;
+            return e;
+        };
+        auto holeOn = [&](const char* name, Frame3 f, double x, double y, bool through, double depth) {
+            Feature h;
+            h.kind = FeatureKind::Hole;
+            h.op = FeatureOp::Cut;
+            h.name = name;
+            h.frame = f;
+            h.sketch.entities = {circle(x, y, 1)};
+            h.hole.diameter = 10;
+            h.hole.through = through;
+            h.hole.depth = depth;
+            return h;
+        };
+        Frame3 top;   // plan de la face supérieure de la plaque, perçage vers -Z
+        top.oz = 2;
+        Frame3 wall;  // face intérieure de la paroi (y = -4 + … : plan y = -4), normale +Y, X global, Y d'esquisse = -Z
+        wall.oy = -2;
+        wall.nx = 0; wall.ny = 1; wall.nz = 0;
+        const Feature h1 = holeOn("Perçage 1", top, 50, 30, true, 0);
+        const Feature h2 = holeOn("Perçage 2", wall, 30, -14, true, 0);        // sur la paroi, à 10 mm au-dessus du pli
+        const Feature h3 = holeOn("Perçage 3", top, 50, -1, true, 0);          // à cheval sur le pli : non repris
+        const Feature h4 = holeOn("Perçage 4", top, 20, 30, false, 1);         // borgne moins profond que la tôle
+        // Enlèvement débouchant : fente rectangulaire 30 × 8 au centre de la plaque.
+        Drawing slot;
+        slot.entities = {line(35, 40, 65, 40, 0), line(65, 40, 65, 48, 0), line(65, 48, 35, 48, 0), line(35, 48, 35, 40, 0)};
+        Feature c1 = makeExtrude(slot, top, "plan", FeatureOp::Cut, 5, false, true);
+        c1.name = "Enlèvement 1";
+        Feature fil;
+        fil.kind = FeatureKind::Fillet;
+        fil.name = "Congé 1";
+        std::vector<Feature> h{sheet, h1, h2, h3, h4, c1, fil};
+        FlatPattern fp;
+        std::vector<std::string> skipped;
+        QVERIFY(partFlatPattern(h, 0, fp, false, &skipped).ok);
+        QCOMPARE(int(skipped.size()), 3);
+        QCOMPARE(QString::fromStdString(skipped[0]), QStringLiteral("Perçage 3"));
+        QCOMPARE(QString::fromStdString(skipped[1]), QStringLiteral("Perçage 4"));
+        QCOMPARE(QString::fromStdString(skipped[2]), QStringLiteral("Congé 1"));
+        const double ba = kPi / 2 * (2 + 0.325 * 2);
+        int circles = 0, slotLines = 0;
+        for (const Entity2D& e : fp.drawing.entities) {
+            if (e.kind == EntityKind::Circle || (e.kind == EntityKind::Arc && std::abs(e.radius - 5) < 1e-6)) {
+                QVERIFY(std::abs(e.radius - 5) < 1e-6);
+                const bool plate = std::abs(e.center.x - 50) < 1e-6 && std::abs(e.center.y - 30) < 1e-6;
+                const bool onWall = std::abs(e.center.x - 30) < 1e-6 && std::abs(e.center.y + (ba + 10)) < 1e-6;
+                QVERIFY2(plate || onWall, qPrintable(QStringLiteral("%1 %2").arg(e.center.x).arg(e.center.y)));
+                ++circles;
+            }
+            if (e.kind == EntityKind::Line && e.layer == "0" && e.a.x > 34 && e.a.x < 66 && e.a.y > 39 && e.a.y < 49) ++slotLines;
+        }
+        QCOMPARE(circles, 2);
+        QCOMPARE(slotLines, 4);
+        // La pièce déplacée de 100 en Z après la tôle : le perçage tracé sur la pièce déplacée retombe au même endroit.
+        Feature mv;
+        mv.kind = FeatureKind::Move;
+        mv.name = "Déplacement 1";
+        mv.mz = 100;
+        Frame3 top2 = top;
+        top2.oz = 102;
+        std::vector<Feature> h2v{sheet, mv, holeOn("Perçage 5", top2, 50, 30, true, 0)};
+        skipped.clear();
+        QVERIFY(partFlatPattern(h2v, 0, fp, false, &skipped).ok);
+        QVERIFY(skipped.empty());
+        bool found = false;
+        for (const Entity2D& e : fp.drawing.entities)
+            found = found || (e.kind == EntityKind::Circle && std::abs(e.center.x - 50) < 1e-6 && std::abs(e.center.y - 30) < 1e-6);
+        QVERIFY(found);
+        // Enlèvement qui coupe la tôle en deux : deux morceaux signalés.
+        Drawing band;
+        band.entities = {line(0, 25, 100, 25, 0), line(100, 25, 100, 35, 0), line(100, 35, 0, 35, 0), line(0, 35, 0, 25, 0)};
+        Feature c2 = makeExtrude(band, top, "plan", FeatureOp::Cut, 5, false, true);
+        c2.name = "Enlèvement 2";
+        skipped.clear();
+        QVERIFY(partFlatPattern({sheet, c2}, 0, fp, false, &skipped).ok);
+        QVERIFY(skipped.empty());
+        QCOMPARE(fp.pieces, 2);
+        // Profil qui dépasse de la plaque : non repris.
+        band.entities = {line(-10, 25, 110, 25, 0), line(110, 25, 110, 35, 0), line(110, 35, -10, 35, 0), line(-10, 35, -10, 25, 0)};
+        Feature c3 = makeExtrude(band, top, "plan", FeatureOp::Cut, 5, false, true);
+        c3.name = "Enlèvement 3";
+        skipped.clear();
+        QVERIFY(partFlatPattern({sheet, c3}, 0, fp, false, &skipped).ok);
+        QCOMPARE(int(skipped.size()), 1);
+        QCOMPARE(fp.pieces, 1);
+    }
+
+    void edgeOf3D() {
+        // Arêtes de la pièce terminée (tôle sur le plan XY, déplacée de 50 en X) : bord supérieur du côté droit -> côté 2.
+        Feature sheet;
+        sheet.kind = FeatureKind::SheetMetal;
+        sheet.op = FeatureOp::NewBody;
+        sheet.name = "Tôle 1";
+        sheet.sketch = rect();
+        sheet.sheet.flanges = {flange(1, 90, 20)};
+        Feature mv;
+        mv.kind = FeatureKind::Move;
+        mv.name = "Déplacement 1";
+        mv.mx = 50;
+        std::vector<Feature> h{sheet, mv};
+        TopoDS_Shape shape;
+        QVERIFY(rebuildPart(h, shape).ok);
+        int right = -2, vertical = -2, left = -2;
+        for (TopExp_Explorer ex(shape, TopAbs_EDGE); ex.More(); ex.Next()) {
+            const TopoDS_Edge e = TopoDS::Edge(ex.Current());
+            TopoDS_Vertex v0, v1;
+            TopExp::Vertices(e, v0, v1);
+            const gp_Pnt p = BRep_Tool::Pnt(v0), q = BRep_Tool::Pnt(v1);
+            auto is = [&](double x0, double y0, double z0, double x1, double y1, double z1) {
+                return (p.Distance(gp_Pnt(x0, y0, z0)) < 1e-6 && q.Distance(gp_Pnt(x1, y1, z1)) < 1e-6) ||
+                       (q.Distance(gp_Pnt(x0, y0, z0)) < 1e-6 && p.Distance(gp_Pnt(x1, y1, z1)) < 1e-6);
+            };
+            if (is(150, 0, 2, 150, 60, 2)) right = sheetEdgeAt(h, 0, e);
+            if (is(150, 60, 0, 150, 60, 2)) vertical = sheetEdgeAt(h, 0, e);
+            if (is(50, 0, 0, 50, 60, 0)) left = sheetEdgeAt(h, 0, e);
+        }
+        QCOMPARE(right, 1);
+        QCOMPARE(vertical, -1);
+        QCOMPARE(left, 3);   // bord inférieur du côté gauche
     }
 
     void feature() {

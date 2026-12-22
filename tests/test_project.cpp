@@ -352,6 +352,7 @@ void TestProject::sheetMetalIsRestored() {
     a.angle = 120;
     a.length = 25;
     a.down = true;
+    a.radius = 0.5;   // bêta 0.13 : rayon propre au pli
     geom::SheetFlange b;
     b.edgeIndex = 2;
     b.angle = 90;
@@ -365,8 +366,10 @@ void TestProject::sheetMetalIsRestored() {
     geom::Part p = part("Tôle", s0);
     p.history = h;
     in.parts.push_back(p);
-    const QByteArray json = project::projectToJson(in);
-    QVERIFY(json.contains("\"formatVersion\": 11"));
+    QVERIFY(project::projectToJson(in).contains("\"formatVersion\": 12"));   // rayon propre à un pli
+    in.parts[0].history[0].sheet.flanges[0].radius = -1;
+    QVERIFY(project::projectToJson(in).contains("\"formatVersion\": 11"));   // tôle de la bêta 0.12
+    in.parts[0].history[0].sheet.flanges[0].radius = 0.5;
     const project::ProjectData out = roundTrip(in);
     QCOMPARE(out.parts.size(), size_t(1));
     const geom::Feature& g = out.parts[0].history.at(0);
@@ -374,7 +377,8 @@ void TestProject::sheetMetalIsRestored() {
     QVERIFY(g.sheet.thickness == 1.5 && g.sheet.radius == 3 && g.sheet.kFactor == 0.4 && g.sheet.reverse);
     QCOMPARE(int(g.sheet.flanges.size()), 2);
     QVERIFY(g.sheet.flanges[0].edgeId == a.edgeId && g.sheet.flanges[0].angle == 120 && g.sheet.flanges[0].length == 25 &&
-            g.sheet.flanges[0].down);
+            g.sheet.flanges[0].down && g.sheet.flanges[0].radius == 0.5);
+    QVERIFY(g.sheet.flanges[1].radius < 0);
     QVERIFY(g.sheet.flanges[1].edgeId == 0 && g.sheet.flanges[1].edgeIndex == 2 && g.sheet.flanges[1].length == 0 &&
             !g.sheet.flanges[1].down);
     TopoDS_Shape s1;
@@ -700,6 +704,54 @@ void TestProject::drawingAndEmptyGroupsAreRestored() {
     QCOMPARE(o.notes[2].height, 5.0);
     QCOMPARE(int(out.emptyGroups.size()), 2);
     QCOMPARE(out.emptyGroups[0], (std::vector<std::string>{"Machine", "Carter"}));
+
+    // Bêta 0.13 : tolérance géométrique, référence, soudure, accroche au milieu, développé, nomenclature déplacée.
+    geom::DSheet& s13 = in.drawing.sheets[1];
+    geom::DView flat;
+    flat.kind = geom::DViewKind::Flat;
+    flat.parts = {"Tôle"};
+    flat.x = 100;
+    flat.y = 90;
+    s13.views = {flat};
+    geom::DNote g;
+    g.kind = geom::DNoteKind::Gdt;
+    g.view = 0;
+    g.leader = true;
+    g.anchor.part = "Tôle";
+    g.anchor.kind = 2;
+    g.symbol = "perpendicularity";
+    g.text = "0,05";
+    g.diameter = true;
+    g.modifier = 'L';
+    g.datums = "A|B-C";
+    geom::DNote w;
+    w.kind = geom::DNoteKind::Weld;
+    w.view = 0;
+    w.symbol = "v";
+    w.text = "5";
+    w.extra = "3 \xC3\x97 50";
+    w.otherSide = w.allAround = w.fieldWeld = true;
+    geom::DNote dt;
+    dt.kind = geom::DNoteKind::Datum;
+    dt.view = 0;
+    dt.text = "B";
+    s13.notes = {g, w, dt};
+    s13.bomMoved = true;
+    s13.bomX = 210.5;
+    s13.bomY = 44;
+    QVERIFY(project::projectToJson(in).contains("\"formatVersion\": 12"));
+    out = roundTrip(in);
+    const geom::DSheet& o13 = out.drawing.sheets[1];
+    QVERIFY(o13.views.size() == 1 && o13.views[0].kind == geom::DViewKind::Flat && o13.views[0].parts == std::vector<std::string>{"Tôle"});
+    QVERIFY(o13.bomMoved && o13.bomX == 210.5 && o13.bomY == 44);
+    QCOMPARE(int(o13.notes.size()), 3);
+    const geom::DNote& og = o13.notes[0];
+    QVERIFY(og.kind == geom::DNoteKind::Gdt && og.symbol == "perpendicularity" && og.text == "0,05" && og.diameter && og.modifier == 'L' &&
+            og.datums == "A|B-C" && og.anchor.kind == 2);
+    const geom::DNote& ow = o13.notes[1];
+    QVERIFY(ow.kind == geom::DNoteKind::Weld && ow.symbol == "v" && ow.text == "5" && ow.extra == "3 \xC3\x97 50" && ow.otherSide &&
+            ow.allAround && ow.fieldWeld);
+    QVERIFY(o13.notes[2].kind == geom::DNoteKind::Datum && o13.notes[2].text == "B");
 }
 
 void TestProject::emptyProject() {

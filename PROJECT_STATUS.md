@@ -1,6 +1,6 @@
 # PROJECT_STATUS — VLCAD
 
-Version actuelle : **beta 0.12** (CMake : 0.12.0). Historique détaillé : `CHANGELOG.md`.
+Version actuelle : **beta 0.13** (CMake : 0.13.0). Historique détaillé : `CHANGELOG.md`.
 
 ## Architecture
 - `cao_core` : tâches en arrière-plan (`TaskScheduler`), registre des commandes texte, version générée (`core/Version.h`). Sans GUI, sans OpenCASCADE.
@@ -60,6 +60,7 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Barre d'outils au clic sur face / arête, menu clic droit d'arête, mesure au survol, commandes grisées selon la sélection | **alpha 0.26** | essai GUI (M200) |
 | Assistant IA (Claude, ChatGPT, Ollama) : 17 outils sur le document (axes, points et fin jusqu'à une face en 0.30), notice, coffre des clés, plan d'abord, un Ctrl+Z par demande | **alpha 0.29** | 8 tests (`test_ai`) + essai GUI avec un faux serveur Ollama |
 | Axes de référence (arête, cercle, cylindre / cône, 2 points, 2 plans) et points (sommet, point cliqué, centre de cercle / face, milieu d'arête, coordonnées) ; plan perpendiculaire à un axe ; extrusion jusqu'à une face courbe prolongée | **alpha 0.30** | 4 tests (`test_refplanes`, `test_ai`) + essai GUI (tube Ø 40) |
+| Tôlerie, suite : perçages et enlèvements faits après la tôle reportés dans le développé (plaque et parois des rabats, déplacements pris en compte), rabat par clic droit sur une arête, rayon par pli et ourlets écrasés, développé dans la mise en plan ; mise en plan : tolérances géométriques ISO 1101, références, soudures ISO 2553, accroche au milieu des arêtes, nomenclature déplaçable ; format 12 | **beta 0.13** | 3 nouveaux cas (`test_sheetmetal`), 2 (`test_drawingmodel`), 2 cas étendus (`test_project`) + essai GUI (bac en U avec un pli R6, rabat ajouté par clic droit sur une arête, vue « développé », cadre de tolérance, référence, soudure) |
 | Tôlerie : tôle depuis une esquisse (plaque, rabats pliés à 1–180° vers le haut ou le bas, rayon intérieur, facteur K DIN 6935 ou imposé), développé en direct et en DXF (calque PLIAGE) ; mise en plan annotée (cotes d'angle et de chanfrein, tolérances, bulles, états de surface ISO 1302, texte), vues projetées alignées, vues auxiliaires, coupes brisées, demi-coupes ; format 11 | **beta 0.12** | 6 tests (`test_sheetmetal`, nouveau), 4 nouveaux cas (`test_drawingmodel`), 1 (`test_project`) + essai GUI (bac 80 × 45, 3 rabats dont un vers le bas, développé 128,33 × 69,16 relu dans le DXF ; épaisseur passée à 1 mm ; plan du bloc chanfreiné : cotes d'angle 135° et de chanfrein, bulle, état de surface, texte, vue projetée, vue auxiliaire, coupe brisée et demi-coupe) |
 | Mise en plan éditable enregistrée dans le projet (format 10) : feuilles, vues standard qui suivent le modèle, cotes manuelles associatives (horizontale, verticale, alignée, Ø, R), vues de coupe hachurées et de détail, export PDF / DXF ; contraintes gardées pour un composant introuvable ; sous-ensembles vides ; une feuille par sous-ensemble | **beta 0.11** | 7 tests (`test_drawingmodel`), 1 (`test_project`), 2 (`test_fileassembly`) + essai GUI (boîte : 3 vues, cotes 100 et 40, coupe A-A, détail B, glisser + Ctrl+Z, enregistré, rouvert, PDF / DXF ; sous-ensemble vide créé, rempli, vidé, enregistré en .vlasm et relu ; contrainte en attente rétablie par « Rechercher… » ; plan de 7 feuilles) |
 | Glisser-déposer dans l'arbre, nomenclature par sous-ensemble (indentée), sous-ensemble utilisé deux fois = un seul .vlasm placé deux fois, Pack and Go ; plan sur plusieurs feuilles (ensemble + une feuille par pièce, PDF multipage, DXF côte à côte) | **beta 0.10** | 2 tests (`test_fileassembly`), 1 (`test_bom`), 1 (`test_sheet`) + essai GUI (Socle glissé dans Visserie puis à la racine, Ctrl+Z ; nomenclature indentée de Machine ; plan 3 vues de Machine en 4 feuilles DXF + PDF relus par pdfinfo / pdftoppm / ezdxf) |
@@ -84,34 +85,63 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Clic droit sur face / pièce (mesures, vue normale, esquisse, édition directe, masquer / isoler) | **alpha 0.16** | essai GUI Linux (M200 et 3MF) |
 | Import SVG dans l'esquisse (logos), courbes en segments + arcs | **alpha 0.11** | 12 tests + 1 500 SVG réels + essai GUI Linux (import puis extrusion) |
 
-## En préparation pour la bêta 0.13
-- Tôlerie, suite : rabats ajoutés sur une tôle existante (arête choisie en 3D), dégagements d'angle et de pli,
-  ourlets par type (fermé, ouvert, en goutte), développé dans la mise en plan, trous ajoutés après la tôle repris
-  dans le développé, table de facteurs K par matériau.
-- Mise en plan : symboles de soudure, tolérances géométriques (cadres ISO 1101), cotes accrochées aux arêtes et aux
-  points milieux, coupes obliques, nomenclature déplaçable ; outil de l'assistant IA pour la mise en plan.
+## En préparation pour la bêta 0.14
+- Tôlerie : dégagements d'angle et de pli (en 3D et à plat, cohérents), rabats sur un rabat, rabats sur une partie
+  d'un côté, choix « matière à l'intérieur / pli à l'extérieur » et longueur mesurée à l'arête vive, table de facteurs
+  K par matériau.
+- Mise en plan : cotes accrochées aux arêtes (distance arête-arête, parallèles), coupes obliques, nomenclature
+  dessinée hors du cadre sur une feuille pleine ; outil de l'assistant IA pour la mise en plan.
+- macOS : relancer le job arm64 de la bêta 0.12 (annulé, le .dmg manque à la release v0.12.0).
 - Limites connues de la tôlerie : un seul contour extérieur par tôle ; rabats sur les côtés droits du contour
   extérieur seulement (pas sur un arc ni sur un trou), sur toute la longueur du côté ; le pli commence au bord de la
-  plaque (pas de choix « matière à l'intérieur / pli à l'extérieur » ni de longueur mesurée à l'arête vive) ; pas de
-  dégagement d'angle (deux rabats d'un même coin laissent un coin ouvert de R + t) ; rabats qui se chevauchent à plat
-  signalés, rabats qui se recoupent en 3D refusés ; les fonctions ajoutées après la tôle (perçages, enlèvements) ne
-  sont pas dans le développé (signalé à l'export).
-- Limites connues de la mise en plan éditable : cotes accrochées aux sommets et aux centres de cercles seulement (pas
-  aux arêtes ni aux points milieux : une cote d'angle se prend sur des sommets) ; une cote suit la pièce si son point
-  garde la même place relative dans la pièce (allongement, déplacement), sinon elle est « en l'air » à refaire ;
-  coupes brisées à marches d'équerre (pas de coupe oblique ni de coupe alignée tournée) ; hachures de pièces voisines
-  alternées (45° / 135°, deux pas) sans recherche de contact ; le plan éditable n'existe que pour l'ensemble ouvert
-  (un .vlpart n'en a pas) ; une nouvelle vue posée sur une feuille pleine peut en chevaucher une autre (place la
-  moins encombrée).
+  plaque ; pas de dégagement d'angle (deux rabats d'un même coin laissent un coin ouvert de R + t) ; rabats qui se
+  chevauchent à plat signalés, rabats qui se recoupent en 3D refusés ; dans le développé, seuls les perçages et
+  enlèvements perpendiculaires à une zone plane et entièrement dedans sont repris (trous obliques, à cheval sur un
+  pli, répétitions, symétries, congés : non repris et nommés à l'export) ; le facteur K affiché dans le dialogue est
+  celui du rayon de la tôle (chaque pli a le sien).
+- Limites connues de la mise en plan éditable : cotes accrochées aux sommets, aux centres de cercles et aux milieux
+  des arêtes droites (pas aux arêtes elles-mêmes) ; une cote suit la pièce si son point garde la même place relative
+  dans la pièce, sinon elle est « en l'air » à refaire ; coupes brisées à marches d'équerre ; hachures de pièces
+  voisines alternées sans recherche de contact ; le plan éditable n'existe que pour l'ensemble ouvert ; une nouvelle
+  vue posée sur une feuille pleine peut en chevaucher une autre ; symboles de soudure : 4 symboles élémentaires,
+  sans symbole complémentaire (plat, convexe, concave) ni soudure des deux côtés ; le triangle d'une référence suit
+  la direction de sa ligne (poser la lettre perpendiculairement à la surface).
 - Limites connues du plan sur plusieurs feuilles (export « Plan 2D ») : pièce représentée par son premier exemplaire,
   3 vues imposées ; format et échelle des feuilles de sous-ensemble et de pièce toujours automatiques.
 - Limites connues du plan imprimable : format paysage seulement à partir de l'A3 ; les cases trop longues du cartouche
   sont réduites jusqu'à 2,5 mm puis abrégées.
 - Assistant IA : à essayer contre le vrai serveur (révision 9 testée contre un faux serveur seulement).
-- Limites connues de la cotation automatique : cotes de position depuis les bords de la vue seulement (pas de cotes
-  entre trous, pas de cotes de trous obliques) ; repères des trous qui ne sont des cercles dans aucune vue omis ;
-  phase des filets fixée par l'axe X du repère du filetage.
-- Numérotation : bêta 0.13 = 0.13.0 ; une correction de la bêta 0.12 serait la bêta 0.12.1 (0.12.1).
+- Limites connues de la cotation automatique : cotes de position depuis les bords de la vue seulement ; repères des
+  trous qui ne sont des cercles dans aucune vue omis ; phase des filets fixée par l'axe X du repère du filetage.
+- Numérotation : bêta 0.14 = 0.14.0 ; une correction de la bêta 0.13 serait la bêta 0.13.1 (0.13.1).
+
+## Vérifié pour la bêta 0.13
+- `test_sheetmetal` (9 cas, 3 nouveaux) : rayon propre à un pli (R 6 : y min = -8, z max = 28, K du pli selon
+  DIN 6935) et ourlet écrasé (R 0, 180° : demi-disque de rayon t au bord, y max = 62), développé avec BA de chaque pli
+  et textes « HAUT 90° R6 », « HAUT 180° R0 ». Développé d'une pièce : perçage Ø 10 de la plaque en (50, 30),
+  perçage de la paroi du rabat en (30, -(BA + 10)) calculé à la main, fente débouchante 30 × 8 reportée (4 segments),
+  perçage à cheval sur le pli, perçage borgne de 1 mm et congé non repris et nommés dans l'ordre ; pièce déplacée de
+  100 en Z après la tôle : perçage tracé sur la pièce déplacée retombé au même endroit ; enlèvement qui coupe la plaque
+  en deux : 2 morceaux ; profil qui dépasse : non repris. Côté désigné par une arête 3D de la pièce terminée
+  (déplacée de 50 en X) : bord supérieur droit -> côté 2, bord inférieur gauche -> côté 4, arête verticale -> aucun.
+  Contour à plat : côtés alignés fusionnés (6 segments au lieu de 8), un seul morceau.
+- `test_drawingmodel` (11 cas, 2 nouveaux) : vue « développé » (première tôle de la vue, 100 × (60 + BA + 20) à 1:1,
+  légende « DÉVELOPPÉ — ÉP. 2 », ligne de pliage en trait mixte, cache), cotes associatives sur ses sommets et son trou
+  (60 + BA + 20 et Ø 10), vue sans tôle refusée ; milieu d'arête accrochable (papier (150, 180)), cote milieu-sommet de
+  50 ; cadre de localisation « Ø0,1 » Ⓜ A B, planéité sans référence dessinée, lettre de référence et son triangle
+  noirci centré sur le milieu de l'arête, soudure d'angle « a5 » / « 100 » avec cercle « tout autour » de rayon
+  0,6 h au début de la ligne ; nomenclature déplacée : coin bas droit en (200, 100), même largeur.
+- `test_project` (13 cas, 2 étendus) : rayon de pli relu (format 12 ; sans rayon propre : format 11) ; vue
+  « développé », cadre de tolérance (caractéristique, valeur, Ø, modificateur L, références « A|B-C », ancre milieu),
+  soudure (symbole, cote, longueur « 3 × 50 », autre côté, tout autour, chantier), référence et nomenclature déplacée
+  relus à l'identique (format 12).
+- Essai GUI (Xvfb, en anglais) : rectangle 100 × 60, tôle à 2 rabats dont un de R 6 (développé 100 × 114,98 dans le
+  dialogue, calculé à la main), pièce 100 × 72 × 28 ; clic droit sur le bord droit de la plaque > « Rabat sur ce côté
+  de la tôle… » : dialogue ouvert avec le côté 2 coché, pièce 104 × 72 × 28 ; mise en plan : vue « développé » (lignes
+  de pliage et textes UP 90° R2 / R6, encoches des coins), cadre de localisation Ø0,1 Ⓜ A B accroché à un milieu
+  d'arête (le Ⓜ chevauchait la valeur : largeur de la valeur corrigée, non revue à l'écran), référence A, soudure d'angle a5 avec tout autour et
+  chantier.
+- 41 tests sur 41 (C et fr_FR) ; vérification clang / libc++ des sources modifiées.
 
 ## Vérifié pour la bêta 0.12
 - `test_sheetmetal` (6 cas, nouveau) : facteur K DIN 6935 (R / t = 1 et moins : 0,325 ; R / t = 2 ; R / t ≥ 5 : 0,5 ;

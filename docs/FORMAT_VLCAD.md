@@ -317,6 +317,31 @@ bêta 0.12 (annotation, cote d'angle ou de chanfrein, tolérance, vue auxiliaire
   centre de la vue (sinon `at` en mm papier sur la feuille), `anchor` : point visé par la ligne de repère (`leader`),
   `height` : hauteur du texte (mm papier).
 
+## Extensions de la bêta 0.13 (`formatVersion` 12)
+
+Un fichier passe au format 12 seulement s'il utilise un des éléments suivants ; sinon il garde le format 11 ou
+inférieur et reste lisible par la bêta 0.12.
+
+- Tôle : `"radius"` dans un rabat (`flanges`) = rayon intérieur propre à ce pli (absent : celui de la tôle) ; 0 avec
+  `"angle": 180` = ourlet écrasé. Le facteur K automatique se calcule alors pli par pli, avec le rayon du pli.
+- Développé (non enregistré, recalculé) : les perçages (`hole`) et les enlèvements (`extrude` avec `"op": "cut"`)
+  qui suivent la tôle dans l'historique sont reportés s'ils sont perpendiculaires à la plaque ou à la paroi droite
+  d'un rabat et entièrement dans cette zone (débouchants : dans toutes les zones traversées ; borgnes d'au moins
+  l'épaisseur : dans la zone la plus proche de leur plan d'esquisse). Les déplacements (`move`) faits après la tôle
+  sont pris en compte.
+- Mise en plan :
+  - vue `"kind": "flat"` : développé de la première pièce de tôle de `parts` (pas de vue mère ; `at` = centre) ; ses
+    points d'accroche sont en coordonnées du développé (`p` = [x, y, 0]) ;
+  - ancre `"kind": "mid"` : milieu d'une arête droite (`p` = milieu, résolu comme un sommet) ;
+  - `notes` de type `gdt` (cadre ISO 1101 : `symbol` parmi `straightness`, `flatness`, `circularity`,
+    `cylindricity`, `lineProfile`, `surfaceProfile`, `parallelism`, `perpendicularity`, `angularity`, `position`,
+    `concentricity`, `symmetry`, `circularRunout`, `totalRunout` ; `text` = valeur de la tolérance ; `diameter` :
+    zone cylindrique ; `modifier` : `"M"` ou `"L"` ; `datums` : références séparées par `|`, « A|B-C » ; les quatre
+    tolérances de forme n'en dessinent pas), `datum` (référence : `text` = lettre, `anchor` = surface) et `weld`
+    (ISO 2553 : `symbol` parmi `fillet`, `square`, `v`, `bevel` ; `text` = cote à gauche, « a5 » ; `extra` = longueur
+    à droite ; `otherSide`, `allAround`, `fieldWeld` ; `at` = début de la ligne de référence, `anchor` = soudure) ;
+  - feuille : `"bomAt": [x, y]` = coin bas droit de la nomenclature déplacée (mm papier), absent : sur le cartouche.
+
 ## Assemblage de fichiers : `.vlasm` et `.vlpart` (bêta 0.9)
 
 Comme SolidWorks (`.sldasm` → `.sldprt`), un assemblage peut être enregistré en plusieurs fichiers qui se désignent
@@ -394,5 +419,7 @@ gardée.
   prochain enregistrement.
 - Un fichier au format 10 est refusé par une version antérieure à la bêta 0.11 : elle perdrait la mise en plan et les
   sous-ensembles vides au prochain enregistrement.
+- Un fichier au format 12 est refusé par une version antérieure à la bêta 0.13 : elle construirait la tôle avec un
+  seul rayon et perdrait les tolérances géométriques, les soudures et le développé de la mise en plan.
 - Un fichier au format 11 est refusé par une version antérieure à la bêta 0.12 : elle ne saurait pas reconstruire la
   tôle et perdrait les annotations de la mise en plan.

@@ -10,6 +10,7 @@
 #include <gp_Ax2.hxx>
 #include "geom/Drafting.h"
 #include "geom/DrawingModel.h"
+#include "geom/Feature.h"
 
 using namespace cao::geom;
 
@@ -69,6 +70,85 @@ int texts(const ComposedSheet& c, const std::string& t) {
 class TestDrawingModel : public QObject {
     Q_OBJECT
 private slots:
+    void flatPatternView() {
+        // Tôle 100 × 60, rabat d'équerre de 20 sur le côté bas, trou Ø 10 percé ensuite au centre ; vue « développé ».
+        Feature sheet;
+        sheet.kind = FeatureKind::SheetMetal;
+        sheet.op = FeatureOp::NewBody;
+        sheet.name = "Tôle 1";
+        auto line = [](double ax, double ay, double bx, double by, unsigned id) {
+            Entity2D e;
+            e.kind = EntityKind::Line;
+            e.a = {ax, ay};
+            e.b = {bx, by};
+            e.id = id;
+            return e;
+        };
+        sheet.sketch.entities = {line(0, 0, 100, 0, 1), line(100, 0, 100, 60, 2), line(100, 60, 0, 60, 3), line(0, 60, 0, 0, 4)};
+        SheetFlange fl;
+        fl.edgeId = 1;
+        sheet.sheet.flanges = {fl};
+        Feature hole;
+        hole.kind = FeatureKind::Hole;
+        hole.op = FeatureOp::Cut;
+        hole.name = "Perçage 1";
+        hole.frame.oz = 2;
+        Entity2D c;
+        c.kind = EntityKind::Circle;
+        c.center = {50, 30};
+        c.radius = 1;
+        hole.sketch.entities = {c};
+        hole.hole.diameter = 10;
+        std::vector<Feature> h{sheet, hole};
+        TopoDS_Shape shape;
+        QVERIFY(rebuildPart(h, shape).ok);
+        std::vector<DrawPart> parts{{"Tôle", shape, h}, {"Bloc", block(), {}}};
+        DSheet s = oneView();
+        s.views[0].kind = DViewKind::Flat;
+        s.views[0].parts = {"Bloc", "Tôle"};   // la première pièce de tôle de la vue
+        DrawingCache cache;
+        ComposedSheet cs = composeSheet(s, parts, {}, cache);
+        QVERIFY(cs.views[0].ok);
+        const double ba = 3.14159265358979323846 / 2 * (2 + 0.325 * 2);
+        QVERIFY(std::abs((cs.views[0].rect.xmax - cs.views[0].rect.xmin) - 100) < 1e-6);
+        QVERIFY(std::abs((cs.views[0].rect.ymax - cs.views[0].rect.ymin) - (60 + ba + 20)) < 1e-6);
+        QCOMPARE(texts(cs, "D\xC3\x89VELOPP\xC3\x89 \xE2\x80\x94 \xC3\x89P. 2"), 1);
+        QCOMPARE(texts(cs, "HAUT 90\xC2\xB0 R2"), 1);
+        QVERIFY(countLayer(cs.drawing, kCenterLayer) >= 1);   // ligne de pliage en trait mixte fin
+        QVERIFY(isCached(s, parts, {}, cache));
+        // Cote associative sur le développé : du coin bas gauche du rabat déplié au coin haut droit de la plaque.
+        const DSnap* lo = nullptr;
+        const DSnap* hi = nullptr;
+        const DSnap* ctr = nullptr;
+        for (const DSnap& sn : cs.snaps) {
+            if (sn.view != 0) continue;
+            if (sn.anchor.kind == 0 && std::abs(sn.anchor.p[0]) < 1e-6 && std::abs(sn.anchor.p[1] + (ba + 20)) < 1e-6) lo = &sn;
+            if (sn.anchor.kind == 0 && std::abs(sn.anchor.p[0] - 100) < 1e-6 && std::abs(sn.anchor.p[1] - 60) < 1e-6) hi = &sn;
+            if (sn.anchor.kind == 1 && std::abs(sn.anchor.p[0] - 50) < 1e-6 && std::abs(sn.anchor.p[1] - 30) < 1e-6) ctr = &sn;
+        }
+        QVERIFY(lo && hi && ctr);
+        DDim d;
+        d.kind = DDimKind::Vertical;
+        d.a = lo->anchor;
+        d.b = hi->anchor;
+        d.px = 70;
+        DDim dia;
+        dia.kind = DDimKind::Diameter;
+        dia.a = ctr->anchor;
+        dia.px = 20;
+        dia.py = 20;
+        s.dims = {d, dia};
+        cs = composeSheet(s, parts, {}, cache);
+        QCOMPARE(cs.dangling, 0);
+        QVERIFY(std::abs(cs.dims[0].value - (60 + ba + 20)) < 1e-6);
+        QVERIFY(std::abs(cs.dims[1].value - 10) < 1e-6);
+        // Pas de tôle dans la vue : message.
+        s.views[0].parts = {"Bloc"};
+        s.dims.clear();
+        cs = composeSheet(s, parts, {}, cache);
+        QVERIFY(!cs.views[0].ok);
+    }
+
     void standardViewAndSnaps() {
         std::vector<DrawPart> parts{{"Bloc", block(), {}}};
         DSheet s = oneView();
@@ -321,6 +401,107 @@ private slots:
         // Écart nul : « 0 ».
         dev.tol.lower = 0;
         QCOMPARE(dimTolerance(dev, 100, true).lower, std::string("0"));
+    }
+
+    void gdtDatumWeldMidBom() {
+        std::vector<DrawPart> parts{{"Bloc", block(), {}}};
+        DSheet s = oneView();
+        DrawingCache cache;
+        ComposeOptions opt;
+        opt.decimalComma = true;
+        ComposedSheet c = composeSheet(s, parts, opt, cache);
+        // Milieu de l'arête du bas (vue de face : de (0, 0, 0) à (100, 0, 0)) : point accrochable « milieu ».
+        const DSnap* mid = snapAt(c, 0, 2, 50, 0, 0);
+        const DSnap* corner = snapAt(c, 0, 0, 100, 0, 0);
+        const DSnap* top = snapAt(c, 0, 2, 50, 0, 40);
+        QVERIFY(mid && corner && top);
+        QVERIFY(std::abs(mid->at.x - 150) < 1e-6 && std::abs(mid->at.y - 180) < 1e-6);
+        DDim half;
+        half.kind = DDimKind::Horizontal;
+        half.a = mid->anchor;
+        half.b = corner->anchor;
+        half.py = -30;
+        s.dims = {half};
+        DNote gdt;
+        gdt.kind = DNoteKind::Gdt;
+        gdt.view = 0;
+        gdt.leader = true;
+        gdt.anchor = top->anchor;
+        gdt.symbol = "position";
+        gdt.text = "0,1";
+        gdt.diameter = true;
+        gdt.modifier = 'M';
+        gdt.datums = "A|B";
+        gdt.px = 10;
+        gdt.py = 45;
+        DNote form = gdt;   // planéité : forme, pas de référence même si on en donne
+        form.symbol = "flatness";
+        form.text = "0,02";
+        form.diameter = false;
+        form.modifier = 0;
+        form.datums = "C";
+        form.py = 60;
+        DNote datum;
+        datum.kind = DNoteKind::Datum;
+        datum.view = 0;
+        datum.anchor = mid->anchor;
+        datum.text = "A";
+        datum.px = 0;
+        datum.py = -45;
+        DNote weld;
+        weld.kind = DNoteKind::Weld;
+        weld.view = 0;
+        weld.anchor = corner->anchor;
+        weld.symbol = "fillet";
+        weld.text = "a5";
+        weld.extra = "100";
+        weld.allAround = true;
+        weld.fieldWeld = true;
+        weld.px = 80;
+        weld.py = -40;
+        s.notes = {gdt, form, datum, weld};
+        QVERIFY(usesDrawingBeta13(DrawingModel{{s}}));
+        c = composeSheet(s, parts, opt, cache);
+        QCOMPARE(c.dangling, 0);
+        QVERIFY(std::abs(c.dims[0].value - 50) < 1e-6);
+        for (int i = 0; i < 4; ++i) QVERIFY(!c.notes[size_t(i)].dangling && c.notes[size_t(i)].rect.valid);
+        QCOMPARE(texts(c, "\xC3\x98" "0,1"), 1);
+        QCOMPARE(texts(c, "M"), 1);
+        QCOMPARE(texts(c, "B"), 1);
+        QCOMPARE(texts(c, "0,02"), 1);
+        QCOMPARE(texts(c, "C"), 0);          // planéité : la référence n'est pas dessinée
+        QCOMPARE(texts(c, "A"), 2);          // case de référence du cadre + lettre de la référence
+        QCOMPARE(texts(c, "a5"), 1);
+        QCOMPARE(texts(c, "100"), 1);
+        // Cadre : 2 × 3,5 = 7 mm de haut, bord gauche au point posé (160, 245).
+        const Bounds2D& fr = c.notes[0].rect;
+        QVERIFY(fr.xmin <= 160 + 1e-6 && fr.ymax >= 248.5 - 1e-6);
+        // Triangle de référence noirci (polyligne fermée du calque des cotes) posé sur le milieu de l'arête.
+        QVERIFY(std::any_of(c.drawing.entities.begin(), c.drawing.entities.end(), [](const Entity2D& e) {
+            return e.kind == EntityKind::Polyline && e.closed && e.points.size() == 3 &&
+                   std::abs((e.points[0].x + e.points[1].x) / 2 - 150) < 1e-6 && std::abs((e.points[0].y + e.points[1].y) / 2 - 180) < 1e-6;
+        }));
+        // Soudure : cercle « tout autour » de rayon 0,6 h au début de la ligne de référence (230, 160).
+        QVERIFY(std::any_of(c.drawing.entities.begin(), c.drawing.entities.end(), [](const Entity2D& e) {
+            return e.kind == EntityKind::Circle && std::abs(e.center.x - 230) < 1e-6 && std::abs(e.center.y - 160) < 1e-6 &&
+                   std::abs(e.radius - 2.1) < 1e-9;
+        }));
+        // Nomenclature déplacée : coin bas droit à (200, 100) mm papier.
+        BomLine bl;
+        bl.item = 1;
+        bl.name = "Bloc";
+        bl.quantity = 1;
+        opt.bom = {bl};
+        s.bom = true;
+        c = composeSheet(s, parts, opt, cache);
+        QVERIFY(c.bom.valid);
+        const Bounds2D home = c.bom;
+        s.bomMoved = true;
+        s.bomX = 200;
+        s.bomY = 100;
+        c = composeSheet(s, parts, opt, cache);
+        QVERIFY(std::abs(c.bom.xmax - 200) < 1e-6 && std::abs(c.bom.ymin - 100) < 1e-6);
+        QVERIFY(std::abs((c.bom.xmax - c.bom.xmin) - (home.xmax - home.xmin)) < 1e-6);
     }
 
     void notes() {

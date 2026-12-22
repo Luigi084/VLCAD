@@ -747,6 +747,26 @@ def _():
     return rect(5, 6, 22, 20, "S", rx=0, sw=1.6) + L((7, 24), (12, 19), c="G", w=1.1) + L((11, 24), (15, 20), c="G", w=1.1) + \
         L((16, 3), (16, 29), c="A", w=1.2) + L((5, 16), (16, 16), c="A", w=1.6)
 
+@icon("dp-gdt")
+def _():
+    # cadre de tolérance géométrique : trois cases, symbole de localisation, référence (bêta 0.13)
+    return (P("M2 10 H30 V22 H2 Z", "S", 1.6) + L((12, 10), (12, 22), c="S", w=1.4) + L((24, 10), (24, 22), c="S", w=1.4) +
+            circ(7, 16, 3, c="A", w=1.4) + L((3, 16), (11, 16), c="A", w=1.2) + L((7, 12), (7, 20), c="A", w=1.2) +
+            L((14, 16), (22, 16), c="S", w=1.2) + P("M25.5 19 L27 13 L28.5 19 M26 17.3 H28", "S", 1.1))
+
+@icon("dp-reference")
+def _():
+    # référence spécifiée : lettre dans un carré reliée à un triangle noirci (bêta 0.13)
+    return (P("M9 3 H23 V15 H9 Z", "S", 1.6) + P("M13 12 L16 6 L19 12 M14.2 9.8 H17.8", "A", 1.5) +
+            L((16, 15), (16, 23), c="S", w=1.6) + P("M10 29 H22 L16 23 Z", "S", 1, "S"))
+
+@icon("dp-soudure")
+def _():
+    # symbole de soudure : flèche, ligne de référence, triangle de soudure d'angle (bêta 0.13)
+    return (L((3, 27), (12, 14), c="S", w=1.6) + P("M3 27 L4 22 L7 24 Z", "S", 1, "S") + L((12, 14), (30, 14), c="S", w=1.6) +
+            P("M18 14 V22 L25 14", "A", 1.6) + L((12, 10.5), (15, 10.5), c="S", w=1) + L((17, 10.5), (20, 10.5), c="S", w=1) +
+            L((22, 10.5), (25, 10.5), c="S", w=1) + L((27, 10.5), (30, 10.5), c="S", w=1))
+
 @icon("f-tole")
 def _():
     # tôle pliée en U (bêta 0.12) : plaque et deux rabats d'équerre, plis arrondis, vue en perspective

@@ -150,11 +150,14 @@ The screenshots show the French interface; every label also exists in English, G
   then one per part, multi-page PDF).
 - Editable drawings (File > Drawing), saved in the project: sheets, views that follow the parts, associative manual
   dimensions (horizontal, vertical, aligned, diameter, radius, angle, chamfer) with tolerances (±, deviations, fits
-  such as H7 / g6, limits), item balloons, ISO 1302 surface texture symbols and free text; aligned projected views,
-  auxiliary views, hatched sections (straight, stepped, half sections) and enlarged detail views; PDF and DXF export.
+  such as H7 / g6, limits), item balloons, ISO 1302 surface texture symbols, ISO 1101 geometric tolerance frames and
+  datum features, ISO 2553 weld symbols and free text, snapping to vertices, centres and edge midpoints; aligned
+  projected views, auxiliary views, hatched sections (straight, stepped, half sections), enlarged detail views and
+  sheet metal flat patterns; movable bill of materials; PDF and DXF export.
 - Sheet metal (Sketch > Sheet metal): the closed outline of a sketch becomes a plate of constant thickness, with
   flanges bent on the sides you click (angle up to 180°, straight length, up or down), inside bend radius and K-factor
-  (DIN 6935 or set); flat pattern exported as DXF with bend lines (layer PLIAGE).
+  (DIN 6935 or set), radius per bend (closed hems); flanges added by right-clicking an edge of the plate; flat pattern
+  with the holes and cuts made afterwards, exported as DXF with bend lines (layer PLIAGE) or shown in a drawing.
 - Modelled threads (Features > Thread, or right-click a cylindrical face): real helical external threads on shafts
   and internal threads in holes, ISO 261 / 262 sizes from M1.6 to M30 with coarse and fine pitches, or any diameter
   and pitch; left-hand threads; tapped holes of the hole wizard can be modelled too.
@@ -249,8 +252,9 @@ interference detection, then constrained assemblies.
    STEP import and export~~ (**available since beta 0.8**); ~~assemblies made of separate part files (.vlasm, .vlpart
    with their STEP, relative and absolute paths)~~ (**available since beta 0.9**); ~~drag and drop in the tree,
    indented BOM, Pack and Go~~ (**available since beta 0.10**).
-6. ~~Sheet metal (bends, flat pattern)~~ (**available since beta 0.12**: plate and flanges; still to come: edge
-   flanges on an existing sheet, corner reliefs, hems by type). Later: `.blend` import.
+6. ~~Sheet metal (bends, flat pattern)~~ (**available since beta 0.12**: plate and flanges; **beta 0.13**: holes in the
+   flat pattern, flange by clicking an edge, radius per bend and closed hems, flat pattern in drawings; still to come:
+   corner reliefs, flanges on a flange). Later: `.blend` import.
 
 ## Building from source
 

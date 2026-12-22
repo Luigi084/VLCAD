@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
-project(VLCAD VERSION 0.11.0 LANGUAGES CXX)
+project(VLCAD VERSION 0.12.0 LANGUAGES CXX)
 # Libellé affiché à l'utilisateur (titre, À propos, installateur).
-set(VLCAD_VERSION_LABEL "beta 0.11")
+set(VLCAD_VERSION_LABEL "beta 0.12")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -73,6 +73,7 @@ add_library(cao_geom STATIC
     src/geom/Thread.cpp src/geom/Thread.h
     src/geom/Drafting.cpp src/geom/Drafting.h
     src/geom/DrawingModel.cpp src/geom/DrawingModel.h
+    src/geom/SheetMetal.cpp src/geom/SheetMetal.h
     src/geom/Sheet.cpp src/geom/Sheet.h
     src/geom/Section.cpp src/geom/Section.h
     src/geom/RefGeometry.cpp src/geom/RefGeometry.h
@@ -138,6 +139,7 @@ add_executable(vlcad WIN32 MACOSX_BUNDLE
     src/ui/PatternDialogs.cpp
     src/ui/EquationDialogs.cpp src/ui/InterferenceDialog.cpp src/ui/HoleDialog.cpp src/ui/AssemblyUi.cpp src/ui/BomDialog.cpp
     src/ui/ThreadDialog.cpp
+    src/ui/SheetMetalUi.cpp
     src/ui/AiPanel.cpp src/ui/AiPanel.h
     src/ui/OcctViewport.cpp src/ui/OcctViewport.h
     src/ui/SketchCanvas.cpp src/ui/SketchCanvas.h
@@ -261,6 +263,10 @@ add_test(NAME test_drafting COMMAND test_drafting)
 add_executable(test_drawingmodel tests/test_drawingmodel.cpp)
 target_link_libraries(test_drawingmodel PRIVATE cao_geom Qt6::Test)
 add_test(NAME test_drawingmodel COMMAND test_drawingmodel)
+
+add_executable(test_sheetmetal tests/test_sheetmetal.cpp)
+target_link_libraries(test_sheetmetal PRIVATE cao_geom Qt6::Test)
+add_test(NAME test_sheetmetal COMMAND test_sheetmetal)
 
 add_executable(test_fileassembly tests/test_fileassembly.cpp)
 target_link_libraries(test_fileassembly PRIVATE cao_project cao_geom Qt6::Test)

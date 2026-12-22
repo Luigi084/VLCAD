@@ -1,6 +1,6 @@
 # PROJECT_STATUS — VLCAD
 
-Version actuelle : **beta 0.11** (CMake : 0.11.0). Historique détaillé : `CHANGELOG.md`.
+Version actuelle : **beta 0.12** (CMake : 0.12.0). Historique détaillé : `CHANGELOG.md`.
 
 ## Architecture
 - `cao_core` : tâches en arrière-plan (`TaskScheduler`), registre des commandes texte, version générée (`core/Version.h`). Sans GUI, sans OpenCASCADE.
@@ -60,6 +60,7 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Barre d'outils au clic sur face / arête, menu clic droit d'arête, mesure au survol, commandes grisées selon la sélection | **alpha 0.26** | essai GUI (M200) |
 | Assistant IA (Claude, ChatGPT, Ollama) : 17 outils sur le document (axes, points et fin jusqu'à une face en 0.30), notice, coffre des clés, plan d'abord, un Ctrl+Z par demande | **alpha 0.29** | 8 tests (`test_ai`) + essai GUI avec un faux serveur Ollama |
 | Axes de référence (arête, cercle, cylindre / cône, 2 points, 2 plans) et points (sommet, point cliqué, centre de cercle / face, milieu d'arête, coordonnées) ; plan perpendiculaire à un axe ; extrusion jusqu'à une face courbe prolongée | **alpha 0.30** | 4 tests (`test_refplanes`, `test_ai`) + essai GUI (tube Ø 40) |
+| Tôlerie : tôle depuis une esquisse (plaque, rabats pliés à 1–180° vers le haut ou le bas, rayon intérieur, facteur K DIN 6935 ou imposé), développé en direct et en DXF (calque PLIAGE) ; mise en plan annotée (cotes d'angle et de chanfrein, tolérances, bulles, états de surface ISO 1302, texte), vues projetées alignées, vues auxiliaires, coupes brisées, demi-coupes ; format 11 | **beta 0.12** | 6 tests (`test_sheetmetal`, nouveau), 4 nouveaux cas (`test_drawingmodel`), 1 (`test_project`) + essai GUI (bac 80 × 45, 3 rabats dont un vers le bas, développé 128,33 × 69,16 relu dans le DXF ; épaisseur passée à 1 mm ; plan du bloc chanfreiné : cotes d'angle 135° et de chanfrein, bulle, état de surface, texte, vue projetée, vue auxiliaire, coupe brisée et demi-coupe) |
 | Mise en plan éditable enregistrée dans le projet (format 10) : feuilles, vues standard qui suivent le modèle, cotes manuelles associatives (horizontale, verticale, alignée, Ø, R), vues de coupe hachurées et de détail, export PDF / DXF ; contraintes gardées pour un composant introuvable ; sous-ensembles vides ; une feuille par sous-ensemble | **beta 0.11** | 7 tests (`test_drawingmodel`), 1 (`test_project`), 2 (`test_fileassembly`) + essai GUI (boîte : 3 vues, cotes 100 et 40, coupe A-A, détail B, glisser + Ctrl+Z, enregistré, rouvert, PDF / DXF ; sous-ensemble vide créé, rempli, vidé, enregistré en .vlasm et relu ; contrainte en attente rétablie par « Rechercher… » ; plan de 7 feuilles) |
 | Glisser-déposer dans l'arbre, nomenclature par sous-ensemble (indentée), sous-ensemble utilisé deux fois = un seul .vlasm placé deux fois, Pack and Go ; plan sur plusieurs feuilles (ensemble + une feuille par pièce, PDF multipage, DXF côte à côte) | **beta 0.10** | 2 tests (`test_fileassembly`), 1 (`test_bom`), 1 (`test_sheet`) + essai GUI (Socle glissé dans Visserie puis à la racine, Ctrl+Z ; nomenclature indentée de Machine ; plan 3 vues de Machine en 4 feuilles DXF + PDF relus par pdfinfo / pdftoppm / ezdxf) |
 | Assemblage de fichiers : .vlasm (assemblages, sous-ensembles) -> .vlpart (+ .step) par chemins relatifs / absolus / dossier / recherche, composants introuvables gardés, fichiers modifiés seuls réécrits, exemplaires mis à jour, conflits, insertion d'un fichier existant | **beta 0.9** | 7 tests (`test_fileassembly`) + essai GUI (.vlcad éclaté en 10 fichiers, rouvert, fichier introuvable puis retrouvé, réenregistré sans réécriture, sous-ensemble inséré dans un autre assemblage) |
@@ -83,25 +84,66 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Clic droit sur face / pièce (mesures, vue normale, esquisse, édition directe, masquer / isoler) | **alpha 0.16** | essai GUI Linux (M200 et 3MF) |
 | Import SVG dans l'esquisse (logos), courbes en segments + arcs | **alpha 0.11** | 12 tests + 1 500 SVG réels + essai GUI Linux (import puis extrusion) |
 
-## En préparation pour la bêta 0.12
-- Mise en plan : cotes d'angle et de chanfrein, tolérances et symboles (état de surface, soudure), annotations libres
-  (texte, repères de nomenclature à bulle), coupes brisées ou obliques, demi-coupes, vues auxiliaires, alignement des
-  vues projetées (aujourd'hui libres une fois déplacées), nomenclature déplaçable.
+## En préparation pour la bêta 0.13
+- Tôlerie, suite : rabats ajoutés sur une tôle existante (arête choisie en 3D), dégagements d'angle et de pli,
+  ourlets par type (fermé, ouvert, en goutte), développé dans la mise en plan, trous ajoutés après la tôle repris
+  dans le développé, table de facteurs K par matériau.
+- Mise en plan : symboles de soudure, tolérances géométriques (cadres ISO 1101), cotes accrochées aux arêtes et aux
+  points milieux, coupes obliques, nomenclature déplaçable ; outil de l'assistant IA pour la mise en plan.
+- Limites connues de la tôlerie : un seul contour extérieur par tôle ; rabats sur les côtés droits du contour
+  extérieur seulement (pas sur un arc ni sur un trou), sur toute la longueur du côté ; le pli commence au bord de la
+  plaque (pas de choix « matière à l'intérieur / pli à l'extérieur » ni de longueur mesurée à l'arête vive) ; pas de
+  dégagement d'angle (deux rabats d'un même coin laissent un coin ouvert de R + t) ; rabats qui se chevauchent à plat
+  signalés, rabats qui se recoupent en 3D refusés ; les fonctions ajoutées après la tôle (perçages, enlèvements) ne
+  sont pas dans le développé (signalé à l'export).
 - Limites connues de la mise en plan éditable : cotes accrochées aux sommets et aux centres de cercles seulement (pas
-  aux arêtes ni aux points milieux) ; une cote suit la pièce si son point garde la même place relative dans la pièce
-  (allongement, déplacement), sinon elle est « en l'air » à refaire ; coupes par un trait horizontal ou vertical
-  seulement ; hachures de pièces voisines alternées (45° / 135°, deux pas) sans recherche de contact ; vues placées
-  librement (pas de rappel de projection) ; le plan éditable n'existe que pour l'ensemble ouvert (un .vlpart n'en a pas).
+  aux arêtes ni aux points milieux : une cote d'angle se prend sur des sommets) ; une cote suit la pièce si son point
+  garde la même place relative dans la pièce (allongement, déplacement), sinon elle est « en l'air » à refaire ;
+  coupes brisées à marches d'équerre (pas de coupe oblique ni de coupe alignée tournée) ; hachures de pièces voisines
+  alternées (45° / 135°, deux pas) sans recherche de contact ; le plan éditable n'existe que pour l'ensemble ouvert
+  (un .vlpart n'en a pas) ; une nouvelle vue posée sur une feuille pleine peut en chevaucher une autre (place la
+  moins encombrée).
 - Limites connues du plan sur plusieurs feuilles (export « Plan 2D ») : pièce représentée par son premier exemplaire,
   3 vues imposées ; format et échelle des feuilles de sous-ensemble et de pièce toujours automatiques.
 - Limites connues du plan imprimable : format paysage seulement à partir de l'A3 ; les cases trop longues du cartouche
   sont réduites jusqu'à 2,5 mm puis abrégées.
-- Assistant IA : à essayer contre le vrai serveur (révision 9 testée contre un faux serveur seulement) ; pas encore
-  d'outil pour la mise en plan éditable.
+- Assistant IA : à essayer contre le vrai serveur (révision 9 testée contre un faux serveur seulement).
 - Limites connues de la cotation automatique : cotes de position depuis les bords de la vue seulement (pas de cotes
   entre trous, pas de cotes de trous obliques) ; repères des trous qui ne sont des cercles dans aucune vue omis ;
   phase des filets fixée par l'axe X du repère du filetage.
-- Numérotation : bêta 0.12 = 0.12.0 ; une correction de la bêta 0.11 serait la bêta 0.11.1 (0.11.1).
+- Numérotation : bêta 0.13 = 0.13.0 ; une correction de la bêta 0.12 serait la bêta 0.12.1 (0.12.1).
+
+## Vérifié pour la bêta 0.12
+- `test_sheetmetal` (6 cas, nouveau) : facteur K DIN 6935 (R / t = 1 et moins : 0,325 ; R / t = 2 ; R / t ≥ 5 : 0,5 ;
+  imposé), longueur développée d'un pli à 90° = π / 2 · (R + K t). Côtés du rectangle 100 × 60 et normales
+  extérieures, dans les deux sens de parcours ; côtés d'un trou non proposés ; deux contours refusés. Plaque seule :
+  12 000 mm³ ; rabat d'équerre de 20 vers le haut : volume exact (plaque + quart de couronne R2 / R4 + paroi), y min =
+  -4, z max = 24 ; vers le bas : z min = -22 ; épaisseur inversée : z de -2 à 22 ; bac à 4 rabats : un seul solide,
+  volume exact ; ourlet à 180° : z max = 8, volume exact ; pli à 45° : point haut à la valeur calculée à la main.
+  Refus : côté inexistant, deux rabats sur un côté, angle 200°, longueur négative, épaisseur nulle ; esquisse sans
+  identifiants (désignation par le rang). Développé : 2 plis, cotes extérieures 100 + BA + 15 et 60 + BA + 20, lignes de
+  pliage à BA / 2, textes « HAUT 90° R2 » et « BAS 90° R2 », contour fermé (chaque extrémité partagée par deux
+  segments) ; profil en L : rabats du coin rentrant signalés comme se chevauchant. Fonction placée sur un plan
+  vertical recalculée par l'historique (volume exact), résumé, 2 paramètres liables.
+- `test_drawingmodel` (9 cas, 4 nouveaux) : cote d'angle 135°, supplément 45° et angle opposé 135° selon la place de
+  l'arc ; chanfrein « 10 × 45° » et « 2 × 30° » ; tolérances « 100 ±0,1 », « +0,1 » / « -0,05 », limites « 100,1 » /
+  « 99,95 », « 40 h9 » ; bulle « 3 » (repère de la nomenclature), « ? » sans repère, « Ra 1,6 », texte sur deux
+  lignes ; vue projetée alignée (x = 150), direction projetée à droite et en dessous de la face ; vue auxiliaire d'une
+  arête à 45° (largeur 140 / √2, hauteur 60, « VUE C ») ; coupe brisée (hachures des deux côtés de la marche, ligne
+  de marche retirée, 6 segments forts) ; demi-coupe (axe en x = 50, pas de hachure dans la moitié extérieure).
+- `test_project` (13 cas, 1 nouveau) : tôle relue à l'identique (épaisseur, rayon, facteur K, épaisseur inversée,
+  rabat désigné par identifiant et rabat désigné par rang, sens, angles, longueurs), même volume recalculé, facteur K
+  automatique non écrit ; format 11 avec une tôle ou des annotations.
+- Essai GUI (Xvfb) : bloc chanfreiné, Fichier > Mise en plan : cote d'angle (135° de part et d'autre du sommet), cote
+  de chanfrein « 10 × 45° », bulle « 1 » (nomenclature), état de surface « Ra 3,2 », texte libre déplacé et modifié
+  par double-clic, vue projetée sous la vue de droite (gardée dans sa colonne), vue auxiliaire du chanfrein (flèche
+  vers l'arête, depuis l'extérieur), coupe brisée par les deux trous (les deux coupés), demi-coupe de la vue de
+  dessus (vue de face à moitié coupée, trou blanc dans la partie hachurée), alignement par le menu contextuel ; barre
+  d'outils en allemand. Tôle : rectangle esquissé sur le plan Dessus, « Tôle », côtés 1, 2 et 4 cliqués dans l'aperçu,
+  côté 2 vers le bas -> pièce 88 × 49 × 46, développé exporté (13 lignes, 3 sur le calque PLIAGE, textes HAUT / BAS,
+  contour relu et tracé) ; double-clic sur la fonction, épaisseur 1 mm -> recalculée (86 × 48 × 45) ; ruban en allemand
+  à 1366 px (onglets Esquisse et Fonctions).
+- 41 tests sur 41 (C et fr_FR) ; vérification clang / libc++ des sources modifiées.
 
 ## Vérifié pour la bêta 0.11
 - `test_drawingmodel` (7 cas, nouveau) : bloc 100 × 60 × 40 percé Ø20 ; vue de face posée à 1:1 sur A3 (emprise 100 ×

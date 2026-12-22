@@ -195,7 +195,7 @@ const std::pair<geom::FeatureKind, const char*> kFeatureKinds[] = {
     {geom::FeatureKind::Shell, "shell"},       {geom::FeatureKind::LinearPattern, "linearPattern"},
     {geom::FeatureKind::CircularPattern, "circularPattern"}, {geom::FeatureKind::Mirror, "mirror"},
     {geom::FeatureKind::Sweep, "sweep"},       {geom::FeatureKind::Hole, "hole"},
-    {geom::FeatureKind::Thread, "thread"},
+    {geom::FeatureKind::Thread, "thread"},     {geom::FeatureKind::SheetMetal, "sheetMetal"},
 };
 const char* kHoleTypes[] = {"simple", "tapped", "counterbore", "countersink"};
 const char* kMateTypes[] = {"coincident", "distance", "concentric", "parallel", "angle", "tangent"};
@@ -262,14 +262,34 @@ QJsonObject featureToJson(const geom::Feature& f, std::vector<TopoDS_Shape>& sha
     case geom::FeatureKind::Extrude:
     case geom::FeatureKind::Revolve:
     case geom::FeatureKind::Sweep:
-    case geom::FeatureKind::Hole: {
+    case geom::FeatureKind::Hole:
+    case geom::FeatureKind::SheetMetal: {
         QJsonObject sk;
         sk["label"] = QString::fromStdString(f.sketchLabel);
         sk["frame"] = frameToJson(f.frame);
         sk["entities"] = drawingToJson(f.sketch);
         if (!f.sketch.constraints.empty()) sk["constraints"] = constraintsToJson(f.sketch);
         o["sketch"] = sk;
-        if (f.kind == geom::FeatureKind::Sweep) {
+        if (f.kind == geom::FeatureKind::SheetMetal) {   // bêta 0.12 (format 11)
+            const geom::SheetMetalSpec& sm = f.sheet;
+            QJsonObject so;
+            so["thickness"] = sm.thickness;
+            so["radius"] = sm.radius;
+            if (sm.kFactor > 0) so["kFactor"] = sm.kFactor;
+            so["reverse"] = sm.reverse;
+            QJsonArray fl;
+            for (const geom::SheetFlange& g : sm.flanges) {
+                QJsonObject go;
+                if (g.edgeId != 0) go["edge"] = static_cast<qint64>(g.edgeId);
+                else go["edgeIndex"] = g.edgeIndex;
+                go["angle"] = g.angle;
+                go["length"] = g.length;
+                go["direction"] = g.down ? "down" : "up";
+                fl.append(go);
+            }
+            so["flanges"] = fl;
+            o["sheet"] = so;
+        } else if (f.kind == geom::FeatureKind::Sweep) {
             QJsonObject pa;
             pa["label"] = QString::fromStdString(f.pathLabel);
             pa["frame"] = frameToJson(f.pathFrame);
@@ -435,12 +455,34 @@ bool featureFromJson(const QJsonObject& o, const std::vector<TopoDS_Shape>& shap
     case geom::FeatureKind::Extrude:
     case geom::FeatureKind::Revolve:
     case geom::FeatureKind::Sweep:
-    case geom::FeatureKind::Hole: {
+    case geom::FeatureKind::Hole:
+    case geom::FeatureKind::SheetMetal: {
         const QJsonObject sk = o.value("sketch").toObject();
         f.sketchLabel = sk.value("label").toString().toStdString();
         if (!frameFromJson(sk.value("frame").toObject(), f.frame)) return false;
         if (drawingFromJson(sk.value("entities"), f.sketch) > 0) return false;
         constraintsFromJson(sk.value("constraints"), f.sketch);
+        if (f.kind == geom::FeatureKind::SheetMetal) {
+            const QJsonObject so = o.value("sheet").toObject();
+            geom::SheetMetalSpec& sm = f.sheet;
+            sm.thickness = so.value("thickness").toDouble(0);
+            sm.radius = so.value("radius").toDouble(-1);
+            sm.kFactor = so.value("kFactor").toDouble(-1);
+            sm.reverse = so.value("reverse").toBool(false);
+            if (!(sm.thickness > 0) || sm.radius < 0) return false;
+            for (const QJsonValue& v : so.value("flanges").toArray()) {
+                const QJsonObject go = v.toObject();
+                geom::SheetFlange g;
+                g.edgeId = static_cast<unsigned>(go.value("edge").toInteger(0));
+                g.edgeIndex = go.value("edgeIndex").toInt(-1);
+                g.angle = go.value("angle").toDouble(90);
+                g.length = go.value("length").toDouble(0);
+                g.down = go.value("direction").toString() == QLatin1String("down");
+                if (g.edgeId == 0 && g.edgeIndex < 0) return false;
+                sm.flanges.push_back(g);
+            }
+            return true;
+        }
         if (f.kind == geom::FeatureKind::Sweep) {
             const QJsonObject pa = o.value("path").toObject();
             f.pathLabel = pa.value("label").toString().toStdString();
@@ -673,7 +715,10 @@ QByteArray projectToJson(const ProjectData& data, const QString& createdBy) {
         bool beta8 = false;   // sous-ensembles : un VLCAD plus ancien les perdrait en silence
         for (const geom::Part& p : data.parts) beta8 = beta8 || !p.assembly.empty();
         const bool beta11 = !data.drawing.empty() || !data.emptyGroups.empty();   // mise en plan, sous-ensembles vides
-        root["formatVersion"] = beta11 ? 10 : beta8 ? 9 : beta5 ? 8 : beta3 ? 7 : beta2 ? 6 : sweep ? 5 : patterns ? 4 : face ? 3 : extended ? 2 : 1;
+        bool beta12 = geom::usesDrawingAnnotations(data.drawing);   // annotations, vues avancées : perdues avant 0.12
+        for (const geom::Part& p : data.parts)
+            for (const geom::Feature& f : p.history) beta12 = beta12 || f.kind == geom::FeatureKind::SheetMetal;
+        root["formatVersion"] = beta12 ? 11 : beta11 ? 10 : beta8 ? 9 : beta5 ? 8 : beta3 ? 7 : beta2 ? 6 : sweep ? 5 : patterns ? 4 : face ? 3 : extended ? 2 : 1;
     }
     if (!createdBy.isEmpty()) root["createdBy"] = createdBy;
     root["savedAt"] = QDateTime::currentDateTime().toString(Qt::ISODate);

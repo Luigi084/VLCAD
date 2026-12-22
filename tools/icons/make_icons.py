@@ -747,6 +747,19 @@ def _():
     return rect(5, 6, 22, 20, "S", rx=0, sw=1.6) + L((7, 24), (12, 19), c="G", w=1.1) + L((11, 24), (15, 20), c="G", w=1.1) + \
         L((16, 3), (16, 29), c="A", w=1.2) + L((5, 16), (16, 16), c="A", w=1.6)
 
+@icon("f-tole")
+def _():
+    # tôle pliée en U (bêta 0.12) : plaque et deux rabats d'équerre, plis arrondis, vue en perspective
+    return (P("M6 7 V21 Q6 25 10 25 H22 Q26 25 26 21 V7", "S", 3.2) + P("M6 7 L10 4 V18 Q10 21 13 21 H22", "S", 1.4) +
+            L((26, 7), (29, 4), c="S", w=1.4) + L((29, 4), (29, 18), c="S", w=1.4) + L((10, 25), (13, 21), c="A", w=1.4))
+
+@icon("f-developpe")
+def _():
+    # développé : plaque et rabats dépliés en croix, lignes de pliage en trait mixte (bêta 0.12)
+    return (P("M10 3 H22 V10 H29 V22 H22 V29 H10 V22 H3 V10 H10 Z", "S", 1.8, "F") +
+            L((10, 10), (22, 10), c="A", w=1.2) + L((10, 22), (22, 22), c="A", w=1.2) +
+            L((10, 10), (10, 22), c="A", w=1.2) + L((22, 10), (22, 22), c="A", w=1.2))
+
 def main():
     import shutil
     if shutil.which("rsvg-convert") is None:

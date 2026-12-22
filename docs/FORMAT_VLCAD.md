@@ -273,6 +273,50 @@ qui n'ont aucune pièce (un parent qui n'a que des sous-ensembles vides n'y figu
 
 Dans un assemblage de fichiers, la mise en plan est dans le `document` de l'assemblage principal.
 
+## Extensions de la bêta 0.12 (`formatVersion` 11)
+
+Un fichier passe au format 11 seulement s'il a une pièce de tôle, ou une mise en plan qui utilise un élément de la
+bêta 0.12 (annotation, cote d'angle ou de chanfrein, tolérance, vue auxiliaire, coupe brisée ou demi-coupe).
+
+**Tôle** (fonction `"kind": "sheetMetal"`, toujours la première fonction de sa pièce) : esquisse comme une extrusion
+(`sketch` : `label`, `frame`, `entities`, `constraints`), plus :
+
+```json
+"sheet": { "thickness": 2, "radius": 2, "kFactor": 0.4, "reverse": false,
+           "flanges": [ { "edge": 3, "angle": 90, "length": 20, "direction": "up" },
+                        { "edgeIndex": 1, "angle": 135, "length": 0, "direction": "down" } ] }
+```
+
+- `thickness` : épaisseur t (mm) ; `radius` : rayon intérieur de pliage R ; `kFactor` : facteur K (absent :
+  automatique, DIN 6935 : K = k / 2, k = 0,65 + 0,5 · log10(R / t), borné entre 0,65 et 1) ; `reverse` : épaisseur
+  vers −normale de l'esquisse (sinon vers +normale).
+- La plaque est le profil fermé de l'esquisse (un seul contour extérieur, trous compris). Un rabat (`flanges`) part
+  d'une ligne du contour extérieur, désignée par son identifiant d'entité (`edge`) ou, à défaut, par son rang dans
+  l'esquisse (`edgeIndex`) ; le pli commence au bord de la plaque, `angle` de 1 à 180° (180 : ourlet), `length` =
+  longueur droite après le pli (0 : pli seul), `direction` `up` (+normale) ou `down`.
+- Développé : longueur à plat d'un pli = angle (radians) · (R + K · t) ; il n'est pas enregistré, il est recalculé
+  (export DXF : contour sur le calque 0, lignes de pliage au milieu des plis sur le calque `PLIAGE`, trait mixte, avec
+  « HAUT 90° R2 » ou « BAS … »).
+
+**Mise en plan** — nouveaux champs :
+
+- Vues : `kind` `auxiliary` (vue perpendiculaire à l'arête `edge` [[ax, ay], [bx, by]] de la vue `parent`, en mm
+  dans le repère de la vue mère à l'échelle 1, `flip` = observateur de l'autre côté). Coupe brisée ou demi-coupe :
+  `path` = points du trait de coupe dans le repère de la vue mère (segments alternativement dans le sens principal,
+  `horizontal`, et perpendiculaires ; une demi-coupe a 3 points). Rappel de projection : `align` = indice de la vue
+  de référence, `alignX` = même abscisse (même colonne), sinon même ordonnée (même rangée) ; la coordonnée alignée de
+  `at` est ignorée et recalculée.
+- Cotes : `kind` `angle` (sommet `a`, un point de chaque côté `b` et `c` ; le côté où est posé l'arc choisit l'angle
+  ou son supplément) et `chamfer` (extrémités `a` et `b` de l'arête du chanfrein, texte « 10 × 45° » ou « 2 × 30° ») ;
+  `tolerance` : `{ "kind": "symmetric", "upper": 0.1 }`, `{ "kind": "deviations", "upper": 0.1, "lower": -0.05 }`,
+  `{ "kind": "fit", "fit": "H7" }` ou `{ "kind": "limits", "upper": 0.1, "lower": -0.05 }` (écarts ajoutés à la
+  valeur mesurée).
+- `notes` : `kind` `balloon` (repère de nomenclature : `text` vide = numéro de la ligne de la nomenclature où figure
+  la pièce de `anchor`), `surface` (symbole ISO 1302, `text` = exigence « Ra 1,6 », `removal` : false = symbole
+  ouvert, sans enlèvement de matière exigé) ou `text` (plusieurs lignes séparées par `\n`) ; `view` + `at` relatif au
+  centre de la vue (sinon `at` en mm papier sur la feuille), `anchor` : point visé par la ligne de repère (`leader`),
+  `height` : hauteur du texte (mm papier).
+
 ## Assemblage de fichiers : `.vlasm` et `.vlpart` (bêta 0.9)
 
 Comme SolidWorks (`.sldasm` → `.sldprt`), un assemblage peut être enregistré en plusieurs fichiers qui se désignent
@@ -350,3 +394,5 @@ gardée.
   prochain enregistrement.
 - Un fichier au format 10 est refusé par une version antérieure à la bêta 0.11 : elle perdrait la mise en plan et les
   sous-ensembles vides au prochain enregistrement.
+- Un fichier au format 11 est refusé par une version antérieure à la bêta 0.12 : elle ne saurait pas reconstruire la
+  tôle et perdrait les annotations de la mise en plan.

@@ -164,6 +164,12 @@ private:
     // part, face : création (« Partir de l'autre extrémité » possible) ; nuls pour modifier une fonction existante.
     bool askThread(const QString& title, geom::Feature& f, const TopoDS_Shape* part, const TopoDS_Face* face);
     geom::HoleSpec m_lastHole = geom::standardHole(geom::HoleType::Counterbore, "M6");
+    // Tôlerie (bêta 0.12, SheetMetalUi.cpp) : en esquisse, le contour devient une tôle (plaque et rabats pliés).
+    void sheetMetalCommand();
+    bool askSheetMetal(const QString& title, geom::Feature& f);
+    int sheetFeatureOf(int part) const;     // dernière fonction « Tôle » de la pièce, -1 sinon
+    void exportFlatPattern(int part = -1);  // développé en DXF (pièce sélectionnée, ou la seule tôle du document)
+    geom::SheetMetalSpec m_lastSheet;       // épaisseur, rayon et facteur K de la dernière tôle
     void backgroundDialog();           // couleurs du fond de la vue 3D (dégradé haut / bas ou uni)
     void showOrientationMenu();        // touche Espace : choix de l'orientation de la vue
     // Barre d'outils contextuelle (comme SolidWorks) : au clic sur une face ou une arête, quelques icônes à côté du

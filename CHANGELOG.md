@@ -1,5 +1,42 @@
 # Historique des versions de VLCAD
 
+## beta 0.12 — 22 décembre 2026
+
+### Tôlerie (Esquisse > Tôle, onglet Fonctions > Tôlerie)
+- **Tôle à partir d'une esquisse** : le contour fermé (trous compris) devient une plaque d'épaisseur constante. Un
+  dialogue montre le développé et numérote les côtés droits du contour : un clic sur un côté (ou sa case) y ajoute un
+  rabat, avec son angle (1 à 180°, 180° = ourlet), sa longueur droite après le pli et son sens (vers le haut ou vers
+  le bas). Épaisseur, rayon intérieur de pliage, facteur K (automatique selon la DIN 6935, ou imposé), épaisseur d'un
+  côté ou de l'autre du plan d'esquisse. Le pli commence au bord de la plaque : la plaque garde les cotes de
+  l'esquisse.
+- **Développé** en direct dans le dialogue (dimensions, nombre de plis, facteur K utilisé, rabats qui se chevauchent
+  à plat signalés) et **export DXF** (Fichier > Exporter le développé de tôle, ou clic droit sur la pièce) : contour à
+  plat sur le calque 0, une ligne de pliage au milieu de chaque pli sur le calque PLIAGE (trait mixte) avec
+  « HAUT 90° R2 » / « BAS 90° R2 ». Longueur à plat d'un pli : angle × (R + K × t).
+- Fonction « Tôle » dans l'arbre : double-clic pour changer épaisseur, rayon, rabats ; « Modifier l'esquisse » pour
+  changer le contour (les rabats suivent leurs côtés) ; épaisseur et rayon liables aux cotes nommées et réglables par
+  l'assistant IA. Projet au format 11.
+
+### Mise en plan : annotations
+- **Cotes d'angle** (sommet, un point de chaque côté, puis l'arc : le côté où on le pose choisit l'angle ou son
+  supplément) et **de chanfrein** (« 10 × 45° », « 2 × 30° »).
+- **Tolérances** sur toutes les cotes (double-clic, ou clic droit > Texte et tolérance) : symétrique (« 100 ±0,1 »),
+  écarts supérieur / inférieur superposés, ajustement (« Ø20 H7 », « 40 h9 »), cotes limites (« 100,1 / 99,95 »).
+- **Bulles de repère** (le numéro de la ligne de la nomenclature, mis à jour), **symboles d'état de surface** ISO
+  1302 (« Ra 1,6 », enlèvement de matière exigé ou non) et **texte libre** sur plusieurs lignes, déplaçables à la
+  souris, modifiables par double-clic, Suppr pour effacer.
+
+### Mise en plan : vues avancées
+- **Vues projetées alignées** : un clic sur une vue, un autre à côté (au-dessus, en dessous, à gauche, à droite) :
+  la vue projetée correspondante, gardée dans l'alignement de sa vue d'origine (rappel de projection). Les vues de la
+  feuille de départ sont alignées ; clic droit > Rompre l'alignement, ou Aligner sur une autre vue.
+- **Vues auxiliaires** : les deux extrémités d'une arête inclinée cliquées dans une vue donnent la vue
+  perpendiculaire à cette arête (« VUE C », flèche et lettre sur la vue mère).
+- **Coupes brisées** (trait de coupe à plusieurs marches à angle droit, cliqué point par point, double-clic ou Entrée
+  pour finir) et **demi-coupes** (un clic au centre : moitié en coupe, moitié en vue extérieure, séparées par l'axe).
+- Barre d'outils regroupée (Vue, Coupe, Cote, Annotation : chaque bouton garde le dernier outil choisi) ; une
+  nouvelle vue se pose à la place la moins encombrée quand la feuille est pleine.
+
 ## beta 0.11 — 17 décembre 2026
 
 ### Mise en plan éditable (Fichier > Mise en plan, ruban Mise en plan)

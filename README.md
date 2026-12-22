@@ -149,8 +149,12 @@ The screenshots show the French interface; every label also exists in English, G
   symbol), bill of materials above the title block; several sheets (assembly drawing, one sheet per subassembly,
   then one per part, multi-page PDF).
 - Editable drawings (File > Drawing), saved in the project: sheets, views that follow the parts, associative manual
-  dimensions (horizontal, vertical, aligned, diameter, radius), hatched section views and enlarged detail views, PDF
-  and DXF export.
+  dimensions (horizontal, vertical, aligned, diameter, radius, angle, chamfer) with tolerances (±, deviations, fits
+  such as H7 / g6, limits), item balloons, ISO 1302 surface texture symbols and free text; aligned projected views,
+  auxiliary views, hatched sections (straight, stepped, half sections) and enlarged detail views; PDF and DXF export.
+- Sheet metal (Sketch > Sheet metal): the closed outline of a sketch becomes a plate of constant thickness, with
+  flanges bent on the sides you click (angle up to 180°, straight length, up or down), inside bend radius and K-factor
+  (DIN 6935 or set); flat pattern exported as DXF with bend lines (layer PLIAGE).
 - Modelled threads (Features > Thread, or right-click a cylindrical face): real helical external threads on shafts
   and internal threads in holes, ISO 261 / 262 sizes from M1.6 to M30 with coarse and fine pitches, or any diameter
   and pitch; left-hand threads; tapped holes of the hole wizard can be modelled too.
@@ -237,14 +241,16 @@ interference detection, then constrained assemblies.
 
 4. **Complete drawings**: ~~title block, printable PDF to scale~~ (**available since beta 0.7**); ~~several sheets~~
    (**available since beta 0.10**); ~~manual dimensioning, section and detail views~~ (**available since beta
-   0.11**); ~~bill of materials~~ (**available since beta 0.4**, link to quotes still to come); ~~automatic
+   0.11**); ~~angle and chamfer dimensions, tolerances, balloons, surface symbols, aligned projected and auxiliary
+   views, stepped and half sections~~ (**available since beta 0.12**); ~~bill of materials~~ (**available since beta 0.4**, link to quotes still to come); ~~automatic
    dimensioning, hole callouts, ISO 6410 threads~~ (**available since beta 0.6**).
 5. **Assemblies** with mates between parts: ~~coincident, distance, concentric~~ (**available since beta 0.2**);
    ~~parallel, angle, tangent, automatic repositioning~~ (**available since beta 0.3**); ~~subassembly tree kept in
    STEP import and export~~ (**available since beta 0.8**); ~~assemblies made of separate part files (.vlasm, .vlpart
    with their STEP, relative and absolute paths)~~ (**available since beta 0.9**); ~~drag and drop in the tree,
    indented BOM, Pack and Go~~ (**available since beta 0.10**).
-6. Later: sheet metal (bends, flat pattern), `.blend` import.
+6. ~~Sheet metal (bends, flat pattern)~~ (**available since beta 0.12**: plate and flanges; still to come: edge
+   flanges on an existing sheet, corner reliefs, hems by type). Later: `.blend` import.
 
 ## Building from source
 
@@ -257,7 +263,7 @@ interference detection, then constrained assemblies.
 - Details (in French): [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md), [docs/INSTALLATEUR.md](docs/INSTALLATEUR.md),
   [docs/APPIMAGE.md](docs/APPIMAGE.md). Publishing a version: [docs/PUBLIER.md](docs/PUBLIER.md).
 
-C++20, Qt 6, Open CASCADE Technology. 40 automatic test suites (`ctest`).
+C++20, Qt 6, Open CASCADE Technology. 41 automatic test suites (`ctest`).
 
 **Translations**: texts are written in French in the source code (`vt("…")`); the catalogues
 `src/resources/i18n/<language>.json` hold their translations. `python3 tools/i18n/i18n.py check` verifies that no

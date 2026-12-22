@@ -590,6 +590,7 @@ void MainWindow::buildMenus() {
     file->addSeparator();
     add(file, vt("Importer un profil &DXF et l'extruder…"), {}, [this] { importDxfExtrude(); });
     ic("contour-face-dxf", add(file, vt("Exporter le contour de la &face sélectionnée (DXF)…"), {}, [this] { exportFaceDxf(); }));
+    ic("f-developpe", add(file, vt("Exporter le dé&veloppé de tôle (DXF)…"), {}, [this] { exportFlatPattern(); }));
     m_modelOnly << ic("plan-2d", add(file, vt("Exporter les pièces en plan &2D (DXF, PDF, projection)…"), {}, [this] { projectTo2D(false); }));
     ic("mise-en-plan", add(file, vt("&Mise en plan (feuilles, coupes, cotes)…"), {}, [this] { openDrawingEditor(); }));
     file->addSeparator();
@@ -680,6 +681,9 @@ void MainWindow::buildMenus() {
     ic("f-percage", add(sk, vt("Perç&age normalisé aux centres des cercles…"), {}, [this] { holeCommand(); }))
         ->setToolTip(vt("Perçage normalisé (simple, taraudé, lamé, fraisé) : esquisse sur la face à percer, un cercle par trou, "
                         "puis « Perçage ». Hors esquisse, avec une face sélectionnée : ouvre l'esquisse sur cette face."));
+    ic("f-tole", add(sk, vt("Tô&le (plaque et rabats pliés)…"), {}, [this] { sheetMetalCommand(); }))
+        ->setToolTip(vt("Tôle : le contour fermé de l'esquisse devient une plaque d'épaisseur constante ; cliquez les côtés à "
+                        "plier (angle, longueur, sens). Le développé s'exporte en DXF (Fichier)."));
     m_sketchOnly << ic("eclater-polylignes", add(sk, vt("É&clater les polylignes en lignes et arcs"), {}, [this] { m_canvas->explodeSelectedPolylines(); }));
     QAction* mirrorAct = ic("symetrie-esquisse", add(sk, vt("Sy&métrie des entités sélectionnées (axe en dernier)"), {}, [this] { m_canvas->mirrorSelection(); }));
     mirrorAct->setToolTip(vt("Symétrie : sélectionnez les entités, puis la ligne d'axe en dernier (Ctrl+clic). Les copies restent "
@@ -1831,6 +1835,7 @@ QString MainWindow::nextFeatureName(int part, geom::FeatureKind kind, geom::Feat
     case geom::FeatureKind::Sweep: base = op == geom::FeatureOp::Cut ? vt("Enlèvement balayé") : vt("Balayage"); break;
     case geom::FeatureKind::Hole: base = vt("Perçage"); break;
     case geom::FeatureKind::Thread: base = vt("Filetage"); break;
+    case geom::FeatureKind::SheetMetal: base = vt("Tôle"); break;
     default: base = vt("Fonction"); break;
     }
     int n = 1;
@@ -2044,6 +2049,23 @@ void MainWindow::editFeature(int part, int feature) {
         }
         break;
     }
+    case geom::FeatureKind::SheetMetal: {
+        for (;;) {   // en cas d'échec du recalcul, le dialogue revient avec les valeurs saisies
+            geom::Feature probe = f;
+            if (!askSheetMetal(title, probe)) return;
+            std::vector<geom::Feature> test = h;
+            test[size_t(feature)] = probe;
+            TopoDS_Shape shape;
+            QApplication::setOverrideCursor(Qt::WaitCursor);
+            const geom::IoResult rr = geom::rebuildPart(test, shape);
+            QApplication::restoreOverrideCursor();
+            f = probe;
+            if (rr.ok) break;
+            showError(title, QString::fromStdString(rr.message));
+        }
+        m_lastSheet = f.sheet;
+        break;
+    }
     case geom::FeatureKind::LinearPattern:
     case geom::FeatureKind::CircularPattern:
     case geom::FeatureKind::Mirror:
@@ -2060,7 +2082,7 @@ void MainWindow::editFeatureSketch(int part, int feature, bool path) {
     if (feature < 0 || feature >= int(h.size())) return;
     const geom::Feature& f = h[size_t(feature)];
     if (f.kind != geom::FeatureKind::Extrude && f.kind != geom::FeatureKind::Revolve && f.kind != geom::FeatureKind::Sweep &&
-        f.kind != geom::FeatureKind::Hole)
+        f.kind != geom::FeatureKind::Hole && f.kind != geom::FeatureKind::SheetMetal)
         return;
     path = path && f.kind == geom::FeatureKind::Sweep;
     if (m_featEdit.part < 0 && !confirmReplaceSketch()) return;
@@ -2079,6 +2101,9 @@ void MainWindow::editFeatureSketch(int part, int feature, bool path) {
     const QString msg = f.kind == geom::FeatureKind::Hole
         ? vt("Modification de l'esquisse de « %1 » (%2) : un cercle par trou ; « Perçage » ou « Terminer » recalcule la pièce, "
              "« Quitter » annule.").arg(QString::fromStdString(f.name), QString::fromStdString(m_doc.part(part).name))
+        : f.kind == geom::FeatureKind::SheetMetal
+        ? vt("Modification de l'esquisse de « %1 » (%2) : gardez les côtés pliés (ou refaites leurs rabats) ; « Tôle » ou "
+             "« Terminer » recalcule la pièce, « Quitter » annule.").arg(QString::fromStdString(f.name), QString::fromStdString(m_doc.part(part).name))
         : (f.kind == geom::FeatureKind::Sweep
                              ? vt("Modification de l'esquisse %1 de « %2 » (%3) : « Balayage » ou « Terminer » recalcule la pièce, "
                                   "« Quitter » annule.")
@@ -2288,6 +2313,8 @@ void MainWindow::showTreeMenu(const QPoint& pos) {
         menu.addAction(ribbonIcon(QStringLiteral("materiau")), vt("Matériau…"), this, [this, part] { materialDialog(part); });
         menu.addAction(ribbonIcon(QStringLiteral("deplacer")), vt("Déplacer à la souris"), this, [this, part] { startDragMove(part); });
         menu.addAction(ribbonIcon(QStringLiteral("deplacer-distance")), vt("Déplacer d'une distance…"), this, [this, part] { movePartDialog(part); });
+        if (sheetFeatureOf(part) >= 0)
+            menu.addAction(ribbonIcon(QStringLiteral("f-developpe")), vt("Exporter le développé (DXF)…"), this, [this, part] { exportFlatPattern(part); });
         QAction* fixed = menu.addAction(ribbonIcon(QStringLiteral("asm-fixe")), vt("Pièce fixe (assemblage)"), this,
                                         [this, part](bool on) { setPartFixed(part, on); });
         fixed->setCheckable(true);
@@ -2311,7 +2338,8 @@ void MainWindow::showTreeMenu(const QPoint& pos) {
         menu.addAction(ribbonIcon(QStringLiteral("cotes-nommees")), vt("Lier aux cotes nommées…"), this,
                        [this, part, feat] { linkDimensionsDialog(part, feat); })
             ->setEnabled(geom::isParametric(f.kind));
-        if (f.kind == geom::FeatureKind::Extrude || f.kind == geom::FeatureKind::Revolve || f.kind == geom::FeatureKind::Hole)
+        if (f.kind == geom::FeatureKind::Extrude || f.kind == geom::FeatureKind::Revolve || f.kind == geom::FeatureKind::Hole ||
+            f.kind == geom::FeatureKind::SheetMetal)
             menu.addAction(ribbonIcon(QStringLiteral("mode-esquisse")), vt("Modifier l'esquisse"), this,
                            [this, part, feat] { editFeatureSketch(part, feat); });
         if (f.kind == geom::FeatureKind::Sweep) {
@@ -3581,13 +3609,14 @@ void MainWindow::rebuildTree(int current) {
             case geom::FeatureKind::Sweep: icon = "balayage"; break;
             case geom::FeatureKind::Hole: icon = "f-percage"; break;
             case geom::FeatureKind::Thread: icon = "f-filetage"; break;
+            case geom::FeatureKind::SheetMetal: icon = "f-tole"; break;
             }
             fi->setIcon(0, ribbonIcon(QLatin1String(icon)));
             fi->setToolTip(0, geom::isParametric(f.kind) || f.kind == geom::FeatureKind::Move
                                   ? vt("Double-clic : modifier. Clic droit : autres actions.")
                                   : vt("Forme figée (pièce importée ou modification directe) : non modifiable."));
             if (f.kind == geom::FeatureKind::Extrude || f.kind == geom::FeatureKind::Revolve || f.kind == geom::FeatureKind::Sweep ||
-                f.kind == geom::FeatureKind::Hole) {
+                f.kind == geom::FeatureKind::Hole || f.kind == geom::FeatureKind::SheetMetal) {
                 const bool sweep = f.kind == geom::FeatureKind::Sweep;
                 const QString label = QString::fromStdString(f.sketchLabel.empty() ? geom::tr("plan") : f.sketchLabel);
                 auto* si = new QTreeWidgetItem(fi, {sweep ? vt("Profil (%1)").arg(label) : vt("Esquisse (%1)").arg(label)});
@@ -3598,6 +3627,8 @@ void MainWindow::rebuildTree(int current) {
                 si->setToolTip(0, sweep ? vt("Double-clic : modifier le profil, puis « Balayage » ou « Terminer » pour recalculer.")
                                   : f.kind == geom::FeatureKind::Hole
                                       ? vt("Double-clic : modifier l'esquisse (un cercle par trou), puis « Perçage » ou « Terminer » pour recalculer.")
+                                  : f.kind == geom::FeatureKind::SheetMetal
+                                      ? vt("Double-clic : modifier le contour de la plaque, puis « Tôle » ou « Terminer » pour recalculer.")
                                       : vt("Double-clic : modifier l'esquisse, puis « Extruder » ou « Terminer » pour recalculer."));
                 if (sweep) {   // 2e esquisse : le chemin (rôle 3)
                     auto* pi = new QTreeWidgetItem(fi, {vt("Chemin (%1)").arg(QString::fromStdString(f.pathLabel.empty() ? geom::tr("plan") : f.pathLabel))});
@@ -4048,7 +4079,7 @@ void MainWindow::buildRibbon() {
         {"contour-face-dxf", VT_NOOP("Contour de face (DXF)")}, {"devis", VT_NOOP("Nouveau devis")}, {"tarifs", VT_NOOP("Tarifs")},
         {"dossier", VT_NOOP("Devis enregistrés")}, {"deplacer", VT_NOOP("Déplacer")}, {"f-conge", VT_NOOP("Congé")}, {"f-chanfrein", VT_NOOP("Chanfrein")},
         {"f-coque", VT_NOOP("Coque")}, {"f-repetition-lineaire", VT_NOOP("Linéaire")}, {"f-repetition-circulaire", VT_NOOP("Circulaire")},
-        {"f-symetrie", VT_NOOP("Symétrie")}, {"f-percage", VT_NOOP("Perçage")}, {"f-filetage", VT_NOOP("Filetage")}, {"asm-coincidence", VT_NOOP("Coïncidence")}, {"asm-distance", VT_NOOP("Distance")},
+        {"f-symetrie", VT_NOOP("Symétrie")}, {"f-percage", VT_NOOP("Perçage")}, {"f-filetage", VT_NOOP("Filetage")}, {"f-tole", VT_NOOP("Tôle")}, {"f-developpe", VT_NOOP("Développé")}, {"asm-coincidence", VT_NOOP("Coïncidence")}, {"asm-distance", VT_NOOP("Distance")},
         {"asm-concentrique", VT_NOOP("Concentricité")}, {"asm-resoudre", VT_NOOP("Résoudre")}, {"asm-fixe", VT_NOOP("Pièce fixe")},
         {"asm-parallele", VT_NOOP("Parallélisme")}, {"asm-angle", VT_NOOP("Angle")}, {"asm-tangence", VT_NOOP("Tangence")},
         {"asm-auto", VT_NOOP("Recalage auto")}, {"nomenclature", VT_NOOP("Nomenclature")},
@@ -4133,7 +4164,7 @@ void MainWindow::buildRibbon() {
     g->addLarge(A("extruder"));
     g->addSmall(A("revolution"));
     g->addSmall(A("balayage"));
-    g->addSmall(A("f-percage"));   // petits boutons : l'onglet Esquisse tient sur 1366 px
+    g->addSmall(A("f-percage"));   // petits boutons : l'onglet Esquisse tient sur 1366 px (« Tôle » : onglet Fonctions et menu Esquisse)
     g->addLarge(A("quitter-esquisse"));
 
     const int feat = m_ribbon->addTab(vt("Fonctions"));
@@ -4159,6 +4190,9 @@ void MainWindow::buildRibbon() {
     g->addSmall(A("f-repetition-lineaire"));
     g->addSmall(A("f-repetition-circulaire"));
     g->addSmall(A("f-symetrie"));
+    g = m_ribbon->addGroup(feat, vt("Tôlerie"));
+    g->addSmall(A("f-tole"));
+    g->addSmall(A("f-developpe"));
     g = m_ribbon->addGroup(feat, vt("Paramètres"));
     g->addLarge(A("cotes-nommees"));
     g = m_ribbon->addGroup(feat, vt("Pièce"));
@@ -5143,9 +5177,10 @@ bool MainWindow::applySketchSolid(const TopoDS_Shape& solid, int mode, const QSt
     if (mode == 0) {
         setSketching(false);
         feature.op = geom::FeatureOp::NewBody;
-        feature.name = (feature.kind == geom::FeatureKind::Revolve ? geom::tr("Révolution")
-                        : feature.kind == geom::FeatureKind::Sweep ? geom::tr("Balayage")
-                                                                   : geom::tr("Extrusion")) + " 1";
+        feature.name = (feature.kind == geom::FeatureKind::Revolve      ? geom::tr("Révolution")
+                        : feature.kind == geom::FeatureKind::Sweep      ? geom::tr("Balayage")
+                        : feature.kind == geom::FeatureKind::SheetMetal ? geom::tr("Tôle")
+                                                                        : geom::tr("Extrusion")) + " 1";
         addPart(QStringLiteral("%1 %2").arg(opName).arg(++m_sketchCounter), solid);
         m_doc.setHistory(m_doc.count() - 1, {std::move(feature)});
         rebuildTree(m_doc.count() - 1);

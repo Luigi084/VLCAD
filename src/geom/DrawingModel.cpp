@@ -313,16 +313,6 @@ double textWidthOf(const std::string& s, double h) {
     return n * 0.7 * h;
 }
 
-Bounds2D unite(Bounds2D a, const Bounds2D& b) {
-    if (!b.valid) return a;
-    if (!a.valid) return b;
-    a.xmin = std::min(a.xmin, b.xmin);
-    a.ymin = std::min(a.ymin, b.ymin);
-    a.xmax = std::max(a.xmax, b.xmax);
-    a.ymax = std::max(a.ymax, b.ymax);
-    return a;
-}
-
 } // namespace
 
 struct DrawingCache::Entry {
@@ -401,6 +391,17 @@ ProjView projectedDirection(ProjView parent, double dx, double dy) {
     for (ProjView w : {ProjView::Front, ProjView::Back, ProjView::Top, ProjView::Bottom, ProjView::Left, ProjView::Right})
         if (frameOf(w).n.IsEqual(n, 1e-9)) return w;
     return parent;
+}
+
+bool usesDrawingAnnotations(const DrawingModel& m) {
+    for (const DSheet& s : m.sheets) {
+        if (!s.notes.empty()) return true;
+        for (const DDim& d : s.dims)
+            if (d.kind == DDimKind::Angle || d.kind == DDimKind::Chamfer || d.tol.kind != 0) return true;
+        for (const DView& v : s.views)
+            if (v.kind == DViewKind::Auxiliary || !v.path.empty()) return true;
+    }
+    return false;
 }
 
 std::string nextViewLabel(const DrawingModel& m) {

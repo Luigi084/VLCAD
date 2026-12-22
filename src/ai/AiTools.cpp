@@ -340,6 +340,7 @@ QString kindWord(geom::FeatureKind k, geom::FeatureOp op) {
     case geom::FeatureKind::Sweep: return op == geom::FeatureOp::Cut ? QStringLiteral("Enlèvement balayé") : QStringLiteral("Balayage");
     case geom::FeatureKind::Hole: return QStringLiteral("Perçage");
     case geom::FeatureKind::Thread: return QStringLiteral("Filetage");
+    case geom::FeatureKind::SheetMetal: return QStringLiteral("Tôle");
     default: return QStringLiteral("Fonction");
     }
 }
@@ -1234,6 +1235,7 @@ AiTools::Result AiTools::editFeature(const QJsonObject& a) {
         value("dz", "mz", f.mz, true);
         break;
     case geom::FeatureKind::Shell: num("thickness", f.distance); break;
+    case geom::FeatureKind::SheetMetal: num("thickness", f.sheet.thickness); num("radius", f.sheet.radius); break;
     case geom::FeatureKind::LinearPattern:
         num("spacing", f.distance);
         num("spacing2", f.side2.distance);

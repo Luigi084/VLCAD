@@ -200,6 +200,9 @@ ProjView projectedDirection(ProjView parent, double dx, double dy);
 
 // Lettre suivante libre pour une coupe ou un détail (A, B… Z, puis AA…), sur toutes les feuilles.
 std::string nextViewLabel(const DrawingModel& m);
+// La mise en plan utilise-t-elle des éléments de la bêta 0.12 (annotations, cotes d'angle et de chanfrein,
+// tolérances, vues auxiliaires, coupes brisées) qu'une version antérieure perdrait ?
+bool usesDrawingAnnotations(const DrawingModel& m);
 
 // Plan d'une feuille en vraie grandeur (DXF) : mm papier ÷ échelle.
 void scaleDrawing(Drawing& d, std::vector<DxfText>& texts, double k);

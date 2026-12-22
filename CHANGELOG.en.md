@@ -3,6 +3,43 @@
 The complete history, since the first version, is in French in [CHANGELOG.md](CHANGELOG.md). This file holds the
 English release notes from alpha 0.33 onwards.
 
+## beta 0.12 — 22 December 2026
+
+### Sheet metal (Sketch > Sheet metal, Features tab > Sheet metal)
+- **Sheet metal from a sketch**: the closed outline (holes included) becomes a plate of constant thickness. A dialog
+  shows the flat pattern and numbers the straight sides of the outline: clicking a side (or its box) adds a flange,
+  with its angle (1 to 180°, 180° = hem), its straight length after the bend and its direction (up or down).
+  Thickness, inside bend radius, K-factor (automatic per DIN 6935, or set), thickness on either side of the sketch
+  plane. The bend starts at the edge of the plate: the plate keeps the sketch dimensions.
+- **Flat pattern** live in the dialog (size, number of bends, K-factor used, flanges that overlap when unfolded are
+  flagged) and **DXF export** (File > Export sheet metal flat pattern, or right-click on the part): flat outline on
+  layer 0, a bend line in the middle of each bend on layer PLIAGE (chain line) with “UP 90° R2” / “DOWN 90° R2”. Flat
+  length of a bend: angle × (R + K × t).
+- “Sheet metal” feature in the tree: double-click to change thickness, radius, flanges; “Edit the sketch” to change the
+  outline (flanges follow their sides); thickness and radius can be linked to named dimensions and set by the AI
+  assistant. Project format 11.
+
+### Drawings: annotations
+- **Angle dimensions** (vertex, a point on each side, then the arc: the side where it is placed picks the angle or
+  its supplement) and **chamfer dimensions** (“10 × 45°”, “2 × 30°”).
+- **Tolerances** on all dimensions (double-click, or right-click > Text and tolerance): symmetric (“100 ±0.1”),
+  stacked upper / lower deviations, fits (“Ø20 H7”, “40 h9”), limit dimensions (“100.1 / 99.95”).
+- **Item balloons** (the bill of materials line number, kept up to date), ISO 1302 **surface texture symbols**
+  (“Ra 1.6”, material removal required or not) and multi-line **free text**, moved with the mouse, edited with a
+  double-click, Del to erase.
+
+### Drawings: advanced views
+- **Aligned projected views**: click a view, then beside it (above, below, left, right): the matching projected view,
+  kept aligned with its source view. The views of the starting sheet are aligned; right-click > Break alignment, or
+  Align with another view.
+- **Auxiliary views**: both ends of an inclined edge clicked in a view give the view perpendicular to that edge
+  (“VIEW C”, arrow and letter on the parent view).
+- **Stepped sections** (cutting line with right-angled steps, clicked point by point, double-click or Enter to
+  finish) and **half sections** (one click at the centre: half in section, half as an outside view, separated by the
+  axis).
+- Grouped toolbar (View, Section, Dimension, Annotation: each button keeps the last tool chosen); a new view goes to
+  the least crowded spot when the sheet is full.
+
 ## beta 0.11 — 17 December 2026
 
 ### Editable drawings (File > Drawing, Drawing ribbon tab)

@@ -1,0 +1,468 @@
+// Tôlerie (bêta 0.12) : tôle à partir de l'esquisse (plaque et rabats pliés), modification, développé en DXF.
+#include "MainWindow.h"
+#include "ExprSpinBox.h"
+#include "OcctViewport.h"
+#include "RecentDirs.h"
+#include "SketchCanvas.h"
+#include "core/I18n.h"
+#include "geom/Dxf.h"
+#include "geom/Feature.h"
+#include "geom/Profile.h"
+#include "geom/SheetMetal.h"
+#include "geom/Text.h"
+
+#include <cmath>
+#include <functional>
+
+#include <QApplication>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QFileDialog>
+#include <QFormLayout>
+#include <QHBoxLayout>
+#include <QHeaderView>
+#include <QLabel>
+#include <QLocale>
+#include <QMessageBox>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QPainterPath>
+#include <QPushButton>
+#include <QStatusBar>
+#include <QTableWidget>
+#include <QVBoxLayout>
+
+namespace cao::ui {
+
+namespace {
+constexpr double kPi = 3.14159265358979323846;
+QString loc(double v, int decimals = 2) {
+    QString s = QLocale().toString(v, 'f', decimals);
+    if (s.contains(QLocale().decimalPoint())) {
+        while (s.endsWith(QLatin1Char('0'))) s.chop(1);
+        if (s.endsWith(QLocale().decimalPoint())) s.chop(1);
+    }
+    return s;
+}
+
+void addArc(QPainterPath& path, geom::Vec2 c, double r, double a0, double a1) {
+    double sweep = a1 - a0;
+    while (sweep <= 0) sweep += 360;
+    while (sweep > 360) sweep -= 360;
+    const QRectF rect(c.x - r, c.y - r, 2 * r, 2 * r);
+    path.arcMoveTo(rect, -a0);
+    path.arcTo(rect, -a0, -sweep);
+}
+
+// Chemin d'une entité (repère de l'esquisse, y vers le haut : le dessin est retourné par la transformation).
+QPainterPath pathOf(const geom::Entity2D& e) {
+    QPainterPath path;
+    switch (e.kind) {
+    case geom::EntityKind::Line:
+        path.moveTo(e.a.x, e.a.y);
+        path.lineTo(e.b.x, e.b.y);
+        break;
+    case geom::EntityKind::Circle: addArc(path, e.center, e.radius, 0, 360); break;
+    case geom::EntityKind::Arc: addArc(path, e.center, e.radius, e.startDeg, e.endDeg); break;
+    default: {
+        const size_t n = e.points.size();
+        if (n == 0) break;
+        path.moveTo(e.points[0].x, e.points[0].y);
+        const size_t segs = e.closed ? n : n - 1;
+        for (size_t i = 0; i < segs; ++i) {
+            const geom::Vec2 p = e.points[i], q = e.points[(i + 1) % n];
+            const double b = i < e.bulges.size() ? e.bulges[i] : 0.0;
+            const double cx = q.x - p.x, cy = q.y - p.y, chord = std::hypot(cx, cy);
+            if (std::abs(b) < 1e-12 || chord < 1e-12) {
+                path.lineTo(q.x, q.y);
+                continue;
+            }
+            const double theta = 4 * std::atan(b);
+            const double off = chord / 2 / std::tan(theta / 2);
+            const geom::Vec2 c{(p.x + q.x) / 2 - cy / chord * off, (p.y + q.y) / 2 + cx / chord * off};
+            const double r = std::hypot(p.x - c.x, p.y - c.y);
+            const double a0 = std::atan2(p.y - c.y, p.x - c.x) * 180 / kPi;
+            path.arcTo(QRectF(c.x - r, c.y - r, 2 * r, 2 * r), -a0, -theta * 180 / kPi);
+        }
+        if (e.closed) path.closeSubpath();
+        break;
+    }
+    }
+    return path;
+}
+
+// Aperçu du développé : plaque et rabats dépliés, lignes de pliage, numéros des côtés (cliquer un côté ajoute ou
+// retire son rabat).
+class SheetPreview : public QWidget {
+public:
+    explicit SheetPreview(QWidget* parent) : QWidget(parent) {
+        setMinimumSize(340, 300);
+        setMouseTracking(true);
+        setCursor(Qt::PointingHandCursor);
+    }
+    std::vector<geom::SheetEdge> edges;
+    geom::FlatPattern flat;
+    std::vector<bool> flanged;
+    std::function<void(int)> onClick;
+
+protected:
+    QTransform toScreen() const {
+        geom::Bounds2D b = flat.bounds;
+        for (const geom::SheetEdge& e : edges) {   // place pour les numéros des côtés
+            b.xmin = std::min({b.xmin, e.a.x, e.b.x});
+            b.xmax = std::max({b.xmax, e.a.x, e.b.x});
+            b.ymin = std::min({b.ymin, e.a.y, e.b.y});
+            b.ymax = std::max({b.ymax, e.a.y, e.b.y});
+        }
+        const double w = std::max(1e-6, b.xmax - b.xmin), h = std::max(1e-6, b.ymax - b.ymin);
+        const double margin = 26;
+        const double k = std::min((width() - 2 * margin) / w, (height() - 2 * margin) / h);
+        const double cx = (b.xmin + b.xmax) / 2, cy = (b.ymin + b.ymax) / 2;
+        return QTransform(k, 0, 0, -k, width() / 2.0 - cx * k, height() / 2.0 + cy * k);
+    }
+    void paintEvent(QPaintEvent*) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.fillRect(rect(), QColor(250, 250, 250));
+        if (!flat.bounds.valid) return;
+        const QTransform t = toScreen();
+        QPen outline(QColor(30, 30, 30), 1.6);
+        outline.setCosmetic(true);
+        QPen bend(QColor(0, 110, 220), 1.2, Qt::DashDotLine);
+        bend.setCosmetic(true);
+        for (const geom::Entity2D& e : flat.drawing.entities) {
+            p.setPen(e.layer == geom::kBendLayer ? bend : outline);
+            p.drawPath(t.map(pathOf(e)));
+        }
+        // Côtés : numéro à l'extérieur, côté avec rabat en bleu (trait du bord de la plaque).
+        QFont f = font();
+        f.setBold(true);
+        p.setFont(f);
+        for (size_t i = 0; i < edges.size(); ++i) {
+            const geom::SheetEdge& e = edges[i];
+            const bool on = i < flanged.size() && flanged[i];
+            QPen pen(on ? QColor(0, 110, 220) : (int(i) == m_hover ? QColor(230, 120, 0) : QColor(120, 120, 120)), on || int(i) == m_hover ? 3 : 1.5);
+            pen.setCosmetic(true);
+            p.setPen(pen);
+            p.drawLine(t.map(QPointF(e.a.x, e.a.y)), t.map(QPointF(e.b.x, e.b.y)));
+            const QPointF m = t.map(QPointF((e.a.x + e.b.x) / 2, (e.a.y + e.b.y) / 2));
+            const QPointF o(e.out.x, -e.out.y);   // écran : y vers le bas
+            // Numéro dans la plaque, juste à l'intérieur du bord (le rabat déplié est à l'extérieur).
+            const QPointF at = m - o * 13;
+            const QRectF box(at.x() - 10, at.y() - 9, 20, 18);
+            p.setPen(Qt::NoPen);
+            p.setBrush(on ? QColor(0, 110, 220) : QColor(90, 90, 90));
+            p.drawEllipse(box);
+            p.setPen(Qt::white);
+            p.drawText(box, Qt::AlignCenter, QString::number(i + 1));
+            p.setBrush(Qt::NoBrush);
+        }
+    }
+    int edgeAt(const QPointF& pos) const {
+        const QTransform t = toScreen();
+        int best = -1;
+        double bestD = 9;
+        for (size_t i = 0; i < edges.size(); ++i) {
+            const QPointF a = t.map(QPointF(edges[i].a.x, edges[i].a.y)), b = t.map(QPointF(edges[i].b.x, edges[i].b.y));
+            const QPointF ab = b - a;
+            const double l2 = QPointF::dotProduct(ab, ab);
+            const double u = l2 > 0 ? std::clamp(QPointF::dotProduct(pos - a, ab) / l2, 0.0, 1.0) : 0.0;
+            const QPointF q = a + ab * u;
+            const double d = std::hypot(pos.x() - q.x(), pos.y() - q.y());
+            if (d < bestD) {
+                bestD = d;
+                best = int(i);
+            }
+        }
+        return best;
+    }
+    void mouseMoveEvent(QMouseEvent* e) override {
+        const int h = edgeAt(e->position());
+        if (h != m_hover) {
+            m_hover = h;
+            update();
+        }
+    }
+    void leaveEvent(QEvent*) override {
+        m_hover = -1;
+        update();
+    }
+    void mousePressEvent(QMouseEvent* e) override {
+        const int i = edgeAt(e->position());
+        if (i >= 0 && onClick) onClick(i);
+    }
+
+private:
+    int m_hover = -1;
+};
+
+ExprSpinBox* mmBox(QWidget* parent, double lo, double hi) {
+    auto* s = new ExprSpinBox(parent);
+    s->setRange(lo, hi);
+    s->setDecimals(3);
+    s->setSuffix(QStringLiteral(" mm"));
+    return s;
+}
+
+geom::SheetFlange flangeFor(const geom::SheetEdge& e) {
+    geom::SheetFlange f;
+    if (e.id != 0) f.edgeId = e.id;
+    else f.edgeIndex = e.index;
+    return f;
+}
+} // namespace
+
+bool MainWindow::askSheetMetal(const QString& title, geom::Feature& f) {
+    std::vector<geom::SheetEdge> edges;
+    if (const geom::IoResult r = geom::sheetEdges(f.sketch, edges); !r.ok) {
+        showError(title, QString::fromStdString(r.message));
+        return false;
+    }
+    geom::SheetMetalSpec w = f.sheet;
+    // Rabats des côtés qui existent encore (dans l'ordre des côtés).
+    std::vector<int> rowFlange(edges.size(), -1);
+    for (size_t k = 0; k < w.flanges.size(); ++k) {
+        const int i = geom::findSheetEdge(edges, w.flanges[k]);
+        if (i >= 0 && rowFlange[size_t(i)] < 0) rowFlange[size_t(i)] = int(k);
+    }
+
+    QDialog dlg(this);
+    dlg.setWindowTitle(title);
+    auto* top = new QHBoxLayout(&dlg);
+    auto* preview = new SheetPreview(&dlg);
+    preview->edges = edges;
+    auto* left = new QVBoxLayout;
+    left->addWidget(preview, 1);
+    auto* hint = new QLabel(vt("Développé (vu de dessus de l'esquisse). Cliquez un côté pour ajouter ou retirer son rabat."), &dlg);
+    hint->setWordWrap(true);
+    left->addWidget(hint);
+    top->addLayout(left, 1);
+    auto* right = new QVBoxLayout;
+    top->addLayout(right, 1);
+    auto* form = new QFormLayout;
+    right->addLayout(form);
+    auto* thickness = mmBox(&dlg, 0.05, 100);
+    thickness->setValue(w.thickness);
+    form->addRow(vt("Épaisseur"), thickness);
+    auto* radius = mmBox(&dlg, 0, 500);
+    radius->setValue(w.radius);
+    form->addRow(vt("Rayon intérieur de pliage"), radius);
+    auto* kAuto = new QCheckBox(vt("automatique (DIN 6935)"), &dlg);
+    kAuto->setChecked(w.kFactor <= 0);
+    auto* kBox = new QDoubleSpinBox(&dlg);
+    kBox->setRange(0.01, 1);
+    kBox->setDecimals(3);
+    kBox->setSingleStep(0.01);
+    kBox->setValue(w.kFactor > 0 ? w.kFactor : geom::sheetK(w));
+    auto* kRow = new QHBoxLayout;
+    kRow->addWidget(kBox);
+    kRow->addWidget(kAuto, 1);
+    form->addRow(vt("Facteur K"), kRow);
+    auto* reverse = new QCheckBox(vt("Épaisseur de l'autre côté du plan d'esquisse"), &dlg);
+    reverse->setChecked(w.reverse);
+    form->addRow(QString(), reverse);
+
+    auto* table = new QTableWidget(int(edges.size()), 4, &dlg);
+    table->setHorizontalHeaderLabels({vt("Rabat"), vt("Angle"), vt("Longueur droite"), vt("Sens")});
+    table->verticalHeader()->setVisible(false);
+    table->setSelectionMode(QAbstractItemView::NoSelection);
+    table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+    std::vector<QCheckBox*> on;
+    std::vector<QDoubleSpinBox*> angle;
+    std::vector<ExprSpinBox*> length;
+    std::vector<QComboBox*> dir;
+    for (size_t i = 0; i < edges.size(); ++i) {
+        const geom::SheetFlange g = rowFlange[i] >= 0 ? w.flanges[size_t(rowFlange[i])] : geom::SheetFlange{};
+        auto* c = new QCheckBox(vt("Côté %1 (%2 mm)").arg(i + 1).arg(loc(edges[i].length)), table);
+        c->setChecked(rowFlange[i] >= 0);
+        auto* a = new QDoubleSpinBox(table);
+        a->setRange(1, 180);
+        a->setDecimals(2);
+        a->setSuffix(QStringLiteral("°"));
+        a->setValue(g.angle);
+        auto* l = mmBox(table, 0, 100000);
+        l->setValue(g.length);
+        auto* d = new QComboBox(table);
+        d->addItems({vt("Vers le haut"), vt("Vers le bas")});
+        d->setCurrentIndex(g.down ? 1 : 0);
+        table->setCellWidget(int(i), 0, c);
+        table->setCellWidget(int(i), 1, a);
+        table->setCellWidget(int(i), 2, l);
+        table->setCellWidget(int(i), 3, d);
+        on.push_back(c);
+        angle.push_back(a);
+        length.push_back(l);
+        dir.push_back(d);
+    }
+    table->resizeColumnsToContents();
+    table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+    table->setMinimumWidth(520);
+    right->addWidget(table, 1);
+    auto* info = new QLabel(&dlg);
+    info->setWordWrap(true);
+    info->setTextFormat(Qt::RichText);
+    right->addWidget(info);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    right->addWidget(buttons);
+
+    auto read = [&] {
+        w.thickness = thickness->value();
+        w.radius = radius->value();
+        w.kFactor = kAuto->isChecked() ? -1 : kBox->value();
+        w.reverse = reverse->isChecked();
+        w.flanges.clear();
+        for (size_t i = 0; i < edges.size(); ++i) {
+            angle[i]->setEnabled(on[i]->isChecked());
+            length[i]->setEnabled(on[i]->isChecked());
+            dir[i]->setEnabled(on[i]->isChecked());
+            if (!on[i]->isChecked()) continue;
+            geom::SheetFlange g = flangeFor(edges[i]);
+            g.angle = angle[i]->value();
+            g.length = length[i]->value();
+            g.down = dir[i]->currentIndex() == 1;
+            w.flanges.push_back(g);
+        }
+    };
+    auto refresh = [&] {
+        read();
+        kBox->setEnabled(!kAuto->isChecked());
+        if (kAuto->isChecked()) {
+            const QSignalBlocker b(kBox);
+            kBox->setValue(geom::dinKFactor(w.radius, w.thickness));
+        }
+        preview->flanged.assign(edges.size(), false);
+        for (size_t i = 0; i < edges.size(); ++i) preview->flanged[i] = on[i]->isChecked();
+        geom::FlatPattern fp;
+        const geom::IoResult r = geom::flatPattern(f.sketch, w, fp, QLocale().decimalPoint() == QLatin1Char(','));
+        QString text;
+        if (r.ok) {
+            preview->flat = fp;
+            text = vt("Développé : %1 × %2 mm, %3 pli(s), facteur K %4.")
+                       .arg(loc(fp.bounds.xmax - fp.bounds.xmin), loc(fp.bounds.ymax - fp.bounds.ymin))
+                       .arg(fp.bends)
+                       .arg(loc(geom::sheetK(w), 3));
+            if (fp.overlap)
+                text += QStringLiteral("<br><span style='color:#c62828'>") +
+                        vt("Des rabats dépliés se chevauchent (coin rentrant ou angle aigu) : la pièce ne se découpe pas d'une seule tôle.") +
+                        QStringLiteral("</span>");
+        } else {
+            text = QStringLiteral("<span style='color:#c62828'>") + QString::fromStdString(r.message).toHtmlEscaped() + QStringLiteral("</span>");
+        }
+        info->setText(text);
+        buttons->button(QDialogButtonBox::Ok)->setEnabled(r.ok);
+        preview->update();
+    };
+    preview->onClick = [&](int i) { on[size_t(i)]->toggle(); };
+    for (size_t i = 0; i < edges.size(); ++i) {
+        connect(on[i], &QCheckBox::toggled, &dlg, refresh);
+        connect(angle[i], &QDoubleSpinBox::valueChanged, &dlg, refresh);
+        connect(length[i], &QDoubleSpinBox::valueChanged, &dlg, refresh);
+        connect(dir[i], &QComboBox::currentIndexChanged, &dlg, refresh);
+    }
+    connect(thickness, &QDoubleSpinBox::valueChanged, &dlg, refresh);
+    connect(radius, &QDoubleSpinBox::valueChanged, &dlg, refresh);
+    connect(kBox, &QDoubleSpinBox::valueChanged, &dlg, refresh);
+    connect(kAuto, &QCheckBox::toggled, &dlg, refresh);
+    connect(reverse, &QCheckBox::toggled, &dlg, refresh);
+    refresh();
+    dlg.resize(980, 520);
+    if (dlg.exec() != QDialog::Accepted) return false;
+    read();
+    f.sheet = w;
+    return true;
+}
+
+void MainWindow::sheetMetalCommand() {
+    if (m_featEdit.part >= 0) {   // esquisse d'une fonction existante : on recalcule la pièce
+        applyFeatureSketchEdit();
+        return;
+    }
+    if (!m_sketching) {
+        QMessageBox::information(this, vt("Tôle"),
+            vt("Dessinez le contour de la plaque dans une esquisse (plan ou face plane), trous compris, puis lancez « Tôle » : "
+               "vous choisissez l'épaisseur, le rayon de pliage et les côtés à plier."));
+        return;
+    }
+    geom::Feature feature;
+    feature.kind = geom::FeatureKind::SheetMetal;
+    feature.op = geom::FeatureOp::NewBody;
+    feature.sketch = m_canvas->drawing();
+    feature.frame = m_sketchFrame;
+    feature.sketchLabel = m_sketchLabel.toStdString();
+    feature.sheet = m_lastSheet;
+    feature.sheet.flanges.clear();
+    TopoDS_Shape solid;
+    for (;;) {   // en cas d'échec, le dialogue revient avec les valeurs saisies
+        if (!askSheetMetal(vt("Tôle"), feature)) return;
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        const geom::IoResult r = geom::featureSolid(feature, TopoDS_Shape(), solid);
+        QApplication::restoreOverrideCursor();
+        if (r.ok) break;
+        showError(vt("Tôle"), QString::fromStdString(r.message));
+    }
+    m_lastSheet = feature.sheet;
+    applySketchSolid(solid, 0, vt("Tôle"), std::move(feature));
+}
+
+int MainWindow::sheetFeatureOf(int part) const {
+    if (part < 0 || part >= m_doc.count()) return -1;
+    const auto& h = m_doc.part(part).history;
+    for (int i = int(h.size()) - 1; i >= 0; --i)
+        if (h[size_t(i)].kind == geom::FeatureKind::SheetMetal) return i;
+    return -1;
+}
+
+void MainWindow::exportFlatPattern(int part) {
+    if (part < 0) part = featurePart();
+    if (sheetFeatureOf(part) < 0) {
+        // Une seule pièce de tôle dans le document : c'est elle.
+        int found = -1, count = 0;
+        for (int i = 0; i < m_doc.count(); ++i)
+            if (sheetFeatureOf(i) >= 0) {
+                found = i;
+                ++count;
+            }
+        if (count == 1) part = found;
+    }
+    const int fi = sheetFeatureOf(part);
+    if (fi < 0) {
+        QMessageBox::information(this, vt("Développé"),
+            vt("Sélectionnez une pièce de tôle (faite avec « Tôle » dans l'esquisse) pour exporter son développé."));
+        return;
+    }
+    const geom::Feature& f = m_doc.part(part).history[size_t(fi)];
+    geom::FlatPattern fp;
+    const geom::IoResult r = geom::flatPattern(f.sketch, f.sheet, fp, QLocale().decimalPoint() == QLatin1Char(','));
+    if (!r.ok) {
+        showError(vt("Développé"), QString::fromStdString(r.message));
+        return;
+    }
+    const QString name = QString::fromStdString(m_doc.part(part).name);
+    QString path = QFileDialog::getSaveFileName(this, vt("Exporter le développé en DXF"),
+                                                inLastDir(DirKind::Save, name + vt(" - développé") + QStringLiteral(".dxf")), vt("DXF (*.dxf)"));
+    if (path.isEmpty()) return;
+    rememberDir(DirKind::Save, path);
+    if (!path.toLower().endsWith(QStringLiteral(".dxf"))) path += QStringLiteral(".dxf");
+    if (const geom::IoResult wr = geom::writeDxf(path.toStdString(), fp.drawing, fp.texts); !wr.ok) {
+        showError(vt("Développé"), QString::fromStdString(wr.message));
+        return;
+    }
+    QStringList notes;
+    if (fi + 1 < int(m_doc.part(part).history.size()))
+        notes << vt("Les fonctions ajoutées après « %1 » (perçages, enlèvements…) ne figurent pas dans le développé : "
+                    "dessinez les trous dans l'esquisse de la tôle pour qu'ils y soient.").arg(QString::fromStdString(f.name));
+    if (fp.overlap) notes << vt("Des rabats dépliés se chevauchent : vérifiez le développé.");
+    const QString msg = vt("Développé exporté : %1 × %2 mm, %3 pli(s) (calque PLIAGE) — %4")
+                            .arg(loc(fp.bounds.xmax - fp.bounds.xmin), loc(fp.bounds.ymax - fp.bounds.ymin))
+                            .arg(fp.bends)
+                            .arg(path);
+    statusBar()->showMessage(msg, 10000);
+    log(msg);
+    if (!notes.isEmpty()) QMessageBox::information(this, vt("Développé"), notes.join(QStringLiteral("\n\n")));
+}
+
+} // namespace cao::ui

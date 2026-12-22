@@ -11,6 +11,7 @@
 #include "IoResult.h"
 #include "HoleWizard.h"
 #include "Thread.h"
+#include "SheetMetal.h"
 
 namespace cao::geom {
 
@@ -44,9 +45,11 @@ enum class FeatureKind {
     Hole,            // perçage normalisé « hole » aux centres des cercles de « sketch » (repère frame), vers -normale
                      // (vers +normale si reverse)
     // bêta 0.5
-    Thread           // filetage ou taraudage modélisé « thread » : départ au point (axisX, axisY, axisZ) sur l'axe, le filet
+    Thread,          // filetage ou taraudage modélisé « thread » : départ au point (axisX, axisY, axisZ) sur l'axe, le filet
                      // avance dans la direction dir1 ; end == ThroughAll : « sur toute la longueur ». Cylindre d'origine
                      // (dialogue de modification) : longueur « distance », Ø 2 · radius, autre extrémité débouchante si reverse
+    // bêta 0.12
+    SheetMetal       // tôle « sheet » : plaque du profil « sketch » (repère frame) et rabats pliés (voir SheetMetal.h)
 };
 
 // Fonctions dont la matière peut être répétée ou symétrisée (outil d'union ou d'enlèvement) : extrusion,
@@ -138,6 +141,8 @@ struct Feature {
     HoleSpec hole;
     // bêta 0.5 : filetage
     ThreadSpec thread;
+    // bêta 0.12 : tôle
+    SheetMetalSpec sheet;
 };
 
 // Paramètres numériques d'une fonction qu'on peut lier à une cote nommée : clé, libellé (français, pour tr) et

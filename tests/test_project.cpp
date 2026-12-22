@@ -65,6 +65,7 @@ private slots:
     void sketchConstraintsAreRestored();
     void historyIsRestored();
     void shellPatternsMirrorAreRestored();
+    void sheetMetalIsRestored();
     void emptyProject();
     void fileOnDiskWithAccents();
     void invalidFilesAreRejected();
@@ -326,6 +327,65 @@ void TestProject::historyIsRestored() {
     QCOMPARE(out2.parts[0].history.size(), size_t(3));
 }
 
+void TestProject::sheetMetalIsRestored() {
+    // Tôle (bêta 0.12) : plaque 100 × 60, deux rabats (un désigné par identifiant, un par rang), facteur K imposé.
+    geom::Feature f;
+    f.kind = geom::FeatureKind::SheetMetal;
+    f.op = geom::FeatureOp::NewBody;
+    f.name = "Tôle 1";
+    f.sketchLabel = "plan Dessus";
+    auto line = [](double ax, double ay, double bx, double by) {
+        geom::Entity2D e;
+        e.kind = geom::EntityKind::Line;
+        e.a = {ax, ay};
+        e.b = {bx, by};
+        return e;
+    };
+    f.sketch.entities = {line(0, 0, 100, 0), line(100, 0, 100, 60), line(100, 60, 0, 60), line(0, 60, 0, 0)};
+    geom::ensureIds(f.sketch);
+    f.sheet.thickness = 1.5;
+    f.sheet.radius = 3;
+    f.sheet.kFactor = 0.4;
+    f.sheet.reverse = true;
+    geom::SheetFlange a;
+    a.edgeId = f.sketch.entities[0].id;
+    a.angle = 120;
+    a.length = 25;
+    a.down = true;
+    geom::SheetFlange b;
+    b.edgeIndex = 2;
+    b.angle = 90;
+    b.length = 0;
+    f.sheet.flanges = {a, b};
+    std::vector<geom::Feature> h{f};
+    geom::ensureFeatureIds(h);
+    TopoDS_Shape s0;
+    QVERIFY(geom::rebuildPart(h, s0).ok);
+    project::ProjectData in;
+    geom::Part p = part("Tôle", s0);
+    p.history = h;
+    in.parts.push_back(p);
+    const QByteArray json = project::projectToJson(in);
+    QVERIFY(json.contains("\"formatVersion\": 11"));
+    const project::ProjectData out = roundTrip(in);
+    QCOMPARE(out.parts.size(), size_t(1));
+    const geom::Feature& g = out.parts[0].history.at(0);
+    QCOMPARE(int(g.kind), int(geom::FeatureKind::SheetMetal));
+    QVERIFY(g.sheet.thickness == 1.5 && g.sheet.radius == 3 && g.sheet.kFactor == 0.4 && g.sheet.reverse);
+    QCOMPARE(int(g.sheet.flanges.size()), 2);
+    QVERIFY(g.sheet.flanges[0].edgeId == a.edgeId && g.sheet.flanges[0].angle == 120 && g.sheet.flanges[0].length == 25 &&
+            g.sheet.flanges[0].down);
+    QVERIFY(g.sheet.flanges[1].edgeId == 0 && g.sheet.flanges[1].edgeIndex == 2 && g.sheet.flanges[1].length == 0 &&
+            !g.sheet.flanges[1].down);
+    TopoDS_Shape s1;
+    QVERIFY(geom::rebuildPart(out.parts[0].history, s1).ok);
+    QVERIFY(std::abs(geom::computeProps(s1).volume - geom::computeProps(s0).volume) < 1e-6 * geom::computeProps(s0).volume);
+    // Facteur K automatique : pas écrit, relu négatif.
+    in.parts[0].history[0].sheet.kFactor = -1;
+    QVERIFY(!project::projectToJson(in).contains("kFactor"));
+    QVERIFY(roundTrip(in).parts[0].history[0].sheet.kFactor < 0);
+}
+
 void TestProject::shellPatternsMirrorAreRestored() {
     // Plaque 100 x 40 x 10, trou Ø 6, répétition linéaire (2 directions), circulaire, symétrie de fonctions,
     // symétrie de la pièce puis coque : relu à l'identique (format 4), même volume recalculé.
@@ -583,7 +643,7 @@ void TestProject::drawingAndEmptyGroupsAreRestored() {
     in.drawing.sheets = {sh, geom::DSheet{}};
     in.emptyGroups = {{"Machine", "Carter"}, {"Vide"}};
     const QByteArray json = project::projectToJson(in);
-    QVERIFY(json.contains("\"formatVersion\": 10"));
+    QVERIFY(json.contains("\"formatVersion\": 11"));   // annotations (bêta 0.12)
     project::ProjectData out = roundTrip(in);
     QCOMPARE(int(out.drawing.sheets.size()), 2);
     const geom::DSheet& o = out.drawing.sheets[0];

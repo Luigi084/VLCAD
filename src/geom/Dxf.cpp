@@ -172,9 +172,10 @@ IoResult writeDxf(const std::string& path, const Drawing& d, const std::vector<D
     put(o, 0, std::string("ENDTAB"));
     put(o, 0, std::string("TABLE")); put(o, 2, std::string("LAYER")); put(o, 70, static_cast<int>(layers.size()));
     for (const std::string& l : layers) {
-        const bool hidden = (l == "CACHE"), axes = (l == "AXES");
-        // Couleurs : cachées gris (8), axes rouge (1), cotes vert (3), filets fins bleu (5), le reste blanc / noir (7).
-        const int color = hidden ? 8 : axes ? 1 : l == "COTES" ? 3 : l == "FILETAGE" ? 5 : 7;
+        const bool hidden = (l == "CACHE"), axes = (l == "AXES" || l == "PLIAGE");
+        // Couleurs : cachées gris (8), axes rouge (1), cotes vert (3), filets fins bleu (5), lignes de pliage cyan (4,
+        // trait mixte), le reste blanc / noir (7).
+        const int color = hidden ? 8 : l == "PLIAGE" ? 4 : axes ? 1 : l == "COTES" ? 3 : l == "FILETAGE" ? 5 : 7;
         put(o, 0, std::string("LAYER")); put(o, 2, l); put(o, 70, 0);
         put(o, 62, color); put(o, 6, std::string(hidden ? "DASHED" : axes ? "CENTER" : "CONTINUOUS"));
     }

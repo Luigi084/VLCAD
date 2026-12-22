@@ -153,8 +153,13 @@ concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, d
   de projection européenne), nomenclature au-dessus du cartouche ; plusieurs feuilles (plan d'ensemble, une feuille
   par sous-ensemble puis une par pièce, PDF de plusieurs pages).
 - Mise en plan éditable (Fichier > Mise en plan), enregistrée dans le projet : feuilles, vues qui suivent les pièces,
-  cotes manuelles associatives (horizontale, verticale, alignée, diamètre, rayon), vues de coupe hachurées et vues de
-  détail agrandies, export PDF et DXF.
+  cotes manuelles associatives (horizontale, verticale, alignée, diamètre, rayon, angle, chanfrein) avec tolérances
+  (±, écarts, ajustements H7 / g6, cotes limites), bulles de repère, symboles d'état de surface ISO 1302 et texte
+  libre ; vues projetées alignées, vues auxiliaires, coupes hachurées (droites, brisées, demi-coupes) et vues de
+  détail agrandies ; export PDF et DXF.
+- Tôlerie (Esquisse > Tôle) : le contour fermé d'une esquisse devient une plaque d'épaisseur constante, avec des
+  rabats pliés sur les côtés cliqués (angle jusqu'à 180°, longueur droite, vers le haut ou le bas), rayon intérieur de
+  pliage et facteur K (DIN 6935 ou imposé) ; développé exporté en DXF avec les lignes de pliage (calque PLIAGE).
 - Filetages modélisés (Fonctions > Filetage, ou clic droit sur une face cylindrique) : filet hélicoïdal réel sur un
   arbre ou dans un trou, désignations ISO 261 / 262 de M1,6 à M30 en pas gros et fins, ou diamètre et pas libres ;
   filet à gauche ; les taraudages de l'assistant de perçage peuvent aussi être modélisés.
@@ -242,7 +247,9 @@ assemblages contraints.
 
 4. **Mise en plan complète** : ~~cartouche, PDF à l'échelle à imprimer~~ (**disponibles depuis la bêta 0.7**) ;
    ~~plusieurs feuilles~~ (**disponible depuis la bêta 0.10**) ; ~~cotation manuelle, vues de coupe et de détail~~
-   (**disponibles depuis la bêta 0.11**) ; ~~nomenclature (BOM)~~ (**disponible depuis la
+   (**disponibles depuis la bêta 0.11**) ; ~~cotes d'angle et de chanfrein, tolérances, bulles, états de surface, vues
+   projetées alignées et auxiliaires, coupes brisées et demi-coupes~~ (**disponibles depuis la bêta 0.12**) ;
+   ~~nomenclature (BOM)~~ (**disponible depuis la
    bêta 0.4**, liaison aux devis à venir) ; ~~cotation automatique, repères de perçage, filetages ISO 6410~~
    (**disponibles depuis la bêta 0.6**).
 5. **Assemblages** avec contraintes entre pièces : ~~coïncidence, distance, concentricité~~ (**disponibles depuis la
@@ -251,7 +258,8 @@ assemblages contraints.
    ~~assemblages de fichiers de pièces séparés (.vlasm, .vlpart avec leur STEP, chemins relatifs et absolus)~~
    (**disponibles depuis la bêta 0.9**) ; ~~glisser-déposer dans l'arbre, nomenclature indentée, Pack and Go~~
    (**disponibles depuis la bêta 0.10**).
-6. Plus tard : tôlerie (plis, mise à plat), import `.blend`.
+6. ~~Tôlerie (plis, mise à plat)~~ (**disponible depuis la bêta 0.12** : plaque et rabats ; à venir : rabats sur une
+   tôle existante, dégagements d'angle, ourlets par type). Plus tard : import `.blend`.
 
 ## Compiler depuis les sources
 
@@ -264,7 +272,7 @@ assemblages contraints.
 - Détails : [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md), [docs/INSTALLATEUR.md](docs/INSTALLATEUR.md),
   [docs/APPIMAGE.md](docs/APPIMAGE.md). Publication d'une version : [docs/PUBLIER.md](docs/PUBLIER.md).
 
-C++20, Qt 6, Open CASCADE Technology. 40 suites de tests automatiques (`ctest`).
+C++20, Qt 6, Open CASCADE Technology. 41 suites de tests automatiques (`ctest`).
 
 **Traductions** : les textes sont écrits en français dans les sources (`vt("…")`) ; les catalogues
 `src/resources/i18n/<langue>.json` donnent leur traduction. `python3 tools/i18n/i18n.py check` vérifie qu'aucun

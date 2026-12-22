@@ -371,6 +371,8 @@ std::vector<FeatureParam> featureParams(Feature& f) {
     }
     case FeatureKind::Thread:
         return {{"length", GT_NOOP("Longueur filetée"), &f.thread.length}, {"pitch", GT_NOOP("Pas"), &f.thread.pitch}};
+    case FeatureKind::SheetMetal:
+        return {{"thickness", GT_NOOP("Épaisseur"), &f.sheet.thickness}, {"radius", GT_NOOP("Rayon de pliage"), &f.sheet.radius}};
     default: return {};
     }
 }
@@ -525,6 +527,8 @@ std::string featureSummary(const Feature& f) {
         if (f.thread.leftHand) t += tr(", à gauche");
         return t;
     }
+    case FeatureKind::SheetMetal:
+        return trf("%1 — %2 mm, R %3, %4 pli(s)", {f.name, mm(f.sheet.thickness), mm(f.sheet.radius), std::to_string(f.sheet.flanges.size())});
     case FeatureKind::Move: {
         std::string t;
         auto add = [&](const char* axis, double v) {
@@ -788,6 +792,12 @@ IoResult featureSolidImpl(const Feature& f, const TopoDS_Shape& current, TopoDS_
             if (IoResult r = profileOf(f.sketch, f.axisId, profile, axis); !r.ok) return fail(trf("« %1 » : %2", {f.name, r.message}));
             TopoDS_Shape solid;
             if (IoResult r = revolve(profile, axis->a, axis->b, f.angle, solid); !r.ok) return fail(trf("« %1 » : %2", {f.name, r.message}));
+            out = placeOnFrame(solid, f.frame);
+            return ok();
+        }
+        case FeatureKind::SheetMetal: {
+            TopoDS_Shape solid;
+            if (IoResult r = sheetMetalSolid(f.sketch, f.sheet, solid); !r.ok) return fail(trf("« %1 » : %2", {f.name, r.message}));
             out = placeOnFrame(solid, f.frame);
             return ok();
         }

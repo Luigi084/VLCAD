@@ -19,10 +19,14 @@
         <file>icons/ribbon/dark/asm-coincidence@2x.png</file>
         <file>icons/ribbon/dark/asm-concentrique.png</file>
         <file>icons/ribbon/dark/asm-concentrique@2x.png</file>
+        <file>icons/ribbon/dark/asm-ddl.png</file>
+        <file>icons/ribbon/dark/asm-ddl@2x.png</file>
         <file>icons/ribbon/dark/asm-distance.png</file>
         <file>icons/ribbon/dark/asm-distance@2x.png</file>
         <file>icons/ribbon/dark/asm-fixe.png</file>
         <file>icons/ribbon/dark/asm-fixe@2x.png</file>
+        <file>icons/ribbon/dark/asm-glisser.png</file>
+        <file>icons/ribbon/dark/asm-glisser@2x.png</file>
         <file>icons/ribbon/dark/asm-parallele.png</file>
         <file>icons/ribbon/dark/asm-parallele@2x.png</file>
         <file>icons/ribbon/dark/asm-resoudre.png</file>
@@ -329,10 +333,14 @@
         <file>icons/ribbon/light/asm-coincidence@2x.png</file>
         <file>icons/ribbon/light/asm-concentrique.png</file>
         <file>icons/ribbon/light/asm-concentrique@2x.png</file>
+        <file>icons/ribbon/light/asm-ddl.png</file>
+        <file>icons/ribbon/light/asm-ddl@2x.png</file>
         <file>icons/ribbon/light/asm-distance.png</file>
         <file>icons/ribbon/light/asm-distance@2x.png</file>
         <file>icons/ribbon/light/asm-fixe.png</file>
         <file>icons/ribbon/light/asm-fixe@2x.png</file>
+        <file>icons/ribbon/light/asm-glisser.png</file>
+        <file>icons/ribbon/light/asm-glisser@2x.png</file>
         <file>icons/ribbon/light/asm-parallele.png</file>
         <file>icons/ribbon/light/asm-parallele@2x.png</file>
         <file>icons/ribbon/light/asm-resoudre.png</file>

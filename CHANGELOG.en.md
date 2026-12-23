@@ -3,6 +3,43 @@
 The complete history, since the first version, is in French in [CHANGELOG.md](CHANGELOG.md). This file holds the
 English release notes from alpha 0.33 onwards.
 
+## beta 0.14 — 23 December 2026
+
+### Assemblies
+- **Mates on edges and vertices**: coincident and distance between vertices (point on point, at a distance), vertex on
+  a plane or on an axis, straight edge in a plane, aligned edges (same line), circular edge concentric with a bore or
+  another edge; parallel and angle between edges. Click a face, an edge or a vertex on each part; an unsuitable pair
+  is refused with the reason.
+- **Limits**: a distance or an angle can vary freely between a minimum and a maximum (slide with a limited stroke,
+  hinge with limited travel); double-click the mate > “… free between two limits”.
+- **Degrees of freedom** in the tree: for each constrained part, “fully constrained”, “free in 1 translation(s) and
+  1 rotation(s)”, fixed or group reference; **redundant** mates (removing nothing the others do not already remove)
+  are flagged in blue.
+- **Drag while respecting the mates** (Assembly tab > Drag): grab a part and drag; it only moves the way it is still
+  free (slide, rotation about an axis), carries the linked parts along and stops at the limits; parts linked only to
+  the fixed frame do not move. One undo step per drag.
+- Solving: a mate that a plain translation satisfies no longer rotates the part.
+- Project format 13 (`.vlasm` assembly version 2) as soon as one of these mates is used.
+
+### Drawings by the AI assistant
+- 7 tools: `describe_drawing`, `drawing_view_points` (snap points of a view), `create_drawing_sheet` (3 views,
+  standard or forced paper size and scale, title block), `add_drawing_view` (aligned standard view, section, detail,
+  flat pattern), `add_drawing_dimension` (horizontal, vertical, aligned, Ø, R, angle, chamfer dimensions, with ±,
+  deviation, fit and limit tolerances), `add_drawing_annotation` (text, balloon, surface texture, geometric tolerance,
+  datum, weld), `edit_drawing` (title block, paper size, scale, move, change, delete). Points are given by number or
+  by 3D coordinates; an added view goes to a free place (a full sheet is reported); the drawing editor opens on the
+  result; one Ctrl+Z undoes the request.
+- Custom AI: 38 tools declared.
+
+### Sheet metal
+- **Flange on part of a side**: start and end setbacks (“Start setback” / “End setback” columns).
+- **Bend reliefs** at the end of a set-back flange: rectangular or obround (round-ended) notch in the plate, automatic
+  (t, R + t) or set width and depth.
+- **Corner reliefs** where two flanges meet: round or square hole centred on the corner (2 (R + t) by default); the
+  flanges start at the edge of the relief.
+- Reliefs are removed from the plate before bending: identical in the 3D part and in the flat pattern (DXF, drawings).
+  Project format 13 as soon as they are used.
+
 ## beta 0.13.1 — 23 December 2026
 
 ### macOS release

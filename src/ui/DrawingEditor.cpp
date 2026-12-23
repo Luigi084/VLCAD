@@ -98,92 +98,10 @@ QString viewTitle(const geom::DView& v, int index) {
     return vt("Vue %1 — %2").arg(index + 1).arg(what);
 }
 
-// Supprime la vue i, ses vues filles et leurs cotes ; indices renumérotés.
-void removeView(geom::DSheet& s, int i) {
-    std::vector<int> gone{i};
-    for (size_t k = 0; k < gone.size(); ++k)
-        for (int j = 0; j < int(s.views.size()); ++j)
-            if (s.views[size_t(j)].parent == gone[k] && std::find(gone.begin(), gone.end(), j) == gone.end()) gone.push_back(j);
-    std::sort(gone.begin(), gone.end());
-    std::vector<int> newIndex(s.views.size(), -1);
-    std::vector<geom::DView> kept;
-    for (int j = 0; j < int(s.views.size()); ++j)
-        if (!std::binary_search(gone.begin(), gone.end(), j)) {
-            newIndex[size_t(j)] = int(kept.size());
-            kept.push_back(s.views[size_t(j)]);
-        }
-    for (geom::DView& v : kept)
-        if (v.parent >= 0) v.parent = newIndex[size_t(v.parent)];
-    std::vector<geom::DDim> dims;
-    for (geom::DDim d : s.dims)
-        if (d.view >= 0 && d.view < int(newIndex.size()) && newIndex[size_t(d.view)] >= 0) {
-            d.view = newIndex[size_t(d.view)];
-            dims.push_back(d);
-        }
-    std::vector<geom::DNote> notes;
-    for (geom::DNote n : s.notes) {
-        if (n.view >= 0) {
-            if (n.view >= int(newIndex.size()) || newIndex[size_t(n.view)] < 0) continue;
-            n.view = newIndex[size_t(n.view)];
-        }
-        notes.push_back(n);
-    }
-    for (geom::DView& v : kept)
-        if (v.align >= 0) v.align = v.align < int(newIndex.size()) ? newIndex[size_t(v.align)] : -1;
-    s.views = std::move(kept);
-    s.dims = std::move(dims);
-    s.notes = std::move(notes);
-}
+void removeView(geom::DSheet& s, int i) { geom::removeSheetView(s, i); }
 
-// Place une nouvelle vue dans la feuille (centre ramené dans le cadre).
-void clampToSheet(const geom::DSheet& s, double& x, double& y) {
-    const geom::PaperFormat& f = geom::paperFormat(s.paper);
-    x = std::clamp(x, geom::kFrameLeft + 20, f.width - geom::kFrameMargin - 20);
-    y = std::clamp(y, geom::kFrameMargin + geom::kTitleBlockHeight + 20, f.height - geom::kFrameMargin - 20);
-}
-
-// Place libre la plus proche de « pref » pour une vue de w × h mm : dans le cadre, hors du cartouche, à 10 mm au
-// moins des vues déjà posées (cotes et légendes autour).
-void freeSpot(const geom::DSheet& s, const std::vector<geom::DViewBox>& boxes, double w, double h, double& x, double& y) {
-    const geom::PaperFormat& f = geom::paperFormat(s.paper);
-    const double x0 = geom::kFrameLeft + 5, x1 = f.width - geom::kFrameMargin - 5, y0 = geom::kFrameMargin + 5,
-                 y1 = f.height - geom::kFrameMargin - 5;
-    const double tbx = f.width - geom::kFrameMargin - geom::kTitleBlockWidth, tby = geom::kFrameMargin + geom::kTitleBlockHeight;
-    auto overlap = [](double a, double b, double c, double d, double xa, double ya, double xb, double yb) {
-        const double ox = std::min(c, xb) - std::max(a, xa), oy = std::min(d, yb) - std::max(b, ya);
-        return ox > 0 && oy > 0 ? ox * oy : 0.0;
-    };
-    // Coût d'une place : recouvrement des vues (marge de 12 mm) et du cartouche ; -1 si hors du cadre.
-    auto cost = [&](double cx, double cy) {
-        const double a = cx - w / 2, b = cy - h / 2, c = cx + w / 2, d = cy + h / 2;
-        if (a < x0 || c > x1 || b < y0 || d > y1) return -1.0;
-        double k = overlap(a, b, c, d, tbx, 0, f.width, tby + 5);
-        for (const geom::DViewBox& v : boxes)
-            if (v.rect.valid) k += overlap(a, b, c, d, v.rect.xmin - 12, v.rect.ymin - 12, v.rect.xmax + 12, v.rect.ymax + 12);
-        return k;
-    };
-    double best = -1, bx = x, by = y;
-    for (double dist = 0; dist < 600; dist += 5)
-        for (int k = 0; k < (dist == 0 ? 1 : 24); ++k) {
-            const double t = k * 2 * 3.14159265358979 / 24;
-            const double cx = x + dist * std::cos(t), cy = y + dist * std::sin(t);
-            const double c = cost(cx, cy);
-            if (c == 0) {
-                x = cx;
-                y = cy;
-                return;
-            }
-            if (c > 0 && (best < 0 || c < best - 1e-9)) {
-                best = c;
-                bx = cx;
-                by = cy;
-            }
-        }
-    // Feuille pleine : la place la moins encombrée (sinon à l'endroit voulu, ramené dans la feuille).
-    x = bx;
-    y = by;
-    if (best < 0) clampToSheet(s, x, y);
-}
+using geom::clampToSheet;
+using geom::freeSpot;
 
 } // namespace
 

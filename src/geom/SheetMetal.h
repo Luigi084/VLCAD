@@ -13,6 +13,7 @@
 // Toute la géométrie est dans le repère de l'esquisse (plan XY, normale Z) ; Feature la place sur son repère.
 #include <string>
 #include <vector>
+#include <TopoDS_Face.hxx>
 #include <TopoDS_Shape.hxx>
 #include <gp_Dir.hxx>
 #include <gp_Trsf.hxx>
@@ -30,7 +31,18 @@ struct SheetFlange {
     bool down = false;       // vers -normale de l'esquisse
     double radius = -1;      // bêta 0.13 : rayon intérieur propre à ce pli (négatif : celui de la tôle) — 0 : ourlet
                              // écrasé avec un angle de 180°
+    // bêta 0.14 : rabat sur une partie du côté, en retrait de « offsetStart » mm de son début et de « offsetEnd » mm de
+    // sa fin (sens de la ligne d'esquisse) ; un retrait appelle un dégagement de pliage (SheetMetalSpec::bendRelief).
+    double offsetStart = 0, offsetEnd = 0;
 };
+
+// Dégagements (bêta 0.14), retirés de la plaque : identiques dans la tôle pliée et dans le développé.
+//  - de pliage, au bout d'un rabat en retrait : entaille de largeur w (côté du retrait) et de profondeur d dans la
+//    plaque à partir du bord, rectangulaire ou à fond rond (oblong) ; sans dégagement, le pli déchirerait la tôle ;
+//  - d'angle, au sommet de la plaque où deux rabats se rejoignent : trou rond (Ø) ou carré (côté) centré sur le
+//    sommet ; les deux rabats commencent au bord du dégagement.
+enum class BendRelief { None = 0, Rectangular = 1, Obround = 2 };
+enum class CornerRelief { None = 0, Round = 1, Square = 2 };
 
 struct SheetMetalSpec {
     double thickness = 2;    // t (mm)
@@ -38,7 +50,20 @@ struct SheetMetalSpec {
     double kFactor = -1;     // K ; négatif : automatique (DIN 6935)
     bool reverse = false;    // épaisseur vers -normale
     std::vector<SheetFlange> flanges;
+    // bêta 0.14
+    BendRelief bendRelief = BendRelief::Rectangular;
+    double reliefWidth = 0;  // largeur d'un dégagement de pliage (0 : automatique, l'épaisseur t)
+    double reliefDepth = 0;  // profondeur (0 : automatique, R + t)
+    CornerRelief cornerRelief = CornerRelief::None;
+    double cornerSize = 0;   // Ø du trou ou côté du carré d'angle (0 : automatique, 2 (R + t))
 };
+
+// Dimensions effectives des dégagements (automatiques comprises).
+double reliefWidthOf(const SheetMetalSpec& s);
+double reliefDepthOf(const SheetMetalSpec& s);
+double cornerSizeOf(const SheetMetalSpec& s);
+// La tôle utilise-t-elle des réglages de la bêta 0.14 (rabat en retrait, dégagement d'angle, dimensions imposées) ?
+bool usesSheetBeta14(const SheetMetalSpec& s);
 
 // Facteur K utilisé : celui de la spécification, sinon DIN 6935.
 double sheetK(const SheetMetalSpec& s);
@@ -63,16 +88,27 @@ IoResult sheetEdges(const Drawing& sketch, std::vector<SheetEdge>& out);
 int findSheetEdge(const std::vector<SheetEdge>& edges, const SheetFlange& f);
 
 // Vérifie la spécification : épaisseur, rayon, facteur K, angles et longueurs, rabats sur des côtés existants et
-// distincts.
+// distincts, retraits qui laissent une longueur de rabat, dégagements positifs.
 IoResult validateSheet(const Drawing& sketch, const SheetMetalSpec& s);
 
 // Solide de la tôle, dans le repère de l'esquisse.
 IoResult sheetMetalSolid(const Drawing& sketch, const SheetMetalSpec& s, TopoDS_Shape& out);
 
+// Partie pliée d'un côté (bêta 0.14) : du début a au bout b du rabat, retraits et dégagements d'angle déduits.
+struct FlangeSpan {
+    Vec2 a, b;
+    double from = 0, to = 0;      // positions de a et b le long du côté (depuis son début)
+    double cornerStart = 0, cornerEnd = 0;   // part due à un dégagement d'angle (0 : aucun à ce bout)
+};
+FlangeSpan flangeSpan(const std::vector<SheetEdge>& edges, const SheetMetalSpec& s, int flange);
+// Plaque (face plane, repère de l'esquisse) privée de ses dégagements. Échec si un dégagement la coupe en deux.
+IoResult relievedPlate(const Drawing& sketch, const SheetMetalSpec& s, TopoDS_Face& out);
+
 // Zones planes de la tôle (bêta 0.13) : la plaque (flange = -1) et la paroi droite de chaque rabat. « unfold » envoie
 // un point du repère de l'esquisse (tôle pliée) sur le développé (x, y ; z = position dans l'épaisseur) ; « normal »
 // est la direction de l'épaisseur de la zone, tôle pliée. inZone : le point du développé est dans la zone (paroi
-// droite seulement pour un rabat, la zone pliée n'en fait pas partie).
+// droite seulement pour un rabat, la zone pliée n'en fait pas partie ; plaque : hors des dégagements). Rabat en
+// retrait (bêta 0.14) : a est le début de la partie pliée, length sa longueur.
 struct SheetZone {
     int flange = -1;
     gp_Trsf unfold;
@@ -80,6 +116,7 @@ struct SheetZone {
     double surface = 0;      // cote (axe normal) de la face supérieure de la zone, pour choisir la plus proche
     Vec2 a, e, o;            // rabat : origine du côté, direction du côté, direction extérieure (développé)
     double length = 0, from = 0, to = 0;   // rabat : longueur du côté, paroi entre from et to le long de o
+    TopoDS_Face plate;       // plaque : sa face (dégagements retirés, bêta 0.14)
 };
 std::vector<SheetZone> sheetZones(const Drawing& sketch, const SheetMetalSpec& s);
 bool inZone(const Drawing& sketch, const SheetZone& z, Vec2 flat);

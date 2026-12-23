@@ -1,11 +1,11 @@
 # PROJECT_STATUS — VLCAD
 
-Version actuelle : **beta 0.13.1** (CMake : 0.13.1). Historique détaillé : `CHANGELOG.md`.
+Version actuelle : **beta 0.14** (CMake : 0.14.0). Historique détaillé : `CHANGELOG.md`.
 
 ## Architecture
 - `cao_core` : tâches en arrière-plan (`TaskScheduler`), registre des commandes texte, version générée (`core/Version.h`). Sans GUI, sans OpenCASCADE.
 - `cao_ai` : assistant IA sans GUI — outils sur le document (`AiTools`, notice), formats des API Anthropic / OpenAI / Ollama (`AiProtocol`), coffre des clés (`SecretStore`), IA personnalisée : client WebSocket RFC 6455 sur QSslSocket (`WsClient`) et protocole « VLCAD ↔ IA locale » v1 (`CustomAi` : adresses, déclarations et validation des outils, connexion, seq, reconnexion, fichiers). Panneau : `ui/AiPanel`.
-- `cao_geom` : géométrie sans GUI (OpenCASCADE) — document et historique, plans de référence (`RefGeometry`), import/export STEP/STL/DXF, import OBJ / 3MF (`MeshIO` : lecteurs, archive zip via zlib), esquisse 2D et modification des cotes (`SketchEdit`, copie miroir liée), contraintes et solveur d'esquisse (`SketchSolver`, symétrie à trois entités), carte de courbure (`Curvature` : courbure principale aux nœuds du maillage d'affichage), interférences (`Interference` : volume commun par paire, contacts), perçages normalisés (`HoleWizard` : table M3–M20, outil de révolution, volumes exacts), contraintes d'assemblage (`Assembly` : coïncidence, distance, concentricité, parallélisme, angle, tangence, sortie des points plats d'orientation, références rafraîchies, solveur de Levenberg-Marquardt sur les mouvements rigides, pas de norme minimale, deux sens essayés par concentricité), historique de construction (`Feature` : fonctions + `rebuildPart`, identifiants stables, outils gardés pour les répétitions), coque / répétitions / symétrie (`Pattern` : `FaceRef`, `shellSolid`, transformations), balayage (`Sweep` : chemin d'un seul tenant, repère du profil, `MakePipeShell`), déplacement jusqu'au contact (`Contact` : rayons sur maillage fin, grille 2D), profils et extrusion, booléens, trous, mesures, projection 3D → 2D (`Projection`, HLR exact), grandeurs de chiffrage (`QuoteMetrics`).
+- `cao_geom` : géométrie sans GUI (OpenCASCADE) — document et historique, plans de référence (`RefGeometry`), import/export STEP/STL/DXF, import OBJ / 3MF (`MeshIO` : lecteurs, archive zip via zlib), esquisse 2D et modification des cotes (`SketchEdit`, copie miroir liée), contraintes et solveur d'esquisse (`SketchSolver`, symétrie à trois entités), carte de courbure (`Curvature` : courbure principale aux nœuds du maillage d'affichage), interférences (`Interference` : volume commun par paire, contacts), perçages normalisés (`HoleWizard` : table M3–M20, outil de révolution, volumes exacts), contraintes d'assemblage (`Assembly` : coïncidence, distance, concentricité, parallélisme, angle, tangence entre faces, arêtes et sommets, bornes min / max, sortie des points plats d'orientation, références rafraîchies, solveur de Levenberg-Marquardt sur les mouvements rigides, pas de norme minimale, translation seule essayée d'abord, deux sens essayés par concentricité ; degrés de liberté par le noyau de la jacobienne, contraintes redondantes ; glisser contraint : point saisi tiré vers le curseur puis contraintes remises exactement), historique de construction (`Feature` : fonctions + `rebuildPart`, identifiants stables, outils gardés pour les répétitions), coque / répétitions / symétrie (`Pattern` : `FaceRef`, `shellSolid`, transformations), balayage (`Sweep` : chemin d'un seul tenant, repère du profil, `MakePipeShell`), déplacement jusqu'au contact (`Contact` : rayons sur maillage fin, grille 2D), profils et extrusion, booléens, trous, mesures, projection 3D → 2D (`Projection`, HLR exact), grandeurs de chiffrage (`QuoteMetrics`).
 - Projection rapide : `HLRBRep_PolyAlgo` sur des copies maillées + `CurveFit` (chaînage des segments, reconstruction droites / arcs / cercles avec garde-fou sur le pas angulaire).
 - Maillage d'affichage : `DisplayMesh` (une fois par géométrie partagée, jamais deux threads sur la même).
 - Calcul parallèle : `geom/Parallel.h` (`parallelFor`, threads standard). Projection : groupes de recouvrement + découpage par pièce (`Projection.cpp`), modèle de coût calibré (0,35).
@@ -60,6 +60,7 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Barre d'outils au clic sur face / arête, menu clic droit d'arête, mesure au survol, commandes grisées selon la sélection | **alpha 0.26** | essai GUI (M200) |
 | Assistant IA (Claude, ChatGPT, Ollama) : 17 outils sur le document (axes, points et fin jusqu'à une face en 0.30), notice, coffre des clés, plan d'abord, un Ctrl+Z par demande | **alpha 0.29** | 8 tests (`test_ai`) + essai GUI avec un faux serveur Ollama |
 | Axes de référence (arête, cercle, cylindre / cône, 2 points, 2 plans) et points (sommet, point cliqué, centre de cercle / face, milieu d'arête, coordonnées) ; plan perpendiculaire à un axe ; extrusion jusqu'à une face courbe prolongée | **alpha 0.30** | 4 tests (`test_refplanes`, `test_ai`) + essai GUI (tube Ø 40) |
+| Assemblages : contraintes sur arêtes et sommets (sommet sur sommet / plan / axe, arête dans un plan, arêtes alignées, cercle concentrique), bornes min / max de distance et d'angle, degrés de liberté et contraintes redondantes dans l'arbre, glisser une pièce en respectant ses contraintes ; mise en plan par l'assistant IA (7 outils) ; tôlerie : rabats en retrait, dégagements de pliage (rectangulaires, oblongs) et d'angle (ronds, carrés) identiques en 3D et à plat ; format 13 | **beta 0.14** | 4 nouveaux cas (`test_assembly`), 2 (`test_sheetmetal`), 1 (`test_ai`), 1 cas étendu (`test_project`), `test_customai` (38 outils) + essai GUI (cube glissé sur une plaque, axe coulissant dans son alésage, arête choisie pour une coïncidence ; plan d'une platine fait par les outils de l'IA, rouvert dans l'éditeur ; tôle à 3 rabats avec dégagement d'angle rond et un rabat en retrait) |
 | Tôlerie, suite : perçages et enlèvements faits après la tôle reportés dans le développé (plaque et parois des rabats, déplacements pris en compte), rabat par clic droit sur une arête, rayon par pli et ourlets écrasés, développé dans la mise en plan ; mise en plan : tolérances géométriques ISO 1101, références, soudures ISO 2553, accroche au milieu des arêtes, nomenclature déplaçable ; format 12 | **beta 0.13** | 3 nouveaux cas (`test_sheetmetal`), 2 (`test_drawingmodel`), 2 cas étendus (`test_project`) + essai GUI (bac en U avec un pli R6, rabat ajouté par clic droit sur une arête, vue « développé », cadre de tolérance, référence, soudure) |
 | Tôlerie : tôle depuis une esquisse (plaque, rabats pliés à 1–180° vers le haut ou le bas, rayon intérieur, facteur K DIN 6935 ou imposé), développé en direct et en DXF (calque PLIAGE) ; mise en plan annotée (cotes d'angle et de chanfrein, tolérances, bulles, états de surface ISO 1302, texte), vues projetées alignées, vues auxiliaires, coupes brisées, demi-coupes ; format 11 | **beta 0.12** | 6 tests (`test_sheetmetal`, nouveau), 4 nouveaux cas (`test_drawingmodel`), 1 (`test_project`) + essai GUI (bac 80 × 45, 3 rabats dont un vers le bas, développé 128,33 × 69,16 relu dans le DXF ; épaisseur passée à 1 mm ; plan du bloc chanfreiné : cotes d'angle 135° et de chanfrein, bulle, état de surface, texte, vue projetée, vue auxiliaire, coupe brisée et demi-coupe) |
 | Mise en plan éditable enregistrée dans le projet (format 10) : feuilles, vues standard qui suivent le modèle, cotes manuelles associatives (horizontale, verticale, alignée, Ø, R), vues de coupe hachurées et de détail, export PDF / DXF ; contraintes gardées pour un composant introuvable ; sous-ensembles vides ; une feuille par sous-ensemble | **beta 0.11** | 7 tests (`test_drawingmodel`), 1 (`test_project`), 2 (`test_fileassembly`) + essai GUI (boîte : 3 vues, cotes 100 et 40, coupe A-A, détail B, glisser + Ctrl+Z, enregistré, rouvert, PDF / DXF ; sous-ensemble vide créé, rempli, vidé, enregistré en .vlasm et relu ; contrainte en attente rétablie par « Rechercher… » ; plan de 7 feuilles) |
@@ -85,17 +86,30 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Clic droit sur face / pièce (mesures, vue normale, esquisse, édition directe, masquer / isoler) | **alpha 0.16** | essai GUI Linux (M200 et 3MF) |
 | Import SVG dans l'esquisse (logos), courbes en segments + arcs | **alpha 0.11** | 12 tests + 1 500 SVG réels + essai GUI Linux (import puis extrusion) |
 
-## En préparation pour la bêta 0.14
-- Tôlerie : dégagements d'angle et de pli (en 3D et à plat, cohérents), rabats sur un rabat, rabats sur une partie
-  d'un côté, choix « matière à l'intérieur / pli à l'extérieur » et longueur mesurée à l'arête vive, table de facteurs
-  K par matériau.
+## En préparation pour la bêta 0.15
+- Tôlerie : rabats sur un rabat, choix « matière à l'intérieur / pli à l'extérieur » et longueur mesurée à l'arête
+  vive, table de facteurs K par matériau.
 - Mise en plan : cotes accrochées aux arêtes (distance arête-arête, parallèles), coupes obliques, nomenclature
-  dessinée hors du cadre sur une feuille pleine ; outil de l'assistant IA pour la mise en plan.
+  dessinée hors du cadre sur une feuille pleine.
+- Assemblages : aperçu de la contrainte pendant le choix des éléments, répétition de composants, contraintes de
+  came / engrenage.
 - macOS : la bêta 0.13.1 publie une image disque même sans le job arm64 (Mac Apple Silicon de GitHub saturés,
-  job jamais attribué) ; à surveiller au prochain push (assemblage sur macos-15-intel, jamais essayé).
+  job jamais attribué) ; à surveiller (assemblage sur macos-15-intel, jamais essayé).
+- Limites connues des assemblages (bêta 0.14) : degrés de liberté calculés dans la position actuelle (une contrainte
+  dégénérée à cet endroit, distance nulle entre deux axes ou deux points par exemple, peut compter un degré de trop) ;
+  une contrainte n'est dite redondante que si elle ne retire rien du tout (une contrainte en partie redondante,
+  coïncidence de plans dont le parallélisme est déjà imposé, ne l'est pas) ; le glisser suit le curseur dans le plan
+  de l'écran qui passe par le point saisi, la position est calculée à chaque mouvement de souris (assemblage de
+  plusieurs dizaines de pièces liées : glisser saccadé) ; une borne se règle par la fenêtre de la contrainte, pas à
+  sa création ; arêtes autres que droites ou circulaires refusées.
+- Limites connues de la mise en plan par l'IA : les cotes se posent à 10 mm de la pièce du côté extérieur de la
+  vue, sans éviter les autres cotes ; points désignés par leur position 3D (un point caché derrière un autre dans la
+  vue se distingue par sa profondeur, que l'IA doit lire dans drawing_view_points) ; changement de format : vues
+  réparties proportionnellement, sans nouvelle mise en page.
 - Limites connues de la tôlerie : un seul contour extérieur par tôle ; rabats sur les côtés droits du contour
-  extérieur seulement (pas sur un arc ni sur un trou), sur toute la longueur du côté ; le pli commence au bord de la
-  plaque ; pas de dégagement d'angle (deux rabats d'un même coin laissent un coin ouvert de R + t) ; rabats qui se
+  extérieur seulement (pas sur un arc, ni sur un trou, ni sur un autre rabat) ; le pli commence au bord de la plaque ;
+  dégagement d'angle seulement là où deux rabats sans retrait se rejoignent, retiré de la plaque (pas des zones
+  pliées) ; sans dégagement d'angle, deux rabats d'un même coin laissent un coin ouvert de R + t ; rabats qui se
   chevauchent à plat signalés, rabats qui se recoupent en 3D refusés ; dans le développé, seuls les perçages et
   enlèvements perpendiculaires à une zone plane et entièrement dedans sont repris (trous obliques, à cheval sur un
   pli, répétitions, symétries, congés : non repris et nommés à l'export) ; le facteur K affiché dans le dialogue est
@@ -111,10 +125,52 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
   3 vues imposées ; format et échelle des feuilles de sous-ensemble et de pièce toujours automatiques.
 - Limites connues du plan imprimable : format paysage seulement à partir de l'A3 ; les cases trop longues du cartouche
   sont réduites jusqu'à 2,5 mm puis abrégées.
-- Assistant IA : à essayer contre le vrai serveur (révision 9 testée contre un faux serveur seulement).
+- Assistant IA : à essayer contre le vrai serveur (révision 9 testée contre un faux serveur seulement ; les outils de
+  mise en plan, contre aucun modèle réel).
 - Limites connues de la cotation automatique : cotes de position depuis les bords de la vue seulement ; repères des
   trous qui ne sont des cercles dans aucune vue omis ; phase des filets fixée par l'axe X du repère du filetage.
-- Numérotation : bêta 0.14 = 0.14.0 ; une nouvelle correction de la bêta 0.13 serait la bêta 0.13.2 (0.13.2).
+- Numérotation : bêta 0.15 = 0.15.0 ; une correction de la bêta 0.14 serait la bêta 0.14.1 (0.14.1).
+
+## Vérifié pour la bêta 0.14
+- `test_assembly` (16 cas, 4 nouveaux) : sommet (30, 0, 0) d'un cube posé sur le sommet (10, 10, 10) d'un autre par
+  une translation pure (boîte 10…20 sur les trois axes), puis à 5 mm ; sommet sur le dessus d'une plaque (z = 10) ;
+  arête verticale couchée dans le dessus (direction horizontale, milieu à z = 10) ; arêtes alignées (milieu en y = 0,
+  z = 10) ; arête circulaire d'un disque concentrique à un alésage (centre en (20, 20)) ; refus : tangence sur une
+  arête, angle ou concentricité sur un sommet, angle entre un plan et une arête. Bornes : distance 5…15 ramenée de 30
+  à 15, laissée en place à 15 (aucun mouvement), ramenée de 1 à 5 ; angle 0…30° ramené de 50° à 30° ; projet :
+  bornes, sommet et arête relus (format 13), bornes inversées refusées, format inchangé sans ces éléments. Degrés de
+  liberté : cube posé = 3 (2 translations, 1 rotation), côté contre côté = 1 translation, affleurement = 0 ; un
+  parallélisme en plus = 1 contrainte redondante (la 4e) ; sans pièce fixe, la première est la référence ; axe dans
+  un alésage = 2 (1 translation, 1 rotation) ; borne non atteinte : ni degré retiré ni redondance. Glisser : cube
+  tiré de (+5, +7, +20) : glisse de (5, 7) sans décoller ; une pièce posée sur le même bâti fixe ne bouge pas ; pièce
+  fixe refusée ; pièce libre : translation exacte ; axe tiré de côté : reste centré dans l'alésage et monte de 8 mm ;
+  borne de 30 : la course s'arrête au dessus à z = 40.
+- `test_sheetmetal` (11 cas, 2 nouveaux) : rabat en retrait de 10 et 15 mm : partie pliée de 75 mm, volume exact
+  (plaque moins deux entailles 2 × 4, pli, paroi), aire du développé exacte, lignes de pliage à x = 10 et 85, zone de
+  la paroi et plaque sans l'entaille ; oblong : entaille droite de 3 mm et demi-disque Ø 2 (volume et aire exacts) ;
+  sans dégagement : plaque entière ; retrait de 1 mm : entaille de 1 mm ; retraits plus longs que le côté, retrait
+  négatif, entaille qui coupe la plaque en deux : refusés. Dégagement d'angle rond Ø 8 : rabats de 96 et 56 mm,
+  volume et aire exacts (quart de disque retiré) ; carré de 8 : quart de 4 × 4 retiré ; pas de dégagement au sommet
+  d'un rabat en retrait.
+- `test_ai` (16 cas, 1 nouveau) : platine 120 × 80 × 8 percée ; feuille (3 vues, cartouche, auteur), points du
+  dessus (centres Ø 6,5), cote horizontale de 120, Ø 6,5 H7, entraxe aligné de 116,619 ; refus (nombre de points,
+  point absent avec renvoi à drawing_view_points, Ø sur un sommet) ; coupe A-A à travers un trou, détail 4:1, vues
+  ajoutées sans chevauchement et dans la feuille ; référence A, cadre de localisation Ø A, parallélisme sans
+  référence refusé, symbole inconnu refusé, état de surface, soudure tout autour, texte ; tolérance ±0,1 ajoutée,
+  coupe supprimée (5 vues → 4) ; A3 au 1:2 à une vue ; 10:1 sur A4 signalé ; un Ctrl+Z défait toute la demande.
+- `test_project` (13 cas, 1 étendu) : rabat en retrait, dégagements oblongs et carrés relus (format 13) ; réglages par
+  défaut : format inchangé. `test_customai` : 38 outils déclarés et valides.
+- Essai GUI (Xvfb, en anglais ; textes nouveaux encore en français dans l'interface anglaise avant traduction) :
+  plaque fixe, axe concentrique et cube posé (projet préparé par un programme) : arbre « 2 pièce(s) encore libre(s) »,
+  « Axe » libre en 1 translation et 1 rotation, « Cube » en 2 translations et 1 rotation, parallélisme marqué
+  redondant ; Glisser : le cube glisse sur la plaque, l'axe ne fait que monter, mais le message disait « 2 pièce(s)
+  déplacée(s) » : le cube bougeait d'un rien ; corrigé (ne bougent que les pièces liées sans passer par le bâti fixe,
+  cas ajouté au test), non revu à l'écran ; coïncidence d'une arête du cube avec la plaque refusée avec la
+  liste des contraintes en conflit. Plan d'une platine fait par les outils de l'IA puis ouvert dans l'éditeur : coupe
+  posée sur le cartouche faute de place en A4 (avertissement ajouté), passage en A3 : vues réparties, rien ne se
+  chevauche. Tôle 76 × 45 à 3 rabats, dégagement d'angle rond et rabat en retrait de 10 / 15 : développé et pièce 3D
+  avec les entailles.
+- 41 tests sur 41 (C et fr_FR) ; vérification clang / libc++ des sources modifiées ; catalogues complets (4 langues).
 
 ## Vérifié pour la bêta 0.13.1
 - `test_update` (cas étendu) : image Intel seule choisie sur Apple Silicon, image native préférée quand les deux

@@ -286,9 +286,21 @@ QJsonObject featureToJson(const geom::Feature& f, std::vector<TopoDS_Shape>& sha
                 go["length"] = g.length;
                 go["direction"] = g.down ? "down" : "up";
                 if (g.radius >= 0) go["radius"] = g.radius;   // bêta 0.13 : rayon propre au pli
+                if (g.offsetStart > 0 || g.offsetEnd > 0) go["offsets"] = QJsonArray{g.offsetStart, g.offsetEnd};   // bêta 0.14
                 fl.append(go);
             }
             so["flanges"] = fl;
+            if (geom::usesSheetBeta14(sm)) {   // bêta 0.14 : dégagements
+                static const char* bend[] = {"none", "rectangular", "obround"};
+                static const char* corner[] = {"none", "round", "square"};
+                QJsonObject ro;
+                ro["bend"] = bend[static_cast<int>(sm.bendRelief)];
+                if (sm.reliefWidth > 0) ro["width"] = sm.reliefWidth;
+                if (sm.reliefDepth > 0) ro["depth"] = sm.reliefDepth;
+                ro["corner"] = corner[static_cast<int>(sm.cornerRelief)];
+                if (sm.cornerSize > 0) ro["cornerSize"] = sm.cornerSize;
+                so["reliefs"] = ro;
+            }
             o["sheet"] = so;
         } else if (f.kind == geom::FeatureKind::Sweep) {
             QJsonObject pa;
@@ -480,8 +492,32 @@ bool featureFromJson(const QJsonObject& o, const std::vector<TopoDS_Shape>& shap
                 g.length = go.value("length").toDouble(0);
                 g.down = go.value("direction").toString() == QLatin1String("down");
                 g.radius = go.value("radius").toDouble(-1);
+                if (go.contains("offsets")) {
+                    const QJsonArray off = go.value("offsets").toArray();
+                    if (off.size() != 2) return false;
+                    g.offsetStart = off[0].toDouble();
+                    g.offsetEnd = off[1].toDouble();
+                    if (g.offsetStart < 0 || g.offsetEnd < 0) return false;
+                }
                 if (g.edgeId == 0 && g.edgeIndex < 0) return false;
                 sm.flanges.push_back(g);
+            }
+            if (so.contains("reliefs")) {
+                const QJsonObject ro = so.value("reliefs").toObject();
+                const QString bend = ro.value("bend").toString(QStringLiteral("rectangular"));
+                const QString corner = ro.value("corner").toString(QStringLiteral("none"));
+                if (bend == QLatin1String("none")) sm.bendRelief = geom::BendRelief::None;
+                else if (bend == QLatin1String("obround")) sm.bendRelief = geom::BendRelief::Obround;
+                else if (bend == QLatin1String("rectangular")) sm.bendRelief = geom::BendRelief::Rectangular;
+                else return false;
+                if (corner == QLatin1String("round")) sm.cornerRelief = geom::CornerRelief::Round;
+                else if (corner == QLatin1String("square")) sm.cornerRelief = geom::CornerRelief::Square;
+                else if (corner == QLatin1String("none")) sm.cornerRelief = geom::CornerRelief::None;
+                else return false;
+                sm.reliefWidth = ro.value("width").toDouble(0);
+                sm.reliefDepth = ro.value("depth").toDouble(0);
+                sm.cornerSize = ro.value("cornerSize").toDouble(0);
+                if (sm.reliefWidth < 0 || sm.reliefDepth < 0 || sm.cornerSize < 0) return false;
             }
             return true;
         }
@@ -725,7 +761,11 @@ QByteArray projectToJson(const ProjectData& data, const QString& createdBy) {
                 if (f.kind == geom::FeatureKind::SheetMetal)   // rayon propre à un pli : ignoré (pièce fausse) avant 0.13
                     for (const geom::SheetFlange& g : f.sheet.flanges) beta13 = beta13 || g.radius >= 0;
             }
-        root["formatVersion"] = beta13 ? 12 : beta12 ? 11 : beta11 ? 10 : beta8 ? 9 : beta5 ? 8 : beta3 ? 7 : beta2 ? 6 : sweep ? 5 : patterns ? 4 : face ? 3 : extended ? 2 : 1;
+        bool beta14 = geom::usesMatesBeta14(data.mates);   // contraintes sur arêtes, sommets, bornes ; dégagements de tôle
+        for (const geom::Part& p : data.parts)
+            for (const geom::Feature& f : p.history)
+                beta14 = beta14 || (f.kind == geom::FeatureKind::SheetMetal && geom::usesSheetBeta14(f.sheet));
+        root["formatVersion"] = beta14 ? 13 : beta13 ? 12 : beta12 ? 11 : beta11 ? 10 : beta8 ? 9 : beta5 ? 8 : beta3 ? 7 : beta2 ? 6 : sweep ? 5 : patterns ? 4 : face ? 3 : extended ? 2 : 1;
     }
     if (!createdBy.isEmpty()) root["createdBy"] = createdBy;
     root["savedAt"] = QDateTime::currentDateTime().toString(Qt::ISODate);
@@ -1262,14 +1302,18 @@ void drawingModelFromJson(const QJsonObject& root, geom::DrawingModel& m) {
 QJsonObject mateToJson(const geom::Mate& m, const QString& refKey, const std::function<QJsonValue(unsigned)>& partRef) {
     auto ref = [&](const geom::MateRef& r) {
         const geom::FaceRef& f = r.face;
-        return QJsonObject{{refKey, partRef(r.part)},
-                           {"face", QJsonArray{f.center.X(), f.center.Y(), f.center.Z(), f.area, double(f.type), f.dir.X(), f.dir.Y(), f.dir.Z()}}};
+        QJsonObject o{{refKey, partRef(r.part)},
+                      {"face", QJsonArray{f.center.X(), f.center.Y(), f.center.Z(), f.area, double(f.type), f.dir.X(), f.dir.Y(), f.dir.Z()}}};
+        if (r.kind == geom::MateRefKind::Edge) o["kind"] = "edge";        // bêta 0.14 : « face » porte la signature de l'arête
+        if (r.kind == geom::MateRefKind::Vertex) o["kind"] = "vertex";    // … ou le point du sommet
+        return o;
     };
     QJsonObject o;
     o["type"] = QString::fromLatin1(kMateTypes[static_cast<int>(m.type)]);
     o["name"] = QString::fromStdString(m.name);
     if (m.type == geom::MateType::Distance || m.type == geom::MateType::Angle) o["value"] = m.value;
     if (m.flip) o["flip"] = true;
+    if (m.limited && (m.type == geom::MateType::Distance || m.type == geom::MateType::Angle)) o["limits"] = QJsonArray{m.min, m.max};
     o["a"] = ref(m.a);
     o["b"] = ref(m.b);
     return o;
@@ -1285,6 +1329,10 @@ bool mateFromJson(const QJsonObject& o, const QString& refKey, const std::functi
         }
     auto ref = [&](const QJsonObject& r, geom::MateRef& out) {
         if (!resolve(r.value(refKey), out.part)) return false;
+        const QString kind = r.value("kind").toString();
+        if (kind == QLatin1String("edge")) out.kind = geom::MateRefKind::Edge;
+        else if (kind == QLatin1String("vertex")) out.kind = geom::MateRefKind::Vertex;
+        else if (!kind.isEmpty()) return false;
         const QJsonArray a = r.value("face").toArray();
         if (a.size() != 8) return false;
         out.face.center.SetCoord(a[0].toDouble(), a[1].toDouble(), a[2].toDouble());
@@ -1298,6 +1346,15 @@ bool mateFromJson(const QJsonObject& o, const QString& refKey, const std::functi
     m.name = o.value("name").toString().toStdString();
     m.value = o.value("value").toDouble(0);
     m.flip = o.value("flip").toBool(false);
+    if (o.contains("limits")) {
+        const QJsonArray l = o.value("limits").toArray();
+        if (l.size() != 2 || (m.type != geom::MateType::Distance && m.type != geom::MateType::Angle)) return false;
+        m.limited = true;
+        m.min = l[0].toDouble();
+        m.max = l[1].toDouble();
+        if (!(m.min <= m.max)) return false;
+        if (m.type == geom::MateType::Angle && !(m.min >= 0 && m.max <= 180)) return false;
+    }
     if (m.type == geom::MateType::Angle && !(m.value >= 0 && m.value <= 180)) known = false;
     return known && ref(o.value("a").toObject(), m.a) && ref(o.value("b").toObject(), m.b) && m.a.part != m.b.part;
 }

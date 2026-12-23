@@ -1,5 +1,6 @@
 #include "AiTools.h"
 
+#include <QDate>
 #include <QFileInfo>
 
 #include <algorithm>
@@ -25,6 +26,8 @@
 #include <QStringList>
 
 #include "geom/Bom.h"
+#include "geom/DrawingModel.h"
+#include "geom/Sheet.h"
 #include "geom/Boolean.h"
 #include "geom/EdgeFeatures.h"
 #include "geom/Materials.h"
@@ -456,7 +459,7 @@ QString AiTools::documentSummary() const {
 
 bool AiTools::isReadOnly(const QString& name) {
     static const QStringList ro = {"describe_document", "describe_part", "plane_info", "list_materials", "measure", "mass_properties",
-                                   "check_interferences", "bill_of_materials"};
+                                   "check_interferences", "bill_of_materials", "describe_drawing", "drawing_view_points"};
     return ro.contains(name);
 }
 
@@ -488,6 +491,13 @@ AiTools::Result AiTools::run(const QString& name, const QJsonObject& a) {
         if (name == "check_interferences") return checkInterferences(a);
         if (name == "bill_of_materials") return billOfMaterials(a);
         if (name == "mass_properties") return massProperties(a);
+        if (name == "describe_drawing") return describeDrawing(a);
+        if (name == "drawing_view_points") return drawingViewPoints(a);
+        if (name == "create_drawing_sheet") return createDrawingSheet(a);
+        if (name == "add_drawing_view") return addDrawingView(a);
+        if (name == "add_drawing_dimension") return addDrawingDimension(a);
+        if (name == "add_drawing_annotation") return addDrawingAnnotation(a);
+        if (name == "edit_drawing") return editDrawing(a);
         return error(QStringLiteral("outil « %1 » inconnu.").arg(name));
     } catch (const Standard_Failure& e) {
         return error(QStringLiteral("OpenCASCADE : %1").arg(QString::fromUtf8(e.GetMessageString() ? e.GetMessageString() : "?")));
@@ -1495,6 +1505,859 @@ AiTools::Result AiTools::massProperties(const QJsonObject& a) const {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// Mise en plan (bêta 0.14) : feuilles, vues, cotes, tolérances et annotations demandées en texte à l'assistant.
+
+namespace {
+std::vector<geom::DrawPart> drawPartsOf(const geom::Document& d) {
+    std::vector<geom::DrawPart> out;
+    for (const geom::Part& p : d.parts())
+        if (!p.shape.IsNull()) out.push_back({p.name, p.shape, p.history});
+    return out;
+}
+
+// Directions de vue : clés anglaises (ordre de ProjView) et mots français acceptés.
+const char* kViewKeys[6] = {"top", "bottom", "front", "back", "left", "right"};
+const char* kViewFr[6] = {"dessus", "dessous", "face", "arrière", "gauche", "droite"};
+bool readView(const QJsonValue& v, geom::ProjView& out) {
+    const QString s = v.toString().trimmed().toLower();
+    for (int k = 0; k < 6; ++k)
+        if (s == QLatin1String(kViewKeys[k]) || s == QString::fromUtf8(kViewFr[k]) || (k == 3 && s == QLatin1String("arriere"))) {
+            out = geom::ProjView(k);
+            return true;
+        }
+    return false;
+}
+QString viewKey(geom::ProjView v) { return QString::fromUtf8(kViewFr[int(v)]); }
+
+const char* kDimKeys[7] = {"horizontal", "vertical", "aligned", "diameter", "radius", "angle", "chamfer"};
+const char* kNoteKeys[6] = {"text", "balloon", "surface", "gdt", "datum", "weld"};
+const char* kDimFr[7] = {"horizontale", "verticale", "alignée", "diamètre", "rayon", "angle", "chanfrein"};
+const char* kNoteFr[6] = {"texte", "bulle", "état de surface", "tolérance géométrique", "référence", "soudure"};
+
+QString scaleText(double s) {
+    if (s >= 1 - 1e-9) return QStringLiteral("%1:1").arg(n(s));
+    return QStringLiteral("1:%1").arg(n(1 / s));
+}
+// Échelle : nombre (0.5) ou texte « 1:2 », « 2:1 ».
+bool readScale(const QJsonValue& v, double& out) {
+    if (v.isDouble()) {
+        out = v.toDouble();
+        return out > 0;
+    }
+    const QStringList p = v.toString().split(QLatin1Char(':'));
+    if (p.size() != 2) return false;
+    bool a = false, b = false;
+    const double x = p[0].trimmed().replace(QLatin1Char(','), QLatin1Char('.')).toDouble(&a);
+    const double y = p[1].trimmed().replace(QLatin1Char(','), QLatin1Char('.')).toDouble(&b);
+    if (!a || !b || x <= 0 || y <= 0) return false;
+    out = x / y;
+    return true;
+}
+// Format : « A4 » (vertical), « A4 paysage », « A3 »… ou numéro interne.
+bool readPaper(const QJsonValue& v, int& out) {
+    if (v.isDouble()) {
+        out = v.toInt();
+        return out >= 0 && out < geom::paperCount();
+    }
+    const QString s = v.toString().trimmed().toLower();
+    if (s.startsWith(QLatin1String("a4"))) {
+        out = s.contains(QLatin1String("pay")) || s.contains(QLatin1String("land")) || s.contains(QLatin1String("horiz")) ? 1 : 0;
+        return true;
+    }
+    for (int k = 2; k < geom::paperCount(); ++k)
+        if (s.startsWith(QString::fromLatin1(geom::paperFormat(k).name).toLower())) {
+            out = k;
+            return true;
+        }
+    return false;
+}
+
+QString snapWord(const geom::DSnap& s) {
+    if (s.anchor.kind == 1) return QStringLiteral("centre Ø %1").arg(n(2 * s.anchor.radius));
+    if (s.anchor.kind == 2) return QStringLiteral("milieu d'arête");
+    return QStringLiteral("sommet");
+}
+
+// Points d'accroche d'une vue, dans l'ordre de la composition (P1, P2…).
+std::vector<geom::DSnap> viewSnaps(const geom::ComposedSheet& c, int view) {
+    std::vector<geom::DSnap> out;
+    for (const geom::DSnap& s : c.snaps)
+        if (s.view == view) out.push_back(s);
+    return out;
+}
+
+// Point désigné dans une vue : « P3 » (drawing_view_points) ou [x, y, z] (point 3D de la pièce, sommet ou centre).
+// circle : il faut un centre de cercle.
+bool readSnap(const geom::ComposedSheet& c, int view, const QJsonValue& v, bool circle, geom::DSnap& out, QString& err) {
+    const std::vector<geom::DSnap> snaps = viewSnaps(c, view);
+    if (snaps.empty()) {
+        err = QStringLiteral("la vue %1 n'a aucun point d'accroche.").arg(view + 1);
+        return false;
+    }
+    if (v.isString()) {
+        QString t = v.toString().trimmed();
+        if (t.startsWith(QLatin1Char('P'), Qt::CaseInsensitive)) t = t.mid(1);
+        bool ok = false;
+        const int k = t.toInt(&ok) - 1;
+        if (!ok || k < 0 || k >= int(snaps.size())) {
+            err = QStringLiteral("point « %1 » inconnu dans la vue %2 (P1 à P%3, voir drawing_view_points).").arg(v.toString()).arg(view + 1).arg(snaps.size());
+            return false;
+        }
+        out = snaps[size_t(k)];
+    } else {
+        gp_Vec p;
+        if (!readVec3(v, p)) {
+            err = QStringLiteral("point attendu : « P3 » ou [x, y, z].");
+            return false;
+        }
+        double best = 1e300;
+        for (const geom::DSnap& s : snaps) {
+            if (circle && s.anchor.kind != 1) continue;
+            const double d = std::hypot(s.anchor.p[0] - p.X(), s.anchor.p[1] - p.Y(), s.anchor.p[2] - p.Z());
+            if (d < best) {
+                best = d;
+                out = s;
+            }
+        }
+        if (best > 0.05) {
+            err = QStringLiteral("aucun %1 de la vue %2 en %3 (le plus proche est à %4 mm) : voir drawing_view_points.")
+                      .arg(circle ? QStringLiteral("centre de cercle") : QStringLiteral("point"))
+                      .arg(view + 1).arg(p3(p.X(), p.Y(), p.Z()), best > 1e299 ? QStringLiteral("∞") : n(best));
+            return false;
+        }
+    }
+    if (circle && out.anchor.kind != 1) {
+        err = QStringLiteral("il faut un centre de cercle (Ø) pour une cote de diamètre ou de rayon.");
+        return false;
+    }
+    return true;
+}
+
+// Tolérance : {"type": "symmetric", "value"} | {"type": "deviation", "upper", "lower"} | {"type": "fit", "fit": "H7"} |
+// {"type": "limits", "upper", "lower"} | {"type": "none"}.
+bool readTolerance(const QJsonValue& v, geom::DTolerance& t, QString& err) {
+    const QJsonObject o = v.toObject();
+    const QString type = o.value("type").toString();
+    t = geom::DTolerance{};
+    if (type.isEmpty() || type == QLatin1String("none")) return true;
+    if (type == QLatin1String("symmetric")) {
+        t.kind = 1;
+        t.upper = std::abs(o.value("value").toDouble(o.value("upper").toDouble()));
+        if (t.upper <= 0) { err = QStringLiteral("tolérance symétrique : « value » > 0 attendu."); return false; }
+        return true;
+    }
+    if (type == QLatin1String("deviation") || type == QLatin1String("limits")) {
+        t.kind = type == QLatin1String("deviation") ? 2 : 4;
+        t.upper = o.value("upper").toDouble();
+        t.lower = o.value("lower").toDouble();
+        if (!(t.upper > t.lower)) { err = QStringLiteral("écarts : « upper » doit dépasser « lower » (ex. upper 0.1, lower -0.05)."); return false; }
+        return true;
+    }
+    if (type == QLatin1String("fit")) {
+        t.kind = 3;
+        t.fit = o.value("fit").toString().trimmed().toStdString();
+        if (t.fit.empty()) { err = QStringLiteral("ajustement : « fit » attendu (ex. H7, g6)."); return false; }
+        return true;
+    }
+    err = QStringLiteral("type de tolérance « %1 » inconnu (symmetric, deviation, fit, limits, none).").arg(type);
+    return false;
+}
+QString toleranceText(const geom::DTolerance& t) {
+    switch (t.kind) {
+    case 1: return QStringLiteral(" ±%1").arg(n(t.upper));
+    case 2: return QStringLiteral(" %1%2 / %3%4").arg(t.upper >= 0 ? "+" : "").arg(n(t.upper)).arg(t.lower >= 0 ? "+" : "").arg(n(t.lower));
+    case 3: return QStringLiteral(" %1").arg(QString::fromStdString(t.fit));
+    case 4: return QStringLiteral(" (limites %1 / %2)").arg(n(t.upper), n(t.lower));
+    default: return {};
+    }
+}
+} // namespace
+
+void AiTools::setDrawingModel(geom::DrawingModel m) {
+    checkpoint();
+    m_doc.setDrawing(std::move(m));
+}
+
+geom::ComposedSheet AiTools::composeDrawingSheet(const geom::DSheet& sheet, geom::DSheet& prepared) const {
+    prepared = sheet;
+    geom::ComposeOptions o;
+    o.decimalComma = false;
+    if (prepared.bom) {
+        const auto& parts = m_doc.parts();
+        o.bom = geom::buildBom(parts, [&parts](int i, std::string& label) {
+            const geom::IndustrialMaterial* m = geom::findMaterial(parts[size_t(i)].material);
+            if (!m) return 0.0;
+            label = m->name;
+            return m->density;
+        }, {});
+    }
+    for (const geom::DNote& nt : prepared.notes)
+        if (nt.kind == geom::DNoteKind::Balloon && o.partItems.empty()) {
+            const auto& parts = m_doc.parts();
+            for (const geom::BomLine& l : geom::buildBom(parts, [](int, std::string&) { return 0.0; }, {}))
+                for (const std::string& name : l.names) o.partItems[name] = l.item;
+        }
+    return geom::composeSheet(prepared, drawPartsOf(m_doc), o, *m_drawCache);
+}
+
+geom::ComposedSheet AiTools::composeDrawingSheet(int sheet, geom::DSheet& prepared) const {
+    return composeDrawingSheet(m_doc.drawing().sheets[size_t(sheet)], prepared);
+}
+
+namespace {
+// Feuille désignée (à partir de 1) ; absente : la dernière.
+bool sheetIndex(const geom::Document& d, const QJsonValue& v, int& s, QString& err) {
+    const int count = int(d.drawing().sheets.size());
+    if (count == 0) { err = QStringLiteral("aucune feuille : crée-la d'abord avec create_drawing_sheet."); return false; }
+    if (v.isUndefined() || v.isNull()) { s = count - 1; return true; }
+    s = v.toInt() - 1;
+    if (!v.isDouble() || s < 0 || s >= count) { err = QStringLiteral("feuille %1 inexistante (1 à %2).").arg(v.toInt()).arg(count); return false; }
+    return true;
+}
+bool viewIndex(const geom::DSheet& sh, const QJsonValue& v, int& i, QString& err) {
+    i = v.toInt() - 1;
+    if (!v.isDouble() || i < 0 || i >= int(sh.views.size())) {
+        err = QStringLiteral("vue %1 inexistante (1 à %2).").arg(v.toInt()).arg(sh.views.size());
+        return false;
+    }
+    return true;
+}
+QString viewText(const geom::DSheet& sh, const geom::DSheet& prep, const geom::ComposedSheet& c, int i) {
+    const geom::DView& v = sh.views[size_t(i)];
+    QString kind;
+    switch (v.kind) {
+    case geom::DViewKind::Standard: kind = QStringLiteral("vue de %1").arg(viewKey(v.view)); break;
+    case geom::DViewKind::Section: kind = QStringLiteral("coupe %1-%1 dans la vue %2").arg(QString::fromStdString(v.label)).arg(v.parent + 1); break;
+    case geom::DViewKind::Detail: kind = QStringLiteral("détail %1 (%2:1) de la vue %3").arg(QString::fromStdString(v.label), n(v.magnify)).arg(v.parent + 1); break;
+    case geom::DViewKind::Auxiliary: kind = QStringLiteral("vue auxiliaire %1 de la vue %2").arg(QString::fromStdString(v.label)).arg(v.parent + 1); break;
+    case geom::DViewKind::Flat: kind = QStringLiteral("développé de tôle"); break;
+    }
+    QString t = QStringLiteral("  V%1 : %2").arg(i + 1).arg(kind);
+    if (!v.parts.empty()) {
+        QStringList p;
+        for (const std::string& s : v.parts) p << QStringLiteral("« %1 »").arg(QString::fromStdString(s));
+        t += QStringLiteral(", pièces %1").arg(p.join(QStringLiteral(", ")));
+    }
+    if (i < int(prep.views.size())) t += QStringLiteral(", centre (%1 ; %2)").arg(n(prep.views[size_t(i)].x), n(prep.views[size_t(i)].y));
+    if (i < int(c.views.size())) {
+        const geom::DViewBox& b = c.views[size_t(i)];
+        if (!b.ok) t += QStringLiteral(" — IMPOSSIBLE : %1").arg(QString::fromStdString(b.message));
+        else if (b.rect.valid) t += QStringLiteral(", emprise x %1 à %2, y %3 à %4").arg(n(b.rect.xmin), n(b.rect.xmax), n(b.rect.ymin), n(b.rect.ymax));
+    }
+    if (v.align >= 0) t += QStringLiteral(", alignée sur V%1").arg(v.align + 1);
+    if (v.autoDims) t += QStringLiteral(", cotation automatique");
+    if (v.hiddenLines) t += QStringLiteral(", arêtes cachées");
+    return t;
+}
+} // namespace
+
+AiTools::Result AiTools::describeDrawing(const QJsonObject& a) const {
+    const geom::DrawingModel& m = m_doc.drawing();
+    if (m.empty()) return okText(QStringLiteral("Aucune mise en plan (create_drawing_sheet pour la commencer)."));
+    QString t = QStringLiteral("Mise en plan : %1 feuille(s). Coordonnées en mm papier, origine en bas à gauche de la feuille.").arg(m.sheets.size());
+    for (int s = 0; s < int(m.sheets.size()); ++s) {
+        if (a.contains("sheet") && a.value("sheet").toInt() != s + 1) continue;
+        const geom::DSheet& sh = m.sheets[size_t(s)];
+        geom::DSheet prep;
+        const geom::ComposedSheet c = composeDrawingSheet(s, prep);
+        const geom::PaperFormat& f = geom::paperFormat(sh.paper);
+        t += QStringLiteral("\nFeuille %1 : %2 (%3 × %4 mm), échelle %5, titre « %6 »%7")
+                 .arg(s + 1).arg(QString::fromLatin1(f.name), n(f.width), n(f.height), scaleText(sh.scale), QString::fromStdString(sh.title.title),
+                      sh.bom ? QStringLiteral(", nomenclature") : QString());
+        if (!c.status.ok) t += QStringLiteral("\n  ERREUR de composition : %1").arg(QString::fromStdString(c.status.message));
+        for (int i = 0; i < int(sh.views.size()); ++i) t += QLatin1Char('\n') + viewText(sh, prep, c, i);
+        for (int i = 0; i < int(sh.dims.size()); ++i) {
+            const geom::DDim& d = sh.dims[size_t(i)];
+            t += QStringLiteral("\n  D%1 : cote %2 (vue %3)").arg(i + 1).arg(QString::fromUtf8(kDimFr[int(d.kind)])).arg(d.view + 1);
+            if (i < int(c.dims.size())) {
+                if (c.dims[size_t(i)].dangling) t += QStringLiteral(" — point introuvable (pièce modifiée)");
+                else t += QStringLiteral(" = %1%2").arg(n(c.dims[size_t(i)].value), d.kind == geom::DDimKind::Angle ? QStringLiteral("°") : QStringLiteral(" mm"));
+            }
+            t += toleranceText(d.tol);
+            if (!d.text.empty()) t += QStringLiteral(", texte « %1 »").arg(QString::fromStdString(d.text));
+        }
+        for (int i = 0; i < int(sh.notes.size()); ++i) {
+            const geom::DNote& nt = sh.notes[size_t(i)];
+            t += QStringLiteral("\n  N%1 : %2").arg(i + 1).arg(QString::fromUtf8(kNoteFr[int(nt.kind)]));
+            if (nt.view >= 0) t += QStringLiteral(" (vue %1)").arg(nt.view + 1);
+            if (!nt.symbol.empty()) t += QStringLiteral(" %1").arg(QString::fromStdString(nt.symbol));
+            if (!nt.text.empty()) t += QStringLiteral(" « %1 »").arg(QString::fromStdString(nt.text));
+            if (!nt.datums.empty()) t += QStringLiteral(" | %1").arg(QString::fromStdString(nt.datums));
+        }
+    }
+    return okText(t);
+}
+
+AiTools::Result AiTools::drawingViewPoints(const QJsonObject& a) const {
+    QString err;
+    int s = -1, v = -1;
+    if (!sheetIndex(m_doc, a.value("sheet"), s, err)) return error(err);
+    if (!viewIndex(m_doc.drawing().sheets[size_t(s)], a.value("view"), v, err)) return error(err);
+    geom::DSheet prep;
+    const geom::ComposedSheet c = composeDrawingSheet(s, prep);
+    if (v >= int(c.views.size()) || !c.views[size_t(v)].ok) return error(QStringLiteral("vue %1 impossible à calculer.").arg(v + 1));
+    const std::vector<geom::DSnap> snaps = viewSnaps(c, v);
+    const int max = std::max(1, a.value("max").toInt(150));
+    const QString filter = a.value("kind").toString();
+    QString t = QStringLiteral("Vue %1 : %2 point(s) d'accroche (point 3D de la pièce ; position sur la feuille en mm papier).").arg(v + 1).arg(snaps.size());
+    int shown = 0;
+    for (size_t k = 0; k < snaps.size() && shown < max; ++k) {
+        const geom::DSnap& sn = snaps[k];
+        if (filter == QLatin1String("vertex") && sn.anchor.kind != 0) continue;
+        if (filter == QLatin1String("center") && sn.anchor.kind != 1) continue;
+        if (filter == QLatin1String("midpoint") && sn.anchor.kind != 2) continue;
+        t += QStringLiteral("\n  P%1 %2 %3 « %4 » — feuille (%5 ; %6)")
+                 .arg(k + 1).arg(snapWord(sn), p3(sn.anchor.p[0], sn.anchor.p[1], sn.anchor.p[2]), QString::fromStdString(sn.anchor.part), n(sn.at.x), n(sn.at.y));
+        ++shown;
+    }
+    if (shown < int(snaps.size()) && filter.isEmpty()) t += QStringLiteral("\n  … (max %1 ; filtre « kind » : vertex, center, midpoint)").arg(max);
+    return okText(t);
+}
+
+AiTools::Result AiTools::createDrawingSheet(const QJsonObject& a) {
+    const std::vector<geom::DrawPart> parts = drawPartsOf(m_doc);
+    if (parts.empty()) return error(QStringLiteral("aucune pièce à mettre en plan."));
+    std::vector<std::string> names;
+    for (const QJsonValue& v : a.value("parts").toArray()) {
+        int p = -1;
+        QString err;
+        if (!partIndex(m_doc, v, p, err)) return error(err);
+        names.push_back(m_doc.part(p).name);
+    }
+    int paper = -1;
+    double scale = 0;
+    if (a.contains("paper") && !readPaper(a.value("paper"), paper)) return error(QStringLiteral("format inconnu (A4, A4 paysage, A3, A2, A1, A0)."));
+    if (a.contains("scale") && !readScale(a.value("scale"), scale)) return error(QStringLiteral("échelle attendue : 1, 0.5, « 1:2 », « 2:1 »…"));
+    geom::TitleBlock tb;
+    const QJsonObject title = a.value("title").toObject();
+    tb.title = (title.contains("title") ? title.value("title").toString()
+                : names.size() == 1 ? QString::fromStdString(names.front())
+                : m_doc.count() == 1 ? QString::fromStdString(m_doc.part(0).name) : QString()).toStdString();
+    tb.drawingNumber = title.value("number").toString().toStdString();
+    tb.author = title.value("author").toString().toStdString();
+    tb.company = title.value("company").toString().toStdString();
+    tb.material = title.value("material").toString().toStdString();
+    tb.date = QDate::currentDate().toString(Qt::ISODate).toStdString();
+    if (tb.material.empty()) {   // matériau unique des pièces montrées
+        std::string mat;
+        bool unique = true;
+        for (const geom::Part& p : m_doc.parts()) {
+            if (!names.empty() && std::find(names.begin(), names.end(), p.name) == names.end()) continue;
+            if (mat.empty()) mat = p.material;
+            else if (p.material != mat) unique = false;
+        }
+        if (unique) tb.material = mat;
+    }
+    const bool bom = a.contains("bom") ? a.value("bom").toBool() : (names.size() != 1 && parts.size() > 1);
+    bool fits = true;
+    geom::DSheet sh = geom::defaultSheet(parts, names, tb, bom, paper, scale, &fits);
+    if (!a.value("three_views").toBool(true)) sh.views.resize(1);   // face seulement
+    for (geom::DView& v : sh.views) v.autoDims = a.value("auto_dimensions").toBool(false);
+    geom::DrawingModel m = m_doc.drawing();
+    sh.title.sheet = QStringLiteral("%1/%1").arg(m.sheets.size() + 1).toStdString();
+    m.sheets.push_back(sh);
+    setDrawingModel(std::move(m));
+    const int s = int(m_doc.drawing().sheets.size()) - 1;
+    geom::DSheet prep;
+    const geom::ComposedSheet c = composeDrawingSheet(s, prep);
+    QString t = QStringLiteral("Feuille %1 créée : %2, échelle %3.").arg(s + 1).arg(QString::fromLatin1(geom::paperFormat(sh.paper).name), scaleText(sh.scale));
+    if (!fits) t += QStringLiteral(" ATTENTION : les vues ne tiennent pas dans ce format à cette échelle (choisis un format plus grand ou une échelle plus petite).");
+    for (int i = 0; i < int(sh.views.size()); ++i) t += QLatin1Char('\n') + viewText(m_doc.drawing().sheets[size_t(s)], prep, c, i);
+    Result r = okText(t, true);
+    r.drawing = true;
+    return r;
+}
+
+AiTools::Result AiTools::addDrawingView(const QJsonObject& a) {
+    QString err;
+    int s = -1;
+    if (!sheetIndex(m_doc, a.value("sheet"), s, err)) return error(err);
+    geom::DSheet sheet = m_doc.drawing().sheets[size_t(s)];
+    geom::DSheet prep;
+    const geom::ComposedSheet before = composeDrawingSheet(sheet, prep);
+    const QString kind = a.value("kind").toString(QStringLiteral("standard"));
+    geom::DView v;
+    int parent = -1;
+    auto needParent = [&]() {
+        if (!viewIndex(sheet, a.value("parent"), parent, err)) return false;
+        if (parent >= int(before.views.size()) || !before.views[size_t(parent)].ok) {
+            err = QStringLiteral("la vue mère %1 n'est pas calculable.").arg(parent + 1);
+            return false;
+        }
+        const geom::DViewKind pk = sheet.views[size_t(parent)].kind;
+        if (pk == geom::DViewKind::Detail || pk == geom::DViewKind::Flat) {
+            err = QStringLiteral("une coupe ou un détail se prend dans une vue standard, une coupe ou une vue auxiliaire.");
+            return false;
+        }
+        return true;
+    };
+    // Point de la vue mère (P…, [x,y,z]) ou centre de son emprise.
+    auto parentPoint = [&](const QJsonValue& pv, double& px, double& py) {
+        const geom::DViewBox& b = before.views[size_t(parent)];
+        if (pv.isUndefined() || pv.isNull()) {
+            px = (b.rect.xmin + b.rect.xmax) / 2;
+            py = (b.rect.ymin + b.rect.ymax) / 2;
+            return true;
+        }
+        geom::DSnap sn;
+        if (!readSnap(before, parent, pv, false, sn, err)) return false;
+        px = sn.at.x;
+        py = sn.at.y;
+        return true;
+    };
+    double prefX = 0, prefY = 0;
+    QString what;
+    if (kind == QLatin1String("standard")) {
+        if (!readView(a.value("direction"), v.view)) return error(QStringLiteral("« direction » attendue : front, top, right, left, bottom, back."));
+        for (const QJsonValue& pv : a.value("parts").toArray()) {
+            int p = -1;
+            if (!partIndex(m_doc, pv, p, err)) return error(err);
+            v.parts.push_back(m_doc.part(p).name);
+        }
+        if (a.contains("align_to")) {
+            int al = -1;
+            if (!viewIndex(sheet, a.value("align_to"), al, err)) return error(err);
+            v.align = al;
+            const geom::DView& av = prep.views[size_t(al)];
+            // Vue projetée : la direction indique de quel côté elle se pose (méthode européenne).
+            v.alignX = true;
+            for (double dx : {-1.0, 1.0})
+                if (geom::projectedDirection(av.view, dx, 0) == v.view) v.alignX = false;
+            if (v.parts.empty()) v.parts = av.parts;
+        }
+        v.autoDims = a.value("auto_dimensions").toBool(false);
+        v.hiddenLines = a.value("hidden_lines").toBool(false);
+        what = QStringLiteral("vue de %1").arg(viewKey(v.view));
+        double xmax = geom::kFrameLeft + 20, ymid = geom::paperFormat(sheet.paper).height / 2;
+        for (const geom::DViewBox& b : before.views)
+            if (b.rect.valid) xmax = std::max(xmax, b.rect.xmax);
+        prefX = xmax + 60;
+        prefY = ymid;
+        if (v.align >= 0) {
+            const geom::DView& av = prep.views[size_t(v.align)];
+            const geom::DViewBox& ab = before.views[size_t(v.align)];
+            for (double sx : {-1.0, 1.0})
+                for (double sy : {-1.0, 1.0})
+                    for (int axis = 0; axis < 2; ++axis) {
+                        const double dx = axis == 0 ? sx : 0, dy = axis == 1 ? sy : 0;
+                        if (geom::projectedDirection(av.view, dx, dy) != v.view) continue;
+                        const double w = ab.rect.xmax - ab.rect.xmin, h = ab.rect.ymax - ab.rect.ymin;
+                        prefX = av.x + dx * (w + 40);
+                        prefY = av.y + dy * (h + 40);
+                    }
+        }
+    } else if (kind == QLatin1String("section")) {
+        if (!needParent()) return error(err);
+        v.kind = geom::DViewKind::Section;
+        v.parent = parent;
+        v.horizontal = a.value("orientation").toString(QStringLiteral("horizontal")) != QLatin1String("vertical");
+        v.flip = a.value("flip").toBool(false);
+        double px = 0, py = 0;
+        if (!parentPoint(a.value("through"), px, py)) return error(err);
+        const geom::DViewBox& b = before.views[size_t(parent)];
+        v.cut = v.horizontal ? (py - b.origin.y) / b.k : (px - b.origin.x) / b.k;
+        v.label = geom::nextViewLabel(m_doc.drawing());
+        prefX = v.horizontal ? (b.rect.xmin + b.rect.xmax) / 2 : b.rect.xmax + (b.rect.xmax - b.rect.xmin) / 2 + 25;
+        prefY = v.horizontal ? b.rect.ymin - (b.rect.ymax - b.rect.ymin) / 2 - 30 : (b.rect.ymin + b.rect.ymax) / 2;
+        what = QStringLiteral("coupe %1-%1").arg(QString::fromStdString(v.label));
+    } else if (kind == QLatin1String("detail")) {
+        if (!needParent()) return error(err);
+        v.kind = geom::DViewKind::Detail;
+        v.parent = parent;
+        double px = 0, py = 0;
+        if (!parentPoint(a.value("center"), px, py)) return error(err);
+        const geom::DViewBox& b = before.views[size_t(parent)];
+        v.center = {(px - b.origin.x) / b.k, (py - b.origin.y) / b.k};
+        v.radius = a.value("radius").toDouble(10);
+        v.magnify = a.value("magnify").toDouble(2);
+        if (v.radius <= 0 || v.magnify <= 0) return error(QStringLiteral("rayon et agrandissement > 0 attendus."));
+        v.label = geom::nextViewLabel(m_doc.drawing());
+        const double rp = v.radius * b.k;
+        prefX = b.rect.xmax + rp * v.magnify + 25;
+        prefY = (b.rect.ymin + b.rect.ymax) / 2;
+        what = QStringLiteral("détail %1 (%2:1)").arg(QString::fromStdString(v.label), n(v.magnify));
+    } else if (kind == QLatin1String("flat")) {
+        int p = -1;
+        if (!partIndex(m_doc, a.value("part"), p, err)) return error(err);
+        const auto& h = m_doc.part(p).history;
+        if (std::none_of(h.begin(), h.end(), [](const geom::Feature& f) { return f.kind == geom::FeatureKind::SheetMetal; }))
+            return error(QStringLiteral("la pièce %1 n'est pas une tôle (fonction Tôle).").arg(p + 1));
+        v.kind = geom::DViewKind::Flat;
+        v.parts = {m_doc.part(p).name};
+        double xmax = geom::kFrameLeft + 20;
+        for (const geom::DViewBox& b : before.views)
+            if (b.rect.valid) xmax = std::max(xmax, b.rect.xmax);
+        prefX = xmax + 60;
+        prefY = geom::paperFormat(sheet.paper).height / 2;
+        what = QStringLiteral("développé de « %1 »").arg(QString::fromStdString(m_doc.part(p).name));
+    } else {
+        return error(QStringLiteral("« kind » attendu : standard, section, detail, flat."));
+    }
+    // Place : demandée, sinon la place libre la plus proche de la place naturelle.
+    const bool placed = a.contains("x") && a.contains("y");
+    v.x = placed ? a.value("x").toDouble() : prefX;
+    v.y = placed ? a.value("y").toDouble() : prefY;
+    geom::clampToSheet(sheet, v.x, v.y);
+    sheet.views.push_back(v);
+    const int idx = int(sheet.views.size()) - 1;
+    geom::DSheet prep2;
+    geom::ComposedSheet c = composeDrawingSheet(sheet, prep2);
+    if (idx >= int(c.views.size()) || !c.views[size_t(idx)].ok)
+        return error(QStringLiteral("vue impossible : %1").arg(idx < int(c.views.size()) ? QString::fromStdString(c.views[size_t(idx)].message) : QString()));
+    bool crowded = false;
+    if (!placed && v.align < 0) {
+        const geom::Bounds2D r = c.views[size_t(idx)].rect;
+        std::vector<geom::DViewBox> others(c.views.begin(), c.views.begin() + idx);
+        geom::DView& nv = sheet.views[size_t(idx)];
+        // Le centre de la vue n'est pas forcément celui de son emprise (légende dessous) : décalage conservé.
+        const double ox = (r.xmin + r.xmax) / 2 - nv.x, oy = (r.ymin + r.ymax) / 2 - nv.y;
+        double cx = nv.x + ox, cy = nv.y + oy;
+        crowded = !geom::freeSpot(sheet, others, r.xmax - r.xmin, r.ymax - r.ymin, cx, cy);
+        nv.x = cx - ox;
+        nv.y = cy - oy;
+        c = composeDrawingSheet(sheet, prep2);
+    }
+    geom::DrawingModel m = m_doc.drawing();
+    m.sheets[size_t(s)] = sheet;
+    setDrawingModel(std::move(m));
+    QString t = QStringLiteral("Vue V%1 ajoutée (%2).\n").arg(idx + 1).arg(what) + viewText(sheet, prep2, c, idx);
+    if (crowded)
+        t += QStringLiteral("\nATTENTION : plus de place libre sur la feuille, la vue chevauche d'autres vues ou le cartouche. Passe à un "
+                            "format plus grand (edit_drawing item sheet, paper : les vues y sont réparties), ou mets-la sur une autre feuille.");
+    Result r = okText(t, true);
+    r.drawing = true;
+    return r;
+}
+
+AiTools::Result AiTools::addDrawingDimension(const QJsonObject& a) {
+    QString err;
+    int s = -1, v = -1;
+    if (!sheetIndex(m_doc, a.value("sheet"), s, err)) return error(err);
+    geom::DSheet sheet = m_doc.drawing().sheets[size_t(s)];
+    if (!viewIndex(sheet, a.value("view"), v, err)) return error(err);
+    const QString kind = a.value("kind").toString();
+    int k = -1;
+    for (int i = 0; i < 7; ++i)
+        if (kind == QLatin1String(kDimKeys[i])) k = i;
+    if (k < 0) return error(QStringLiteral("« kind » attendu : horizontal, vertical, aligned, diameter, radius, angle, chamfer."));
+    geom::DSheet prep;
+    const geom::ComposedSheet c = composeDrawingSheet(sheet, prep);
+    if (v >= int(c.views.size()) || !c.views[size_t(v)].ok) return error(QStringLiteral("vue %1 impossible à calculer.").arg(v + 1));
+    geom::DDim d;
+    d.kind = geom::DDimKind(k);
+    d.view = v;
+    const bool circle = d.kind == geom::DDimKind::Diameter || d.kind == geom::DDimKind::Radius;
+    const QJsonArray pts = a.value("points").toArray();
+    const int need = circle ? 1 : d.kind == geom::DDimKind::Angle ? 3 : 2;
+    if (pts.size() != need)
+        return error(QStringLiteral("cote %1 : %2 point(s) attendu(s) dans « points »%3.").arg(QString::fromUtf8(kDimFr[k])).arg(need)
+                         .arg(d.kind == geom::DDimKind::Angle ? QStringLiteral(" (sommet de l'angle, puis un point sur chaque côté)") : QString()));
+    std::vector<geom::DSnap> sn(static_cast<size_t>(need));
+    for (int i = 0; i < need; ++i)
+        if (!readSnap(c, v, pts[i], circle, sn[size_t(i)], err)) return error(err);
+    d.a = sn[0].anchor;
+    if (need >= 2) d.b = sn[1].anchor;
+    if (need >= 3) d.c = sn[2].anchor;
+    for (int i = 1; i < need; ++i)
+        if (std::hypot(sn[size_t(i)].at.x - sn[0].at.x, sn[size_t(i)].at.y - sn[0].at.y) < 1e-6 && d.kind != geom::DDimKind::Angle)
+            return error(QStringLiteral("les deux points se confondent dans cette vue : choisis des points distincts sur la feuille."));
+    // Position de la ligne de cote : demandée (mm papier, feuille), sinon à « offset » mm (10 par défaut) de la
+    // géométrie, du côté extérieur de la vue.
+    const geom::DView& pv = prep.views[size_t(v)];
+    const geom::DViewBox& box = c.views[size_t(v)];
+    const double cx = (box.rect.xmin + box.rect.xmax) / 2, cy = (box.rect.ymin + box.rect.ymax) / 2;
+    const double off = a.value("offset").toDouble(10);
+    double px = 0, py = 0;
+    if (a.contains("position")) {
+        geom::Vec2 p;
+        if (!readVec2(a.value("position"), p)) return error(QStringLiteral("« position » attendue : [x, y] en mm papier."));
+        px = p.x;
+        py = p.y;
+    } else {
+        const geom::Vec2 p0 = sn[0].at, p1 = need >= 2 ? sn[1].at : sn[0].at;
+        const double mx = (p0.x + p1.x) / 2, my = (p0.y + p1.y) / 2;
+        switch (d.kind) {
+        case geom::DDimKind::Horizontal:
+            px = mx;
+            py = my >= cy ? std::max(box.rect.ymax, std::max(p0.y, p1.y)) + off : std::min(box.rect.ymin, std::min(p0.y, p1.y)) - off;
+            break;
+        case geom::DDimKind::Vertical:
+            py = my;
+            px = mx >= cx ? std::max(box.rect.xmax, std::max(p0.x, p1.x)) + off : std::min(box.rect.xmin, std::min(p0.x, p1.x)) - off;
+            break;
+        case geom::DDimKind::Diameter:
+        case geom::DDimKind::Radius: {
+            const double rr = sn[0].anchor.radius * box.k;
+            double ux = p0.x - cx, uy = p0.y - cy;
+            const double l = std::hypot(ux, uy);
+            if (l < 1e-9) { ux = 1; uy = 1; } else { ux /= l; uy /= l; }
+            if (std::abs(ux) < 0.3 && std::abs(uy) < 0.3) { ux = 0.7071; uy = 0.7071; }
+            px = p0.x + ux * (rr + off);
+            py = p0.y + uy * (rr + off);
+            break;
+        }
+        case geom::DDimKind::Angle: {
+            const geom::Vec2 q1 = sn[1].at, q2 = sn[2].at;
+            double ux = (q1.x - p0.x) / std::max(1e-9, std::hypot(q1.x - p0.x, q1.y - p0.y)) + (q2.x - p0.x) / std::max(1e-9, std::hypot(q2.x - p0.x, q2.y - p0.y));
+            double uy = (q1.y - p0.y) / std::max(1e-9, std::hypot(q1.x - p0.x, q1.y - p0.y)) + (q2.y - p0.y) / std::max(1e-9, std::hypot(q2.x - p0.x, q2.y - p0.y));
+            const double l = std::hypot(ux, uy);
+            if (l < 1e-9) { ux = 0; uy = 1; } else { ux /= l; uy /= l; }
+            const double rad = std::min(std::hypot(q1.x - p0.x, q1.y - p0.y), std::hypot(q2.x - p0.x, q2.y - p0.y)) * 0.6 + off;
+            px = p0.x + ux * rad;
+            py = p0.y + uy * rad;
+            break;
+        }
+        default: {   // alignée, chanfrein : perpendiculaire au segment, vers l'extérieur
+            double nx = -(p1.y - p0.y), ny = p1.x - p0.x;
+            const double l = std::max(1e-9, std::hypot(nx, ny));
+            nx /= l;
+            ny /= l;
+            if ((mx - cx) * nx + (my - cy) * ny < 0) { nx = -nx; ny = -ny; }
+            px = mx + nx * off;
+            py = my + ny * off;
+            break;
+        }
+        }
+    }
+    d.px = px - pv.x;
+    d.py = py - pv.y;
+    d.text = a.value("text").toString().toStdString();
+    if (a.contains("tolerance") && !readTolerance(a.value("tolerance"), d.tol, err)) return error(err);
+    sheet.dims.push_back(d);
+    const int idx = int(sheet.dims.size()) - 1;
+    geom::DSheet prep2;
+    const geom::ComposedSheet c2 = composeDrawingSheet(sheet, prep2);
+    if (idx >= int(c2.dims.size()) || c2.dims[size_t(idx)].dangling) return error(QStringLiteral("cote impossible à placer sur ces points."));
+    geom::DrawingModel m = m_doc.drawing();
+    m.sheets[size_t(s)] = sheet;
+    setDrawingModel(std::move(m));
+    const double val = c2.dims[size_t(idx)].value;
+    Result r = okText(QStringLiteral("Cote D%1 (%2) ajoutée dans la vue %3 : %4%5%6.")
+                          .arg(idx + 1).arg(QString::fromUtf8(kDimFr[k])).arg(v + 1)
+                          .arg(n(val), d.kind == geom::DDimKind::Angle ? QStringLiteral("°") : QStringLiteral(" mm"), toleranceText(d.tol)), true);
+    r.drawing = true;
+    return r;
+}
+
+AiTools::Result AiTools::addDrawingAnnotation(const QJsonObject& a) {
+    QString err;
+    int s = -1;
+    if (!sheetIndex(m_doc, a.value("sheet"), s, err)) return error(err);
+    geom::DSheet sheet = m_doc.drawing().sheets[size_t(s)];
+    const QString kind = a.value("kind").toString();
+    int k = -1;
+    for (int i = 0; i < 6; ++i)
+        if (kind == QLatin1String(kNoteKeys[i])) k = i;
+    if (k < 0) return error(QStringLiteral("« kind » attendu : text, balloon, surface, gdt, datum, weld."));
+    geom::DNote nt;
+    nt.kind = geom::DNoteKind(k);
+    nt.text = a.value("text").toString().toStdString();
+    if (a.contains("height")) nt.height = std::clamp(a.value("height").toDouble(3.5), 1.8, 20.0);
+    geom::DSheet prep;
+    const geom::ComposedSheet c = composeDrawingSheet(sheet, prep);
+    const bool needsPoint = nt.kind != geom::DNoteKind::Text;
+    geom::DSnap sn;
+    bool haveSnap = false;
+    if (a.contains("view")) {
+        if (!viewIndex(sheet, a.value("view"), nt.view, err)) return error(err);
+        if (nt.view >= int(c.views.size()) || !c.views[size_t(nt.view)].ok) return error(QStringLiteral("vue %1 impossible à calculer.").arg(nt.view + 1));
+        if (a.contains("point")) {
+            if (!readSnap(c, nt.view, a.value("point"), false, sn, err)) return error(err);
+            haveSnap = true;
+            nt.anchor = sn.anchor;
+            nt.leader = true;
+        }
+    }
+    if (needsPoint && !haveSnap)
+        return error(QStringLiteral("annotation %1 : « view » et « point » (P… ou [x,y,z]) attendus : elle montre un élément d'une pièce.")
+                         .arg(QString::fromUtf8(kNoteFr[k])));
+    if (nt.kind == geom::DNoteKind::Text && nt.text.empty()) return error(QStringLiteral("texte vide."));
+    switch (nt.kind) {
+    case geom::DNoteKind::Surface:
+        if (nt.text.empty()) nt.text = "Ra 3,2";
+        nt.removal = a.value("removal").toBool(true);
+        break;
+    case geom::DNoteKind::Datum:
+        if (nt.text.empty()) {   // première lettre libre de la feuille
+            std::string used;
+            for (const geom::DNote& o : sheet.notes)
+                if (o.kind == geom::DNoteKind::Datum && o.text.size() == 1) used += o.text;
+            char ch = 'A';
+            while (ch < 'Z' && used.find(ch) != std::string::npos) ++ch;
+            nt.text = std::string(1, ch);
+        }
+        break;
+    case geom::DNoteKind::Gdt: {
+        nt.symbol = a.value("symbol").toString().toStdString();
+        const auto& syms = geom::gdtSymbols();
+        const auto it = std::find_if(syms.begin(), syms.end(), [&](const geom::GdtSymbol& g) { return nt.symbol == g.key; });
+        if (it == syms.end()) {
+            QStringList keys;
+            for (const geom::GdtSymbol& g : syms) keys << QString::fromLatin1(g.key);
+            return error(QStringLiteral("« symbol » attendu : %1.").arg(keys.join(QStringLiteral(", "))));
+        }
+        if (nt.text.empty()) return error(QStringLiteral("tolérance géométrique : « text » = valeur de la zone (ex. \"0,05\")."));
+        nt.datums = a.value("datums").toString().toStdString();
+        if (!it->datums) nt.datums.clear();
+        else if (nt.datums.empty() && nt.symbol != "lineProfile" && nt.symbol != "surfaceProfile") return error(QStringLiteral("cette tolérance (%1) se rapporte à une référence : « datums » (ex. \"A\", \"A|B\").").arg(QString::fromLatin1(it->key)));
+        nt.diameter = a.value("diameter").toBool(false);
+        const QString mod = a.value("modifier").toString().toUpper();
+        nt.modifier = mod == QLatin1String("M") ? 'M' : mod == QLatin1String("L") ? 'L' : 0;
+        break;
+    }
+    case geom::DNoteKind::Weld: {
+        nt.symbol = a.value("symbol").toString(QStringLiteral("fillet")).toStdString();
+        const auto& syms = geom::weldSymbols();
+        if (std::none_of(syms.begin(), syms.end(), [&](const geom::WeldSymbol& w) { return nt.symbol == w.key; })) {
+            QStringList keys;
+            for (const geom::WeldSymbol& w : syms) keys << QString::fromLatin1(w.key);
+            return error(QStringLiteral("« symbol » de soudure attendu : %1.").arg(keys.join(QStringLiteral(", "))));
+        }
+        nt.extra = a.value("extra").toString().toStdString();
+        nt.otherSide = a.value("other_side").toBool(false);
+        nt.allAround = a.value("all_around").toBool(false);
+        nt.fieldWeld = a.value("field_weld").toBool(false);
+        break;
+    }
+    default: break;
+    }
+    // Position : demandée (mm papier), sinon en biais au-dessus à droite du point montré (texte seul : coin haut gauche).
+    double px = 0, py = 0;
+    if (a.contains("position")) {
+        geom::Vec2 p;
+        if (!readVec2(a.value("position"), p)) return error(QStringLiteral("« position » attendue : [x, y] en mm papier."));
+        px = p.x;
+        py = p.y;
+    } else if (haveSnap) {
+        const geom::DViewBox& b = c.views[size_t(nt.view)];
+        const double sx = sn.at.x >= (b.rect.xmin + b.rect.xmax) / 2 ? 1 : -1;
+        const double sy = sn.at.y >= (b.rect.ymin + b.rect.ymax) / 2 ? 1 : -1;
+        px = sn.at.x + sx * 15;
+        py = sn.at.y + sy * 12;
+    } else {
+        const geom::PaperFormat& f = geom::paperFormat(sheet.paper);
+        px = geom::kFrameLeft + 15;
+        py = f.height - geom::kFrameMargin - 15;
+    }
+    if (nt.view >= 0) {
+        px -= prep.views[size_t(nt.view)].x;
+        py -= prep.views[size_t(nt.view)].y;
+    }
+    nt.px = px;
+    nt.py = py;
+    sheet.notes.push_back(nt);
+    const int idx = int(sheet.notes.size()) - 1;
+    geom::DSheet prep2;
+    const geom::ComposedSheet c2 = composeDrawingSheet(sheet, prep2);
+    if (idx < int(c2.notes.size()) && c2.notes[size_t(idx)].dangling) return error(QStringLiteral("point montré introuvable."));
+    geom::DrawingModel m = m_doc.drawing();
+    m.sheets[size_t(s)] = sheet;
+    setDrawingModel(std::move(m));
+    Result r = okText(QStringLiteral("Annotation N%1 (%2) ajoutée%3.").arg(idx + 1).arg(QString::fromUtf8(kNoteFr[k]))
+                          .arg(nt.view >= 0 ? QStringLiteral(" dans la vue %1").arg(nt.view + 1) : QString()), true);
+    r.drawing = true;
+    return r;
+}
+
+AiTools::Result AiTools::editDrawing(const QJsonObject& a) {
+    QString err;
+    int s = -1;
+    if (!sheetIndex(m_doc, a.value("sheet"), s, err)) return error(err);
+    geom::DrawingModel m = m_doc.drawing();
+    geom::DSheet& sh = m.sheets[size_t(s)];
+    const QString item = a.value("item").toString();
+    const int i = a.value("index").toInt() - 1;
+    const bool del = a.value("delete").toBool(false);
+    QString done;
+    if (item == QLatin1String("sheet")) {
+        if (del) {
+            m.sheets.erase(m.sheets.begin() + s);
+            done = QStringLiteral("Feuille %1 supprimée.").arg(s + 1);
+        } else {
+            const int oldPaper = sh.paper;
+            if (a.contains("paper") && !readPaper(a.value("paper"), sh.paper)) return error(QStringLiteral("format inconnu."));
+            if (sh.paper != oldPaper) {   // vues réparties dans le nouveau cadre, dans la même disposition
+                const geom::PaperFormat &f0 = geom::paperFormat(oldPaper), &f1 = geom::paperFormat(sh.paper);
+                for (geom::DView& v : sh.views) {
+                    v.x = geom::kFrameLeft + (v.x - geom::kFrameLeft) * (f1.width - geom::kFrameLeft) / (f0.width - geom::kFrameLeft);
+                    v.y = v.y * f1.height / f0.height;
+                }
+                for (geom::DNote& nt : sh.notes)
+                    if (nt.view < 0) {
+                        nt.px = geom::kFrameLeft + (nt.px - geom::kFrameLeft) * (f1.width - geom::kFrameLeft) / (f0.width - geom::kFrameLeft);
+                        nt.py = nt.py * f1.height / f0.height;
+                    }
+            }
+            if (a.contains("scale") && !readScale(a.value("scale"), sh.scale)) return error(QStringLiteral("échelle invalide."));
+            if (a.contains("bom")) sh.bom = a.value("bom").toBool();
+            const QJsonObject t = a.value("title").toObject();
+            if (t.contains("title")) sh.title.title = t.value("title").toString().toStdString();
+            if (t.contains("number")) sh.title.drawingNumber = t.value("number").toString().toStdString();
+            if (t.contains("author")) sh.title.author = t.value("author").toString().toStdString();
+            if (t.contains("company")) sh.title.company = t.value("company").toString().toStdString();
+            if (t.contains("material")) sh.title.material = t.value("material").toString().toStdString();
+            done = QStringLiteral("Feuille %1 modifiée : %2, échelle %3.").arg(s + 1).arg(QString::fromLatin1(geom::paperFormat(sh.paper).name), scaleText(sh.scale));
+        }
+    } else if (item == QLatin1String("view")) {
+        if (i < 0 || i >= int(sh.views.size())) return error(QStringLiteral("vue %1 inexistante.").arg(i + 1));
+        if (del) {
+            geom::removeSheetView(sh, i);
+            done = QStringLiteral("Vue %1 supprimée (avec ses coupes, détails, cotes et annotations).").arg(i + 1);
+        } else {
+            geom::DView& v = sh.views[size_t(i)];
+            if (a.contains("x")) v.x = a.value("x").toDouble();
+            if (a.contains("y")) v.y = a.value("y").toDouble();
+            if (a.contains("x") || a.contains("y")) v.align = -1;   // placée à la main : plus de rappel de projection
+            if (a.contains("auto_dimensions")) v.autoDims = a.value("auto_dimensions").toBool();
+            if (a.contains("hidden_lines")) v.hiddenLines = a.value("hidden_lines").toBool();
+            if (a.contains("magnify") && v.kind == geom::DViewKind::Detail) v.magnify = std::max(0.1, a.value("magnify").toDouble());
+            if (a.contains("flip") && v.kind == geom::DViewKind::Section) v.flip = a.value("flip").toBool();
+            done = QStringLiteral("Vue %1 modifiée.").arg(i + 1);
+        }
+    } else if (item == QLatin1String("dimension")) {
+        if (i < 0 || i >= int(sh.dims.size())) return error(QStringLiteral("cote %1 inexistante.").arg(i + 1));
+        if (del) {
+            sh.dims.erase(sh.dims.begin() + i);
+            done = QStringLiteral("Cote %1 supprimée.").arg(i + 1);
+        } else {
+            geom::DDim& d = sh.dims[size_t(i)];
+            if (a.contains("tolerance") && !readTolerance(a.value("tolerance"), d.tol, err)) return error(err);
+            if (a.contains("text")) d.text = a.value("text").toString().toStdString();
+            if (a.contains("move")) {
+                geom::Vec2 mv;
+                if (!readVec2(a.value("move"), mv)) return error(QStringLiteral("« move » attendu : [dx, dy] mm papier."));
+                d.px += mv.x;
+                d.py += mv.y;
+            }
+            done = QStringLiteral("Cote %1 modifiée%2.").arg(i + 1).arg(toleranceText(d.tol));
+        }
+    } else if (item == QLatin1String("annotation")) {
+        if (i < 0 || i >= int(sh.notes.size())) return error(QStringLiteral("annotation %1 inexistante.").arg(i + 1));
+        if (del) {
+            sh.notes.erase(sh.notes.begin() + i);
+            done = QStringLiteral("Annotation %1 supprimée.").arg(i + 1);
+        } else {
+            geom::DNote& nt = sh.notes[size_t(i)];
+            if (a.contains("text")) nt.text = a.value("text").toString().toStdString();
+            if (a.contains("datums")) nt.datums = a.value("datums").toString().toStdString();
+            if (a.contains("move")) {
+                geom::Vec2 mv;
+                if (!readVec2(a.value("move"), mv)) return error(QStringLiteral("« move » attendu : [dx, dy] mm papier."));
+                nt.px += mv.x;
+                nt.py += mv.y;
+            }
+            done = QStringLiteral("Annotation %1 modifiée.").arg(i + 1);
+        }
+    } else {
+        return error(QStringLiteral("« item » attendu : sheet, view, dimension, annotation."));
+    }
+    setDrawingModel(std::move(m));
+    Result r = okText(done, true);
+    r.drawing = true;
+    return r;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // Schémas
 
 namespace {
@@ -1672,6 +2535,79 @@ QJsonArray AiTools::schemas() {
                   "et totale, encombrement (boîte orientée minimale), numéros des pièces de chaque ligne.",
                   obj({{"group", boolean("Regrouper les pièces identiques (défaut true).")},
                        {"include_hidden", boolean("Compter les pièces masquées (défaut true).")}}), {}));
+    // Mise en plan (bêta 0.14).
+    const QJsonObject sheetArg = integer("Numéro de la feuille (à partir de 1) ; défaut : la dernière.");
+    const QJsonObject viewArg = integer("Numéro de la vue dans la feuille (V1…, describe_drawing).");
+    const QJsonObject pointArg = anyValue("Point d'une vue : \"P3\" (drawing_view_points) ou [x, y, z] (sommet, centre de cercle ou milieu d'arête de la pièce, mm).");
+    const QJsonObject tolArg = obj({{"type", "object"}, {"description",
+        "Tolérance : {\"type\":\"symmetric\",\"value\":0.1} (±), {\"type\":\"deviation\",\"upper\":0.1,\"lower\":-0.05} (écarts), "
+        "{\"type\":\"fit\",\"fit\":\"H7\"} (ajustement ISO 286), {\"type\":\"limits\",\"upper\",\"lower\"} (cotes limites), {\"type\":\"none\"}."}});
+    const QJsonObject titleArg = obj({{"type", "object"}, {"description", "Cartouche : {\"title\", \"number\", \"author\", \"company\", \"material\"}."}});
+    t.append(tool("describe_drawing",
+                  "État de la mise en plan : feuilles (format, échelle, cartouche), vues V1… (genre, centre et emprise en mm papier), cotes D1… "
+                  "(valeur mesurée, tolérance), annotations N1….",
+                  obj({{"sheet", sheetArg}}), {}));
+    t.append(tool("drawing_view_points",
+                  "Points d'accroche d'une vue (P1…) : sommets, centres de cercles (avec Ø), milieux d'arêtes ; point 3D de la pièce et position "
+                  "sur la feuille. Sert à choisir les points des cotes et des annotations.",
+                  obj({{"sheet", sheetArg}, {"view", viewArg}, {"kind", enumStr({"vertex", "center", "midpoint"}, "Filtre facultatif.")},
+                       {"max", integer("Nombre maximal listé (défaut 150).")}}), {"view"}));
+    t.append(tool("create_drawing_sheet",
+                  "Nouvelle feuille de mise en plan : vue de face, de dessus (dessous) et de gauche (à droite) en projection européenne, "
+                  "format et échelle normalisés choisis pour que tout tienne (ou imposés), cartouche ISO 7200.",
+                  obj({{"parts", obj({{"type", "array"}, {"items", obj({{"type", "integer"}})}, {"description", "Pièces montrées (numéros) ; défaut : toutes."}})},
+                       {"paper", anyValue("Format : \"A4\" (vertical), \"A4 paysage\", \"A3\", \"A2\", \"A1\", \"A0\".")},
+                       {"scale", anyValue("Échelle ISO 5455 : 1, 0.5, \"1:2\", \"2:1\"…")}, {"bom", boolean("Nomenclature au-dessus du cartouche.")},
+                       {"three_views", boolean("false : vue de face seule (défaut true).")},
+                       {"auto_dimensions", boolean("Cotation automatique des vues (encombrement, perçages).")}, {"title", titleArg}}), {}));
+    t.append(tool("add_drawing_view",
+                  "Ajoute une vue : standard (direction, alignée en rappel de projection sur align_to), coupe (section : trait horizontal ou vertical "
+                  "dans la vue mère, passant par « through »), détail (cercle de rayon « radius » mm du modèle autour de « center », agrandi), "
+                  "développé d'une tôle (flat). Placée à une place libre sauf x, y imposés (mm papier).",
+                  obj({{"sheet", sheetArg}, {"kind", enumStr({"standard", "section", "detail", "flat"}, "Défaut standard.")},
+                       {"direction", enumStr({"front", "top", "right", "left", "bottom", "back"}, "Vue standard : côté regardé.")},
+                       {"align_to", integer("Vue standard : vue de référence du rappel de projection.")},
+                       {"parts", obj({{"type", "array"}, {"items", obj({{"type", "integer"}})}, {"description", "Vue standard : pièces montrées."}})},
+                       {"parent", integer("Coupe, détail : vue mère.")}, {"orientation", enumStr({"horizontal", "vertical"}, "Coupe : trait de coupe.")},
+                       {"through", pointArg}, {"flip", boolean("Coupe : regarder de l'autre côté.")}, {"center", pointArg},
+                       {"radius", num("Détail : rayon du cercle (mm du modèle, défaut 10).")}, {"magnify", num("Détail : agrandissement (défaut 2).")},
+                       {"part", part}, {"auto_dimensions", boolean("")}, {"hidden_lines", boolean("Arêtes cachées en traits interrompus.")},
+                       {"x", num("mm papier")}, {"y", num("mm papier")}}), {}));
+    t.append(tool("add_drawing_dimension",
+                  "Ajoute une cote accrochée à des points de la pièce (elle suit les modifications) : horizontal / vertical / aligned (2 points), "
+                  "diameter / radius (1 centre de cercle), angle (sommet puis un point sur chaque côté), chamfer (2 extrémités de l'arête du "
+                  "chanfrein). Tolérance facultative. Ligne de cote à « offset » mm de la pièce, côté extérieur (ou « position »).",
+                  obj({{"sheet", sheetArg}, {"view", viewArg},
+                       {"kind", enumStr({"horizontal", "vertical", "aligned", "diameter", "radius", "angle", "chamfer"}, "")},
+                       {"points", obj({{"type", "array"}, {"description", "Points (P… ou [x,y,z]) dans l'ordre décrit."}})},
+                       {"tolerance", tolArg}, {"text", str("Texte imposé ; <> y est remplacé par la valeur (ex. \"4 × <>\").")},
+                       {"offset", num("mm papier (défaut 10).")}, {"position", anyValue("[x, y] mm papier de la ligne de cote / du texte.")}}),
+                  {"view", "kind", "points"}));
+    t.append(tool("add_drawing_annotation",
+                  "Ajoute une annotation : text (texte libre, sur la feuille ou une vue), balloon (repère de nomenclature), surface (état de "
+                  "surface ISO 1302 : text \"Ra 1,6\"), gdt (tolérance géométrique ISO 1101 : symbol, text = valeur, datums), datum (référence "
+                  "spécifiée, lettre suivante libre par défaut), weld (soudure ISO 2553 : symbol, text \"a5\", extra \"4 × 50\"). Toutes "
+                  "sauf text montrent un point d'une vue (ligne de repère).",
+                  obj({{"sheet", sheetArg}, {"kind", enumStr({"text", "balloon", "surface", "gdt", "datum", "weld"}, "")}, {"view", viewArg},
+                       {"point", pointArg}, {"text", str("")},
+                       {"symbol", str("gdt : straightness, flatness, circularity, cylindricity, lineProfile, surfaceProfile, parallelism, "
+                                      "perpendicularity, angularity, position, concentricity, symmetry, circularRunout, totalRunout ; "
+                                      "weld : fillet, square, v, bevel.")},
+                       {"datums", str("gdt : références, ex. \"A\", \"A|B\", \"A-B|C\".")}, {"diameter", boolean("gdt : zone cylindrique (Ø).")},
+                       {"modifier", enumStr({"M", "L"}, "gdt : maximum / minimum de matière.")}, {"removal", boolean("surface : enlèvement de matière exigé (défaut true).")},
+                       {"extra", str("weld : nombre × longueur.")}, {"other_side", boolean("")}, {"all_around", boolean("")}, {"field_weld", boolean("")},
+                       {"height", num("Hauteur du texte, mm (défaut 3,5).")}, {"position", anyValue("[x, y] mm papier.")}}),
+                  {"kind"}));
+    t.append(tool("edit_drawing",
+                  "Modifie ou supprime un élément de la mise en plan : sheet (format — les vues sont réparties dans le nouveau cadre —, échelle, nomenclature, cartouche, ou delete), view (x, y, "
+                  "auto_dimensions, hidden_lines, magnify, flip, delete — supprime aussi ses coupes, détails et cotes), dimension (tolerance, "
+                  "text, move [dx, dy], delete), annotation (text, datums, move, delete).",
+                  obj({{"sheet", sheetArg}, {"item", enumStr({"sheet", "view", "dimension", "annotation"}, "")},
+                       {"index", integer("Numéro de la vue, de la cote ou de l'annotation (V/D/N de describe_drawing).")},
+                       {"delete", boolean("")}, {"paper", anyValue("")}, {"scale", anyValue("")}, {"bom", boolean("")}, {"title", titleArg},
+                       {"x", num("")}, {"y", num("")}, {"auto_dimensions", boolean("")}, {"hidden_lines", boolean("")}, {"magnify", num("")},
+                       {"flip", boolean("")}, {"tolerance", tolArg}, {"text", str("")}, {"datums", str("")}, {"move", anyValue("[dx, dy] mm papier.")}}),
+                  {"item"}));
     return t;
 }
 
@@ -1707,6 +2643,11 @@ QString aiNotice() {
         "- Boîtier, capot : shell avec la face à ouvrir (de préférence avant les bossages extérieurs, ou ouvert par-dessous).\n"
         "- Vérifier un assemblage (pièces qui se chevauchent, axe trop gros pour son alésage) : check_interferences.\n"
         "- Liste des pièces, quantités et masses : bill_of_materials.\n"
+        "- Mise en plan (plan coté) : create_drawing_sheet (3 vues, format et échelle normalisés), puis drawing_view_points pour lire les "
+        "points d'une vue, add_drawing_dimension (cotes d'encombrement, entraxes, Ø des perçages, tolérances), add_drawing_view (coupe à "
+        "travers les perçages, détail agrandi, développé de tôle), add_drawing_annotation (états de surface, références A, B, tolérances "
+        "géométriques, soudures, notes) ; describe_drawing pour vérifier. Cote chaque élément une seule fois, dans la vue où il se voit le mieux, "
+        "et ne cote pas un point qui se confond avec un autre dans cette vue.\n"
         "- Filetage réel d'un arbre ou taraudage réel d'un trou (M6, M8 × 1…) : create_thread sur la face cylindrique ; pour un taraudage, "
         "perce d'abord au Ø d − pas (M6 : Ø 5, M8 : Ø 6,8).\n"
         "- Tube cintré, main courante, joint torique, rainure courbe : create_sweep (chemin dans un plan, profil perpendiculaire au départ).\n"

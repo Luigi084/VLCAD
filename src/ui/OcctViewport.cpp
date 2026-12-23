@@ -1004,6 +1004,20 @@ void OcctViewport::mousePressEvent(QMouseEvent* e) {
             return;
         }
     }
+    // Glisser en respectant les contraintes : la pièce sous le curseur est saisie au point cliqué.
+    if (e->button() == Qt::LeftButton && m_mateDrag && !(e->modifiers() & Qt::AltModifier)) {
+        m_ctx->MoveTo(m_press.x(), m_press.y(), m_view, false);
+        const int part = m_ctx->HasDetected() ? indexOf(m_ctx->DetectedInteractive()) : -1;
+        if (part >= 0 && m_ctx->MainSelector()->NbPicked() > 0) {
+            m_mateDragPart = part;
+            m_mateGrab = m_mateTarget = m_ctx->MainSelector()->PickedPoint(1);
+            double vx, vy, vz;
+            m_view->Proj(vx, vy, vz);
+            m_mateNormal = gp_Dir(vx, vy, vz);
+            setCursor(Qt::ClosedHandCursor);
+            return;
+        }
+    }
     // Alt (Option sur Mac) + clic gauche glissé : rotation, pour les souris et trackpads sans bouton du milieu.
     if (e->button() == Qt::LeftButton && (e->modifiers() & Qt::AltModifier)) {
         m_altRotate = true;
@@ -1018,6 +1032,16 @@ void OcctViewport::mousePressEvent(QMouseEvent* e) {
 void OcctViewport::mouseMoveEvent(QMouseEvent* e) {
     if (!m_ready) return;
     const QPoint p = toPixels(e->position());
+    if (m_mateDragPart >= 0 && (e->buttons() & Qt::LeftButton)) {
+        gp_Pnt t;
+        if (mateDragPoint(p, t)) {
+            m_mateTarget = t;
+            emit mateDragMoved(m_mateDragPart, m_mateGrab, t);
+        }
+        m_dragged = true;
+        m_last = p;
+        return;
+    }
     if (m_moveActive && (e->buttons() & Qt::LeftButton)) {
         gp_Trsf raw;
         if (m_manip->ObjectTransformation(p.x(), p.y(), m_view, raw)) {
@@ -1105,6 +1129,14 @@ void OcctViewport::mouseReleaseEvent(QMouseEvent* e) {
     if (!m_ready) return;
     if (m_altRotate && e->button() == Qt::LeftButton) {   // fin de la rotation Alt + clic gauche (pas un clic)
         m_altRotate = false;
+        return;
+    }
+    if (m_mateDragPart >= 0 && e->button() == Qt::LeftButton) {
+        const int part = m_mateDragPart;
+        m_mateDragPart = -1;
+        setCursor(Qt::OpenHandCursor);
+        if (m_dragged && m_mateTarget.Distance(m_mateGrab) > 1e-9) emit mateDragReleased(part, m_mateGrab, m_mateTarget);
+        else clearPreviewMoves();
         return;
     }
     if (m_moveActive && e->button() == Qt::LeftButton) {
@@ -1216,6 +1248,11 @@ void OcctViewport::mouseReleaseEvent(QMouseEvent* e) {
             endSketchSupportPick();
             emit sketchSupportPicked(-1, part, face);
         }
+        return;
+    }
+    if (e->button() == Qt::RightButton && m_mateDrag) {   // clic droit : quitte le glisser contraint
+        endMateDrag();
+        emit mateDragEnded();
         return;
     }
     if (e->button() == Qt::RightButton) {
@@ -1462,6 +1499,18 @@ void OcctViewport::keyPressEvent(QKeyEvent* e) {
         }
         return;
     }
+    if (e->key() == Qt::Key_Escape && m_mateDrag) {
+        if (m_mateDragPart >= 0) {
+            m_mateDragPart = -1;
+            setCursor(Qt::OpenHandCursor);
+            clearPreviewMoves();
+            emit mateDragCancelled();
+        } else {
+            endMateDrag();
+            emit mateDragEnded();
+        }
+        return;
+    }
     if (e->key() == Qt::Key_Escape && isRefPicking()) {
         endRefPick();
         emit refPickCancelled();
@@ -1484,6 +1533,10 @@ void OcctViewport::keyPressEvent(QKeyEvent* e) {
 
 void OcctViewport::beginEdgePick(int part, const std::vector<TopoDS_Edge>& initial) {
     if (!m_ready || part < 0 || part >= static_cast<int>(m_shapes.size())) return;
+    if (m_mateDrag) {   // un autre mode commence : le glisser contraint s'arrête
+        endMateDrag();
+        emit mateDragEnded();
+    }
     endDragMove();
     if (m_supportPick) endSketchSupportPick();
     m_ctx->ClearSelected(false);
@@ -1963,6 +2016,10 @@ void OcctViewport::refreshRefActivation() {
 
 void OcctViewport::beginRefPick(const std::vector<RefKind>& steps) {
     if (!m_ready || steps.empty()) return;
+    if (m_mateDrag) {   // un autre mode commence : le glisser contraint s'arrête
+        endMateDrag();
+        emit mateDragEnded();
+    }
     endDragMove();
     cancelEdgePickFromView();
     if (m_supportPick) endSketchSupportPick();
@@ -1981,6 +2038,53 @@ void OcctViewport::beginRefPick(const std::vector<RefKind>& steps) {
     setFocusPolicy(Qt::StrongFocus);
     setFocus();
     setCursor(Qt::CrossCursor);
+}
+
+void OcctViewport::beginMateDrag() {
+    if (!m_ready) return;
+    endDragMove();
+    cancelEdgePickFromView();
+    if (isRefPicking()) endRefPick();
+    m_mateDrag = true;
+    m_mateDragPart = -1;
+    setFocusPolicy(Qt::StrongFocus);
+    setFocus();
+    setCursor(Qt::OpenHandCursor);
+}
+
+void OcctViewport::endMateDrag() {
+    if (!m_mateDrag) return;
+    m_mateDrag = false;
+    m_mateDragPart = -1;
+    clearPreviewMoves();
+    unsetCursor();
+}
+
+bool OcctViewport::mateDragPoint(const QPoint& px, gp_Pnt& out) const {
+    // Rayon du curseur coupé par le plan de l'écran passant par le point saisi.
+    double x, y, z, vx, vy, vz;
+    m_view->ConvertWithProj(px.x(), px.y(), x, y, z, vx, vy, vz);
+    const gp_Vec v(vx, vy, vz), n(m_mateNormal);
+    const double den = v.Dot(n);
+    if (std::abs(den) < 1e-12) return false;
+    const double t = gp_Vec(gp_Pnt(x, y, z), m_mateGrab).Dot(n) / den;
+    out = gp_Pnt(x, y, z).Translated(v * t);
+    return true;
+}
+
+void OcctViewport::setPreviewMoves(const std::vector<std::pair<int, gp_Trsf>>& moves) {
+    if (!m_ready) return;
+    std::vector<int> now;
+    for (const auto& [i, t] : moves) {
+        if (i < 0 || i >= int(m_shapes.size()) || m_shapes[size_t(i)].IsNull()) continue;
+        m_ctx->SetLocation(m_shapes[size_t(i)], TopLoc_Location(t));
+        now.push_back(i);
+    }
+    for (int i : m_previewed)
+        if (std::find(now.begin(), now.end(), i) == now.end() && i < int(m_shapes.size()) && !m_shapes[size_t(i)].IsNull())
+            m_ctx->ResetLocation(m_shapes[size_t(i)]);
+    m_previewed = now;
+    m_ctx->UpdateCurrentViewer();
 }
 
 void OcctViewport::endRefPick() {
@@ -2096,6 +2200,17 @@ void OcctViewport::handleRefPickClick() {
             return;
         }
         pk.face = TopoDS::Face(sub);
+        break;
+    case RefKind::Element:
+        if (sub.IsNull() || (sub.ShapeType() != TopAbs_FACE && sub.ShapeType() != TopAbs_EDGE && sub.ShapeType() != TopAbs_VERTEX) ||
+            (sub.ShapeType() == TopAbs_EDGE && BRep_Tool::Degenerated(TopoDS::Edge(sub)))) {
+            emit refPickRejected(vt("Cliquez une face, une arête ou un sommet d'une pièce."));
+            return;
+        }
+        pk.element = sub;
+        if (sub.ShapeType() == TopAbs_FACE) pk.face = TopoDS::Face(sub);
+        if (sub.ShapeType() == TopAbs_EDGE) pk.edge = TopoDS::Edge(sub);
+        if (sub.ShapeType() == TopAbs_VERTEX) pk.point = BRep_Tool::Pnt(TopoDS::Vertex(sub));
         break;
     case RefKind::Plane:
         if (!isPlane) {

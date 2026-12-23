@@ -1515,7 +1515,7 @@ ComposedSheet composeSheet(DSheet& sheet, const std::vector<DrawPart>& parts, co
 }
 
 DSheet defaultSheet(const std::vector<DrawPart>& parts, const std::vector<std::string>& names, const TitleBlock& title,
-                    bool bom) {
+                    bool bom, int forcePaper, double forceScale, bool* fits) {
     DSheet sh;
     sh.title = title;
     sh.bom = bom;
@@ -1544,13 +1544,25 @@ DSheet defaultSheet(const std::vector<DrawPart>& parts, const std::vector<std::s
             if (sc >= minScale - 1e-12 && fit(paper, sc, sp)) return true;
         return false;
     };
-    for (int pp : {1, 0, 2, 3, 4, 5})
-        if ((ok = best(pp, 1))) break;
-    for (int pp = 2; !ok && pp < paperCount(); ++pp) ok = best(pp, 0);
-    if (!ok) {
-        sp.paper = 5;
-        sp.scale = scales.back();
+    if (forceScale > 0) scales = {forceScale};   // format ou échelle imposés (bêta 0.14, assistant IA)
+    if (forcePaper >= 0 && forcePaper < paperCount()) {
+        ok = best(forcePaper, forceScale > 0 ? 0 : 1) || (forceScale <= 0 && best(forcePaper, 0));
+    } else {
+        for (int pp : {1, 0, 2, 3, 4, 5})
+            if ((ok = best(pp, forceScale > 0 ? 0 : 1))) break;
+        for (int pp = 2; !ok && pp < paperCount(); ++pp) ok = best(pp, 0);
+    }
+    if (fits) *fits = ok;
+    if (!ok) {   // rien ne tient : vues centrées sur la feuille demandée (ou la plus grande)
+        sp.paper = forcePaper >= 0 && forcePaper < paperCount() ? forcePaper : 5;
+        sp.scale = forceScale > 0 ? forceScale : scales.back();
         sp.x0 = sp.y0 = 0;
+        if (forcePaper >= 0 || forceScale > 0) {
+            const PaperFormat& f = paperFormat(sp.paper);
+            const double gap = 20 / sp.scale, m = 10 / sp.scale;
+            sp.x0 = (dx + gap + dy + 2 * m) / 2 - f.width / 2 / sp.scale;
+            sp.y0 = (dz + gap + dy + 2 * m) / 2 - f.height / 2 / sp.scale;
+        }
     }
     sh.paper = sp.paper;
     sh.scale = sp.scale;
@@ -1572,6 +1584,94 @@ DSheet defaultSheet(const std::vector<DrawPart>& parts, const std::vector<std::s
     left.alignX = false;
     sh.views = {front, top, left};
     return sh;
+}
+
+// Place une nouvelle vue dans la feuille (centre ramené dans le cadre).
+void clampToSheet(const DSheet& s, double& x, double& y) {
+    const PaperFormat& f = paperFormat(s.paper);
+    x = std::clamp(x, kFrameLeft + 20, f.width - kFrameMargin - 20);
+    y = std::clamp(y, kFrameMargin + kTitleBlockHeight + 20, f.height - kFrameMargin - 20);
+}
+
+// Place libre la plus proche de « pref » pour une vue de w × h mm : dans le cadre, hors du cartouche, à 10 mm au
+// moins des vues déjà posées (cotes et légendes autour).
+bool freeSpot(const DSheet& s, const std::vector<DViewBox>& boxes, double w, double h, double& x, double& y) {
+    const PaperFormat& f = paperFormat(s.paper);
+    const double x0 = kFrameLeft + 5, x1 = f.width - kFrameMargin - 5, y0 = kFrameMargin + 5,
+                 y1 = f.height - kFrameMargin - 5;
+    const double tbx = f.width - kFrameMargin - kTitleBlockWidth, tby = kFrameMargin + kTitleBlockHeight;
+    auto overlap = [](double a, double b, double c, double d, double xa, double ya, double xb, double yb) {
+        const double ox = std::min(c, xb) - std::max(a, xa), oy = std::min(d, yb) - std::max(b, ya);
+        return ox > 0 && oy > 0 ? ox * oy : 0.0;
+    };
+    // Coût d'une place : recouvrement des vues (marge de 12 mm) et du cartouche ; -1 si hors du cadre.
+    auto cost = [&](double cx, double cy) {
+        const double a = cx - w / 2, b = cy - h / 2, c = cx + w / 2, d = cy + h / 2;
+        if (a < x0 || c > x1 || b < y0 || d > y1) return -1.0;
+        double k = overlap(a, b, c, d, tbx, 0, f.width, tby + 5);
+        for (const DViewBox& v : boxes)
+            if (v.rect.valid) k += overlap(a, b, c, d, v.rect.xmin - 12, v.rect.ymin - 12, v.rect.xmax + 12, v.rect.ymax + 12);
+        return k;
+    };
+    double best = -1, bx = x, by = y;
+    for (double dist = 0; dist < 600; dist += 5)
+        for (int k = 0; k < (dist == 0 ? 1 : 24); ++k) {
+            const double t = k * 2 * 3.14159265358979 / 24;
+            const double cx = x + dist * std::cos(t), cy = y + dist * std::sin(t);
+            const double c = cost(cx, cy);
+            if (c == 0) {
+                x = cx;
+                y = cy;
+                return true;
+            }
+            if (c > 0 && (best < 0 || c < best - 1e-9)) {
+                best = c;
+                bx = cx;
+                by = cy;
+            }
+        }
+    // Feuille pleine : la place la moins encombrée (sinon à l'endroit voulu, ramené dans la feuille).
+    x = bx;
+    y = by;
+    if (best < 0) clampToSheet(s, x, y);
+    return false;
+}
+
+// Supprime la vue i, ses vues filles et leurs cotes ; indices renumérotés.
+void removeSheetView(DSheet& s, int i) {
+    std::vector<int> gone{i};
+    for (size_t k = 0; k < gone.size(); ++k)
+        for (int j = 0; j < int(s.views.size()); ++j)
+            if (s.views[size_t(j)].parent == gone[k] && std::find(gone.begin(), gone.end(), j) == gone.end()) gone.push_back(j);
+    std::sort(gone.begin(), gone.end());
+    std::vector<int> newIndex(s.views.size(), -1);
+    std::vector<DView> kept;
+    for (int j = 0; j < int(s.views.size()); ++j)
+        if (!std::binary_search(gone.begin(), gone.end(), j)) {
+            newIndex[size_t(j)] = int(kept.size());
+            kept.push_back(s.views[size_t(j)]);
+        }
+    for (DView& v : kept)
+        if (v.parent >= 0) v.parent = newIndex[size_t(v.parent)];
+    std::vector<DDim> dims;
+    for (DDim d : s.dims)
+        if (d.view >= 0 && d.view < int(newIndex.size()) && newIndex[size_t(d.view)] >= 0) {
+            d.view = newIndex[size_t(d.view)];
+            dims.push_back(d);
+        }
+    std::vector<DNote> notes;
+    for (DNote n : s.notes) {
+        if (n.view >= 0) {
+            if (n.view >= int(newIndex.size()) || newIndex[size_t(n.view)] < 0) continue;
+            n.view = newIndex[size_t(n.view)];
+        }
+        notes.push_back(n);
+    }
+    for (DView& v : kept)
+        if (v.align >= 0) v.align = v.align < int(newIndex.size()) ? newIndex[size_t(v.align)] : -1;
+    s.views = std::move(kept);
+    s.dims = std::move(dims);
+    s.notes = std::move(notes);
 }
 
 } // namespace cao::geom

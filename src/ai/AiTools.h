@@ -3,6 +3,8 @@
 #include <QJsonObject>
 #include <QString>
 
+#include <memory>
+
 #include "geom/Document.h"
 #include "geom/ShapeIO.h"
 
@@ -23,6 +25,7 @@ public:
         QString text;           // réponse pour l'IA
         bool ok = true;
         bool changed = false;   // le document a été modifié (rafraîchir la vue)
+        bool drawing = false;   // la mise en plan a été modifiée (montrer l'éditeur de plan)
     };
     Result run(const QString& name, const QJsonObject& args);
     // Outil qui ne modifie pas le document (lecture, mesure).
@@ -62,6 +65,19 @@ private:
     Result movePart(const QJsonObject& a);
     Result measure(const QJsonObject& a) const;
     Result massProperties(const QJsonObject& a) const;
+    // Mise en plan (bêta 0.14).
+    Result describeDrawing(const QJsonObject& a) const;
+    Result drawingViewPoints(const QJsonObject& a) const;
+    Result createDrawingSheet(const QJsonObject& a);
+    Result addDrawingView(const QJsonObject& a);
+    Result addDrawingDimension(const QJsonObject& a);
+    Result addDrawingAnnotation(const QJsonObject& a);
+    Result editDrawing(const QJsonObject& a);
+    // Feuille « sheet » composée (vues projetées, points d'accroche) ; « prepared » : la feuille telle que composée
+    // (centres effectifs des vues alignées).
+    geom::ComposedSheet composeDrawingSheet(int sheet, geom::DSheet& prepared) const;
+    geom::ComposedSheet composeDrawingSheet(const geom::DSheet& sheet, geom::DSheet& prepared) const;
+    void setDrawingModel(geom::DrawingModel m);
 
     void checkpoint();
     // Ajoute un solide : nouvelle pièce (op NewBody), ou ajout / enlèvement sur la pièce « part ».
@@ -71,6 +87,7 @@ private:
 
     geom::Document& m_doc;
     bool m_checkpointed = false;
+    mutable std::shared_ptr<geom::DrawingCache> m_drawCache = std::make_shared<geom::DrawingCache>();
 };
 
 // Notice complète envoyée à l'IA une fois par conversation (rôle, repères, outils, méthode de travail).

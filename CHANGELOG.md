@@ -1,5 +1,42 @@
 # Historique des versions de VLCAD
 
+## beta 0.14 — 23 décembre 2026
+
+### Assemblages
+- **Contraintes sur arêtes et sommets** : coïncidence et distance entre sommets (sommet sur sommet, à distance), sommet
+  sur un plan ou sur un axe, arête droite dans un plan, arêtes alignées (même droite), arête circulaire concentrique
+  à un alésage ou à une autre arête ; parallélisme et angle entre arêtes. On clique une face, une arête ou un sommet
+  de chaque pièce ; une paire qui ne convient pas est refusée avec la raison.
+- **Bornes** : une distance ou un angle peut varier librement entre un minimum et un maximum (coulisse à course
+  limitée, charnière à débattement limité) ; double-clic sur la contrainte > « … libre entre deux bornes ».
+- **Degrés de liberté** dans l'arbre : pour chaque pièce contrainte, « complètement contrainte », « libre en
+  1 translation(s) et 1 rotation(s) », fixe ou référence du groupe ; les contraintes **redondantes** (qui ne retirent
+  rien que les autres ne retirent déjà) sont signalées en bleu.
+- **Glisser en respectant les contraintes** (onglet Assemblage > Glisser) : on saisit une pièce et on glisse ; elle ne
+  bouge que selon ce qui lui reste libre (coulisse, rotation autour d'un axe), entraîne les pièces qui lui sont liées et
+  s'arrête aux bornes ; les pièces liées seulement au bâti fixe ne bougent pas. Une étape d'annulation par glisser.
+- Résolution : une contrainte que satisfait une simple translation ne fait plus tourner la pièce.
+- Projet au format 13 (assemblage `.vlasm` en version 2) dès qu'une de ces contraintes est utilisée.
+
+### Mise en plan par l'assistant IA
+- 7 outils : `describe_drawing`, `drawing_view_points` (points d'accroche d'une vue), `create_drawing_sheet` (3 vues,
+  format et échelle normalisés ou imposés, cartouche), `add_drawing_view` (vue standard alignée, coupe, détail,
+  développé), `add_drawing_dimension` (cotes horizontales, verticales, alignées, Ø, R, angle, chanfrein, avec
+  tolérances ±, écarts, ajustements, limites), `add_drawing_annotation` (texte, bulle, état de surface, tolérance
+  géométrique, référence, soudure), `edit_drawing` (cartouche, format, échelle, déplacer, modifier, supprimer).
+  Les points se désignent par leur numéro ou leurs coordonnées 3D ; une vue ajoutée se pose à une place libre (feuille
+  pleine signalée) ; l'éditeur de plan s'ouvre sur le résultat ; un Ctrl+Z défait la demande.
+- IA personnalisée : 38 outils déclarés.
+
+### Tôlerie
+- **Rabat sur une partie d'un côté** : retraits de début et de fin (colonnes « Retrait début » / « Retrait fin »).
+- **Dégagements de pliage** au bout d'un rabat en retrait : entaille rectangulaire ou oblongue (fond rond) dans la
+  plaque, largeur et profondeur automatiques (t, R + t) ou imposées.
+- **Dégagements d'angle** là où deux rabats se rejoignent : trou rond ou carré centré sur le sommet (2 (R + t) par
+  défaut) ; les rabats commencent au bord du dégagement.
+- Dégagements retirés de la plaque avant le pliage : identiques dans la pièce 3D et dans le développé (DXF, mise en
+  plan). Projet au format 13 dès qu'ils sont utilisés.
+
 ## beta 0.13.1 — 23 décembre 2026
 
 ### Publication macOS

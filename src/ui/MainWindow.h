@@ -144,6 +144,14 @@ private:
     void deleteMate(int k);
     void mateMenu(int k, const QPoint& globalPos);
     void addMateTreeItems();
+    // Glisser en respectant les contraintes (bêta 0.14).
+    void setMateDrag(bool on);
+    void mateDragStep();
+    void mateDragRelease(int part, const gp_Pnt& grab, const gp_Pnt& target);
+    QAction* m_mateDragAction = nullptr;
+    int m_mdPart = -1;
+    gp_Pnt m_mdGrab, m_mdTarget;
+    bool m_mdPending = false;   // un calcul d'aperçu est demandé (les mouvements de souris se regroupent)
     QString mateLabel(const geom::Mate& m) const;
     bool applyMates(std::vector<geom::Mate> mates, const QString& title, const QString& okMessage);
     // Bêta 0.3 : après la modification ou le déplacement d'une pièce contrainte (part, -1 : n'importe laquelle),

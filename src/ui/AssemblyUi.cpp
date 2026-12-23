@@ -18,7 +18,9 @@
 #include <QLabel>
 #include <QMenu>
 #include <QMessageBox>
+#include <QSignalBlocker>
 #include <QStatusBar>
+#include <QTimer>
 #include <QTreeWidget>
 
 #include "ExprSpinBox.h"
@@ -47,8 +49,13 @@ QString MainWindow::mateLabel(const geom::Mate& m) const {
         return i >= 0 ? QString::fromStdString(m_doc.part(i).name) : vt("pièce absente");
     };
     QString t = vt("%1 — « %2 » / « %3 »").arg(QString::fromStdString(m.name), partName(m.a.part), partName(m.b.part));
-    if (m.type == geom::MateType::Distance) t += QStringLiteral(" — %1 mm").arg(QLocale().toString(m.value, 'g', 6));
-    if (m.type == geom::MateType::Angle) t += QStringLiteral(" — %1°").arg(QLocale().toString(m.value, 'g', 6));
+    const bool limited = m.limited && (m.type == geom::MateType::Distance || m.type == geom::MateType::Angle);
+    const QLocale loc;
+    if (limited)
+        t += m.type == geom::MateType::Distance ? QStringLiteral(" — %1 … %2 mm").arg(loc.toString(m.min, 'g', 6), loc.toString(m.max, 'g', 6))
+                                                : QStringLiteral(" — %1 … %2°").arg(loc.toString(m.min, 'g', 6), loc.toString(m.max, 'g', 6));
+    else if (m.type == geom::MateType::Distance) t += QStringLiteral(" — %1 mm").arg(loc.toString(m.value, 'g', 6));
+    else if (m.type == geom::MateType::Angle) t += QStringLiteral(" — %1°").arg(loc.toString(m.value, 'g', 6));
     if (m.flip && alignable(m.type)) t += vt(" (alignées)");
     if (m.flip && m.type == geom::MateType::Tangent) t += vt(" (intérieure)");
     return t;
@@ -130,11 +137,11 @@ void MainWindow::mateCommand(geom::MateType type) {
     if (m_explodeAction && m_explodeAction->isChecked()) setExploded(false, false);   // faces en position réelle
     QString what;
     switch (type) {
-    case geom::MateType::Concentric: what = vt("une face cylindrique ou conique"); break;
-    case geom::MateType::Parallel: what = vt("une face plane, cylindrique ou conique"); break;
-    case geom::MateType::Angle: what = vt("une face plane (ou cylindrique)"); break;
+    case geom::MateType::Concentric: what = vt("une face cylindrique ou conique, ou une arête droite ou circulaire"); break;
+    case geom::MateType::Parallel: what = vt("une face plane, cylindrique ou conique, ou une arête"); break;
+    case geom::MateType::Angle: what = vt("une face plane ou cylindrique, ou une arête"); break;
     case geom::MateType::Tangent: what = vt("une face plane ou cylindrique"); break;
-    default: what = vt("une face plane"); break;
+    default: what = vt("une face plane, une arête ou un sommet"); break;
     }
     m_refPickHandler = [this, type](const std::vector<OcctViewport::RefPick>& picks) {
         if (picks.size() != 2) return;
@@ -142,27 +149,31 @@ void MainWindow::mateCommand(geom::MateType type) {
         const QString title = mateWord(type);
         if (pa.part < 0 || pb.part < 0 || pa.part >= m_doc.count() || pb.part >= m_doc.count()) return;
         if (pa.part == pb.part) {
-            showError(title, vt("Les deux faces sont sur la même pièce : choisissez une face sur chacune des deux pièces."));
+            showError(title, vt("Les deux éléments sont sur la même pièce : choisissez un élément sur chacune des deux pièces."));
             return;
         }
-        if (const geom::IoResult r = geom::checkMatePair(type, pa.face, pb.face); !r.ok) {
+        const TopoDS_Shape ea = pa.element.IsNull() ? TopoDS_Shape(pa.face) : pa.element;
+        const TopoDS_Shape eb = pb.element.IsNull() ? TopoDS_Shape(pb.face) : pb.element;
+        if (const geom::IoResult r = geom::checkMateElements(type, ea, eb); !r.ok) {
             showError(title, QString::fromStdString(r.message));
             return;
         }
         geom::Mate m;
         m.type = type;
-        m.a = {m_doc.part(pa.part).id, geom::faceRef(pa.face)};
-        m.b = {m_doc.part(pb.part).id, geom::faceRef(pb.face)};
+        m.a = geom::mateRefOf(m_doc.part(pa.part).id, ea);
+        m.b = geom::mateRefOf(m_doc.part(pb.part).id, eb);
         if (type == geom::MateType::Distance) {
-            // Écart actuel proposé (le long de la normale de la 1re face).
-            const double now = (m.b.face.center.XYZ() - m.a.face.center.XYZ()).Dot(m.a.face.dir.XYZ());
+            // Écart actuel proposé (plans : le long de la normale du premier).
+            double now = 0;
+            if (!geom::currentMateValue(m_doc.parts(), m, now)) now = 0;
             bool ok = false;
-            m.value = QInputDialog::getDouble(this, title, vt("Distance entre les faces (mm) :"), std::abs(now) < 1e-9 ? 10.0 : std::abs(now),
+            m.value = QInputDialog::getDouble(this, title, vt("Distance (mm) :"), std::abs(now) < 1e-9 ? 10.0 : std::abs(now),
                                               -100000, 100000, 3, &ok);
             if (!ok) return;
         }
         if (type == geom::MateType::Angle) {   // angle actuel proposé
-            const double now = geom::currentMateAngle(pa.face, pb.face);
+            double now = -1;
+            if (!geom::currentMateValue(m_doc.parts(), m, now)) now = -1;
             bool ok = false;
             m.value = QInputDialog::getDouble(this, title, vt("Angle entre les normales (ou les axes), en degrés :"),
                                               now >= 0 ? std::round(now * 1000) / 1000 : 90.0, 0, 180, 3, &ok);
@@ -177,7 +188,8 @@ void MainWindow::mateCommand(geom::MateType type) {
         applyMates(std::move(all), title, vt("Contrainte « %1 » ajoutée.").arg(QString::fromStdString(m.name)));
     };
     m_refPickCancelHandler = [this] { statusBar()->showMessage(vt("Contrainte d'assemblage abandonnée."), 4000); };
-    m_viewport->beginRefPick({OcctViewport::RefKind::Face, OcctViewport::RefKind::Face});
+    const auto kind = type == geom::MateType::Tangent ? OcctViewport::RefKind::Face : OcctViewport::RefKind::Element;
+    m_viewport->beginRefPick({kind, kind});
     const QString msg = vt("%1 : cliquez %2 de la pièce qui reste en place, puis %2 de la pièce à placer. Échap : abandon.").arg(mateWord(type), what);
     statusBar()->showMessage(msg);
     log(msg);
@@ -229,6 +241,38 @@ void MainWindow::editMate(int k) {
         value->setValue(m.value);
         form->addRow(vt("Angle"), value);
     }
+    // Bornes (bêta 0.14) : la distance ou l'angle peut varier librement entre un minimum et un maximum.
+    QCheckBox* limited = nullptr;
+    ExprSpinBox *lo = nullptr, *hi = nullptr;
+    if (value) {
+        const bool dist = m.type == geom::MateType::Distance;
+        limited = new QCheckBox(dist ? vt("Distance libre entre deux bornes (coulisse, course limitée)")
+                                     : vt("Angle libre entre deux bornes (charnière, débattement limité)"), &dlg);
+        limited->setChecked(m.limited);
+        form->addRow(limited);
+        for (ExprSpinBox** b : {&lo, &hi}) {
+            *b = new ExprSpinBox(&dlg);
+            (*b)->setRange(dist ? -100000 : 0, dist ? 100000 : 180);
+            (*b)->setDecimals(3);
+            (*b)->setSuffix(dist ? QStringLiteral(" mm") : QStringLiteral(" °"));
+        }
+        // Par défaut : de la valeur actuelle à la valeur visée (ou une course de 10 mm / 30° si elles sont égales).
+        double now = m.value;
+        if (!geom::currentMateValue(m_doc.parts(), m, now)) now = m.value;
+        double a = std::min(m.value, now), b = std::max(m.value, now);
+        if (b - a < 1e-9) b = dist ? a + 10 : std::min(180.0, a + 30);
+        lo->setValue(m.limited ? m.min : a);
+        hi->setValue(m.limited ? m.max : b);
+        form->addRow(vt("Minimum"), lo);
+        form->addRow(vt("Maximum"), hi);
+        auto sync = [value, limited, lo, hi] {
+            value->setEnabled(!limited->isChecked());
+            lo->setEnabled(limited->isChecked());
+            hi->setEnabled(limited->isChecked());
+        };
+        sync();
+        connect(limited, &QCheckBox::toggled, &dlg, sync);
+    }
     QCheckBox* flip = nullptr;
     if (alignable(m.type) || m.type == geom::MateType::Tangent) {
         flip = new QCheckBox(m.type == geom::MateType::Tangent
@@ -244,6 +288,11 @@ void MainWindow::editMate(int k) {
     if (dlg.exec() != QDialog::Accepted) return;
     if (value) m.value = value->value();
     if (flip) m.flip = flip->isChecked();
+    if (limited) {
+        m.limited = limited->isChecked();
+        m.min = std::min(lo->value(), hi->value());
+        m.max = std::max(lo->value(), hi->value());
+    }
     applyMates(std::move(all), title, vt("« %1 » modifiée.").arg(title));
 }
 
@@ -287,6 +336,9 @@ void MainWindow::addMateTreeItems() {
     group->setData(0, Qt::UserRole + 2, 20);
     group->setIcon(0, ribbonIcon(QStringLiteral("asm-coincidence")));
     group->setFlags(group->flags() & ~Qt::ItemIsEditable);
+    // Degrés de liberté et contraintes redondantes (bêta 0.14).
+    geom::DofReport dof;
+    const bool dofOk = geom::mateDof(m_doc.parts(), mates, dof).ok;
     for (size_t k = 0; k < mates.size(); ++k) {
         const geom::Mate& m = mates[k];
         auto* it = new QTreeWidgetItem(group, {mateLabel(m)});
@@ -302,11 +354,119 @@ void MainWindow::addMateTreeItems() {
         } else if (err > 1e-6) {
             it->setForeground(0, QColor(0xe0, 0x70, 0x00));
             it->setToolTip(0, vt("Pas encore satisfaite (écart %1 mm) : « Résoudre » replace les pièces.").arg(QLocale().toString(err, 'g', 4)));
+        } else if (dofOk && std::find(dof.redundantMates.begin(), dof.redundantMates.end(), int(k)) != dof.redundantMates.end()) {
+            it->setForeground(0, QColor(0x2a, 0x7f, 0xd4));
+            it->setText(0, it->text(0) + vt(" (redondante)"));
+            it->setToolTip(0, vt("Satisfaite mais redondante : elle ne retire aucun mouvement que les autres contraintes ne retirent "
+                                 "déjà. Sans danger tant que les pièces ne changent pas ; supprimez-la si elle gêne une modification."));
         } else {
             it->setToolTip(0, vt("Satisfaite. Double-clic : modifier. Clic droit : autres actions."));
         }
     }
     group->setExpanded(true);
+    if (!dofOk) return;
+    // Une ligne par pièce citée par une contrainte : ce qui lui reste libre.
+    auto* dg = new QTreeWidgetItem(m_tree, {vt("Degrés de liberté")});
+    dg->setData(0, Qt::UserRole, -1);
+    dg->setData(0, Qt::UserRole + 1, -1);
+    dg->setData(0, Qt::UserRole + 2, 23);
+    dg->setIcon(0, ribbonIcon(QStringLiteral("asm-ddl")));
+    dg->setFlags(dg->flags() & ~Qt::ItemIsEditable);
+    dg->setToolTip(0, vt("Mouvements qui restent possibles à chaque pièce contrainte, dans sa position actuelle."));
+    int free = 0;
+    for (const geom::PartDof& d : dof.parts) {
+        if (!d.constrained || d.part < 0 || d.part >= m_doc.count()) continue;
+        const QString name = QString::fromStdString(m_doc.part(d.part).name);
+        QString text, tip;
+        if (d.fixed) {
+            text = vt("« %1 » : fixe").arg(name);
+        } else if (d.reference) {
+            text = vt("« %1 » : référence (aucune pièce fixée)").arg(name);
+            tip = vt("Sans pièce fixe dans ce groupe, la première pièce reste en place et sert de référence aux autres.");
+        } else if (d.dof == 0) {
+            text = vt("« %1 » : complètement contrainte").arg(name);
+        } else {
+            ++free;
+            QStringList parts;
+            if (d.translations > 0) parts << vt("%1 translation(s)").arg(d.translations);
+            if (d.rotations > 0) parts << vt("%1 rotation(s)").arg(d.rotations);
+            text = vt("« %1 » : libre en %2").arg(name, parts.join(vt(" et ")));
+            tip = vt("« Glisser en respectant les contraintes » (onglet Assemblage) montre ces mouvements à la souris.");
+        }
+        auto* it = new QTreeWidgetItem(dg, {text});
+        it->setData(0, Qt::UserRole, d.part);
+        it->setData(0, Qt::UserRole + 1, -1);
+        it->setData(0, Qt::UserRole + 2, 22);
+        it->setFlags(it->flags() & ~Qt::ItemIsEditable);
+        if (!tip.isEmpty()) it->setToolTip(0, tip);
+        if (d.dof > 0 && !d.fixed && !d.reference) it->setForeground(0, QColor(0x2a, 0x7f, 0xd4));
+    }
+    dg->setText(0, free == 0 ? vt("Degrés de liberté : tout est contraint") : vt("Degrés de liberté : %1 pièce(s) encore libre(s)").arg(free));
+    if (dof.redundant > 0) dg->setText(0, dg->text(0) + vt(", %1 contrainte(s) redondante(s)").arg(dof.redundant));
+    dg->setExpanded(free > 0);
+}
+
+void MainWindow::setMateDrag(bool on) {
+    if (m_mateDragAction && m_mateDragAction->isChecked() != on) {
+        const QSignalBlocker b(m_mateDragAction);
+        m_mateDragAction->setChecked(on);
+    }
+    if (!on) {
+        m_viewport->endMateDrag();
+        m_mdPart = -1;
+        return;
+    }
+    if (m_sketching || m_doc.count() == 0) {
+        setMateDrag(false);
+        return;
+    }
+    if (m_explodeAction && m_explodeAction->isChecked()) setExploded(false, false);   // pièces en position réelle
+    m_viewport->beginMateDrag();
+    const QString msg = vt("Glisser en respectant les contraintes : saisissez une pièce et glissez ; elle ne bouge que selon ce que ses "
+                           "contraintes lui laissent libre. Échap ou clic droit : terminer.");
+    statusBar()->showMessage(msg);
+    log(msg);
+}
+
+void MainWindow::mateDragStep() {
+    m_mdPending = false;
+    if (m_mdPart < 0 || m_mdPart >= m_doc.count()) return;
+    geom::MateSolve s;
+    const geom::IoResult r = geom::dragWithMates(m_doc.parts(), m_doc.mates(), m_mdPart, m_mdGrab, m_mdTarget, s);
+    if (!r.ok) {   // position refusée : l'aperçu reste au dernier état valable
+        statusBar()->showMessage(QString::fromStdString(r.message), 4000);
+        return;
+    }
+    m_viewport->setPreviewMoves(s.moves);
+}
+
+void MainWindow::mateDragRelease(int part, const gp_Pnt& grab, const gp_Pnt& target) {
+    m_mdPart = -1;
+    m_mdPending = false;
+    m_viewport->clearPreviewMoves();
+    if (part < 0 || part >= m_doc.count()) return;
+    geom::MateSolve s;
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const geom::IoResult r = geom::dragWithMates(m_doc.parts(), m_doc.mates(), part, grab, target, s);
+    QApplication::restoreOverrideCursor();
+    if (!r.ok) {
+        showError(vt("Glisser"), QString::fromStdString(r.message));
+        return;
+    }
+    if (s.moves.empty()) return;
+    m_doc.checkpoint();
+    for (const auto& [i, t] : s.moves) {
+        m_doc.moveRigid(i, t, nextFeatureName(i, geom::FeatureKind::Move, geom::FeatureOp::Add).toStdString());
+        m_viewport->replaceShape(i, m_doc.part(i).shape);
+    }
+    std::vector<geom::Mate> mates = m_doc.mates();
+    if (geom::refreshMateRefs(m_doc.parts(), mates) > 0) m_doc.setMates(std::move(mates));
+    rebuildTree(part);
+    const QString msg = vt("« %1 » glissée : %2 pièce(s) déplacée(s), contraintes respectées.")
+                            .arg(QString::fromStdString(m_doc.part(part).name))
+                            .arg(s.moves.size());
+    statusBar()->showMessage(msg + vt(" (Ctrl+Z pour annuler)"), 8000);
+    log(msg);
 }
 
 } // namespace cao::ui

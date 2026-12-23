@@ -234,8 +234,18 @@ void scaleDrawing(Drawing& d, std::vector<DxfText>& texts, double k);
 
 // Feuille par défaut pour des pièces : 3 vues (face, dessus sous la face, gauche à droite), format et échelle
 // choisis pour que les vues tiennent (plus petit format à 1:1, sinon réduction), centres des vues placés.
+// Bêta 0.14 : format (forcePaper >= 0) ou échelle (forceScale > 0) imposés ; *fits : faux si les vues ne tiennent
+// pas (elles sont alors centrées sur la feuille).
 DSheet defaultSheet(const std::vector<DrawPart>& parts, const std::vector<std::string>& names, const TitleBlock& title,
-                    bool bom);
+                    bool bom, int forcePaper = -1, double forceScale = 0, bool* fits = nullptr);
+
+// Supprime la vue i de la feuille, ses vues filles (coupes, détails) et leurs cotes et annotations ; indices renumérotés.
+void removeSheetView(DSheet& s, int i);
+// Centre d'une nouvelle vue ramené dans le cadre de la feuille.
+void clampToSheet(const DSheet& s, double& x, double& y);
+// Place libre la plus proche de (x, y) pour une vue de w × h mm (mm papier) : dans le cadre, hors du cartouche, à
+// 12 mm au moins des vues déjà posées ; feuille pleine : la place la moins encombrée (rend faux).
+bool freeSpot(const DSheet& s, const std::vector<DViewBox>& boxes, double w, double h, double& x, double& y);
 
 constexpr const char* kHatchLayer = "HACHURES";
 constexpr const char* kCutLineLayer = "COUPE";

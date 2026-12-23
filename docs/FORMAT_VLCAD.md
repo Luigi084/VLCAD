@@ -342,6 +342,35 @@ inférieur et reste lisible par la bêta 0.12.
     à droite ; `otherSide`, `allAround`, `fieldWeld` ; `at` = début de la ligne de référence, `anchor` = soudure) ;
   - feuille : `"bomAt": [x, y]` = coin bas droit de la nomenclature déplacée (mm papier), absent : sur le cartouche.
 
+## Extensions de la bêta 0.14 (`formatVersion` 13)
+
+Un fichier passe au format 13 seulement s'il utilise un des éléments suivants ; sinon il garde le format 12 ou
+inférieur et reste lisible par la bêta 0.13.
+
+- Contraintes d'assemblage (`mates`) :
+  - `"kind"` dans `a` ou `b` : `"edge"` (arête) ou `"vertex"` (sommet) ; absent : face. Le tableau `face` porte alors
+    la signature de l'arête, `[cx, cy, cz, longueur, type, dx, dy, dz]` (type 1 = droite : milieu et direction ;
+    type 2 = cercle ou arc : centre du cercle et normale ; 0 = autre courbe), ou du sommet (son point, `type` 0).
+    L'élément est retrouvé dans la pièce par cette signature (même point, même longueur), sinon par le plus proche
+    du même type et de même direction quand il est nettement le plus proche.
+  - Paires admises : `coincident` et `distance` entre plans, axes (faces cylindriques ou coniques, arêtes droites ou
+    circulaires) et points (sommets), dans toutes les combinaisons (point sur point, point sur plan, point sur axe,
+    axe dans un plan, axes confondus ; à distance : `value` mm entre les points, du point au plan, du point à l'axe,
+    de l'axe au plan, entre axes parallèles) ; `concentric` entre deux axes ; `parallel` et `angle` sans sommet ;
+    `tangent` entre faces seulement.
+  - `"limits": [min, max]` (contraintes `distance` et `angle`) : la grandeur peut varier librement entre ces bornes
+    (`value` est alors sans effet) ; un angle reste entre 0 et 180°, `min` ≤ `max`, sinon la contrainte est ignorée.
+- Tôle (`sheet`) :
+  - `"offsets": [début, fin]` dans un rabat : retraits (mm) depuis le début et la fin de la ligne d'esquisse ; le pli
+    ne porte que sur la partie restante du côté ;
+  - `"reliefs"` : `{ "bend": "none" | "rectangular" | "obround", "width": mm, "depth": mm, "corner": "none" |
+    "round" | "square", "cornerSize": mm }` (dimensions absentes : automatiques, largeur t, profondeur R + t,
+    dégagement d'angle 2 (R + t)). Absent : dégagements de pliage rectangulaires automatiques, aucun dégagement d'angle.
+    Les dégagements sont retirés de la plaque avant le pliage, à l'identique dans la pièce et dans le développé :
+    entaille au bout d'un rabat en retrait (largeur au plus le retrait), trou rond ou carré centré sur un sommet où
+    deux rabats sans retrait se rejoignent (les rabats commencent au bord du dégagement).
+- Assemblage de fichiers : `.vlasm` en `"version": 2` quand ses contraintes utilisent ces éléments (sinon 1).
+
 ## Assemblage de fichiers : `.vlasm` et `.vlpart` (bêta 0.9)
 
 Comme SolidWorks (`.sldasm` → `.sldprt`), un assemblage peut être enregistré en plusieurs fichiers qui se désignent
@@ -421,5 +450,7 @@ gardée.
   sous-ensembles vides au prochain enregistrement.
 - Un fichier au format 12 est refusé par une version antérieure à la bêta 0.13 : elle construirait la tôle avec un
   seul rayon et perdrait les tolérances géométriques, les soudures et le développé de la mise en plan.
+- Un fichier au format 13 (ou un `.vlasm` en version 2) est refusé par une version antérieure à la bêta 0.14 : elle
+  perdrait les contraintes sur arêtes et sommets et les bornes, et construirait la tôle sans retraits ni dégagements.
 - Un fichier au format 11 est refusé par une version antérieure à la bêta 0.12 : elle ne saurait pas reconstruire la
   tôle et perdrait les annotations de la mise en plan.

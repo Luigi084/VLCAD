@@ -19,7 +19,7 @@ namespace cao::project {
 // Un projet qui n'utilise pas ces options est encore écrit en version 1 (lisible par les versions précédentes).
 // Un fichier d'une version plus récente est refusé avec un message clair.
 // Version 3 (alpha 0.30) : extrusion « jusqu'à une face » (la face visée est enregistrée avec la géométrie).
-constexpr int kFormatVersion = 12;   // 4 : coque, répétitions, symétrie (alpha 0.34) ; 5 : balayage, cotes nommées (0.35) ;
+constexpr int kFormatVersion = 13;   // 4 : coque, répétitions, symétrie (alpha 0.34) ; 5 : balayage, cotes nommées (0.35) ;
                                     // 6 : perçages, contraintes d'assemblage (bêta 0.2) ;
                                     // 7 : parallélisme, angle, tangence (bêta 0.3) ;
                                     // 8 : filetages et taraudages modélisés (bêta 0.5)
@@ -28,6 +28,8 @@ constexpr int kFormatVersion = 12;   // 4 : coque, répétitions, symétrie (alp
                                     // 11 : tôlerie, annotations et vues avancées de la mise en plan (bêta 0.12)
                                     // 12 : rayon par pli, tolérances géométriques, références, soudures, développé et
                                     //      nomenclature déplacée dans la mise en plan (bêta 0.13)
+                                    // 13 : contraintes d'assemblage sur arêtes et sommets, bornes min / max, tôle : rabats en retrait et
+                                    //      dégagements (bêta 0.14)
 inline const char* kExtension = "vlcad";
 
 struct SketchState {

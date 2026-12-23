@@ -269,8 +269,41 @@ bool MainWindow::askSheetMetal(const QString& title, geom::Feature& f) {
     reverse->setChecked(w.reverse);
     form->addRow(QString(), reverse);
 
-    auto* table = new QTableWidget(int(edges.size()), 5, &dlg);
-    table->setHorizontalHeaderLabels({vt("Rabat"), vt("Angle"), vt("Longueur droite"), vt("Rayon"), vt("Sens")});
+    // Dégagements (bêta 0.14).
+    auto* bendRelief = new QComboBox(&dlg);
+    bendRelief->addItems({vt("Aucun"), vt("Rectangulaire"), vt("Oblong (fond rond)")});
+    bendRelief->setCurrentIndex(static_cast<int>(w.bendRelief));
+    bendRelief->setToolTip(vt("Entaille dans la plaque au bout d'un rabat en retrait, pour que le pli ne déchire pas la tôle."));
+    auto autoBox = [&](double v, double hi) {
+        auto* b = mmBox(&dlg, 0, hi);
+        b->setSpecialValueText(vt("auto"));
+        b->setValue(v);
+        return b;
+    };
+    auto* reliefW = autoBox(w.reliefWidth, 1000);
+    reliefW->setToolTip(vt("Largeur de l'entaille ; « auto » : l'épaisseur."));
+    auto* reliefD = autoBox(w.reliefDepth, 1000);
+    reliefD->setToolTip(vt("Profondeur de l'entaille depuis le bord ; « auto » : rayon de pliage + épaisseur."));
+    auto* bendRow = new QHBoxLayout;
+    bendRow->addWidget(bendRelief, 1);
+    bendRow->addWidget(new QLabel(vt("l."), &dlg));
+    bendRow->addWidget(reliefW);
+    bendRow->addWidget(new QLabel(vt("p."), &dlg));
+    bendRow->addWidget(reliefD);
+    form->addRow(vt("Dégagement de pliage"), bendRow);
+    auto* cornerRelief = new QComboBox(&dlg);
+    cornerRelief->addItems({vt("Aucun"), vt("Rond"), vt("Carré")});
+    cornerRelief->setCurrentIndex(static_cast<int>(w.cornerRelief));
+    cornerRelief->setToolTip(vt("Trou dans la plaque au sommet où deux rabats se rejoignent ; les rabats commencent à son bord."));
+    auto* cornerSize = autoBox(w.cornerSize, 1000);
+    cornerSize->setToolTip(vt("Ø du trou ou côté du carré ; « auto » : 2 × (rayon de pliage + épaisseur)."));
+    auto* cornerRow = new QHBoxLayout;
+    cornerRow->addWidget(cornerRelief, 1);
+    cornerRow->addWidget(cornerSize);
+    form->addRow(vt("Dégagement d'angle"), cornerRow);
+
+    auto* table = new QTableWidget(int(edges.size()), 7, &dlg);
+    table->setHorizontalHeaderLabels({vt("Rabat"), vt("Angle"), vt("Longueur droite"), vt("Rayon"), vt("Sens"), vt("Retrait début"), vt("Retrait fin")});
     table->verticalHeader()->setVisible(false);
     table->setSelectionMode(QAbstractItemView::NoSelection);
     table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
@@ -279,6 +312,7 @@ bool MainWindow::askSheetMetal(const QString& title, geom::Feature& f) {
     std::vector<ExprSpinBox*> length;
     std::vector<QDoubleSpinBox*> bendR;
     std::vector<QComboBox*> dir;
+    std::vector<ExprSpinBox*> offA, offB;
     for (size_t i = 0; i < edges.size(); ++i) {
         const geom::SheetFlange g = rowFlange[i] >= 0 ? w.flanges[size_t(rowFlange[i])] : geom::SheetFlange{};
         auto* c = new QCheckBox(vt("Côté %1 (%2 mm)").arg(i + 1).arg(loc(edges[i].length)), table);
@@ -306,6 +340,17 @@ bool MainWindow::askSheetMetal(const QString& title, geom::Feature& f) {
         table->setCellWidget(int(i), 2, l);
         table->setCellWidget(int(i), 3, rr);
         table->setCellWidget(int(i), 4, d);
+        // Rabat sur une partie du côté (bêta 0.14) : retraits depuis le début et la fin de la ligne d'esquisse.
+        auto* oa = mmBox(table, 0, edges[i].length);
+        oa->setValue(g.offsetStart);
+        oa->setToolTip(vt("Partie du côté laissée à plat, depuis le début de la ligne d'esquisse."));
+        auto* ob = mmBox(table, 0, edges[i].length);
+        ob->setValue(g.offsetEnd);
+        ob->setToolTip(vt("Partie du côté laissée à plat, depuis la fin de la ligne d'esquisse."));
+        table->setCellWidget(int(i), 5, oa);
+        table->setCellWidget(int(i), 6, ob);
+        offA.push_back(oa);
+        offB.push_back(ob);
         bendR.push_back(rr);
         on.push_back(c);
         angle.push_back(a);
@@ -314,7 +359,7 @@ bool MainWindow::askSheetMetal(const QString& title, geom::Feature& f) {
     }
     table->resizeColumnsToContents();
     table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
-    table->setMinimumWidth(520);
+    table->setMinimumWidth(700);
     right->addWidget(table, 1);
     auto* info = new QLabel(&dlg);
     info->setWordWrap(true);
@@ -330,18 +375,30 @@ bool MainWindow::askSheetMetal(const QString& title, geom::Feature& f) {
         w.radius = radius->value();
         w.kFactor = kAuto->isChecked() ? -1 : kBox->value();
         w.reverse = reverse->isChecked();
+        w.bendRelief = static_cast<geom::BendRelief>(bendRelief->currentIndex());
+        w.reliefWidth = reliefW->value();
+        w.reliefDepth = reliefD->value();
+        w.cornerRelief = static_cast<geom::CornerRelief>(cornerRelief->currentIndex());
+        w.cornerSize = cornerSize->value();
+        reliefW->setEnabled(w.bendRelief != geom::BendRelief::None);
+        reliefD->setEnabled(w.bendRelief != geom::BendRelief::None);
+        cornerSize->setEnabled(w.cornerRelief != geom::CornerRelief::None);
         w.flanges.clear();
         for (size_t i = 0; i < edges.size(); ++i) {
             angle[i]->setEnabled(on[i]->isChecked());
             length[i]->setEnabled(on[i]->isChecked());
             dir[i]->setEnabled(on[i]->isChecked());
             bendR[i]->setEnabled(on[i]->isChecked());
+            offA[i]->setEnabled(on[i]->isChecked());
+            offB[i]->setEnabled(on[i]->isChecked());
             if (!on[i]->isChecked()) continue;
             geom::SheetFlange g = flangeFor(edges[i]);
             g.angle = angle[i]->value();
             g.length = length[i]->value();
             g.down = dir[i]->currentIndex() == 1;
             g.radius = bendR[i]->value() >= 0 ? bendR[i]->value() : -1;
+            g.offsetStart = offA[i]->value();
+            g.offsetEnd = offB[i]->value();
             w.flanges.push_back(g);
         }
     };
@@ -380,6 +437,8 @@ bool MainWindow::askSheetMetal(const QString& title, geom::Feature& f) {
         connect(angle[i], &QDoubleSpinBox::valueChanged, &dlg, refresh);
         connect(length[i], &QDoubleSpinBox::valueChanged, &dlg, refresh);
         connect(dir[i], &QComboBox::currentIndexChanged, &dlg, refresh);
+        connect(offA[i], &QDoubleSpinBox::valueChanged, &dlg, refresh);
+        connect(offB[i], &QDoubleSpinBox::valueChanged, &dlg, refresh);
         connect(bendR[i], &QDoubleSpinBox::valueChanged, &dlg, [&, i](double v) {
             if (v < 0 && v > -1) {   // en dessous de 0 : directement « tôle »
                 const QSignalBlocker b(bendR[i]);
@@ -393,8 +452,11 @@ bool MainWindow::askSheetMetal(const QString& title, geom::Feature& f) {
     connect(kBox, &QDoubleSpinBox::valueChanged, &dlg, refresh);
     connect(kAuto, &QCheckBox::toggled, &dlg, refresh);
     connect(reverse, &QCheckBox::toggled, &dlg, refresh);
+    connect(bendRelief, &QComboBox::currentIndexChanged, &dlg, refresh);
+    connect(cornerRelief, &QComboBox::currentIndexChanged, &dlg, refresh);
+    for (ExprSpinBox* b : {reliefW, reliefD, cornerSize}) connect(b, &QDoubleSpinBox::valueChanged, &dlg, refresh);
     refresh();
-    dlg.resize(980, 520);
+    dlg.resize(1160, 560);
     if (dlg.exec() != QDialog::Accepted) return false;
     read();
     f.sheet = w;

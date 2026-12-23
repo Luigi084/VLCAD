@@ -623,6 +623,20 @@ def _():
     return (rect(4, 12, 10, 14, "S", "F", rx=1.2, sw=1.8) + rect(18, 6, 10, 14, "S", "none", rx=1.2, sw=1.8) +
             P("M9 9 A8 8 0 0 1 21 3", "A", 1.8) + L((18, 2.5), (21, 3), (20, 6), c="A", w=1.8))
 
+@icon("asm-glisser")
+def _():
+    # glisser contraint (bêta 0.14) : coulisseau sur un rail, flèche double le long du rail
+    return (rect(3, 20, 26, 5, "S", "F", rx=1, sw=1.6) + rect(10, 9, 12, 11, "S", "none", rx=1.2, sw=1.8) +
+            L((5, 5), (27, 5), c="A", w=1.8) + L((8, 2.5), (5, 5), (8, 7.5), c="A", w=1.8) +
+            L((24, 2.5), (27, 5), (24, 7.5), c="A", w=1.8))
+
+@icon("asm-ddl")
+def _():
+    # degrés de liberté (bêta 0.14) : pièce, flèche de translation et flèche de rotation
+    return (rect(9, 11, 12, 12, "S", "F", rx=1.2, sw=1.8) + L((15, 17), (29, 17), c="A", w=1.6) +
+            L((26, 14.5), (29, 17), (26, 19.5), c="A", w=1.6) + P("M6 8 A10 10 0 0 1 20 4", "A", 1.6) +
+            L((17, 2.5), (20, 4), (18.5, 7), c="A", w=1.6))
+
 @icon("asm-sous-ensemble")
 def _():
     # sous-ensemble : cadre en pointillés regroupant deux pièces (bêta 0.8)

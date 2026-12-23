@@ -54,6 +54,7 @@ protected:
 
 signals:
     void documentChanged();                 // un outil a modifié le document : rafraîchir arbre et vue
+    void drawingChanged();                  // un outil a modifié la mise en plan : la montrer (bêta 0.14)
     void busyChanged(bool busy);
 
 private:

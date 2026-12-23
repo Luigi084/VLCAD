@@ -12,6 +12,7 @@
 #include <TopoDS.hxx>
 #include <TopoDS_Vertex.hxx>
 #include "geom/Feature.h"
+#include "geom/Profile.h"
 #include "geom/SheetMetal.h"
 
 using namespace cao::geom;
@@ -54,6 +55,22 @@ SheetFlange flange(unsigned id, double angle, double length, bool down = false) 
     f.length = length;
     f.down = down;
     return f;
+}
+
+// Aire du contour à plat (calque 0, trous compris).
+double flatArea(const FlatPattern& fp) {
+    Drawing d;
+    for (const Entity2D& e : fp.drawing.entities)
+        if (e.layer != kBendLayer) d.entities.push_back(e);
+    ProfileResult pr;
+    if (!buildProfile(d, pr).ok) return -1;
+    double a = 0;
+    for (const TopoDS_Face& f : pr.faces) {
+        GProp_GProps g;
+        BRepGProp::SurfaceProperties(f, g);
+        a += g.Mass();
+    }
+    return a;
 }
 
 int solids(const TopoDS_Shape& s) {
@@ -235,6 +252,107 @@ private slots:
         s.flanges = {flange(3, 90, 20), flange(4, 90, 20)};
         QVERIFY(flatPattern(l, s, fp).ok);
         QVERIFY(fp.overlap);
+    }
+
+    // Bêta 0.14 : rabat sur une partie d'un côté, dégagements de pliage rectangulaires ou oblongs.
+    void partialFlangeAndBendRelief() {
+        SheetMetalSpec s;   // t = 2, R = 2
+        SheetFlange f = flange(1, 90, 20);
+        f.offsetStart = 10;
+        f.offsetEnd = 15;
+        s.flanges = {f};
+        const double w = 100 - 25;   // longueur pliée
+        std::vector<SheetEdge> edges;
+        QVERIFY(sheetEdges(rect(), edges).ok);
+        const FlangeSpan sp = flangeSpan(edges, s, 0);
+        QVERIFY(std::abs(sp.from - 10) < 1e-12 && std::abs(sp.to - 85) < 1e-12 && sp.cornerStart == 0);
+        TopoDS_Shape sh;
+        QVERIFY(sheetMetalSolid(rect(), s, sh).ok);
+        QVERIFY(BRepCheck_Analyzer(sh).IsValid());
+        QCOMPARE(solids(sh), 1);
+        // Plaque moins deux entailles 2 × 4 (t × (R + t)), pli (quart d'anneau R 2 à 4), paroi droite.
+        const double v = 100 * 60 * 2 - 2 * (2 * 4 * 2) + kPi / 4 * (16 - 4) * w + 2 * 20 * w;
+        QVERIFY2(std::abs(volume(sh) - v) < 1e-6 * v, qPrintable(QString::number(volume(sh) - v)));
+        // Développé : même contour (aire), un seul morceau.
+        FlatPattern fp;
+        QVERIFY(flatPattern(rect(), s, fp).ok);
+        QCOMPARE(fp.pieces, 1);
+        const double ba = kPi / 2 * (2 + 0.325 * 2);
+        QVERIFY(std::abs(flatArea(fp) - (100 * 60 - 2 * 2 * 4 + w * (ba + 20))) < 1e-6);
+        QVERIFY(std::abs(fp.bounds.xmin) < 1e-9 && std::abs(fp.bounds.xmax - 100) < 1e-9);
+        for (const Entity2D& e : fp.drawing.entities)
+            if (e.layer == kBendLayer) QVERIFY(std::abs(e.a.x - 10) < 1e-9 || std::abs(e.a.x - 85) < 1e-9);
+        // Zone de la paroi : la partie pliée seulement.
+        const std::vector<SheetZone> z = sheetZones(rect(), s);
+        QCOMPARE(int(z.size()), 2);
+        QVERIFY(std::abs(z[1].length - w) < 1e-12 && std::abs(z[1].a.x - 10) < 1e-12);
+        QVERIFY(!inZone(rect(), z[0], {9, 1}));    // dans l'entaille : plus de plaque
+        QVERIFY(inZone(rect(), z[0], {7, 1}));     // à côté
+        // Oblong : fond rond (entaille droite de profondeur 3 et demi-disque de rayon 1).
+        s.bendRelief = BendRelief::Obround;
+        QVERIFY(sheetMetalSolid(rect(), s, sh).ok);
+        const double vo = 100 * 60 * 2 - 2 * 2 * (2 * 3 + kPi / 2) + kPi / 4 * (16 - 4) * w + 2 * 20 * w;
+        QVERIFY2(std::abs(volume(sh) - vo) < 1e-6 * vo, qPrintable(QString::number(volume(sh) - vo)));
+        QVERIFY(flatPattern(rect(), s, fp).ok);
+        QVERIFY(std::abs(flatArea(fp) - (100 * 60 - 2 * (2 * 3 + kPi / 2) + w * (ba + 20))) < 1e-6);
+        // Sans dégagement : la plaque reste entière.
+        s.bendRelief = BendRelief::None;
+        QVERIFY(sheetMetalSolid(rect(), s, sh).ok);
+        QVERIFY(std::abs(volume(sh) - (100 * 60 * 2 + kPi / 4 * 12 * w + 40 * w)) < 1e-6 * v);
+        // Retrait plus petit que la largeur : entaille limitée au retrait.
+        s.bendRelief = BendRelief::Rectangular;
+        s.flanges[0].offsetStart = 1;
+        QVERIFY(sheetMetalSolid(rect(), s, sh).ok);
+        const double w2 = 100 - 16;
+        QVERIFY(std::abs(volume(sh) - (100 * 60 * 2 - (1 * 4 * 2) - (2 * 4 * 2) + kPi / 4 * 12 * w2 + 40 * w2)) < 1e-6 * v);
+        // Refus : retraits qui mangent tout le côté, retrait négatif, entaille qui coupe la plaque en deux.
+        s.flanges[0].offsetStart = 60;
+        s.flanges[0].offsetEnd = 40;
+        QVERIFY(!validateSheet(rect(), s).ok);
+        s.flanges[0].offsetStart = -1;
+        QVERIFY(!validateSheet(rect(), s).ok);
+        s.flanges[0].offsetStart = 10;
+        s.flanges[0].offsetEnd = 15;
+        s.reliefDepth = 70;
+        QVERIFY(!sheetMetalSolid(rect(), s, sh).ok);
+        QVERIFY(!flatPattern(rect(), s, fp).ok);
+    }
+
+    // Bêta 0.14 : dégagement d'angle où deux rabats se rejoignent (rond ou carré).
+    void cornerRelief() {
+        SheetMetalSpec s;
+        s.flanges = {flange(1, 90, 20), flange(2, 90, 15)};
+        s.cornerRelief = CornerRelief::Round;   // Ø 2 (R + t) = 8
+        std::vector<SheetEdge> edges;
+        QVERIFY(sheetEdges(rect(), edges).ok);
+        FlangeSpan a = flangeSpan(edges, s, 0), b = flangeSpan(edges, s, 1);
+        QVERIFY(std::abs(a.from) < 1e-12 && std::abs(a.to - 96) < 1e-12 && std::abs(a.cornerEnd - 4) < 1e-12 && a.cornerStart == 0);
+        QVERIFY(std::abs(b.from - 4) < 1e-12 && std::abs(b.to - 60) < 1e-12);
+        TopoDS_Shape sh;
+        QVERIFY(sheetMetalSolid(rect(), s, sh).ok);
+        QVERIFY(BRepCheck_Analyzer(sh).IsValid());
+        QCOMPARE(solids(sh), 1);
+        const double bend = kPi / 4 * 12;
+        const double v = (100 * 60 - 4 * kPi) * 2 + (bend + 40) * 96 + (bend + 30) * 56;
+        QVERIFY2(std::abs(volume(sh) - v) < 1e-6 * v, qPrintable(QString::number(volume(sh) - v)));
+        FlatPattern fp;
+        QVERIFY(flatPattern(rect(), s, fp).ok);
+        const double ba = kPi / 2 * (2 + 0.325 * 2);
+        QVERIFY(std::abs(flatArea(fp) - (100 * 60 - 4 * kPi + 96 * (ba + 20) + 56 * (ba + 15))) < 1e-6);
+        // Carré de côté 8 : un quart (4 × 4) dans la plaque.
+        s.cornerRelief = CornerRelief::Square;
+        QVERIFY(sheetMetalSolid(rect(), s, sh).ok);
+        const double vs = (100 * 60 - 16) * 2 + (bend + 40) * 96 + (bend + 30) * 56;
+        QVERIFY(std::abs(volume(sh) - vs) < 1e-6 * vs);
+        QVERIFY(flatPattern(rect(), s, fp).ok);
+        QVERIFY(std::abs(flatArea(fp) - (100 * 60 - 16 + 96 * (ba + 20) + 56 * (ba + 15))) < 1e-6);
+        // Pas de dégagement au sommet d'un rabat en retrait, ni à un sommet sans second rabat.
+        s.flanges[1].offsetStart = 6;
+        b = flangeSpan(edges, s, 1);
+        a = flangeSpan(edges, s, 0);
+        QVERIFY(b.cornerStart == 0 && std::abs(b.from - 6) < 1e-12 && a.cornerEnd == 0 && std::abs(a.to - 100) < 1e-12);
+        QVERIFY(usesSheetBeta14(s));
+        QVERIFY(!usesSheetBeta14(SheetMetalSpec{}));
     }
 
     void flangeRadiusAndHem() {

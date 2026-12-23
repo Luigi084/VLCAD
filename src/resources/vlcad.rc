@@ -16,11 +16,11 @@ BEGIN
         BLOCK "040c04b0"
         BEGIN
             VALUE "FileDescription", "VLCAD - CAO polyvalente pour l'industrie et l'impression 3D"
-            VALUE "FileVersion", "0.13.1.0"
+            VALUE "FileVersion", "0.14.0.0"
             VALUE "InternalName", "vlcad"
             VALUE "OriginalFilename", "vlcad.exe"
             VALUE "ProductName", "VLCAD"
-            VALUE "ProductVersion", "beta 0.13.1"
+            VALUE "ProductVersion", "beta 0.14"
         END
     END
     BLOCK "VarFileInfo"

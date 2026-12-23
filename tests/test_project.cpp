@@ -388,6 +388,22 @@ void TestProject::sheetMetalIsRestored() {
     in.parts[0].history[0].sheet.kFactor = -1;
     QVERIFY(!project::projectToJson(in).contains("kFactor"));
     QVERIFY(roundTrip(in).parts[0].history[0].sheet.kFactor < 0);
+    // Bêta 0.14 : rabat en retrait et dégagements (format 13), relus à l'identique.
+    geom::SheetMetalSpec& sm = in.parts[0].history[0].sheet;
+    sm.flanges[0].offsetStart = 5;
+    sm.flanges[0].offsetEnd = 7.5;
+    sm.bendRelief = geom::BendRelief::Obround;
+    sm.reliefDepth = 6;
+    sm.cornerRelief = geom::CornerRelief::Square;
+    sm.cornerSize = 9;
+    QVERIFY(project::projectToJson(in).contains("\"formatVersion\": 13"));
+    const geom::SheetMetalSpec back = roundTrip(in).parts[0].history[0].sheet;
+    QVERIFY(back.flanges[0].offsetStart == 5 && back.flanges[0].offsetEnd == 7.5 && back.flanges[1].offsetStart == 0);
+    QVERIFY(back.bendRelief == geom::BendRelief::Obround && back.reliefDepth == 6 && back.reliefWidth == 0);
+    QVERIFY(back.cornerRelief == geom::CornerRelief::Square && back.cornerSize == 9);
+    sm = geom::SheetMetalSpec{sm.thickness, sm.radius, sm.kFactor, sm.reverse, sm.flanges};
+    sm.flanges[0].offsetStart = sm.flanges[0].offsetEnd = 0;
+    QVERIFY(!project::projectToJson(in).contains("\"formatVersion\": 13"));   // réglages par défaut : format inchangé
 }
 
 void TestProject::shellPatternsMirrorAreRestored() {

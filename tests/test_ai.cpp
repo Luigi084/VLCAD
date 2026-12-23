@@ -8,6 +8,7 @@
 #include "ai/AiProtocol.h"
 #include "ai/AiTools.h"
 #include "ai/SecretStore.h"
+#include "geom/DrawingModel.h"
 #include "geom/ShapeProps.h"
 
 using namespace cao;
@@ -419,6 +420,100 @@ private slots:
         QVERIFY(t.run("move_part", J(R"({"part":2,"dz":10})")).ok);   // la 2e se pose : la référence suit
         s = t.run("describe_document", J("{}")).text;
         QVERIFY2(s.contains("Coïncidence 1") && !s.contains("non satisfaite") && !s.contains("introuvable"), qPrintable(s));
+    }
+
+    // Bêta 0.14 : mise en plan demandée à l'assistant (feuille, vues, cotes, tolérances, annotations).
+    void drawingTools() {
+        geom::Document doc;
+        AiTools t(doc);
+        t.beginRequest();
+        QVERIFY(t.run("create_extrusion", J(R"({"plane":"Dessus","name":"Platine","operation":"new",
+            "profiles":[{"type":"rectangle","x":0,"y":0,"width":120,"height":80},
+                        {"type":"circle","center":[10,10],"diameter":6.5},{"type":"circle","center":[110,70],"diameter":6.5}],
+            "end":{"type":"blind","distance":8}})")).ok);
+        QVERIFY(t.run("describe_drawing", {}).text.contains("Aucune mise en plan"));
+        QVERIFY(!t.run("add_drawing_view", J(R"({"direction":"front"})")).ok);   // pas encore de feuille
+        t.beginRequest();
+        AiTools::Result r = t.run("create_drawing_sheet", J(R"({"title":{"author":"L. Laplace","number":"PL-01"}})"));
+        QVERIFY2(r.ok && r.changed && r.drawing, qPrintable(r.text));
+        QCOMPARE(int(doc.drawing().sheets.size()), 1);
+        const geom::DSheet& sh = doc.drawing().sheets[0];
+        QCOMPARE(int(sh.views.size()), 3);
+        QCOMPARE(QString::fromStdString(sh.title.title), QStringLiteral("Platine"));
+        QCOMPARE(QString::fromStdString(sh.title.author), QStringLiteral("L. Laplace"));
+        QVERIFY(!r.text.contains("ATTENTION"));
+        // Points du dessus (vue 2) : sommets et centres des trous.
+        r = t.run("drawing_view_points", J(R"({"view":2,"kind":"center"})"));
+        QVERIFY2(r.ok && r.text.contains(QString::fromUtf8("centre Ø 6.5")), qPrintable(r.text));
+        // Cotes : longueur hors tout, Ø du trou avec ajustement, entraxe des trous.
+        r = t.run("add_drawing_dimension", J(R"({"view":2,"kind":"horizontal","points":[[0,0,8],[120,0,8]]})"));
+        QVERIFY2(r.ok && r.text.contains(" 120 mm"), qPrintable(r.text));
+        r = t.run("add_drawing_dimension", J(R"({"view":2,"kind":"diameter","points":[[10,10,8]],"tolerance":{"type":"fit","fit":"H7"}})"));
+        QVERIFY2(r.ok && r.text.contains("6.5 mm H7"), qPrintable(r.text));
+        r = t.run("add_drawing_dimension", J(R"({"view":2,"kind":"aligned","points":[[10,10,8],[110,70,8]]})"));
+        QVERIFY2(r.ok && r.text.contains(QString::number(std::hypot(100.0, 60.0), 'f', 3).left(6)), qPrintable(r.text));
+        // Refus clairs.
+        QVERIFY(!t.run("add_drawing_dimension", J(R"({"view":2,"kind":"horizontal","points":[[0,0,8]]})")).ok);
+        r = t.run("add_drawing_dimension", J(R"({"view":2,"kind":"horizontal","points":[[0,0,8],[55,33,8]]})"));
+        QVERIFY(!r.ok && r.text.contains("drawing_view_points"));
+        QVERIFY(!t.run("add_drawing_dimension", J(R"({"view":2,"kind":"diameter","points":[[0,0,8]]})")).ok);   // pas un cercle
+        // Vues : coupe à travers le premier trou, détail autour du second.
+        r = t.run("add_drawing_view", J(R"({"kind":"section","parent":2,"orientation":"horizontal","through":[10,10,8]})"));
+        QVERIFY2(r.ok && r.text.contains("A-A"), qPrintable(r.text));
+        r = t.run("add_drawing_view", J(R"({"kind":"detail","parent":2,"center":[110,70,8],"radius":8,"magnify":4})"));
+        QVERIFY2(r.ok && r.text.contains("4:1"), qPrintable(r.text));
+        QCOMPARE(int(doc.drawing().sheets[0].views.size()), 5);
+        // Les vues ajoutées ne chevauchent pas les autres.
+        {
+            geom::DSheet sh5 = doc.drawing().sheets[0];
+            std::vector<geom::DrawPart> parts{{doc.part(0).name, doc.part(0).shape, doc.part(0).history}};
+            geom::DrawingCache cache;
+            const geom::ComposedSheet c = geom::composeSheet(sh5, parts, {}, cache);
+            QCOMPARE(int(c.views.size()), 5);
+            for (int i = 0; i < 5; ++i) QVERIFY2(c.views[size_t(i)].ok, c.views[size_t(i)].message.c_str());
+            for (int i = 3; i < 5; ++i)
+                for (int j = 0; j < i; ++j) {
+                    const geom::Bounds2D &p = c.views[size_t(i)].rect, &q = c.views[size_t(j)].rect;
+                    const bool apart = p.xmin >= q.xmax || q.xmin >= p.xmax || p.ymin >= q.ymax || q.ymin >= p.ymax;
+                    QVERIFY2(apart, qPrintable(QStringLiteral("vues %1 et %2 se chevauchent").arg(i + 1).arg(j + 1)));
+                }
+            const geom::PaperFormat& f = geom::paperFormat(sh5.paper);
+            for (const geom::DViewBox& b : c.views)
+                QVERIFY(b.rect.xmin >= 0 && b.rect.ymin >= 0 && b.rect.xmax <= f.width && b.rect.ymax <= f.height);
+        }
+        // Annotations.
+        QVERIFY2(t.run("add_drawing_annotation", J(R"({"kind":"datum","view":1,"point":[0,0,0]})")).ok, "datum");
+        r = t.run("add_drawing_annotation", J(R"({"kind":"gdt","view":2,"point":[10,10,8],"symbol":"position","text":"0,1","diameter":true,"datums":"A"})"));
+        QVERIFY2(r.ok, qPrintable(r.text));
+        QVERIFY(!t.run("add_drawing_annotation", J(R"({"kind":"gdt","view":2,"point":[10,10,8],"symbol":"parallelism","text":"0,1"})")).ok);
+        QVERIFY(!t.run("add_drawing_annotation", J(R"({"kind":"gdt","view":2,"point":[10,10,8],"symbol":"rondeur","text":"0,1"})")).ok);
+        QVERIFY(t.run("add_drawing_annotation", J(R"({"kind":"surface","view":1,"point":[120,0,8],"text":"Ra 1,6"})")).ok);
+        QVERIFY(t.run("add_drawing_annotation", J(R"({"kind":"weld","view":1,"point":[0,0,0],"symbol":"fillet","text":"a3","all_around":true})")).ok);
+        QVERIFY(t.run("add_drawing_annotation", J(R"({"kind":"text","text":"Arêtes cassées 0,5 × 45°"})")).ok);
+        QVERIFY(!t.run("add_drawing_annotation", J(R"({"kind":"surface","text":"Ra 1,6"})")).ok);   // sans point montré
+        const geom::DSheet& s2 = doc.drawing().sheets[0];
+        QCOMPARE(int(s2.notes.size()), 5);
+        QCOMPARE(QString::fromStdString(s2.notes[0].text), QStringLiteral("A"));
+        QVERIFY(s2.notes[1].kind == geom::DNoteKind::Gdt && s2.notes[1].diameter && s2.notes[1].datums == "A");
+        // Modifications : tolérance symétrique sur la longueur, suppression de la coupe (vue 4).
+        QVERIFY(t.run("edit_drawing", J(R"({"item":"dimension","index":1,"tolerance":{"type":"symmetric","value":0.1}})")).ok);
+        QCOMPARE(doc.drawing().sheets[0].dims[0].tol.kind, 1);
+        QVERIFY(t.run("edit_drawing", J(R"({"item":"view","index":4,"delete":true})")).ok);
+        QCOMPARE(int(doc.drawing().sheets[0].views.size()), 4);
+        const QString desc = t.run("describe_drawing", {}).text;
+        QVERIFY2(desc.contains(QString::fromUtf8("= 120 mm ±0.1")) && desc.contains("H7") && desc.contains("N5"), qPrintable(desc));
+        // Format et échelle imposés ; échelle trop grande : signalé.
+        r = t.run("create_drawing_sheet", J(R"({"paper":"A3","scale":"1:2","three_views":false})"));
+        QVERIFY2(r.ok && r.text.contains("A3") && r.text.contains("1:2"), qPrintable(r.text));
+        QCOMPARE(int(doc.drawing().sheets[1].views.size()), 1);
+        r = t.run("create_drawing_sheet", J(R"({"paper":"A4","scale":"10:1"})"));
+        QVERIFY(r.ok && r.text.contains("ATTENTION"));
+        QVERIFY(t.run("edit_drawing", J(R"({"item":"sheet","sheet":3,"delete":true})")).ok);
+        QCOMPARE(int(doc.drawing().sheets.size()), 2);
+        // Toute la demande s'annule d'un Ctrl+Z ; la pièce reste.
+        QVERIFY(doc.undo());
+        QVERIFY(doc.drawing().empty());
+        QCOMPARE(doc.count(), 1);
     }
 
     void anthropicRequestAndReply() {

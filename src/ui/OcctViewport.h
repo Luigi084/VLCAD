@@ -145,12 +145,13 @@ public:
     // référence. AxisSource : arête droite ou circulaire, face de révolution ou axe de référence ; Face : face
     // quelconque. Un axe de référence vaut une arête droite, un point de référence vaut un point.
     // Échap ou clic droit : abandon. Les plans sont affichés et cliquables le temps de la désignation.
-    enum class RefKind { Point, Edge, Plane, AxisSource, Face };
+    enum class RefKind { Point, Edge, Plane, AxisSource, Face, Element };   // Element : face, arête ou sommet d'une pièce
     struct RefPick {
         RefKind kind = RefKind::Point;
         gp_Pnt point;              // point cliqué (sommet exact pour un sommet)
         TopoDS_Edge edge;          // arête (Edge, AxisSource) ; pour un axe de référence : un segment de l'axe
         TopoDS_Face face;          // face (Face, AxisSource sur une face de révolution)
+        TopoDS_Shape element;      // Element : face, arête ou sommet choisi
         geom::Frame3 plane;        // plan (kind == Plane), normale vers l'extérieur pour une face de pièce
         QString label;             // « plan Dessus », « Plan 1 » ; vide pour un élément de pièce
         int part = -1;             // pièce de l'élément, -1 pour un plan
@@ -188,6 +189,17 @@ public:
     void setDragMoveSnap(MoveSnapFn fn) { m_moveSnap = std::move(fn); }
     void setDragMoveInfo(const QString& text);   // texte affiché en haut à gauche de la vue (vide : rien)
 
+    // Glisser en respectant les contraintes d'assemblage (bêta 0.14) : on saisit une pièce au clic gauche et on
+    // glisse ; le point saisi suit le curseur dans le plan de l'écran qui le contient. La vue ne fait que signaler
+    // (mateDragMoved, mateDragReleased) ; la fenêtre résout et montre l'aperçu par setPreviewMoves. Échap pendant le
+    // glisser : annule ce glisser ; Échap ou clic droit sinon : quitte le mode.
+    void beginMateDrag();
+    void endMateDrag();
+    bool isMateDragging() const { return m_mateDrag; }
+    // Aperçu : pièces affichées déplacées (sans toucher au document) ; les autres reprennent leur place.
+    void setPreviewMoves(const std::vector<std::pair<int, gp_Trsf>>& moves);
+    void clearPreviewMoves() { setPreviewMoves({}); }
+
     // Choix d'arêtes (congé, chanfrein) sur une pièce : clic sur une arête = ajouter / retirer, clic sur une face =
     // toutes ses arêtes (ou les retirer si elles y sont déjà). Échap : abandon. Les autres pièces ne réagissent pas.
     void beginEdgePick(int part, const std::vector<TopoDS_Edge>& initial = {});
@@ -213,6 +225,10 @@ signals:
     void dragMovePartClicked(int part);                            // clic sur une autre pièce pendant le mode
     void dragMoveStopped();   // le mode s'arrête, pour quelque raison que ce soit (peut reprendre aussitôt : recalcul)
     void dragMoveEnded();                                          // le mode est quitté (Échap, clic droit)
+    void mateDragMoved(int part, const gp_Pnt& grab, const gp_Pnt& target);      // pièce tenue, curseur déplacé
+    void mateDragReleased(int part, const gp_Pnt& grab, const gp_Pnt& target);   // pièce lâchée
+    void mateDragCancelled();   // Échap pendant le glisser : l'aperçu est retiré
+    void mateDragEnded();       // le mode est quitté
     void shapePicked(int index);               // -1 si le clic ne touche aucune forme
     void contextMenuRequested(const QPoint& globalPos);   // clic droit sans glisser
     // Clic gauche simple (sans glisser) sur une pièce en sélection de pièces / faces : contextPick() est à jour
@@ -352,6 +368,12 @@ private:
     Handle(AIS_Manipulator) m_manip;
     Handle(AIS_TextLabel) m_moveLabel;
     int m_dragMovePart = -1;
+    bool m_mateDrag = false;        // mode « glisser en respectant les contraintes »
+    int m_mateDragPart = -1;        // pièce tenue
+    gp_Pnt m_mateGrab, m_mateTarget;
+    gp_Dir m_mateNormal;            // normale du plan de glisser (direction de visée)
+    std::vector<int> m_previewed;   // pièces affichées déplacées
+    bool mateDragPoint(const QPoint& px, gp_Pnt& out) const;
     bool m_moveActive = false;      // une flèche est tenue
     gp_Dir m_moveDir;
     double m_moveT = 0;

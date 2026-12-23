@@ -155,11 +155,14 @@ The screenshots show the French interface; every label also exists in English, G
   such as H7 / g6, limits), item balloons, ISO 1302 surface texture symbols, ISO 1101 geometric tolerance frames and
   datum features, ISO 2553 weld symbols and free text, snapping to vertices, centres and edge midpoints; aligned
   projected views, auxiliary views, hatched sections (straight, stepped, half sections), enlarged detail views and
-  sheet metal flat patterns; movable bill of materials; PDF and DXF export.
+  sheet metal flat patterns; movable bill of materials; PDF and DXF export. The AI assistant can make the drawing
+  from a text request: sheets, views, sections, details, dimensions with tolerances and annotations.
 - Sheet metal (Sketch > Sheet metal): the closed outline of a sketch becomes a plate of constant thickness, with
   flanges bent on the sides you click (angle up to 180°, straight length, up or down), inside bend radius and K-factor
-  (DIN 6935 or set), radius per bend (closed hems); flanges added by right-clicking an edge of the plate; flat pattern
-  with the holes and cuts made afterwards, exported as DXF with bend lines (layer PLIAGE) or shown in a drawing.
+  (DIN 6935 or set), radius per bend (closed hems); flanges on part of a side (start and end setbacks) with bend
+  reliefs (rectangular or obround notches), round or square corner reliefs where two flanges meet, identical in 3D
+  and in the flat pattern; flanges added by right-clicking an edge of the plate; flat pattern with the holes and cuts
+  made afterwards, exported as DXF with bend lines (layer PLIAGE) or shown in a drawing.
 - Modelled threads (Features > Thread, or right-click a cylindrical face): real helical external threads on shafts
   and internal threads in holes, ISO 261 / 262 sizes from M1.6 to M30 with coarse and fine pitches, or any diameter
   and pitch; left-hand threads; tapped holes of the hole wizard can be modelled too.
@@ -168,10 +171,13 @@ The screenshots show the French interface; every label also exists in English, G
   drawing.
 - Interference detection (Evaluate > Assembly): common volume of each pair of visible parts in mm³, shown in red,
   touching parts listed separately.
-- Assembly mates (Assembly tab): coincident and distance between planar faces, concentric between cylindrical or
-  conical faces, parallel, angle, tangent (cylinder on plane, two cylinders); click a face on each part and the
-  part moves into place (translation and rotation); fixed parts, mates listed in the tree with their status,
-  automatic repositioning after a part is modified or moved.
+- Assembly mates (Assembly tab): coincident and distance between planar faces, edges and vertices (point on point,
+  point on plane, edge in a plane, aligned edges), concentric between cylindrical or conical faces or circular edges,
+  parallel, angle, tangent (cylinder on plane, two cylinders); distance or angle between a minimum and a maximum
+  (slide, hinge); click an element on each part and the part moves into place (translation and rotation); fixed
+  parts, mates listed in the tree with their status, redundant mates flagged, remaining degrees of freedom of each
+  part; drag a part with the mouse while respecting its mates; automatic repositioning after a part is modified or
+  moved.
 - Surface analysis (Evaluate > Surfaces): zebra stripes (continuous stripes = tangent blend, broken = sharp edge) or
   curvature map (colour by the smallest local radius, logarithmic scale from R ≥ 1000 mm to R ≤ 1 mm).
 - Display styles: shaded with edges, shaded, hidden lines removed, hidden lines dashed, wireframe; perspective or
@@ -253,10 +259,11 @@ interference detection, then constrained assemblies.
    ~~parallel, angle, tangent, automatic repositioning~~ (**available since beta 0.3**); ~~subassembly tree kept in
    STEP import and export~~ (**available since beta 0.8**); ~~assemblies made of separate part files (.vlasm, .vlpart
    with their STEP, relative and absolute paths)~~ (**available since beta 0.9**); ~~drag and drop in the tree,
-   indented BOM, Pack and Go~~ (**available since beta 0.10**).
+   indented BOM, Pack and Go~~ (**available since beta 0.10**); ~~mates on edges and vertices, limits, degrees of
+   freedom, constrained dragging~~ (**available since beta 0.14**).
 6. ~~Sheet metal (bends, flat pattern)~~ (**available since beta 0.12**: plate and flanges; **beta 0.13**: holes in the
-   flat pattern, flange by clicking an edge, radius per bend and closed hems, flat pattern in drawings; still to come:
-   corner reliefs, flanges on a flange). Later: `.blend` import.
+   flat pattern, flange by clicking an edge, radius per bend and closed hems, flat pattern in drawings; **beta 0.14**:
+   partial flanges, bend and corner reliefs; still to come: flanges on a flange). Later: `.blend` import.
 
 ## Building from source
 

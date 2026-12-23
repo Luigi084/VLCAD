@@ -340,6 +340,7 @@ void MainWindow::buildLayout() {
     addDockWidget(Qt::RightDockWidgetArea, m_aiDock);
     tabifyDockWidget(propDock, m_aiDock);
     m_aiDock->hide();
+    connect(m_aiPanel, &AiPanel::drawingChanged, this, [this] { openDrawingEditor(); });   // plan fait par l'assistant : montré
     connect(m_aiPanel, &AiPanel::documentChanged, this, [this] {
         // Construction de l'assistant : sortir de l'esquisse, montrer le résultat.
         if (m_sketching) setSketching(false);
@@ -462,6 +463,7 @@ void MainWindow::buildLayout() {
             editMate(item->data(0, Qt::UserRole + 1).toInt());
             return;
         }
+        if (item && (item->data(0, Qt::UserRole + 2).toInt() == 22 || item->data(0, Qt::UserRole + 2).toInt() == 23)) return;   // degrés de liberté
         if (!item || isPartItem(item) || item->data(0, Qt::UserRole + 2).toInt() == 30) return;
         const int part = item->data(0, Qt::UserRole).toInt(), feat = item->data(0, Qt::UserRole + 1).toInt();
         if (item->data(0, Qt::UserRole + 2).toInt() == 2) editFeatureSketch(part, feat);
@@ -505,6 +507,25 @@ void MainWindow::buildLayout() {
                                                      axisName(t < 0 ? d.Reversed() : d, true)));
     });
     connect(m_viewport, &OcctViewport::dragMovePartClicked, this, [this](int part) { startDragMove(part); });
+    // Glisser en respectant les contraintes (bêta 0.14) : les mouvements de souris se regroupent en un calcul.
+    connect(m_viewport, &OcctViewport::mateDragMoved, this, [this](int part, const gp_Pnt& grab, const gp_Pnt& target) {
+        m_mdPart = part;
+        m_mdGrab = grab;
+        m_mdTarget = target;
+        if (!m_mdPending) {
+            m_mdPending = true;
+            QTimer::singleShot(0, this, [this] { mateDragStep(); });
+        }
+    });
+    connect(m_viewport, &OcctViewport::mateDragReleased, this, &MainWindow::mateDragRelease);
+    connect(m_viewport, &OcctViewport::mateDragCancelled, this, [this] {
+        m_mdPart = -1;
+        statusBar()->showMessage(vt("Glisser annulé."), 3000);
+    });
+    connect(m_viewport, &OcctViewport::mateDragEnded, this, [this] {
+        setMateDrag(false);
+        statusBar()->showMessage(vt("Glisser en respectant les contraintes : terminé."), 3000);
+    });
     connect(m_viewport, &OcctViewport::dragMoveStopped, this, [this] {
         // Recalcul de la pièce : le mode reprend aussitôt ; sinon (esquisse, congé, vue éclatée…) le panneau se ferme.
         QTimer::singleShot(0, this, [this] {
@@ -793,14 +814,19 @@ void MainWindow::buildMenus() {
     m_modelOnly << ic("interferences", add(tools, vt("Détection d'&interférences…"), {}, [this] { interferenceDialog(); }));
     {   // Contraintes d'assemblage (bêta 0.2)
         QMenu* asmMenu = tools->addMenu(vt("&Assemblage"));
-        m_modelOnly << ic("asm-coincidence", add(asmMenu, vt("&Coïncidence de deux faces planes"), {}, [this] { mateCommand(geom::MateType::Coincident); }));
-        m_modelOnly << ic("asm-distance", add(asmMenu, vt("&Distance entre deux faces planes…"), {}, [this] { mateCommand(geom::MateType::Distance); }));
-        m_modelOnly << ic("asm-concentrique", add(asmMenu, vt("C&oncentricité de deux faces cylindriques"), {}, [this] { mateCommand(geom::MateType::Concentric); }));
+        m_modelOnly << ic("asm-coincidence", add(asmMenu, vt("&Coïncidence (faces planes, arêtes, sommets)"), {}, [this] { mateCommand(geom::MateType::Coincident); }));
+        m_modelOnly << ic("asm-distance", add(asmMenu, vt("&Distance (faces planes, arêtes, sommets)…"), {}, [this] { mateCommand(geom::MateType::Distance); }));
+        m_modelOnly << ic("asm-concentrique", add(asmMenu, vt("C&oncentricité (faces cylindriques, arêtes circulaires)"), {}, [this] { mateCommand(geom::MateType::Concentric); }));
         m_modelOnly << ic("asm-parallele", add(asmMenu, vt("&Parallélisme (plans, axes, axe et plan)"), {}, [this] { mateCommand(geom::MateType::Parallel); }));
         m_modelOnly << ic("asm-angle", add(asmMenu, vt("A&ngle entre deux faces…"), {}, [this] { mateCommand(geom::MateType::Angle); }));
         m_modelOnly << ic("asm-tangence", add(asmMenu, vt("&Tangence (cylindre et plan, deux cylindres)"), {}, [this] { mateCommand(geom::MateType::Tangent); }));
         asmMenu->addSeparator();
         m_modelOnly << ic("asm-resoudre", add(asmMenu, vt("&Résoudre l'assemblage"), {}, [this] { solveAssembly(); }));
+        m_mateDragAction = ic("asm-glisser", add(asmMenu, vt("&Glisser en respectant les contraintes"), {}, [this](bool on) { setMateDrag(on); }));
+        m_mateDragAction->setCheckable(true);
+        m_mateDragAction->setToolTip(vt("Saisissez une pièce à la souris et glissez : elle ne bouge que selon ce que ses contraintes "
+                                        "d'assemblage lui laissent libre (coulisse, rotation autour d'un axe…), et entraîne les pièces liées."));
+        m_modelOnly << m_mateDragAction;
         QAction* fix = ic("asm-fixe", add(asmMenu, vt("Pièce &fixe"), {}, [this] {
             const int p = currentPart();
             if (p < 0) {
@@ -2237,6 +2263,13 @@ void MainWindow::showTreeMenu(const QPoint& pos) {
     if (item->data(0, Qt::UserRole + 2).toInt() == 21) {
         m_tree->setCurrentItem(item);
         mateMenu(item->data(0, Qt::UserRole + 1).toInt(), m_tree->viewport()->mapToGlobal(pos));
+        return;
+    }
+    if (const int role = item->data(0, Qt::UserRole + 2).toInt(); role == 22 || role == 23) {   // degrés de liberté
+        QMenu menu(this);
+        menu.addAction(ribbonIcon(QStringLiteral("asm-glisser")), vt("Glisser en respectant les contraintes"), this, [this] { setMateDrag(true); });
+        menu.addAction(ribbonIcon(QStringLiteral("asm-resoudre")), vt("Résoudre l'assemblage"), this, [this] { solveAssembly(); });
+        menu.exec(m_tree->viewport()->mapToGlobal(pos));
         return;
     }
     if (item->data(0, Qt::UserRole + 2).toInt() == 20) {
@@ -4091,7 +4124,7 @@ void MainWindow::buildRibbon() {
         {"f-symetrie", VT_NOOP("Symétrie")}, {"f-percage", VT_NOOP("Perçage")}, {"f-filetage", VT_NOOP("Filetage")}, {"f-tole", VT_NOOP("Tôle")}, {"f-developpe", VT_NOOP("Développé")}, {"asm-coincidence", VT_NOOP("Coïncidence")}, {"asm-distance", VT_NOOP("Distance")},
         {"asm-concentrique", VT_NOOP("Concentricité")}, {"asm-resoudre", VT_NOOP("Résoudre")}, {"asm-fixe", VT_NOOP("Pièce fixe")},
         {"asm-parallele", VT_NOOP("Parallélisme")}, {"asm-angle", VT_NOOP("Angle")}, {"asm-tangence", VT_NOOP("Tangence")},
-        {"asm-auto", VT_NOOP("Recalage auto")}, {"nomenclature", VT_NOOP("Nomenclature")},
+        {"asm-auto", VT_NOOP("Recalage auto")}, {"asm-glisser", VT_NOOP("Glisser")}, {"nomenclature", VT_NOOP("Nomenclature")},
         {"style-affichage", VT_NOOP("Style")}, {"coupe", VT_NOOP("Vue en coupe")}, {"section-props", VT_NOOP("Propriétés de section")},
         {"orientation", VT_NOOP("Orientation")}, {"perspective", VT_NOOP("Perspective")}, {"fond", VT_NOOP("Fond")},
         {"materiau", VT_NOOP("Matériau")}, {"masse", VT_NOOP("Masse")}, {"copier", VT_NOOP("Copier")}, {"coller", VT_NOOP("Coller")},
@@ -4254,6 +4287,7 @@ void MainWindow::buildRibbon() {
     g->addSmall(A("asm-tangence"));
     g = m_ribbon->addGroup(assembly, vt("Pièces"));
     g->addLarge(A("asm-resoudre"));
+    g->addLarge(A("asm-glisser"));
     g->addLarge(A("asm-fixe"));
     g->addSmall(A("asm-auto"));
     g->addLarge(A("deplacer"));

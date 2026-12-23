@@ -159,9 +159,13 @@ concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, d
   tolérance géométrique ISO 1101 et références, symboles de soudure ISO 2553 et texte libre, accroche aux sommets,
   centres et milieux d'arêtes ; vues projetées alignées, vues auxiliaires, coupes hachurées (droites, brisées,
   demi-coupes), vues de détail agrandies et développés de tôle ; nomenclature déplaçable ; export PDF et DXF.
+  L'assistant IA peut faire le plan sur demande écrite : feuilles, vues, coupes, détails, cotes avec tolérances et
+  annotations.
 - Tôlerie (Esquisse > Tôle) : le contour fermé d'une esquisse devient une plaque d'épaisseur constante, avec des
   rabats pliés sur les côtés cliqués (angle jusqu'à 180°, longueur droite, vers le haut ou le bas), rayon intérieur de
-  pliage et facteur K (DIN 6935 ou imposé), rayon propre à chaque pli (ourlets écrasés) ; rabat ajouté par clic droit
+  pliage et facteur K (DIN 6935 ou imposé), rayon propre à chaque pli (ourlets écrasés) ; rabat sur une partie d'un
+  côté (retraits de début et de fin) avec dégagements de pliage (entailles rectangulaires ou oblongues), dégagements
+  d'angle ronds ou carrés là où deux rabats se rejoignent, identiques en 3D et à plat ; rabat ajouté par clic droit
   sur un bord de la plaque ; développé avec les perçages et enlèvements faits ensuite, exporté en DXF avec les lignes
   de pliage (calque PLIAGE) ou montré dans la mise en plan.
 - Filetages modélisés (Fonctions > Filetage, ou clic droit sur une face cylindrique) : filet hélicoïdal réel sur un
@@ -171,10 +175,13 @@ concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, d
   totale, encombrement ; par sous-ensemble (indentée, repères 2.1, 2.2…) ; export CSV et tableau sur le plan 2D.
 - Détection d'interférences (Évaluer > Assemblage) : volume commun de chaque paire de pièces visibles en mm³, en
   rouge, pièces en contact listées à part.
-- Contraintes d'assemblage (onglet Assemblage) : coïncidence et distance entre faces planes, concentricité entre faces
-  cylindriques ou coniques, parallélisme, angle, tangence (cylindre sur plan, deux cylindres) ; un clic sur une face
-  de chaque pièce et la pièce se place (translation et rotation) ; pièces fixes, contraintes dans l'arbre avec leur
-  état, recalage automatique après la modification ou le déplacement d'une pièce.
+- Contraintes d'assemblage (onglet Assemblage) : coïncidence et distance entre faces planes, arêtes et sommets
+  (sommet sur sommet, sommet sur plan, arête dans un plan, arêtes alignées), concentricité entre faces cylindriques ou
+  coniques ou arêtes circulaires, parallélisme, angle, tangence (cylindre sur plan, deux cylindres) ; distance ou
+  angle entre un minimum et un maximum (coulisse, charnière) ; un clic sur un élément de chaque pièce et la pièce se
+  place (translation et rotation) ; pièces fixes, contraintes dans l'arbre avec leur état, contraintes redondantes
+  signalées, degrés de liberté restants de chaque pièce ; glisser une pièce à la souris en respectant ses
+  contraintes ; recalage automatique après la modification ou le déplacement d'une pièce.
 - Analyse des surfaces (Évaluer > Surfaces) : zébrures (bandes continues = raccord tangent, cassées = arête vive) ou
   carte de courbure (couleur selon le plus petit rayon local, échelle logarithmique de R ≥ 1000 mm à R ≤ 1 mm).
 - Styles d'affichage : ombré avec arêtes, ombré, lignes cachées supprimées, lignes cachées en pointillés, filaire ;
@@ -261,10 +268,12 @@ assemblages contraints.
    ~~arborescence de sous-ensembles gardée à l'import et à l'export STEP~~ (**disponible depuis la bêta 0.8**) ;
    ~~assemblages de fichiers de pièces séparés (.vlasm, .vlpart avec leur STEP, chemins relatifs et absolus)~~
    (**disponibles depuis la bêta 0.9**) ; ~~glisser-déposer dans l'arbre, nomenclature indentée, Pack and Go~~
-   (**disponibles depuis la bêta 0.10**).
+   (**disponibles depuis la bêta 0.10**) ; ~~contraintes sur arêtes et sommets, bornes, degrés de liberté, glisser
+   contraint~~ (**disponibles depuis la bêta 0.14**).
 6. ~~Tôlerie (plis, mise à plat)~~ (**disponible depuis la bêta 0.12** : plaque et rabats ; **bêta 0.13** : perçages
    dans le développé, rabat par clic sur une arête, rayon par pli et ourlets écrasés, développé dans la mise en plan ;
-   à venir : dégagements d'angle, rabats sur un rabat). Plus tard : import `.blend`.
+   **bêta 0.14** : rabats en retrait, dégagements de pliage et d'angle ; à venir : rabats sur un rabat). Plus tard :
+   import `.blend`.
 
 ## Compiler depuis les sources
 

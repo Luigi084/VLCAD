@@ -24,7 +24,7 @@ namespace cao::project {
 
 namespace {
 
-constexpr int kAssemblyVersion = 1;
+constexpr int kAssemblyVersion = 2;   // 2 : contraintes sur arêtes et sommets, bornes min / max (bêta 0.14)
 constexpr const char* kAssemblyFormat = "VLCAD-assembly";
 
 ProjectResult fail(const QString& msg) {
@@ -958,7 +958,7 @@ ProjectResult saveFileAssembly(const QString& path, ProjectData& data, FileLinks
             if (m.group == l) comps.append(m.component);
         QJsonObject root;
         root["format"] = QString::fromLatin1(kAssemblyFormat);
-        root["version"] = kAssemblyVersion;
+        root["version"] = geom::usesMatesBeta14(data.mates) ? 2 : 1;   // 1 : lisible par les versions antérieures
         if (!createdBy.isEmpty()) root["createdBy"] = createdBy;
         root["savedAt"] = QDateTime::currentDateTime().toString(Qt::ISODate);
         root["name"] = l.empty() ? QFileInfo(top).completeBaseName() : QString::fromStdString(l.back());

@@ -990,12 +990,13 @@ void AiPanel::onReply() {
         if (m_planMode) m_build->setVisible(true);
         return;
     }
-    bool changed = false;
+    bool changed = false, drawing = false;
     for (const ai::ToolCall& c : r.calls) {
         const ai::AiTools::Result res = m_planMode && !ai::AiTools::isReadOnly(c.name)
             ? ai::AiTools::Result{vt("ERREUR : mode plan, rien n'est construit avant la validation de l'utilisateur. Propose le plan."), false, false}
             : m_tools.run(c.name, c.args);
         changed = changed || res.changed;
+        drawing = drawing || res.drawing;
         ai::ChatMessage t;
         t.role = ai::ChatMessage::Role::Tool;
         t.toolCallId = c.id;
@@ -1007,6 +1008,7 @@ void AiPanel::onReply() {
         appendInfo(QStringLiteral("⚙ %1 — %2").arg(c.name, res.text.section('\n', 0, 0).left(160)), res.ok ? QStringLiteral("gray") : QStringLiteral("#e06060"));
     }
     if (changed) emit documentChanged();
+    if (drawing) emit drawingChanged();
     const int maxSteps = QSettings().value(QStringLiteral("ai/maxSteps"), 40).toInt();
     if (++m_steps >= maxSteps) {
         stop(vt("Arrêt : %1 étapes atteintes (réglable dans Réglages…).").arg(maxSteps));
@@ -1709,6 +1711,7 @@ void AiPanel::runTool(const QJsonObject& call) {
         const ai::AiTools::Result res = m_tools.run(name, args);
         if (modifies) m_lastAiRev = m_doc.revision();
         if (res.changed) emit documentChanged();
+        if (res.drawing) emit drawingChanged();
         finishTool(callId, name, textResult(res));
     } catch (const std::exception& e) {
         finishTool(callId, name, toolError(QStringLiteral("internal_error"), vt("Erreur interne de VLCAD : %1").arg(QString::fromUtf8(e.what()))));

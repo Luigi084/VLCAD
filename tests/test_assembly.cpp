@@ -3,6 +3,7 @@
 #include <cmath>
 
 #include <BRepAdaptor_Surface.hxx>
+#include <BRep_Tool.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepBndLib.hxx>
@@ -75,6 +76,43 @@ bool solveApply(Document& d, MateSolve* res = nullptr) {
     }
     for (const auto& [i, t] : s.moves) d.moveRigid(i, t, "Déplacement");
     return true;
+}
+
+// Sommet au point p ; arête droite de milieu m (bêta 0.14).
+TopoDS_Shape vertexAt(const TopoDS_Shape& s, const gp_Pnt& p) {
+    for (TopExp_Explorer ex(s, TopAbs_VERTEX); ex.More(); ex.Next())
+        if (BRep_Tool::Pnt(TopoDS::Vertex(ex.Current())).Distance(p) < 1e-7) return ex.Current();
+    return {};
+}
+TopoDS_Shape edgeAt(const TopoDS_Shape& s, const gp_Pnt& mid) {
+    for (TopExp_Explorer ex(s, TopAbs_EDGE); ex.More(); ex.Next())
+        if (mateEdgeRef(TopoDS::Edge(ex.Current())).center.Distance(mid) < 1e-7) return ex.Current();
+    return {};
+}
+TopoDS_Shape circleEdge(const TopoDS_Shape& s, double z) {
+    for (TopExp_Explorer ex(s, TopAbs_EDGE); ex.More(); ex.Next()) {
+        const FaceRef r = mateEdgeRef(TopoDS::Edge(ex.Current()));
+        if (r.type == 2 && std::abs(r.center.Z() - z) < 1e-7) return ex.Current();
+    }
+    return {};
+}
+Mate mateEl(MateType t, const Document& d, int pa, const TopoDS_Shape& ea, int pb, const TopoDS_Shape& eb, double value = 0) {
+    Mate m;
+    m.type = t;
+    m.a = mateRefOf(d.part(pa).id, ea);
+    m.b = mateRefOf(d.part(pb).id, eb);
+    m.value = value;
+    m.name = mateTypeName(t);
+    return m;
+}
+double mateValue(const Document& d, int k) {
+    double v = -1e9;
+    return currentMateValue(d.parts(), d.mates()[size_t(k)], v) ? v : -1e9;
+}
+gp_Pnt elementPoint(const Document& d, int part, const MateRef& r) {
+    const TopoDS_Shape e = findMateElement(d.part(part).shape, r);
+    if (e.IsNull()) return gp_Pnt(1e9, 1e9, 1e9);
+    return r.kind == MateRefKind::Vertex ? BRep_Tool::Pnt(TopoDS::Vertex(e)) : mateEdgeRef(TopoDS::Edge(e)).center;
 }
 } // namespace
 
@@ -411,6 +449,313 @@ private slots:
         // Retour exact au départ : la fonction disparaît.
         appendRigidMove(h, moveTransform(h[1]).Inverted(), "y");
         QCOMPARE(int(h.size()), 1);
+    }
+
+    // Bêta 0.14 : sommet sur sommet, sommet sur plan, arête dans un plan, arêtes alignées, cercle concentrique.
+    void edgesAndVertices() {
+        {   // Sommet sur sommet : le cube B vient poser son coin (30,0,0) sur le coin (10,10,10) de A, sans tourner.
+            Document d;
+            d.add("A", box(0, 0, 0, 10, 10, 10));
+            d.add("B", box(30, 0, 0, 10, 10, 10));
+            d.setFixed(0, true);
+            d.setMates({mateEl(MateType::Coincident, d, 0, vertexAt(d.part(0).shape, gp_Pnt(10, 10, 10)), 1,
+                               vertexAt(d.part(1).shape, gp_Pnt(30, 0, 0)))});
+            QCOMPARE(d.mates()[0].a.kind, MateRefKind::Vertex);
+            QVERIFY(solveApply(d));
+            double b[6];
+            bounds(d.part(1).shape, b);
+            QVERIFY(near(b[0], 10) && near(b[1], 10) && near(b[2], 10) && near(b[3], 20) && near(b[4], 20) && near(b[5], 20));
+            QVERIFY(near(mateError(d.parts(), d.mates()[0]), 0, 1e-6));
+            // Distance de 5 mm entre les deux sommets.
+            std::vector<Mate> m = d.mates();
+            m[0].type = MateType::Distance;
+            m[0].value = 5;
+            d.setMates(m);
+            QVERIFY(solveApply(d));
+            QVERIFY(near(elementPoint(d, 0, d.mates()[0].a).Distance(elementPoint(d, 1, d.mates()[0].b)), 5, 1e-6));
+            QVERIFY(near(mateValue(d, 0), 5, 1e-6));
+        }
+        {   // Sommet sur plan, puis arête dans un plan : B posé par une arête sur le dessus de A.
+            Document d;
+            d.add("A", box(0, 0, 0, 40, 40, 10));
+            d.add("B", box(60, 0, 20, 10, 10, 10));
+            d.setFixed(0, true);
+            d.setMates({mateEl(MateType::Coincident, d, 0, planeFace(d.part(0).shape, gp::DZ(), 10), 1,
+                               vertexAt(d.part(1).shape, gp_Pnt(60, 0, 20)))});
+            QVERIFY(solveApply(d));
+            QVERIFY(near(elementPoint(d, 1, d.mates()[0].b).Z(), 10, 1e-6));
+            // Arête (de B) penchée dans un plan : l'arête verticale x=60, y=0 (milieu z = 15 après la pose) couchée sur A.
+            Document e;
+            e.add("A", box(0, 0, 0, 40, 40, 10));
+            e.add("B", box(60, 0, 20, 10, 10, 10));
+            e.setFixed(0, true);
+            const TopoDS_Shape vert = edgeAt(e.part(1).shape, gp_Pnt(60, 0, 25));
+            QVERIFY(!vert.IsNull());
+            e.setMates({mateEl(MateType::Coincident, e, 0, planeFace(e.part(0).shape, gp::DZ(), 10), 1, vert)});
+            QCOMPARE(e.mates()[0].b.kind, MateRefKind::Edge);
+            QVERIFY(solveApply(e));
+            QVERIFY(near(mateError(e.parts(), e.mates()[0]), 0, 1e-6));
+            const TopoDS_Shape now = findMateElement(e.part(1).shape, e.mates()[0].b);
+            QVERIFY(!now.IsNull());
+            const FaceRef r = mateEdgeRef(TopoDS::Edge(now));
+            QVERIFY(std::abs(r.dir.Z()) < 1e-6 && near(r.center.Z(), 10, 1e-6));
+        }
+        {   // Arêtes alignées : l'arête haute avant de B sur l'arête haute avant de A (même droite).
+            Document d;
+            d.add("A", box(0, 0, 0, 40, 20, 10));
+            d.add("B", box(10, 50, 30, 10, 10, 10));
+            d.setFixed(0, true);
+            d.setMates({mateEl(MateType::Coincident, d, 0, edgeAt(d.part(0).shape, gp_Pnt(20, 0, 10)), 1,
+                               edgeAt(d.part(1).shape, gp_Pnt(15, 50, 40)))});
+            QVERIFY(solveApply(d));
+            QVERIFY(near(mateError(d.parts(), d.mates()[0]), 0, 1e-6));
+            const gp_Pnt c = elementPoint(d, 1, d.mates()[0].b);
+            QVERIFY(near(c.Y(), 0, 1e-6) && near(c.Z(), 10, 1e-6));
+        }
+        {   // Cercle (arête d'un disque) concentrique à un alésage : axe confondu.
+            Document d;
+            TopoDS_Shape plate = BRepAlgoAPI_Cut(box(0, 0, 0, 40, 40, 10),
+                                                 BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(20, 20, -1), gp::DZ()), 5, 12).Shape()).Shape();
+            d.add("Plaque", plate);
+            d.add("Disque", BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(70, 5, 3), gp::DZ()), 8, 2).Shape());
+            d.setFixed(0, true);
+            d.setMates({mateEl(MateType::Concentric, d, 0, cylFace(d.part(0).shape, 5), 1, circleEdge(d.part(1).shape, 5))});
+            QVERIFY(checkMateElements(MateType::Concentric, cylFace(d.part(0).shape, 5), circleEdge(d.part(1).shape, 5)).ok);
+            QVERIFY(solveApply(d));
+            const gp_Pnt c = elementPoint(d, 1, d.mates()[0].b);
+            QVERIFY(near(c.X(), 20, 1e-6) && near(c.Y(), 20, 1e-6));
+        }
+        // Refus clairs.
+        const TopoDS_Shape b = box(0, 0, 0, 10, 10, 10);
+        QVERIFY(!checkMateElement(MateType::Tangent, edgeAt(b, gp_Pnt(5, 0, 0))).ok);
+        QVERIFY(!checkMateElement(MateType::Angle, vertexAt(b, gp_Pnt(0, 0, 0))).ok);
+        QVERIFY(!checkMateElement(MateType::Concentric, vertexAt(b, gp_Pnt(0, 0, 0))).ok);
+        QVERIFY(checkMateElement(MateType::Parallel, edgeAt(b, gp_Pnt(5, 0, 0))).ok);
+        QVERIFY(!checkMateElements(MateType::Angle, planeFace(b, gp::DZ(), 10), edgeAt(b, gp_Pnt(5, 0, 0))).ok);
+    }
+
+    // Bêta 0.14 : distance et angle entre deux bornes.
+    void limits() {
+        Document d;
+        d.add("A", box(0, 0, 0, 40, 40, 10));
+        d.add("B", box(0, 0, 40, 20, 20, 5));
+        d.setFixed(0, true);
+        Mate m = mate(MateType::Distance, d, 0, planeFace(d.part(0).shape, gp::DZ(), 10), 1, planeFace(d.part(1).shape, -gp::DZ(), -40));
+        m.limited = true;
+        m.min = 5;
+        m.max = 15;
+        d.setMates({m});
+        MateSolve s;
+        QVERIFY(solveApply(d, &s));
+        double b[6];
+        bounds(d.part(1).shape, b);
+        QVERIFY(near(b[2], 25));   // ramenée à la borne haute
+        QVERIFY(near(mateValue(d, 0), 15, 1e-6));
+        QVERIFY(solveApply(d, &s));
+        QVERIFY(s.moves.empty());   // dans les bornes : rien ne bouge
+        // Inversion vers la borne basse.
+        Document e;
+        e.add("A", box(0, 0, 0, 40, 40, 10));
+        e.add("B", box(0, 0, 11, 20, 20, 5));
+        e.setFixed(0, true);
+        m = mate(MateType::Distance, e, 0, planeFace(e.part(0).shape, gp::DZ(), 10), 1, planeFace(e.part(1).shape, -gp::DZ(), -11));
+        m.limited = true;
+        m.min = 5;
+        m.max = 15;
+        e.setMates({m});
+        QVERIFY(solveApply(e));
+        bounds(e.part(1).shape, b);
+        QVERIFY(near(b[2], 15));
+        // Angle entre 0 et 30° : plaque penchée à 50° ramenée à 30°.
+        Document f;
+        f.add("A", box(0, 0, 0, 40, 40, 10));
+        gp_Trsf t;
+        t.SetRotation(gp_Ax1(gp_Pnt(60, 0, 0), gp::DY()), 50 * kPi / 180);
+        f.add("B", rigidMoved(box(60, 0, 0, 20, 20, 5), t));
+        f.setFixed(0, true);
+        gp_Dir up = gp::DZ();
+        up.Transform(t);
+        TopoDS_Face bTop;
+        for (TopExp_Explorer ex(f.part(1).shape, TopAbs_FACE); ex.More(); ex.Next()) {
+            const FaceRef r = faceRef(TopoDS::Face(ex.Current()));
+            if (r.type == 1 && r.dir.IsEqual(up, 1e-9)) bTop = TopoDS::Face(ex.Current());
+        }
+        Mate g = mate(MateType::Angle, f, 0, planeFace(f.part(0).shape, gp::DZ(), 10), 1, bTop);
+        g.limited = true;
+        g.min = 0;
+        g.max = 30;
+        f.setMates({g});
+        QVERIFY(near(mateValue(f, 0), 50, 1e-6));
+        QVERIFY(solveApply(f));
+        QVERIFY(near(mateValue(f, 0), 30, 1e-5));
+        // Projet : bornes et genre des références relus, format 13.
+        cao::project::ProjectData data;
+        data.parts = f.parts();
+        data.mates = f.mates();
+        data.mates.push_back(mateEl(MateType::Coincident, f, 0, vertexAt(f.part(0).shape, gp_Pnt(0, 0, 0)), 1,
+                                    edgeAt(f.part(1).shape, mateEdgeRef(TopoDS::Edge(TopExp_Explorer(f.part(1).shape, TopAbs_EDGE).Current())).center)));
+        const QByteArray json = cao::project::projectToJson(data);
+        QVERIFY(json.contains("\"formatVersion\": 13"));
+        cao::project::ProjectData back;
+        QVERIFY(cao::project::projectFromJson(json, back).ok);
+        QCOMPARE(back.matesDropped, 0);
+        QVERIFY(back.mates[0].limited);
+        QCOMPARE(back.mates[0].max, 30.0);
+        QCOMPARE(back.mates[1].a.kind, MateRefKind::Vertex);
+        QCOMPARE(back.mates[1].b.kind, MateRefKind::Edge);
+        // Bornes inversées : refusées à la lecture.
+        data.mates[0].min = 40;
+        QVERIFY(cao::project::projectFromJson(cao::project::projectToJson(data), back).ok);
+        QCOMPARE(back.matesDropped, 1);
+        // Sans élément de la bêta 0.14 : format inchangé.
+        data.mates = {mate(MateType::Coincident, f, 0, planeFace(f.part(0).shape, gp::DZ(), 10), 1, bTop)};
+        QVERIFY(!cao::project::projectToJson(data).contains("\"formatVersion\": 13"));
+    }
+
+    // Bêta 0.14 : degrés de liberté restants et contraintes redondantes.
+    void degreesOfFreedom() {
+        Document d;
+        d.add("A", box(0, 0, 0, 40, 40, 10));
+        d.add("B", box(50, 0, 10, 10, 10, 10));
+        d.add("Libre", box(100, 0, 0, 5, 5, 5));
+        d.setFixed(0, true);
+        std::vector<Mate> m{mate(MateType::Coincident, d, 0, planeFace(d.part(0).shape, gp::DZ(), 10), 1,
+                                 planeFace(d.part(1).shape, -gp::DZ(), -10))};
+        d.setMates(m);
+        DofReport r;
+        QVERIFY(mateDof(d.parts(), d.mates(), r).ok);
+        QCOMPARE(int(r.parts.size()), 3);
+        QVERIFY(r.parts[0].fixed && r.parts[0].dof == 0);
+        QCOMPARE(r.parts[1].dof, 3);   // posée : glisse en X, en Y, tourne autour de Z
+        QCOMPARE(r.parts[1].rotations, 1);
+        QCOMPARE(r.parts[1].translations, 2);
+        QVERIFY(!r.parts[2].constrained && r.parts[2].dof == 6);
+        QCOMPARE(r.redundant, 0);
+        // Côté contre côté : il reste la translation en Y.
+        m.push_back(mate(MateType::Coincident, d, 0, planeFace(d.part(0).shape, gp::DX(), 40), 1,
+                         planeFace(d.part(1).shape, -gp::DX(), -50)));
+        d.setMates(m);
+        QVERIFY(solveApply(d));
+        QVERIFY(mateDof(d.parts(), d.mates(), r).ok);
+        QCOMPARE(r.parts[1].dof, 1);
+        QCOMPARE(r.parts[1].translations, 1);
+        // Affleurement en Y : complètement contrainte.
+        m = d.mates();
+        Mate fl = mate(MateType::Coincident, d, 0, planeFace(d.part(0).shape, -gp::DY(), 0), 1,
+                       planeFace(d.part(1).shape, -gp::DY(), 0), 0, true);
+        m.push_back(fl);
+        d.setMates(m);
+        QVERIFY(solveApply(d));
+        QVERIFY(mateDof(d.parts(), d.mates(), r).ok);
+        QCOMPARE(r.parts[1].dof, 0);
+        QCOMPARE(r.redundant, 0);
+        // Parallélisme des dessus en plus : redondant (il ne retire rien que les coïncidences ne retirent déjà).
+        m = d.mates();
+        m.push_back(mate(MateType::Parallel, d, 0, planeFace(d.part(0).shape, gp::DZ(), 10), 1,
+                         planeFace(d.part(1).shape, gp::DZ(), 20)));
+        d.setMates(m);
+        QVERIFY(mateDof(d.parts(), d.mates(), r).ok);
+        QCOMPARE(r.redundant, 1);
+        QCOMPARE(r.redundantMates, std::vector<int>{3});
+        QCOMPARE(r.parts[1].dof, 0);
+        // Sans pièce fixée : la première du groupe est la référence.
+        d.setFixed(0, false);
+        QVERIFY(mateDof(d.parts(), d.mates(), r).ok);
+        QVERIFY(r.parts[0].reference && r.parts[0].dof == 0);
+        QCOMPARE(r.parts[1].dof, 0);
+        // Concentricité seule : coulisse et tourne autour de l'axe (2 degrés).
+        Document e;
+        TopoDS_Shape plate = BRepAlgoAPI_Cut(box(0, 0, 0, 40, 40, 10),
+                                             BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(20, 20, -1), gp::DZ()), 5, 12).Shape()).Shape();
+        e.add("Plaque", plate);
+        e.add("Axe", BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(20, 20, -10), gp::DZ()), 5, 40).Shape());
+        e.setFixed(0, true);
+        e.setMates({mate(MateType::Concentric, e, 0, cylFace(e.part(0).shape, 5), 1, cylFace(e.part(1).shape, 5))});
+        QVERIFY(mateDof(e.parts(), e.mates(), r).ok);
+        QCOMPARE(r.parts[1].dof, 2);
+        QCOMPARE(r.parts[1].rotations, 1);
+        QCOMPARE(r.parts[1].translations, 1);
+        // Une borne non atteinte ne retire rien.
+        std::vector<Mate> em = e.mates();
+        Mate lim = mate(MateType::Distance, e, 0, planeFace(e.part(0).shape, gp::DZ(), 10), 1,
+                        planeFace(e.part(1).shape, gp::DZ(), 30), 0);
+        lim.flip = true;   // deux dessus : normales de même sens
+        lim.limited = true;
+        lim.min = 0;
+        lim.max = 50;
+        em.push_back(lim);
+        e.setMates(em);
+        QVERIFY(mateDof(e.parts(), e.mates(), r).ok);
+        QCOMPARE(r.parts[1].dof, 2);
+        QCOMPARE(r.redundant, 0);
+    }
+
+    // Bêta 0.14 : glisser une pièce sans défaire ses contraintes.
+    void dragRespectsMates() {
+        Document d;
+        d.add("A", box(0, 0, 0, 40, 40, 10));
+        d.add("B", box(5, 5, 10, 10, 10, 10));
+        d.setFixed(0, true);
+        d.setMates({mate(MateType::Coincident, d, 0, planeFace(d.part(0).shape, gp::DZ(), 10), 1,
+                         planeFace(d.part(1).shape, -gp::DZ(), -10))});
+        MateSolve s;
+        QVERIFY(dragWithMates(d.parts(), d.mates(), 1, gp_Pnt(10, 10, 15), gp_Pnt(15, 17, 35), s).ok);
+        QCOMPARE(int(s.moves.size()), 1);
+        for (const auto& [i, t] : s.moves) d.moveRigid(i, t, "Déplacement");
+        double b[6];
+        bounds(d.part(1).shape, b);
+        // Le cube glisse sur le dessus (X +5, Y +7) mais ne décolle pas.
+        QVERIFY(near(b[2], 10, 1e-6) && near(b[5], 20, 1e-6));
+        QVERIFY(near(b[0], 10, 1e-3) && near(b[1], 12, 1e-3));
+        QVERIFY(near(mateError(d.parts(), d.mates()[0]), 0, 1e-6));
+        // Une pièce d'un autre groupe (contrainte à A, pas au cube) ne bouge pas.
+        d.add("Autre", box(30, 30, 10, 5, 5, 5));
+        {
+            std::vector<Mate> m2 = d.mates();
+            m2.push_back(mate(MateType::Coincident, d, 0, planeFace(d.part(0).shape, gp::DZ(), 10), 2,
+                              planeFace(d.part(2).shape, -gp::DZ(), -10)));
+            d.setMates(m2);
+        }
+        QVERIFY(dragWithMates(d.parts(), d.mates(), 1, gp_Pnt(15, 17, 15), gp_Pnt(16, 17, 15), s).ok);
+        QCOMPARE(int(s.moves.size()), 1);
+        QCOMPARE(s.moves[0].first, 1);
+        // Pièce fixée : refusée ; pièce sans contrainte : simple translation.
+        QVERIFY(!dragWithMates(d.parts(), d.mates(), 0, gp_Pnt(0, 0, 0), gp_Pnt(1, 0, 0), s).ok);
+        d.add("Libre", box(100, 0, 0, 5, 5, 5));
+        QVERIFY(dragWithMates(d.parts(), d.mates(), 3, gp_Pnt(100, 0, 0), gp_Pnt(103, 4, 0), s).ok);
+        QCOMPARE(int(s.moves.size()), 1);
+        QVERIFY(s.moves[0].second.TranslationPart().IsEqual(gp_XYZ(3, 4, 0), 1e-12));
+        // Axe dans son alésage : tiré de côté, il ne fait que coulisser (et tourner), l'axe reste confondu.
+        Document e;
+        TopoDS_Shape plate = BRepAlgoAPI_Cut(box(0, 0, 0, 40, 40, 10),
+                                             BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(20, 20, -1), gp::DZ()), 5, 12).Shape()).Shape();
+        e.add("Plaque", plate);
+        e.add("Axe", BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(20, 20, -10), gp::DZ()), 5, 40).Shape());
+        e.setFixed(0, true);
+        e.setMates({mate(MateType::Concentric, e, 0, cylFace(e.part(0).shape, 5), 1, cylFace(e.part(1).shape, 5))});
+        QVERIFY(dragWithMates(e.parts(), e.mates(), 1, gp_Pnt(20, 20, 30), gp_Pnt(40, 25, 38), s).ok);
+        for (const auto& [i, t] : s.moves) e.moveRigid(i, t, "Déplacement");
+        QVERIFY(near(mateError(e.parts(), e.mates()[0]), 0, 1e-6));
+        bounds(e.part(1).shape, b);
+        QVERIFY(near(b[0], 15, 1e-5) && near(b[3], 25, 1e-5));   // toujours centré en X sur l'alésage
+        QVERIFY(near(b[2], -2, 1e-3));   // monté de 8 mm le long de l'axe
+        // Une borne arrête la course : la distance entre le dessus de la plaque et le haut de l'axe reste <= 25.
+        std::vector<Mate> em = e.mates();
+        Mate lim = mate(MateType::Distance, e, 0, planeFace(e.part(0).shape, gp::DZ(), 10), 1,
+                        planeFace(e.part(1).shape, gp::DZ(), 38), 0);
+        lim.flip = true;   // deux dessus : normales de même sens
+        lim.limited = true;
+        lim.min = 0;
+        lim.max = 30;
+        em.push_back(lim);
+        e.setMates(em);
+        {
+            const IoResult rr = dragWithMates(e.parts(), e.mates(), 1, gp_Pnt(20, 20, 38), gp_Pnt(20, 20, 100), s);
+            QVERIFY2(rr.ok, rr.message.c_str());
+        }
+        for (const auto& [i, t] : s.moves) e.moveRigid(i, t, "Déplacement");
+        bounds(e.part(1).shape, b);
+        QVERIFY(near(b[5], 40, 1e-5));
     }
 
     void projectRoundTrip() {

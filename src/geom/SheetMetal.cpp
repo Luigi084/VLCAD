@@ -15,6 +15,7 @@
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
+#include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepClass_FaceClassifier.hxx>
@@ -35,6 +36,8 @@
 #include <TopoDS_Shell.hxx>
 #include <TopoDS_Wire.hxx>
 #include <gp_Ax1.hxx>
+#include <gp_Ax2.hxx>
+#include <gp_Circ.hxx>
 #include <gp_Pnt2d.hxx>
 #include <gp_Trsf.hxx>
 
@@ -75,6 +78,19 @@ double bendAllowance(double angleDeg, double radius, double thickness, double k)
 }
 
 double flangeRadius(const SheetMetalSpec& s, const SheetFlange& f) { return f.radius >= 0 ? f.radius : s.radius; }
+
+double reliefWidthOf(const SheetMetalSpec& s) { return s.reliefWidth > 0 ? s.reliefWidth : s.thickness; }
+double reliefDepthOf(const SheetMetalSpec& s) { return s.reliefDepth > 0 ? s.reliefDepth : s.radius + s.thickness; }
+double cornerSizeOf(const SheetMetalSpec& s) { return s.cornerSize > 0 ? s.cornerSize : 2 * (s.radius + s.thickness); }
+
+bool usesSheetBeta14(const SheetMetalSpec& s) {
+    if (s.bendRelief != BendRelief::Rectangular || s.cornerRelief != CornerRelief::None || s.reliefWidth > 0 || s.reliefDepth > 0 ||
+        s.cornerSize > 0)
+        return true;
+    for (const SheetFlange& f : s.flanges)
+        if (f.offsetStart > 0 || f.offsetEnd > 0) return true;
+    return false;
+}
 
 double flangeK(const SheetMetalSpec& s, const SheetFlange& f) {
     return s.kFactor > 0 ? s.kFactor : dinKFactor(flangeRadius(s, f), s.thickness);
@@ -142,6 +158,142 @@ IoResult validateSheet(const Drawing& sketch, const SheetMetalSpec& s) {
         if (!used.insert(k).second) return fail(tr("Deux rabats sur le même côté."));
         if (f.angle < 1 - 1e-9 || f.angle > 180 + 1e-9) return fail(tr("L'angle d'un rabat doit être compris entre 1° et 180°."));
         if (f.length < 0) return fail(tr("La longueur d'un rabat ne peut pas être négative."));
+        if (f.offsetStart < 0 || f.offsetEnd < 0) return fail(tr("Le retrait d'un rabat ne peut pas être négatif."));
+    }
+    if (s.reliefWidth < 0 || s.reliefDepth < 0 || s.cornerSize < 0) return fail(tr("Les dimensions des dégagements ne peuvent pas être négatives."));
+    for (size_t k = 0; k < s.flanges.size(); ++k) {
+        const FlangeSpan sp = flangeSpan(edges, s, int(k));
+        if (sp.to - sp.from < 1e-6)
+            return fail(trf("Côté %1 : les retraits et les dégagements d'angle ne laissent plus de rabat.",
+                            {std::to_string(findSheetEdge(edges, s.flanges[k]) + 1)}));
+    }
+    return ok();
+}
+
+FlangeSpan flangeSpan(const std::vector<SheetEdge>& edges, const SheetMetalSpec& s, int k) {
+    FlangeSpan sp;
+    const SheetFlange& f = s.flanges[size_t(k)];
+    const int i = findSheetEdge(edges, f);
+    if (i < 0) return sp;
+    const SheetEdge& e = edges[size_t(i)];
+    // Dégagement d'angle : au sommet V du côté, un autre rabat arrive aussi jusqu'à V (aucun retrait de part et d'autre).
+    auto cornerAt = [&](Vec2 v, double ownOffset) {
+        if (s.cornerRelief == CornerRelief::None || ownOffset > 1e-9) return 0.0;
+        for (size_t j = 0; j < s.flanges.size(); ++j) {
+            if (int(j) == k) continue;
+            const int ej = findSheetEdge(edges, s.flanges[j]);
+            if (ej < 0 || ej == i) continue;
+            const SheetEdge& o = edges[size_t(ej)];
+            const bool atA = std::hypot(o.a.x - v.x, o.a.y - v.y) < 1e-6, atB = std::hypot(o.b.x - v.x, o.b.y - v.y) < 1e-6;
+            if ((atA && s.flanges[j].offsetStart <= 1e-9) || (atB && s.flanges[j].offsetEnd <= 1e-9)) return cornerSizeOf(s) / 2;
+        }
+        return 0.0;
+    };
+    sp.cornerStart = cornerAt(e.a, f.offsetStart);
+    sp.cornerEnd = cornerAt(e.b, f.offsetEnd);
+    sp.from = std::max(f.offsetStart, sp.cornerStart);
+    sp.to = e.length - std::max(f.offsetEnd, sp.cornerEnd);
+    const Vec2 d{(e.b.x - e.a.x) / e.length, (e.b.y - e.a.y) / e.length};
+    sp.a = {e.a.x + d.x * sp.from, e.a.y + d.y * sp.from};
+    sp.b = {e.a.x + d.x * sp.to, e.a.y + d.y * sp.to};
+    return sp;
+}
+
+namespace {
+// Face plane tournée vers +Z (faces de même sens : fusionnables en une seule).
+TopoDS_Face upwardFace(TopoDS_Face f) {
+    BRepAdaptor_Surface surf(f);
+    gp_Dir d = surf.Plane().Axis().Direction();
+    if (f.Orientation() == TopAbs_REVERSED) d.Reverse();
+    if (d.Z() < 0) f.Reverse();
+    return f;
+}
+TopoDS_Face polyFace(const std::vector<Vec2>& p) {
+    BRepBuilderAPI_MakePolygon poly;
+    for (const Vec2& v : p) poly.Add(gp_Pnt(v.x, v.y, 0));
+    poly.Close();
+    return upwardFace(BRepBuilderAPI_MakeFace(poly.Wire(), true).Face());
+}
+TopoDS_Face discFace(Vec2 c, double r) {
+    const gp_Circ circ(gp_Ax2(gp_Pnt(c.x, c.y, 0), gp::DZ()), r);
+    return upwardFace(BRepBuilderAPI_MakeFace(BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(circ).Edge()).Wire(), true).Face());
+}
+
+// Formes des dégagements (repère de l'esquisse), qui débordent un peu hors de la plaque pour la couper franchement.
+std::vector<TopoDS_Face> reliefTools(const std::vector<SheetEdge>& edges, const SheetMetalSpec& s) {
+    std::vector<TopoDS_Face> tools;
+    const double ext = std::max(0.5, s.thickness);   // débord hors de la plaque
+    std::vector<Vec2> corners;
+    for (size_t k = 0; k < s.flanges.size(); ++k) {
+        const SheetFlange& f = s.flanges[k];
+        const int i = findSheetEdge(edges, f);
+        if (i < 0) continue;
+        const SheetEdge& e = edges[size_t(i)];
+        const FlangeSpan sp = flangeSpan(edges, s, int(k));
+        const Vec2 d{(e.b.x - e.a.x) / e.length, (e.b.y - e.a.y) / e.length}, o = e.out;
+        // Dégagement de pliage au bout p du rabat, côté retrait (sens « side » le long du côté), largeur au plus le retrait.
+        auto bendRelief = [&](Vec2 p, double side, double room) {
+            if (s.bendRelief == BendRelief::None || room <= 1e-9) return;
+            const double w = std::min(reliefWidthOf(s), room), depth = reliefDepthOf(s);
+            const Vec2 q{p.x + d.x * side * w, p.y + d.y * side * w};
+            const bool round = s.bendRelief == BendRelief::Obround;
+            const double straight = round ? std::max(0.0, depth - w / 2) : depth;
+            auto at = [&](Vec2 v, double u) { return Vec2{v.x - o.x * u, v.y - o.y * u}; };
+            tools.push_back(polyFace({at(p, -ext), at(q, -ext), at(q, straight), at(p, straight)}));
+            if (round) tools.push_back(discFace(at(Vec2{(p.x + q.x) / 2, (p.y + q.y) / 2}, straight), w / 2));
+        };
+        if (sp.cornerStart <= 1e-9 && f.offsetStart > 1e-9) bendRelief(sp.a, -1, sp.from);
+        if (sp.cornerEnd <= 1e-9 && f.offsetEnd > 1e-9) bendRelief(sp.b, 1, e.length - sp.to);
+        // Dégagements d'angle : un par sommet.
+        for (const auto& [v, c] : {std::pair<Vec2, double>{e.a, sp.cornerStart}, std::pair<Vec2, double>{e.b, sp.cornerEnd}}) {
+            if (c <= 1e-9) continue;
+            if (std::any_of(corners.begin(), corners.end(), [&](Vec2 w) { return std::hypot(w.x - v.x, w.y - v.y) < 1e-6; })) continue;
+            corners.push_back(v);
+            if (s.cornerRelief == CornerRelief::Round) {
+                tools.push_back(discFace(v, c));
+                continue;
+            }
+            // Carré (losange si l'angle n'est pas droit) aux côtés parallèles aux deux côtés de la plaque.
+            Vec2 d2 = d;
+            for (const SheetEdge& other : edges) {
+                if (&other == &e) continue;
+                if (std::hypot(other.a.x - v.x, other.a.y - v.y) < 1e-6 || std::hypot(other.b.x - v.x, other.b.y - v.y) < 1e-6)
+                    d2 = {(other.b.x - other.a.x) / other.length, (other.b.y - other.a.y) / other.length};
+            }
+            auto pt = [&](double u, double w) { return Vec2{v.x + d.x * u + d2.x * w, v.y + d.y * u + d2.y * w}; };
+            tools.push_back(polyFace({pt(-c, -c), pt(c, -c), pt(c, c), pt(-c, c)}));
+        }
+    }
+    return tools;
+}
+} // namespace
+
+IoResult relievedPlate(const Drawing& sketch, const SheetMetalSpec& s, TopoDS_Face& out) {
+    std::vector<SheetEdge> edges;
+    if (IoResult r = sheetEdges(sketch, edges); !r.ok) return r;
+    ProfileResult profile;
+    if (IoResult r = buildProfile(plateDrawing(sketch), profile); !r.ok) return r;
+    if (profile.faces.empty()) return fail(tr("Contour de la tôle invalide."));
+    out = profile.faces.front();
+    const std::vector<TopoDS_Face> tools = reliefTools(edges, s);
+    if (tools.empty()) return ok();
+    try {
+        TopTools_ListOfShape args, tl;
+        args.Append(upwardFace(out));
+        for (const TopoDS_Face& f : tools) tl.Append(f);
+        BRepAlgoAPI_Cut cut;
+        cut.SetArguments(args);
+        cut.SetTools(tl);
+        cut.Build();
+        if (!cut.IsDone()) return fail(tr("Échec du calcul des dégagements."));
+        ShapeUpgrade_UnifySameDomain unify(cut.Shape(), true, true, false);
+        unify.Build();
+        std::vector<TopoDS_Face> faces;
+        for (TopExp_Explorer ex(unify.Shape(), TopAbs_FACE); ex.More(); ex.Next()) faces.push_back(TopoDS::Face(ex.Current()));
+        if (faces.size() != 1) return fail(tr("Un dégagement coupe la plaque en morceaux : réduisez-le."));
+        out = upwardFace(faces.front());
+    } catch (const Standard_Failure&) {
+        return fail(tr("Échec du calcul des dégagements."));
     }
     return ok();
 }
@@ -169,12 +321,30 @@ IoResult sheetMetalSolid(const Drawing& sketch, const SheetMetalSpec& s, TopoDS_
     if (IoResult r = buildProfile(plateDrawing(sketch), profile); !r.ok) return r;
     const double t = s.thickness;
     TopoDS_Shape plate;
-    if (IoResult r = extrude(profile, s.reverse ? -t : t, plate); !r.ok) return r;
+    if (reliefTools(edges, s).empty()) {
+        if (IoResult r = extrude(profile, s.reverse ? -t : t, plate); !r.ok) return r;
+    } else {   // dégagements (bêta 0.14) : plaque découpée avant d'être épaissie, comme le développé
+        TopoDS_Face face;
+        if (IoResult r = relievedPlate(sketch, s, face); !r.ok) return r;
+        try {
+            BRepPrimAPI_MakePrism prism(face, gp_Vec(0, 0, s.reverse ? -t : t));
+            if (!prism.IsDone()) return fail(tr("Échec de la construction de la tôle."));
+            plate = prism.Shape();
+        } catch (const Standard_Failure&) {
+            return fail(tr("Échec de la construction de la tôle."));
+        }
+    }
     const double zb = s.reverse ? -t : 0, zt = s.reverse ? 0 : t;
     try {
         TopTools_ListOfShape tools;
-        for (const SheetFlange& f : s.flanges) {
-            const SheetEdge& e = edges[size_t(findSheetEdge(edges, f))];
+        for (size_t k = 0; k < s.flanges.size(); ++k) {
+            const SheetFlange& f = s.flanges[k];
+            const SheetEdge& full = edges[size_t(findSheetEdge(edges, f))];
+            const FlangeSpan sp = flangeSpan(edges, s, int(k));
+            SheetEdge e = full;   // partie pliée du côté
+            e.a = sp.a;
+            e.b = sp.b;
+            e.length = sp.to - sp.from;
             const gp_Vec ov(e.out.x, e.out.y, 0);
             // Section du bord de la plaque, dans le plan vertical du côté.
             BRepBuilderAPI_MakePolygon poly(gp_Pnt(e.a.x, e.a.y, zb), gp_Pnt(e.b.x, e.b.y, zb), gp_Pnt(e.b.x, e.b.y, zt),
@@ -229,11 +399,16 @@ std::vector<SheetZone> sheetZones(const Drawing& sketch, const SheetMetalSpec& s
     SheetZone plate;
     plate.normal = gp_Dir(0, 0, 1);
     plate.surface = zt;
+    relievedPlate(sketch, s, plate.plate);
     zones.push_back(plate);
     for (size_t k = 0; k < s.flanges.size(); ++k) {
         const SheetFlange& f = s.flanges[k];
         if (f.length <= 1e-9) continue;   // pli seul : pas de paroi droite
-        const SheetEdge& e = edges[size_t(findSheetEdge(edges, f))];
+        SheetEdge e = edges[size_t(findSheetEdge(edges, f))];
+        const FlangeSpan sp = flangeSpan(edges, s, int(k));
+        e.a = sp.a;
+        e.b = sp.b;
+        e.length = sp.to - sp.from;
         const double radius = flangeRadius(s, f);
         const gp_Ax1 axis = bendAxis(e, f, radius, zb, zt);
         gp_Trsf rot;
@@ -263,9 +438,13 @@ bool inZone(const Drawing& sketch, const SheetZone& z, Vec2 p) {
         const double s = (p.x - z.a.x) * z.e.x + (p.y - z.a.y) * z.e.y, u = (p.x - z.a.x) * z.o.x + (p.y - z.a.y) * z.o.y;
         return s > -eps && s < z.length + eps && u > z.from - eps && u < z.to + eps;
     }
-    ProfileResult profile;
-    if (!buildProfile(plateDrawing(sketch), profile).ok || profile.faces.empty()) return false;
-    BRepClass_FaceClassifier cls(profile.faces.front(), gp_Pnt(p.x, p.y, 0), 1e-6);
+    TopoDS_Face face = z.plate;
+    if (face.IsNull()) {
+        ProfileResult profile;
+        if (!buildProfile(plateDrawing(sketch), profile).ok || profile.faces.empty()) return false;
+        face = profile.faces.front();
+    }
+    BRepClass_FaceClassifier cls(face, gp_Pnt(p.x, p.y, 0), 1e-6);
     return cls.State() == TopAbs_IN || cls.State() == TopAbs_ON;
 }
 
@@ -319,11 +498,16 @@ IoResult flatPattern(const Drawing& sketch, const SheetMetalSpec& s, FlatPattern
     if (IoResult r = validateSheet(sketch, s); !r.ok) return r;
     std::vector<SheetEdge> edges;
     sheetEdges(sketch, edges);
-    ProfileResult profile;
-    if (IoResult r = buildProfile(plateDrawing(sketch), profile); !r.ok) return r;
+    TopoDS_Face plateFace;
+    if (IoResult r = relievedPlate(sketch, s, plateFace); !r.ok) return r;
     std::vector<std::vector<Vec2>> rects;
-    for (const SheetFlange& f : s.flanges) {
-        const SheetEdge& e = edges[size_t(findSheetEdge(edges, f))];
+    for (size_t k = 0; k < s.flanges.size(); ++k) {
+        const SheetFlange& f = s.flanges[k];
+        SheetEdge e = edges[size_t(findSheetEdge(edges, f))];
+        const FlangeSpan sp = flangeSpan(edges, s, int(k));
+        e.a = sp.a;
+        e.b = sp.b;
+        e.length = sp.to - sp.from;
         const double radius = flangeRadius(s, f);
         const double ba = bendAllowance(f.angle, radius, s.thickness, flangeK(s, f));
         const double total = ba + f.length;
@@ -355,7 +539,7 @@ IoResult flatPattern(const Drawing& sketch, const SheetMetalSpec& s, FlatPattern
             if (convexOverlap(rects[i], rects[j])) out.overlap = true;
     // Contour à plat : plaque (trous de l'esquisse compris) unie aux rabats dépliés, moins les découpes.
     try {
-        TopoDS_Shape flat = upward(profile.faces.front());
+        TopoDS_Shape flat = upward(plateFace);
         if (!rects.empty()) {
             TopTools_ListOfShape args, tools;
             args.Append(flat);

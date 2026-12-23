@@ -1,5 +1,15 @@
 # Historique des versions de VLCAD
 
+## beta 0.13.1 — 23 décembre 2026
+
+### Publication macOS
+- Les Mac Apple Silicon de GitHub sont saturés : le job macOS arm64 n'est jamais attribué puis est annulé, et les
+  versions 0.12 et 0.13 sont sorties sans image disque macOS. Désormais l'image disque est faite même s'il manque une
+  architecture : universelle si les deux sont là, sinon `VLCAD-…-macos-x86_64.dmg` (Mac Intel, et Apple Silicon par
+  Rosetta 2) ou `…-macos-arm64.dmg`, avec un avertissement. L'assemblage se fait sur un Mac Intel (moins demandé).
+- Mise à jour automatique sur Mac : l'image universelle d'abord, sinon celle de l'architecture du Mac, sinon l'image
+  Intel sur Apple Silicon ; jamais une image arm64 sur un Mac Intel.
+
 ## beta 0.13 — 22 décembre 2026
 
 ### Tôlerie

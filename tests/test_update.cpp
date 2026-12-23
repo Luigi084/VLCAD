@@ -53,6 +53,20 @@ void TestUpdate::releaseForEachPlatform() {
     QCOMPARE(m.assetName, QStringLiteral("VLCAD-0.0.14-macos-universal.dmg"));
     QCOMPARE(m.assetUrl, QStringLiteral("https://x/dmg"));
     QCOMPARE(m.assetSize, qint64(99614720));
+    // Bêta 0.13 : image disque d'une seule architecture (Mac Apple Silicon de GitHub indisponibles).
+    const QByteArray intelOnly = R"({"tag_name":"v0.13.0","assets":[{"name":"VLCAD-0.13.0-macos-x86_64.dmg","size":5,"browser_download_url":"https://x/i"}]})";
+    const QByteArray both = R"({"tag_name":"v0.13.0","assets":[{"name":"VLCAD-0.13.0-macos-x86_64.dmg","size":5,"browser_download_url":"https://x/i"},
+        {"name":"VLCAD-0.13.0-macos-arm64.dmg","size":6,"browser_download_url":"https://x/a"}]})";
+    ReleaseInfo mi;
+    QVERIFY(parseRelease(intelOnly, Platform::MacOS, mi, nullptr, QStringLiteral("arm64")));   // Rosetta 2
+    QCOMPARE(mi.assetUrl, QStringLiteral("https://x/i"));
+    QVERIFY(parseRelease(both, Platform::MacOS, mi, nullptr, QStringLiteral("arm64")));        // la native d'abord
+    QCOMPARE(mi.assetUrl, QStringLiteral("https://x/a"));
+    QVERIFY(parseRelease(both, Platform::MacOS, mi, nullptr, QStringLiteral("x86_64")));
+    QCOMPARE(mi.assetUrl, QStringLiteral("https://x/i"));
+    QVERIFY(parseRelease(kSample, Platform::MacOS, mi, nullptr, QStringLiteral("x86_64")));    // l'universelle avant tout
+    QCOMPARE(mi.assetName, QStringLiteral("VLCAD-0.0.14-macos-universal.dmg"));
+    QCOMPARE(macDmgRank(QStringLiteral("VLCAD-0.13.0-macos-arm64.dmg"), QStringLiteral("x86_64")), 0);   // inutilisable sur Intel
     // Version publiée sans .dmg (compilation macOS en échec) : pas de fichier, la page de la version sera ouverte.
     ReleaseInfo none;
     QVERIFY(parseRelease(R"({"tag_name":"v0.0.20","assets":[{"name":"VLCAD-Setup-alpha-0.20.exe","size":1,"browser_download_url":"https://x/s"}]})",

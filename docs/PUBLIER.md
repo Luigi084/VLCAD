@@ -27,8 +27,12 @@ proposée à tous ceux qui ont VLCAD installé. Aucune étiquette à créer à l
 4. GitHub Actions voit que la version `v0.0.15` n'existe pas encore : il compile Windows, Linux et macOS, lance
    tous les tests et l'auto-test des paquets, puis crée l'étiquette `v0.0.15` sur ce commit et publie la version
    avec `VLCAD-Setup-alpha-0.15.exe`, le zip portable, `VLCAD-alpha-0.15-x86_64.AppImage` et
-   `VLCAD-0.0.15-macos-universal.dmg`. Si seul macOS échoue, la version est publiée sans .dmg (avertissement
-   « Pas de version macOS » dans le résumé de l'exécution).
+   `VLCAD-0.0.15-macos-universal.dmg`. Si un seul des deux jobs macOS aboutit (les Mac Apple Silicon de GitHub
+   sont parfois saturés : « The job was not acquired by Runner », puis annulation), l'image disque est faite avec
+   l'architecture présente (`…-macos-x86_64.dmg`, qui tourne aussi sur Apple Silicon par Rosetta 2) et un
+   avertissement « macOS une seule architecture » apparaît ; si les deux échouent, la version est publiée sans .dmg
+   (avertissement « Pas de version macOS »). La mise à jour automatique prend l'universelle, sinon l'image native,
+   sinon l'image Intel.
    Suivi : onglet **Actions** du dépôt. Si un test échoue, rien n'est publié (corriger puis pousser à nouveau,
    même numéro : la version n'existant toujours pas, elle sera publiée au push suivant).
 5. Facultatif : déposer les mêmes fichiers sur https://vlcad.crea-dictive.fr.

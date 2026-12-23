@@ -2,6 +2,7 @@
 #include "core/I18n.h"
 
 #include <QJsonArray>
+#include <QSysInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
@@ -28,7 +29,16 @@ Version parseVersion(const QString& text) {
     return v;
 }
 
-bool parseRelease(const QByteArray& json, Platform platform, ReleaseInfo& out, QString* error) {
+int macDmgRank(const QString& name, const QString& macArch) {
+    if (!name.endsWith(QStringLiteral(".dmg"), Qt::CaseInsensitive)) return 0;
+    if (name.endsWith(QStringLiteral("-macos-universal.dmg"), Qt::CaseInsensitive)) return 3;
+    const bool arm = macArch.startsWith(QStringLiteral("arm"));
+    if (name.endsWith(QStringLiteral("-macos-arm64.dmg"), Qt::CaseInsensitive)) return arm ? 2 : 0;
+    if (name.endsWith(QStringLiteral("-macos-x86_64.dmg"), Qt::CaseInsensitive)) return arm ? 1 : 2;
+    return 0;
+}
+
+bool parseRelease(const QByteArray& json, Platform platform, ReleaseInfo& out, QString* error, const QString& macArch) {
     auto fail = [&](const QString& m) {
         if (error) *error = m;
         return false;
@@ -45,16 +55,28 @@ bool parseRelease(const QByteArray& json, Platform platform, ReleaseInfo& out, Q
     r.title = o.value(QStringLiteral("name")).toString(r.tag);
     r.notes = o.value(QStringLiteral("body")).toString();
     r.pageUrl = o.value(QStringLiteral("html_url")).toString();
+    const QString arch = macArch.isEmpty() ? QSysInfo::currentCpuArchitecture() : macArch;
+    int bestRank = 0;
     for (const QJsonValue& a : o.value(QStringLiteral("assets")).toArray()) {
         const QJsonObject ao = a.toObject();
         const QString name = ao.value(QStringLiteral("name")).toString();
+        if (platform == Platform::MacOS) {   // la meilleure image disque pour ce Mac
+            const int rank = macDmgRank(name, arch);
+            if (rank > bestRank) {
+                bestRank = rank;
+                r.assetName = name;
+                r.assetUrl = ao.value(QStringLiteral("browser_download_url")).toString();
+                r.assetSize = static_cast<qint64>(ao.value(QStringLiteral("size")).toDouble());
+            }
+            continue;
+        }
         bool match = false;
         switch (platform) {
         case Platform::Windows:
             match = name.startsWith(QStringLiteral("VLCAD-Setup-"), Qt::CaseInsensitive) && name.endsWith(QStringLiteral(".exe"), Qt::CaseInsensitive);
             break;
         case Platform::Linux: match = name.endsWith(QStringLiteral("-x86_64.AppImage")); break;
-        case Platform::MacOS: match = name.endsWith(QStringLiteral("-macos-universal.dmg"), Qt::CaseInsensitive); break;
+        case Platform::MacOS: break;
         }
         if (!match) continue;
         r.assetName = name;

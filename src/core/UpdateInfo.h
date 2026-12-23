@@ -34,7 +34,13 @@ struct ReleaseInfo {
 };
 
 // Analyse la réponse de l'API GitHub « releases/latest ». Faux (et message) si illisible.
-bool parseRelease(const QByteArray& json, Platform platform, ReleaseInfo& out, QString* error = nullptr);
+// macArch : architecture du Mac (« arm64 » ou « x86_64 ») ; vide : celle de la machine (QSysInfo).
+bool parseRelease(const QByteArray& json, Platform platform, ReleaseInfo& out, QString* error = nullptr,
+                  const QString& macArch = QString());
+// Préférence d'une image disque macOS pour un Mac « macArch » (0 : inutilisable) : universelle (3), même
+// architecture (2), Intel sur Apple Silicon par Rosetta 2 (1). Bêta 0.13 : une version peut ne porter qu'une
+// image d'une seule architecture quand les Mac Apple Silicon de GitHub sont indisponibles.
+int macDmgRank(const QString& assetName, const QString& macArch);
 
 // Vrai si « remote » est plus récente que « local ».
 inline bool isNewer(const Version& remote, const Version& local) { return remote.valid() && remote.compare(local) > 0; }

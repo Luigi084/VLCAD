@@ -3,6 +3,16 @@
 The complete history, since the first version, is in French in [CHANGELOG.md](CHANGELOG.md). This file holds the
 English release notes from alpha 0.33 onwards.
 
+## beta 0.13.1 — 23 December 2026
+
+### macOS release
+- GitHub's Apple Silicon Macs are saturated: the macOS arm64 job is never picked up and gets cancelled, so releases
+  0.12 and 0.13 came out without a macOS disk image. The disk image is now made even when one architecture is
+  missing: universal when both are there, otherwise `VLCAD-…-macos-x86_64.dmg` (Intel Macs, and Apple Silicon through
+  Rosetta 2) or `…-macos-arm64.dmg`, with a warning. Assembly runs on an Intel Mac (less in demand).
+- Automatic update on Macs: the universal image first, otherwise the one for the Mac's architecture, otherwise the
+  Intel image on Apple Silicon; never an arm64 image on an Intel Mac.
+
 ## beta 0.13 — 22 December 2026
 
 ### Sheet metal

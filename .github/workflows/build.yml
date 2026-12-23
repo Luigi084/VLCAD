@@ -213,11 +213,14 @@ jobs:
           path: dist/VLCAD-${{ matrix.arch }}.app.tar.gz
           if-no-files-found: error
 
+  # Lancé même si une des deux architectures manque (les Mac Apple Silicon de GitHub sont parfois saturés : job jamais
+  # attribué, puis annulé) : image disque universelle si les deux sont là, sinon de l'architecture présente. Sur Mac
+  # Intel, moins demandés ; la partie arm64 a déjà été testée sur Mac Apple Silicon par le job macos.
   macos-universal:
     name: macOS universel (dmg)
     needs: [version, macos]
-    if: ${{ needs.version.outputs.package == 'true' }}
-    runs-on: macos-15
+    if: ${{ always() && needs.version.result == 'success' && needs.version.outputs.package == 'true' }}
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v7
@@ -230,7 +233,7 @@ jobs:
       - uses: actions/upload-artifact@v6
         with:
           name: vlcad-macos
-          path: dist/VLCAD-*-macos-universal.dmg
+          path: dist/VLCAD-*-macos-*.dmg
           if-no-files-found: error
 
   release:
@@ -249,8 +252,10 @@ jobs:
         # Les deux applications macOS mono-architecture servent seulement à fabriquer l'universelle.
         run: |
           rm -f artefacts/VLCAD-arm64.app.tar.gz artefacts/VLCAD-x86_64.app.tar.gz
-          if ! ls artefacts/*-macos-universal.dmg >/dev/null 2>&1; then
+          if ! ls artefacts/*-macos-*.dmg >/dev/null 2>&1; then
             echo "::warning title=Pas de version macOS::La compilation macOS a échoué : cette version est publiée sans .dmg (voir les jobs macOS)."
+          elif ! ls artefacts/*-macos-universal.dmg >/dev/null 2>&1; then
+            echo "::warning title=macOS une seule architecture::Image disque macOS d'une seule architecture (l'autre job macOS a été annulé ou a échoué)."
           fi
       - name: Liste
         run: ls -l artefacts

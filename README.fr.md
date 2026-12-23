@@ -39,7 +39,8 @@ Les versions sont disponibles sur **[vlcad.crea-dictive.fr](https://vlcad.crea-d
   « Exécutable », ou `chmod +x`), puis double-clic. Rien à installer.
 - **macOS 14.4 (Sonoma) ou plus récent, Mac Intel et Apple Silicon** : `VLCAD-…-macos-universal.dmg`
   (application universelle, une seule pour tous les Mac). Ouvrez l'image disque et glissez VLCAD sur le
-  dossier Applications.
+  dossier Applications. Si une version n'a que `VLCAD-…-macos-x86_64.dmg` (Mac Apple Silicon de GitHub
+  indisponibles lors de la compilation), elle tourne aussi sur Apple Silicon grâce à Rosetta 2.
 - **Mises à jour automatiques** : à chaque lancement, si une nouvelle version est publiée, une fenêtre présente
   ses nouveautés et propose de l'installer en un clic, ou de sauter cette version (menu Aide pour vérifier à la main
   ou désactiver).

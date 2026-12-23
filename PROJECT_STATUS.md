@@ -1,6 +1,6 @@
 # PROJECT_STATUS — VLCAD
 
-Version actuelle : **beta 0.13** (CMake : 0.13.0). Historique détaillé : `CHANGELOG.md`.
+Version actuelle : **beta 0.13.1** (CMake : 0.13.1). Historique détaillé : `CHANGELOG.md`.
 
 ## Architecture
 - `cao_core` : tâches en arrière-plan (`TaskScheduler`), registre des commandes texte, version générée (`core/Version.h`). Sans GUI, sans OpenCASCADE.
@@ -91,7 +91,8 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
   K par matériau.
 - Mise en plan : cotes accrochées aux arêtes (distance arête-arête, parallèles), coupes obliques, nomenclature
   dessinée hors du cadre sur une feuille pleine ; outil de l'assistant IA pour la mise en plan.
-- macOS : relancer le job arm64 de la bêta 0.12 (annulé, le .dmg manque à la release v0.12.0).
+- macOS : la bêta 0.13.1 publie une image disque même sans le job arm64 (Mac Apple Silicon de GitHub saturés,
+  job jamais attribué) ; à surveiller au prochain push (assemblage sur macos-15-intel, jamais essayé).
 - Limites connues de la tôlerie : un seul contour extérieur par tôle ; rabats sur les côtés droits du contour
   extérieur seulement (pas sur un arc ni sur un trou), sur toute la longueur du côté ; le pli commence au bord de la
   plaque ; pas de dégagement d'angle (deux rabats d'un même coin laissent un coin ouvert de R + t) ; rabats qui se
@@ -113,7 +114,14 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 - Assistant IA : à essayer contre le vrai serveur (révision 9 testée contre un faux serveur seulement).
 - Limites connues de la cotation automatique : cotes de position depuis les bords de la vue seulement ; repères des
   trous qui ne sont des cercles dans aucune vue omis ; phase des filets fixée par l'axe X du repère du filetage.
-- Numérotation : bêta 0.14 = 0.14.0 ; une correction de la bêta 0.13 serait la bêta 0.13.1 (0.13.1).
+- Numérotation : bêta 0.14 = 0.14.0 ; une nouvelle correction de la bêta 0.13 serait la bêta 0.13.2 (0.13.2).
+
+## Vérifié pour la bêta 0.13.1
+- `test_update` (cas étendu) : image Intel seule choisie sur Apple Silicon, image native préférée quand les deux
+  existent, image Intel sur Mac Intel, l'universelle avant tout, image arm64 jamais proposée à un Mac Intel.
+- `package_macos_universal.sh` : syntaxe vérifiée (bash -n) ; workflow relu (YAML valide). Pas de Mac ici : le
+  chemin « une seule architecture » ne sera vraiment exécuté qu'au prochain push.
+- 41 tests sur 41 (C et fr_FR).
 
 ## Vérifié pour la bêta 0.13
 - `test_sheetmetal` (9 cas, 3 nouveaux) : rayon propre à un pli (R 6 : y min = -8, z max = 28, K du pli selon

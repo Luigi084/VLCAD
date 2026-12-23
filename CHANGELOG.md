@@ -1,5 +1,42 @@
 # Historique des versions de VLCAD
 
+## beta 0.15 — 23 décembre 2026
+
+### Notice d'utilisation
+- **Notice PDF complète** en français (`VLCAD-Notice-fr.pdf`) et en anglais (`VLCAD-Manual-en.pdf`) : installation,
+  interface, 3D, fichiers, esquisses, pièces, édition directe, mesures, tôlerie, assemblages, mise en plan, assistant
+  IA, devis, raccourcis et commandes ; 32 captures d'écran. Refaite à chaque version : les captures sont prises
+  automatiquement dans le logiciel (`vlcad --capture-notice=<dossier>`), le PDF est composé à partir de
+  `docs/notice/fr.md` et `docs/notice/en.md` (`tools/notice/make_notice.sh`) et joint à chaque version publiée sur
+  GitHub ; les PDF de la version sont aussi dans `docs/notice/`.
+
+### Tôlerie
+- **Rabats sur un rabat** : colonne « Rabats suivants » du dialogue de tôle ; chaque rabat peut porter une suite de
+  plis (angle, longueur droite, rayon, sens) : retour en U ou en C (même sens), marche en Z (sens inverse), profil en
+  chapeau… Pièce, aperçu, zones de paroi (perçages reportés) et développé (une ligne de pliage par pli) en tiennent
+  compte. Projet au format 14 dès qu'ils sont utilisés.
+
+### Mise en plan
+- **Cote entre arêtes** : distance entre deux arêtes parallèles, mesurée perpendiculairement à elles, à n'importe quel
+  angle ; on clique n'importe où sur chaque arête (l'arête survolée est surlignée). Arêtes non parallèles ou vues en
+  bout : refusées.
+- **Coupe oblique** : trait de coupe incliné, défini par deux clics dans une vue ; double-clic : angle exact, côté
+  regardé. Hachures, trait mixte fort aux bouts, flèches et lettres comme les autres coupes.
+- Assistant IA : `add_drawing_dimension` accepte `"kind": "parallel"`, `add_drawing_view` un `angle` de coupe.
+- Projet au format 14 dès qu'elles sont utilisées.
+
+### Assemblages
+- **Aperçu des contraintes** : avant d'être ajoutée, la contrainte montre la pièce à la place qu'elle prendra ;
+  « Inverser le sens » la retourne quand l'autre sens donne une autre place ; OK ou Annuler.
+- **Répétition de composants** linéaire ou circulaire (onglet Assemblage > Répétition) : copies des pièces choisies le
+  long d'une direction ou autour d'un axe (X, Y, Z, axe de référence, arête ou face cylindrique cliquée). Les copies
+  sont des pièces indépendantes (« Cube (2) », « Cube (3) »…) qui partagent la géométrie de l'original ; une étape
+  d'annulation. Assistant IA : outil `pattern_components` (IA personnalisée : 39 outils déclarés).
+
+### Corrections
+- Arbre : le nombre de plis d'une tôle compte les rabats sur un rabat.
+- Windows : numéro de version du fichier `vlcad.exe` (resté à 0.13.1 dans la 0.14).
+
 ## beta 0.14 — 23 décembre 2026
 
 ### Assemblages

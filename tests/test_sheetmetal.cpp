@@ -355,6 +355,69 @@ private slots:
         QVERIFY(!usesSheetBeta14(SheetMetalSpec{}));
     }
 
+    // Bêta 0.15 : rabat sur un rabat (retour en C, marche en Z), en 3D, à plat et dans les zones du développé.
+    void flangeOnFlange() {
+        SheetMetalSpec s;   // t = 2, R = 2
+        SheetFlange f = flange(1, 90, 20);
+        f.next.push_back({90, 10, -1, false});   // retour vers l'intérieur : profil en C
+        s.flanges = {f};
+        QVERIFY(validateSheet(rect(), s).ok);
+        TopoDS_Shape sh;
+        QVERIFY(sheetMetalSolid(rect(), s, sh).ok);
+        QVERIFY(BRepCheck_Analyzer(sh).IsValid());
+        QCOMPARE(solids(sh), 1);
+        const double bend = kPi / 4 * (16 - 4) * 100;
+        const double v = 100 * 60 * 2 + 2 * bend + 2 * 20 * 100 + 2 * 10 * 100;
+        QVERIFY2(std::abs(volume(sh) - v) < 1e-6 * v, qPrintable(QString::number(volume(sh) - v)));
+        Bnd_Box b = box(sh);
+        double x0, y0, z0, x1, y1, z1;
+        b.Get(x0, y0, z0, x1, y1, z1);
+        QVERIFY(std::abs(y0 + 4) < 1e-3 && std::abs(z1 - 28) < 1e-3 && std::abs(y1 - 60) < 1e-3);
+        // Développé : deux plis, deux lignes, largeur 60 + (BA + 20) + (BA + 10).
+        const double ba = kPi / 2 * (2 + 0.325 * 2);
+        FlatPattern fp;
+        QVERIFY(flatPattern(rect(), s, fp).ok);
+        QCOMPARE(fp.bends, 2);
+        QVERIFY(std::abs(fp.bounds.ymin + (2 * ba + 30)) < 1e-9 && std::abs(fp.bounds.ymax - 60) < 1e-9);
+        QVERIFY(std::abs(flatArea(fp) - 100 * (60 + 2 * ba + 30)) < 1e-6);
+        int lines = 0;
+        for (const Entity2D& e : fp.drawing.entities)
+            if (e.layer == kBendLayer) {
+                ++lines;
+                QVERIFY(std::abs(e.a.y + ba / 2) < 1e-9 || std::abs(e.a.y + (ba + 20 + ba / 2)) < 1e-9);
+            }
+        QCOMPARE(lines, 2);
+        // Zones : plaque, paroi, retour ; un point de la face « haut » du retour (z = 26, y = 5) se déplie à
+        // y = -(2 BA + 25) sur le dessus de la plaque.
+        const std::vector<SheetZone> z = sheetZones(rect(), s);
+        QCOMPARE(int(z.size()), 3);
+        QVERIFY(std::abs(z[2].from - (2 * ba + 20)) < 1e-9 && std::abs(z[2].to - (2 * ba + 30)) < 1e-9);
+        QVERIFY(std::abs(z[2].normal.Z() + 1) < 1e-9 && std::abs(z[2].surface + 26) < 1e-6);
+        const gp_Pnt flatP = gp_Pnt(50, 5, 26).Transformed(z[2].unfold);
+        QVERIFY2(flatP.Distance(gp_Pnt(50, -(2 * ba + 25), 2)) < 1e-6,
+                 qPrintable(QStringLiteral("%1 %2 %3").arg(flatP.X()).arg(flatP.Y()).arg(flatP.Z())));
+        // Marche en Z : le retour part vers l'extérieur.
+        s.flanges[0].next[0].down = true;
+        QVERIFY(sheetMetalSolid(rect(), s, sh).ok);
+        QVERIFY(std::abs(volume(sh) - v) < 1e-6 * v);
+        b = box(sh);
+        b.Get(x0, y0, z0, x1, y1, z1);
+        QVERIFY(std::abs(y0 + 16) < 1e-3 && std::abs(z1 - 28) < 1e-3);
+        QVERIFY(flatPattern(rect(), s, fp).ok);
+        bool bas = false;
+        for (const DxfText& tx : fp.texts) bas = bas || tx.text.rfind("BAS", 0) == 0;
+        QVERIFY(bas);
+        // Deux rabats suivants (profil en « chapeau ») ; angle hors bornes refusé.
+        s.flanges[0].next.push_back({90, 15, 3, true});
+        QVERIFY(sheetMetalSolid(rect(), s, sh).ok);
+        QCOMPARE(solids(sh), 1);
+        QVERIFY(flatPattern(rect(), s, fp).ok);
+        QCOMPARE(fp.bends, 3);
+        s.flanges[0].next[1].angle = 200;
+        QVERIFY(!validateSheet(rect(), s).ok);
+        QVERIFY(usesSheetBeta15(s) && !usesSheetBeta15(SheetMetalSpec{}));
+    }
+
     void flangeRadiusAndHem() {
         // Rayon propre à un pli : R 6 sur le côté bas (R 2 pour la tôle) ; ourlet écrasé (R 0, 180°) sur le haut.
         SheetMetalSpec s;

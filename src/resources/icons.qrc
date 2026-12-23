@@ -29,6 +29,10 @@
         <file>icons/ribbon/dark/asm-glisser@2x.png</file>
         <file>icons/ribbon/dark/asm-parallele.png</file>
         <file>icons/ribbon/dark/asm-parallele@2x.png</file>
+        <file>icons/ribbon/dark/asm-repetition-circulaire.png</file>
+        <file>icons/ribbon/dark/asm-repetition-circulaire@2x.png</file>
+        <file>icons/ribbon/dark/asm-repetition-lineaire.png</file>
+        <file>icons/ribbon/dark/asm-repetition-lineaire@2x.png</file>
         <file>icons/ribbon/dark/asm-resoudre.png</file>
         <file>icons/ribbon/dark/asm-resoudre@2x.png</file>
         <file>icons/ribbon/dark/asm-sous-ensemble.png</file>
@@ -117,6 +121,8 @@
         <file>icons/ribbon/dark/dp-cote-alignee@2x.png</file>
         <file>icons/ribbon/dark/dp-cote-angle.png</file>
         <file>icons/ribbon/dark/dp-cote-angle@2x.png</file>
+        <file>icons/ribbon/dark/dp-cote-aretes.png</file>
+        <file>icons/ribbon/dark/dp-cote-aretes@2x.png</file>
         <file>icons/ribbon/dark/dp-cote-diametre.png</file>
         <file>icons/ribbon/dark/dp-cote-diametre@2x.png</file>
         <file>icons/ribbon/dark/dp-cote-h.png</file>
@@ -129,6 +135,8 @@
         <file>icons/ribbon/dark/dp-coupe-brisee@2x.png</file>
         <file>icons/ribbon/dark/dp-coupe-h.png</file>
         <file>icons/ribbon/dark/dp-coupe-h@2x.png</file>
+        <file>icons/ribbon/dark/dp-coupe-oblique.png</file>
+        <file>icons/ribbon/dark/dp-coupe-oblique@2x.png</file>
         <file>icons/ribbon/dark/dp-coupe-v.png</file>
         <file>icons/ribbon/dark/dp-coupe-v@2x.png</file>
         <file>icons/ribbon/dark/dp-demi-coupe.png</file>
@@ -343,6 +351,10 @@
         <file>icons/ribbon/light/asm-glisser@2x.png</file>
         <file>icons/ribbon/light/asm-parallele.png</file>
         <file>icons/ribbon/light/asm-parallele@2x.png</file>
+        <file>icons/ribbon/light/asm-repetition-circulaire.png</file>
+        <file>icons/ribbon/light/asm-repetition-circulaire@2x.png</file>
+        <file>icons/ribbon/light/asm-repetition-lineaire.png</file>
+        <file>icons/ribbon/light/asm-repetition-lineaire@2x.png</file>
         <file>icons/ribbon/light/asm-resoudre.png</file>
         <file>icons/ribbon/light/asm-resoudre@2x.png</file>
         <file>icons/ribbon/light/asm-sous-ensemble.png</file>
@@ -431,6 +443,8 @@
         <file>icons/ribbon/light/dp-cote-alignee@2x.png</file>
         <file>icons/ribbon/light/dp-cote-angle.png</file>
         <file>icons/ribbon/light/dp-cote-angle@2x.png</file>
+        <file>icons/ribbon/light/dp-cote-aretes.png</file>
+        <file>icons/ribbon/light/dp-cote-aretes@2x.png</file>
         <file>icons/ribbon/light/dp-cote-diametre.png</file>
         <file>icons/ribbon/light/dp-cote-diametre@2x.png</file>
         <file>icons/ribbon/light/dp-cote-h.png</file>
@@ -443,6 +457,8 @@
         <file>icons/ribbon/light/dp-coupe-brisee@2x.png</file>
         <file>icons/ribbon/light/dp-coupe-h.png</file>
         <file>icons/ribbon/light/dp-coupe-h@2x.png</file>
+        <file>icons/ribbon/light/dp-coupe-oblique.png</file>
+        <file>icons/ribbon/light/dp-coupe-oblique@2x.png</file>
         <file>icons/ribbon/light/dp-coupe-v.png</file>
         <file>icons/ribbon/light/dp-coupe-v@2x.png</file>
         <file>icons/ribbon/light/dp-demi-coupe.png</file>

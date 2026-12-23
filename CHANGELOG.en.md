@@ -3,6 +3,42 @@
 The complete history, since the first version, is in French in [CHANGELOG.md](CHANGELOG.md). This file holds the
 English release notes from alpha 0.33 onwards.
 
+## beta 0.15 — 23 December 2026
+
+### User manual
+- **Complete PDF manual** in French (`VLCAD-Notice-fr.pdf`) and English (`VLCAD-Manual-en.pdf`): installation,
+  interface, 3D, files, sketches, parts, direct editing, measuring, sheet metal, assemblies, drawings, AI assistant,
+  quotes, shortcuts and commands; 32 screenshots. Rebuilt with every release: the screenshots are taken automatically
+  in the software (`vlcad --capture-notice=<folder>`), the PDF is laid out from `docs/notice/fr.md` and
+  `docs/notice/en.md` (`tools/notice/make_notice.sh`) and attached to every release published on GitHub; the release's
+  PDFs are also in `docs/notice/`.
+
+### Sheet metal
+- **Flanges on a flange**: "Next flanges" column in the sheet metal dialog; each flange can carry a chain of bends
+  (angle, straight length, radius, direction): U or C return (same direction), Z step (opposite direction), hat
+  profile… The part, the preview, the wall zones (holes carried over) and the flat pattern (one bend line per bend)
+  take them into account. Project in format 14 as soon as they are used.
+
+### Drawings
+- **Dimension between edges**: distance between two parallel edges, measured square to them, at any angle; click
+  anywhere on each edge (the hovered edge is highlighted). Non-parallel edges or edges seen end-on are refused.
+- **Oblique section**: inclined section line, set by two clicks in a view; double-click: exact angle, side looked at.
+  Hatching, thick chain line at the ends, arrows and letters as for the other sections.
+- AI assistant: `add_drawing_dimension` accepts `"kind": "parallel"`, `add_drawing_view` a section `angle`.
+- Project in format 14 as soon as they are used.
+
+### Assemblies
+- **Mate preview**: before being added, the mate shows the part where it will go; "Flip direction" turns it over when
+  the other direction gives another position; OK or Cancel.
+- **Component patterns**, linear or circular (Assembly tab > Pattern): copies of the chosen parts along a direction or
+  about an axis (X, Y, Z, reference axis, picked edge or cylindrical face). The copies are independent parts
+  ("Block (2)", "Block (3)"…) sharing the original's geometry; one undo step. AI assistant: `pattern_components` tool
+  (custom AI: 39 tools declared).
+
+### Fixes
+- Tree: the bend count of a sheet metal part includes the flanges on a flange.
+- Windows: file version number of `vlcad.exe` (left at 0.13.1 in 0.14).
+
 ## beta 0.14 — 23 December 2026
 
 ### Assemblies

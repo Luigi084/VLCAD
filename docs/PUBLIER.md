@@ -35,7 +35,15 @@ proposée à tous ceux qui ont VLCAD installé. Aucune étiquette à créer à l
    sinon l'image Intel.
    Suivi : onglet **Actions** du dépôt. Si un test échoue, rien n'est publié (corriger puis pousser à nouveau,
    même numéro : la version n'existant toujours pas, elle sera publiée au push suivant).
-5. Facultatif : déposer les mêmes fichiers sur https://vlcad.crea-dictive.fr.
+5. **Notice d'utilisation** (depuis la bêta 0.15) : le job Linux la refait à chaque compilation — captures prises
+   par le logiciel lui-même (`vlcad --capture-notice=<dossier>`, en français puis en anglais, sous Xvfb), puis
+   composition des PDF depuis `docs/notice/fr.md` et `docs/notice/en.md` (`tools/notice/make_notice.sh`, weasyprint)
+   — et la joint à la version : `VLCAD-Notice-fr.pdf` et `VLCAD-Manual-en.pdf`. Un échec de la notice ne bloque pas
+   la publication (avertissement « Notice »). À chaque version, mettre à jour les deux textes pour les nouveautés
+   (une capture nouvelle se déclare dans `src/ui/NoticeCapture.cpp` et s'insère par `![légende](image:nom)`), puis
+   remplacer les PDF de `docs/notice/` par ceux de la version (liens du README). Localement :
+   `tools/notice/make_notice.sh build/vlcad notice` (paquets `xvfb`, `weasyprint`, `markdown`).
+6. Facultatif : déposer les mêmes fichiers sur https://vlcad.crea-dictive.fr (notice comprise).
 
 Un push **sans changement de numéro** (version déjà publiée) ne fait que compiler et tester sous Linux :
 les utilisateurs ne voient rien. Pour publier une correction, il faut donc monter le numéro.

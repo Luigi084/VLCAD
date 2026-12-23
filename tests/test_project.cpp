@@ -401,6 +401,17 @@ void TestProject::sheetMetalIsRestored() {
     QVERIFY(back.flanges[0].offsetStart == 5 && back.flanges[0].offsetEnd == 7.5 && back.flanges[1].offsetStart == 0);
     QVERIFY(back.bendRelief == geom::BendRelief::Obround && back.reliefDepth == 6 && back.reliefWidth == 0);
     QVERIFY(back.cornerRelief == geom::CornerRelief::Square && back.cornerSize == 9);
+    // Bêta 0.15 : rabats sur le rabat (format 14).
+    sm.flanges[0].next = {{90, 12, -1, false}, {45, 8, 3.5, true}};
+    QVERIFY(project::projectToJson(in).contains("\"formatVersion\": 14"));
+    {
+        const geom::SheetMetalSpec b2 = roundTrip(in).parts[0].history[0].sheet;
+        QCOMPARE(int(b2.flanges[0].next.size()), 2);
+        QVERIFY(b2.flanges[0].next[0].angle == 90 && b2.flanges[0].next[0].length == 12 && b2.flanges[0].next[0].radius < 0 &&
+                !b2.flanges[0].next[0].down);
+        QVERIFY(b2.flanges[0].next[1].angle == 45 && b2.flanges[0].next[1].radius == 3.5 && b2.flanges[0].next[1].down);
+    }
+    sm.flanges[0].next.clear();
     sm = geom::SheetMetalSpec{sm.thickness, sm.radius, sm.kFactor, sm.reverse, sm.flanges};
     sm.flanges[0].offsetStart = sm.flanges[0].offsetEnd = 0;
     QVERIFY(!project::projectToJson(in).contains("\"formatVersion\": 13"));   // réglages par défaut : format inchangé
@@ -768,6 +779,32 @@ void TestProject::drawingAndEmptyGroupsAreRestored() {
     QVERIFY(ow.kind == geom::DNoteKind::Weld && ow.symbol == "v" && ow.text == "5" && ow.extra == "3 \xC3\x97 50" && ow.otherSide &&
             ow.allAround && ow.fieldWeld);
     QVERIFY(o13.notes[2].kind == geom::DNoteKind::Datum && o13.notes[2].text == "B");
+
+    // Bêta 0.15 : cote entre arêtes parallèles, coupe oblique.
+    geom::DView ob;
+    ob.kind = geom::DViewKind::Section;
+    ob.parent = 0;
+    ob.angle = 30;
+    ob.center = {12.5, -4};
+    ob.label = "D";
+    s13.views.push_back(ob);
+    geom::DDim par;
+    par.kind = geom::DDimKind::Parallel;
+    par.a.part = par.b.part = "Tôle";
+    par.a.kind = par.b.kind = 2;
+    par.b.p[0] = 40;
+    s13.dims = {par};
+    QVERIFY(project::projectToJson(in).contains("\"formatVersion\": 14"));
+    out = roundTrip(in);
+    const geom::DSheet& o15 = out.drawing.sheets[1];
+    QCOMPARE(int(o15.views.size()), 2);
+    QVERIFY(o15.views[1].kind == geom::DViewKind::Section && o15.views[1].path.empty());
+    QCOMPARE(o15.views[1].angle, 30.0);
+    QCOMPARE(o15.views[1].center.x, 12.5);
+    QCOMPARE(o15.views[1].center.y, -4.0);
+    QCOMPARE(int(o15.dims.size()), 1);
+    QVERIFY(o15.dims[0].kind == geom::DDimKind::Parallel && o15.dims[0].a.kind == 2 && o15.dims[0].b.kind == 2);
+    QCOMPARE(o15.dims[0].b.p[0], 40.0);
 }
 
 void TestProject::emptyProject() {

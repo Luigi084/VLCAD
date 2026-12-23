@@ -6,6 +6,7 @@
 #include "geom/Feature.h"
 #include "geom/Pattern.h"
 #include "geom/RefGeometry.h"
+#include "geom/Text.h"
 #include "ui/Ribbon.h"
 
 #include <algorithm>
@@ -666,6 +667,199 @@ void MainWindow::patternDialog(int part, geom::FeatureKind kind, int editIndex) 
     timer->start();
     const QString msg = mirror ? vt("Symétrie sur « %1 » : choisissez les fonctions (ou toute la pièce) et le plan, puis OK.").arg(pname)
                                : vt("%1 sur « %2 » : cochez les fonctions à répéter, réglez la répétition, puis OK.").arg(what, pname);
+    statusBar()->showMessage(msg);
+    log(msg);
+}
+
+// Bêta 0.15 : répétition de composants d'un assemblage — copies des pièces choisies, décalées d'un pas le long d'une
+// direction, ou tournées autour d'un axe. Les copies sont des pièces indépendantes (géométrie partagée, historique
+// complété d'un déplacement) : elles se modifient, se contraignent ou se suppriment comme les autres.
+void MainWindow::componentPatternDialog(bool circular) {
+    const QString what = circular ? vt("Répétition circulaire de composants") : vt("Répétition linéaire de composants");
+    if (m_sketching) return;
+    if (m_doc.empty()) {
+        QMessageBox::information(this, what, vt("Aucune pièce à répéter."));
+        return;
+    }
+    if (m_edgeDlg) m_edgeDlg->close();
+    if (m_featEdit.part >= 0) cancelFeatureEdit();
+    if (m_explodeAction && m_explodeAction->isChecked()) setExploded(false, false);
+    const std::vector<int> preset = selectedParts();
+
+    auto* dlg = new QDialog(this, Qt::Tool);
+    dlg->setAttribute(Qt::WA_DeleteOnClose);
+    dlg->setWindowTitle(what);
+    auto* form = new QFormLayout(dlg);
+    auto* list = new QListWidget(dlg);
+    for (int i = 0; i < m_doc.count(); ++i) {
+        auto* item = new QListWidgetItem(partName(m_doc, i), list);
+        item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
+        item->setCheckState(std::find(preset.begin(), preset.end(), i) != preset.end() ? Qt::Checked : Qt::Unchecked);
+        item->setData(Qt::UserRole, m_doc.part(i).id);
+    }
+    {
+        const int rows = std::min(8, std::max(3, m_doc.count()));
+        const int row = std::max(list->sizeHintForRow(0), 20);
+        list->setFixedHeight(rows * row + 2 * list->frameWidth() + 4);
+    }
+    form->addRow(vt("Pièces à répéter"), list);
+    auto* dir = new QComboBox(dlg);
+    fillAxes(dir, m_doc.refAxes());
+    if (circular) dir->setCurrentIndex(2);
+    auto* rev = new QCheckBox(vt("Inverser"), dlg);
+    {
+        auto* w = new QWidget(dlg);
+        auto* l = new QHBoxLayout(w);
+        l->setContentsMargins(0, 0, 0, 0);
+        l->addWidget(dir, 1);
+        l->addWidget(rev);
+        form->addRow(circular ? vt("Axe") : vt("Direction"), w);
+    }
+    QSettings st;
+    const QString key = circular ? QStringLiteral("componentPattern/circular/") : QStringLiteral("componentPattern/linear/");
+    auto* count = new QSpinBox(dlg);
+    count->setRange(2, 500);
+    count->setValue(st.value(key + QStringLiteral("count"), circular ? 6 : 3).toInt());
+    form->addRow(vt("Nombre (original compris)"), count);
+    QDoubleSpinBox* step = circular ? valueSpin(dlg, st.value(key + QStringLiteral("angle"), 360.0).toDouble(), -360, 360, QStringLiteral(" °"))
+                                    : valueSpin(dlg, st.value(key + QStringLiteral("step"), 50.0).toDouble(), -1e5, 1e5, QStringLiteral(" mm"));
+    form->addRow(circular ? vt("Angle") : vt("Pas"), step);
+    QCheckBox* equal = nullptr;
+    if (circular) {
+        equal = new QCheckBox(vt("Espacement égal (angle total ; sinon angle entre deux copies)"), dlg);
+        equal->setChecked(st.value(key + QStringLiteral("equal"), true).toBool());
+        form->addRow(equal);
+    }
+    auto* status = new QLabel(dlg);
+    status->setWordWrap(true);
+    status->setMinimumWidth(360);
+    form->addRow(status);
+    auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, dlg);
+    form->addRow(box);
+
+    auto checked = [list, this] {
+        std::vector<int> r;
+        for (int i = 0; i < list->count(); ++i)
+            if (list->item(i)->checkState() == Qt::Checked) {
+                const int idx = m_doc.indexOfId(list->item(i)->data(Qt::UserRole).toUInt());
+                if (idx >= 0) r.push_back(idx);
+            }
+        return r;
+    };
+    auto refresh = [=] {
+        const int n = int(checked().size());
+        status->setText(n == 0 ? vt("Cochez au moins une pièce.")
+                               : vt("%1 copie(s) seront ajoutées (%2 pièce(s) × %3 position(s) de plus).")
+                                     .arg(n * (count->value() - 1)).arg(n).arg(count->value() - 1));
+        status->setStyleSheet(n == 0 ? QStringLiteral("color: #e07000;") : QString());
+    };
+    connect(list, &QListWidget::itemChanged, dlg, refresh);
+    connect(count, qOverload<int>(&QSpinBox::valueChanged), dlg, refresh);
+    refresh();
+
+    // « Choisir dans la vue… » : arête, face cylindrique ou axe de référence.
+    auto previous = std::make_shared<int>(dir->currentIndex());
+    connect(dir, qOverload<int>(&QComboBox::currentIndexChanged), dlg, [dir, previous](int i) {
+        if (!isPickEntry(dir, i)) *previous = i;
+    });
+    connect(dir, qOverload<int>(&QComboBox::activated), dlg, [this, dlg, dir, previous](int i) {
+        if (!isPickEntry(dir, i)) return;
+        QPointer<QDialog> guard(dlg);
+        QPointer<QComboBox> combo(dir);
+        dlg->hide();
+        m_refPickHandler = [this, guard, combo, previous](const std::vector<OcctViewport::RefPick>& picks) {
+            if (!guard || !combo) return;
+            guard->show();
+            if (picks.empty()) { combo->setCurrentIndex(*previous); return; }
+            const OcctViewport::RefPick& p = picks.front();
+            const QString owner = p.part >= 0 && p.part < m_doc.count() ? partName(m_doc, p.part) : QString();
+            geom::RefAxis ax;
+            const geom::IoResult r = !p.face.IsNull() && p.edge.IsNull() ? geom::axisOfFace(p.face, ax) : geom::axisOfEdge(p.edge, ax);
+            if (!r.ok) {
+                showError(vt("Axe"), QString::fromStdString(r.message));
+                combo->setCurrentIndex(*previous);
+                return;
+            }
+            const QString label = !p.label.isEmpty() ? p.label
+                                  : !p.face.IsNull() && p.edge.IsNull() ? vt("axe d'une face de « %1 »").arg(owner)
+                                                                        : vt("arête de « %1 »").arg(owner);
+            const double m[3] = {ax.dx, ax.dy, ax.dz};
+            int big = 0;
+            for (int k = 1; k < 3; ++k)
+                if (std::abs(m[k]) > std::abs(m[big]) + 1e-12) big = k;
+            const double sgn = m[big] < 0 ? -1.0 : 1.0;
+            selectChoice(combo, label, {ax.ox, ax.oy, ax.oz, sgn * ax.dx, sgn * ax.dy, sgn * ax.dz});
+        };
+        m_refPickCancelHandler = [guard, combo, previous] {
+            if (!guard || !combo) return;
+            guard->show();
+            combo->setCurrentIndex(*previous);
+        };
+        m_viewport->beginRefPick({OcctViewport::RefKind::AxisSource});
+        statusBar()->showMessage(vt("Cliquez une arête droite (direction), une arête circulaire ou une face cylindrique "
+                                    "(son axe), ou un axe de référence. Échap : abandon."));
+    });
+    connect(box, &QDialogButtonBox::rejected, dlg, &QDialog::close);
+    connect(dlg, &QDialog::finished, this, [this] {
+        if (m_refPickHandler) {
+            m_refPickHandler = nullptr;
+            m_refPickCancelHandler = nullptr;
+            m_viewport->endRefPick();
+        }
+    });
+    connect(box, &QDialogButtonBox::accepted, dlg, [=, this] {
+        const std::vector<int> parts = checked();
+        if (parts.empty()) {
+            QMessageBox::information(dlg, what, vt("Cochez au moins une pièce."));
+            return;
+        }
+        const std::vector<double> v = unpack(dir->currentData());
+        if (v.size() < 6) return;
+        const double sgn = rev->isChecked() ? -1.0 : 1.0;
+        const gp_Vec d(sgn * v[3], sgn * v[4], sgn * v[5]);
+        if (d.Magnitude() < 1e-12) return;
+        std::vector<gp_Trsf> moves;
+        if (circular) {
+            if (std::abs(step->value()) < 1e-9) {
+                QMessageBox::information(dlg, what, vt("Angle nul : les copies seraient toutes au même endroit."));
+                return;
+            }
+            moves = geom::circularPatternTransforms(gp_Pnt(v[0], v[1], v[2]), gp_Dir(d), count->value(), step->value(), equal->isChecked());
+        } else {
+            if (std::abs(step->value()) < 1e-9) {
+                QMessageBox::information(dlg, what, vt("Pas nul : les copies seraient toutes au même endroit."));
+                return;
+            }
+            moves = geom::linearPatternTransforms(gp_Dir(d), step->value(), count->value(), nullptr, 0, 1);
+        }
+        QSettings out;
+        out.setValue(key + QStringLiteral("count"), count->value());
+        out.setValue(key + (circular ? QStringLiteral("angle") : QStringLiteral("step")), step->value());
+        if (equal) out.setValue(key + QStringLiteral("equal"), equal->isChecked());
+        m_doc.checkpoint();
+        const int first = m_doc.count();
+        const int added = m_doc.addPatternCopies(parts, moves, geom::tr("Déplacement "));
+        m_viewport->setParts(m_doc.parts());
+        rebuildTree(first);
+        m_treeSync = true;
+        m_tree->clearSelection();
+        for (int i = first; i < m_doc.count(); ++i)
+            if (QTreeWidgetItem* it = partItem(i)) it->setSelected(true);
+        m_treeSync = false;
+        syncViewportSelection();
+        const QString msg = (circular ? vt("%1 : %2 copie(s) ajoutée(s) — %3, autour de « %4 ».") : vt("%1 : %2 copie(s) ajoutée(s) — %3, selon « %4 »."))
+                                .arg(what).arg(added)
+                                .arg(circular ? vt("%1 positions sur %2°").arg(count->value()).arg(QString::number(step->value(), 'g', 7))
+                                              : vt("%1 positions au pas de %2 mm").arg(count->value()).arg(QString::number(step->value(), 'g', 7)),
+                                     dir->currentText());
+        statusBar()->showMessage(msg + vt(" (Ctrl+Z pour annuler)."), 10000);
+        log(msg);
+        dlg->close();
+    });
+    m_edgeDlg = dlg;
+    dlg->show();
+    dlg->move(mapToGlobal(QPoint(width() - dlg->sizeHint().width() - 260, 170)));
+    const QString msg = vt("%1 : cochez les pièces, choisissez la direction (ou l'axe) et le pas, puis OK.").arg(what);
     statusBar()->showMessage(msg);
     log(msg);
 }

@@ -630,6 +630,19 @@ def _():
             L((5, 5), (27, 5), c="A", w=1.8) + L((8, 2.5), (5, 5), (8, 7.5), c="A", w=1.8) +
             L((24, 2.5), (27, 5), (24, 7.5), c="A", w=1.8))
 
+@icon("asm-repetition-lineaire")
+def _():
+    # répétition linéaire de composants (bêta 0.15) : une pièce pleine, deux copies en contour, flèche de direction
+    return (rect(2, 12, 8, 8, "S", "F", rx=1, sw=1.6) + rect(12, 12, 8, 8, "S", "none", rx=1, sw=1.4) +
+            rect(22, 12, 8, 8, "S", "none", rx=1, sw=1.4) + L((4, 26), (28, 26), c="A", w=1.6) +
+            L((25, 23.5), (28, 26), (25, 28.5), c="A", w=1.6))
+
+@icon("asm-repetition-circulaire")
+def _():
+    # répétition circulaire de composants (bêta 0.15) : copies autour d'un axe
+    return (circ(16, 16, 10, "A", w=1.2) + dot(16, 16, 1.8) + rect(12, 2, 8, 8, "S", "F", rx=1, sw=1.6) +
+            rect(22, 18, 8, 8, "S", "none", rx=1, sw=1.4) + rect(2, 18, 8, 8, "S", "none", rx=1, sw=1.4))
+
 @icon("asm-ddl")
 def _():
     # degrés de liberté (bêta 0.14) : pièce, flèche de translation et flèche de rotation
@@ -666,6 +679,12 @@ def _():
     return (rect(8, 7, 16, 18, "S", rx=0, sw=1.8) + L((10, 23), (14, 19), c="G", w=1.1) + L((10, 19), (14, 15), c="G", w=1.1) +
             L((16, 2), (16, 30), c="A", w=1.6) + arrow(23, 4, 17, 4, "A", 1.6, 3) + arrow(23, 28, 17, 28, "A", 1.6, 3))
 
+@icon("dp-coupe-oblique")
+def _():
+    # bêta 0.15 : pièce hachurée, trait de coupe incliné et flèches perpendiculaires
+    return (rect(7, 8, 18, 16, "S", rx=0, sw=1.8) + L((9, 22), (13, 18), c="G", w=1.1) + L((13, 22), (17, 18), c="G", w=1.1) +
+            L((3, 25), (29, 7), c="A", w=1.6) + arrow(1.5, 17, 5.5, 22.5, "A", 1.6, 3) + arrow(24.5, 2, 28.5, 7.5, "A", 1.6, 3))
+
 @icon("dp-detail")
 def _():
     return rect(3, 12, 14, 14, "S", rx=0, sw=1.8) + circ(16, 12, 5, "A", w=1.4) + circ(16, 12, 9.5, "A", "F", 1.6) + \
@@ -685,6 +704,12 @@ def _():
 def _():
     return (poly([(4, 26), (12, 26), (24, 8), (16, 8)], "S", "F", 1.6) + arrow(19, 21, 13.5, 29, "A", 1.6, 3) +
             arrow(19, 21, 27, 10, "A", 1.6, 3))
+
+@icon("dp-cote-aretes")
+def _():
+    # bêta 0.15 : deux arêtes parallèles inclinées et la cote perpendiculaire entre elles
+    return (L((4, 20), (16, 4), c="S", w=2.2) + L((14, 28), (26, 12), c="S", w=2.2) +
+            arrow(17, 16, 11, 11.5, "A", 1.6, 3) + arrow(17, 16, 23, 20.5, "A", 1.6, 3))
 
 @icon("dp-cote-diametre")
 def _():

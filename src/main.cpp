@@ -190,6 +190,13 @@ int main(int argc, char* argv[]) {
         if (!args[i].startsWith(QLatin1Char('-'))) files << args[i];
 
     cao::ui::MainWindow w;
+    for (const QString& a : args)   // captures d'écran de la notice : scénario fixe puis sortie
+        if (a.startsWith(QLatin1String("--capture-notice="))) {
+            const QString dir = a.mid(17);
+            w.show();
+            QTimer::singleShot(500, &w, [&w, dir] { w.runNoticeCapture(dir); });
+            return app.exec();
+        }
     if (splash) {
         const int remaining = qMax<qint64>(0, 2000 - shown.elapsed());
         QTimer::singleShot(remaining, &w, [&w, &splash, files] {

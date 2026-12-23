@@ -83,6 +83,25 @@ double reliefWidthOf(const SheetMetalSpec& s) { return s.reliefWidth > 0 ? s.rel
 double reliefDepthOf(const SheetMetalSpec& s) { return s.reliefDepth > 0 ? s.reliefDepth : s.radius + s.thickness; }
 double cornerSizeOf(const SheetMetalSpec& s) { return s.cornerSize > 0 ? s.cornerSize : 2 * (s.radius + s.thickness); }
 
+bool usesSheetBeta15(const SheetMetalSpec& s) {
+    return std::any_of(s.flanges.begin(), s.flanges.end(), [](const SheetFlange& f) { return !f.next.empty(); });
+}
+
+std::vector<SheetFlange> flangeChain(const SheetFlange& f) {
+    std::vector<SheetFlange> out{f};
+    out.front().next.clear();
+    for (const SheetFlange::Next& n : f.next) {
+        SheetFlange g = f;
+        g.next.clear();
+        g.angle = n.angle;
+        g.length = n.length;
+        g.radius = n.radius;
+        g.down = n.down;
+        out.push_back(g);
+    }
+    return out;
+}
+
 bool usesSheetBeta14(const SheetMetalSpec& s) {
     if (s.bendRelief != BendRelief::Rectangular || s.cornerRelief != CornerRelief::None || s.reliefWidth > 0 || s.reliefDepth > 0 ||
         s.cornerSize > 0)
@@ -159,6 +178,10 @@ IoResult validateSheet(const Drawing& sketch, const SheetMetalSpec& s) {
         if (f.angle < 1 - 1e-9 || f.angle > 180 + 1e-9) return fail(tr("L'angle d'un rabat doit être compris entre 1° et 180°."));
         if (f.length < 0) return fail(tr("La longueur d'un rabat ne peut pas être négative."));
         if (f.offsetStart < 0 || f.offsetEnd < 0) return fail(tr("Le retrait d'un rabat ne peut pas être négatif."));
+        for (const SheetFlange::Next& n : f.next) {
+            if (n.angle < 1 - 1e-9 || n.angle > 180 + 1e-9) return fail(tr("L'angle d'un rabat doit être compris entre 1° et 180°."));
+            if (n.length < 0) return fail(tr("La longueur d'un rabat ne peut pas être négative."));
+        }
     }
     if (s.reliefWidth < 0 || s.reliefDepth < 0 || s.cornerSize < 0) return fail(tr("Les dimensions des dégagements ne peuvent pas être négatives."));
     for (size_t k = 0; k < s.flanges.size(); ++k) {
@@ -311,6 +334,39 @@ gp_Ax1 bendAxis(const SheetEdge& e, const SheetFlange& f, double radius, double 
     if (gp_Vec(mid, mid.Transformed(probe)).Dot(ov) < 0) axis.Reverse();
     return axis;
 }
+
+// Plis successifs d'un rabat (bêta 0.15). Chaque pli est calculé comme un premier pli sur le bord à plat (repère
+// « virtuel »), puis porté au bout de la paroi précédente par place. flat : distance à plat, depuis le bord de la
+// plaque, du début de sa zone pliée.
+struct ChainBend {
+    SheetFlange f;
+    gp_Trsf place;   // repère virtuel -> pièce
+    gp_Ax1 axis;     // axe du pli, repère virtuel
+    gp_Trsf rot;     // rotation du pli, repère virtuel
+    double radius = 0, ba = 0, flat = 0;
+};
+std::vector<ChainBend> chainBends(const SheetMetalSpec& s, const SheetFlange& f, const SheetEdge& e, double zb, double zt) {
+    std::vector<ChainBend> out;
+    gp_Trsf place;
+    double flat = 0;
+    const gp_Vec ov(e.out.x, e.out.y, 0);
+    for (const SheetFlange& g : flangeChain(f)) {
+        ChainBend c;
+        c.f = g;
+        c.place = place;
+        c.radius = flangeRadius(s, g);
+        c.axis = bendAxis(e, g, c.radius, zb, zt);
+        c.rot.SetRotation(c.axis, g.angle * kPi / 180);
+        c.ba = bendAllowance(g.angle, c.radius, s.thickness, flangeK(s, g));
+        c.flat = flat;
+        out.push_back(c);
+        gp_Trsf along;
+        along.SetTranslation(ov.Transformed(c.rot) * g.length);
+        place = place * (along * c.rot);   // bout de la paroi : bord du pli suivant
+        flat += c.ba + g.length;
+    }
+    return out;
+}
 }
 
 IoResult sheetMetalSolid(const Drawing& sketch, const SheetMetalSpec& s, TopoDS_Shape& out) {
@@ -350,19 +406,16 @@ IoResult sheetMetalSolid(const Drawing& sketch, const SheetMetalSpec& s, TopoDS_
             BRepBuilderAPI_MakePolygon poly(gp_Pnt(e.a.x, e.a.y, zb), gp_Pnt(e.b.x, e.b.y, zb), gp_Pnt(e.b.x, e.b.y, zt),
                                             gp_Pnt(e.a.x, e.a.y, zt), true);
             const TopoDS_Face section = BRepBuilderAPI_MakeFace(poly.Wire(), true).Face();
-            const gp_Ax1 axis = bendAxis(e, f, flangeRadius(s, f), zb, zt);
-            const double ang = f.angle * kPi / 180;
-            BRepPrimAPI_MakeRevol bend(section, axis, ang);
-            if (!bend.IsDone()) return fail(tr("Échec de la construction d'un pli."));
-            tools.Append(bend.Shape());
-            if (f.length > 1e-9) {
-                gp_Trsf rot;
-                rot.SetRotation(axis, ang);
-                const TopoDS_Shape end = BRepBuilderAPI_Transform(section, rot, true).Shape();
-                const gp_Vec dir = ov.Transformed(rot) * f.length;
-                BRepPrimAPI_MakePrism wall(end, dir);
-                if (!wall.IsDone()) return fail(tr("Échec de la construction d'un rabat."));
-                tools.Append(wall.Shape());
+            for (const ChainBend& c : chainBends(s, f, e, zb, zt)) {   // le pli, puis les rabats sur le rabat
+                BRepPrimAPI_MakeRevol bend(section, c.axis, c.f.angle * kPi / 180);
+                if (!bend.IsDone()) return fail(tr("Échec de la construction d'un pli."));
+                tools.Append(BRepBuilderAPI_Transform(bend.Shape(), c.place, true).Shape());
+                if (c.f.length > 1e-9) {
+                    const TopoDS_Shape end = BRepBuilderAPI_Transform(section, c.rot, true).Shape();
+                    BRepPrimAPI_MakePrism wall(end, ov.Transformed(c.rot) * c.f.length);
+                    if (!wall.IsDone()) return fail(tr("Échec de la construction d'un rabat."));
+                    tools.Append(BRepBuilderAPI_Transform(wall.Shape(), c.place, true).Shape());
+                }
             }
         }
         TopoDS_Shape result = plate;
@@ -403,31 +456,30 @@ std::vector<SheetZone> sheetZones(const Drawing& sketch, const SheetMetalSpec& s
     zones.push_back(plate);
     for (size_t k = 0; k < s.flanges.size(); ++k) {
         const SheetFlange& f = s.flanges[k];
-        if (f.length <= 1e-9) continue;   // pli seul : pas de paroi droite
         SheetEdge e = edges[size_t(findSheetEdge(edges, f))];
         const FlangeSpan sp = flangeSpan(edges, s, int(k));
         e.a = sp.a;
         e.b = sp.b;
         e.length = sp.to - sp.from;
-        const double radius = flangeRadius(s, f);
-        const gp_Ax1 axis = bendAxis(e, f, radius, zb, zt);
-        gp_Trsf rot;
-        rot.SetRotation(axis, f.angle * kPi / 180);
-        const double ba = bendAllowance(f.angle, radius, t, flangeK(s, f));
-        gp_Trsf shift;
-        shift.SetTranslation(gp_Vec(e.out.x * ba, e.out.y * ba, 0));
-        SheetZone z;
-        z.flange = int(k);
-        z.unfold = shift * rot.Inverted();   // dépliée : paroi ramenée dans le plan de la plaque, au-delà du pli
-        z.normal = gp_Dir(0, 0, 1).Transformed(rot);
-        z.surface = gp_Pnt(e.a.x, e.a.y, zt).Transformed(rot).XYZ().Dot(z.normal.XYZ());
-        z.a = e.a;
-        z.e = {(e.b.x - e.a.x) / e.length, (e.b.y - e.a.y) / e.length};
-        z.o = e.out;
-        z.length = e.length;
-        z.from = ba;
-        z.to = ba + f.length;
-        zones.push_back(z);
+        for (const ChainBend& c : chainBends(s, f, e, zb, zt)) {   // une zone par paroi droite (rabats sur le rabat compris)
+            if (c.f.length <= 1e-9) continue;   // pli seul : pas de paroi droite
+            const double start = c.flat + c.ba;
+            gp_Trsf shift;
+            shift.SetTranslation(gp_Vec(e.out.x * start, e.out.y * start, 0));
+            const gp_Trsf onPart = c.place * c.rot;   // paroi à plat (repère virtuel, au ras du bord) -> pièce
+            SheetZone z;
+            z.flange = int(k);
+            z.unfold = shift * onPart.Inverted();   // dépliée : paroi ramenée dans le plan de la plaque, à sa place
+            z.normal = gp_Dir(0, 0, 1).Transformed(onPart);
+            z.surface = gp_Pnt(e.a.x, e.a.y, zt).Transformed(onPart).XYZ().Dot(z.normal.XYZ());
+            z.a = e.a;
+            z.e = {(e.b.x - e.a.x) / e.length, (e.b.y - e.a.y) / e.length};
+            z.o = e.out;
+            z.length = e.length;
+            z.from = start;
+            z.to = start + c.f.length;
+            zones.push_back(z);
+        }
     }
     return zones;
 }
@@ -508,14 +560,17 @@ IoResult flatPattern(const Drawing& sketch, const SheetMetalSpec& s, FlatPattern
         e.a = sp.a;
         e.b = sp.b;
         e.length = sp.to - sp.from;
-        const double radius = flangeRadius(s, f);
-        const double ba = bendAllowance(f.angle, radius, s.thickness, flangeK(s, f));
-        const double total = ba + f.length;
+        const double t0 = s.thickness;
+        const std::vector<ChainBend> chain = chainBends(s, f, e, s.reverse ? -t0 : 0, s.reverse ? 0 : t0);
+        double total = 0;
+        for (const ChainBend& c : chain) total += c.ba + c.f.length;
         const Vec2 o = e.out;
         const Vec2 a2{e.a.x + o.x * total, e.a.y + o.y * total}, b2{e.b.x + o.x * total, e.b.y + o.y * total};
         rects.push_back({e.a, e.b, b2, a2});
+        for (const ChainBend& c : chain) {   // une ligne de pliage par pli (rabats sur le rabat compris)
+        const double radius = c.radius, ba = c.ba, at = c.flat;
         // Ligne de pliage au milieu de la zone pliée, et son texte (le long de la ligne, côté rabat).
-        const Vec2 ma{e.a.x + o.x * ba / 2, e.a.y + o.y * ba / 2}, mb{e.b.x + o.x * ba / 2, e.b.y + o.y * ba / 2};
+        const Vec2 ma{e.a.x + o.x * (at + ba / 2), e.a.y + o.y * (at + ba / 2)}, mb{e.b.x + o.x * (at + ba / 2), e.b.y + o.y * (at + ba / 2)};
         out.drawing.entities.push_back(lineOf(ma, mb, kBendLayer));
         DxfText txt;
         txt.layer = kBendLayer;
@@ -527,12 +582,13 @@ IoResult flatPattern(const Drawing& sketch, const SheetMetalSpec& s, FlatPattern
         txt.halign = 1;
         // Texte du côté du rabat : décalé de sa hauteur quand son « haut » regarde vers la plaque.
         const Vec2 up{std::cos((rot + 90) * kPi / 180), std::sin((rot + 90) * kPi / 180)};
-        const double off = ba / 2 + 0.8 + (up.x * o.x + up.y * o.y > 0 ? 0 : txt.height);
+        const double off = at + ba / 2 + 0.8 + (up.x * o.x + up.y * o.y > 0 ? 0 : txt.height);
         txt.x = (e.a.x + e.b.x) / 2 + o.x * off;
         txt.y = (e.a.y + e.b.y) / 2 + o.y * off;
-        txt.text = (f.down ? tr("BAS") : tr("HAUT")) + " " + num(f.angle, decimalComma) + "\xC2\xB0 R" + num(radius, decimalComma);
+        txt.text = (c.f.down ? tr("BAS") : tr("HAUT")) + " " + num(c.f.angle, decimalComma) + "\xC2\xB0 R" + num(radius, decimalComma);
         out.texts.push_back(txt);
         ++out.bends;
+        }
     }
     for (size_t i = 0; i < rects.size(); ++i)
         for (size_t j = i + 1; j < rects.size(); ++j)

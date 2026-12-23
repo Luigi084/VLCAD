@@ -39,6 +39,8 @@
 #include "geom/SketchSolver.h"
 #include "geom/Sweep.h"
 #include "geom/Interference.h"
+#include "geom/Pattern.h"
+#include "geom/Text.h"
 #include <BRepBndLib.hxx>
 #include <Bnd_Box.hxx>
 #include "project/Equations.h"
@@ -479,6 +481,7 @@ AiTools::Result AiTools::run(const QString& name, const QJsonObject& a) {
         if (name == "linear_pattern") return pattern(a, geom::FeatureKind::LinearPattern);
         if (name == "circular_pattern") return pattern(a, geom::FeatureKind::CircularPattern);
         if (name == "mirror") return pattern(a, geom::FeatureKind::Mirror);
+        if (name == "pattern_components") return patternComponents(a);
         if (name == "create_reference_plane") return createRefPlane(a);
         if (name == "create_reference_axis") return createRefAxis(a);
         if (name == "create_reference_point") return createRefPoint(a);
@@ -876,6 +879,92 @@ AiTools::Result AiTools::createThread(const QJsonObject& a) {
     return applySolid(f, part, {});
 }
 
+// Direction / axe : "X", "Y", "Z", nom d'un axe de référence, ou {"part", "edge"} (droite : direction ; cercle : son axe) /
+// {"part", "face"} (axe d'un cylindre).
+bool AiTools::readAxisArg(const QJsonValue& v, gp_Pnt& p, gp_Dir& d, QString& label, QString& err) const {
+    if (v.isString()) {
+        const QString ax = v.toString().toUpper();
+        if (ax == "X" || ax == "Y" || ax == "Z") {
+            p = gp::Origin();
+            d = ax == "X" ? gp::DX() : ax == "Y" ? gp::DY() : gp::DZ();
+            label = QStringLiteral("axe %1").arg(ax);
+            return true;
+        }
+        for (const geom::RefAxis& ra : m_doc.refAxes())
+            if (QString::fromStdString(ra.name).compare(v.toString(), Qt::CaseInsensitive) == 0) {
+                p = gp_Pnt(ra.ox, ra.oy, ra.oz);
+                d = gp_Dir(ra.dx, ra.dy, ra.dz);
+                label = QString::fromStdString(ra.name);
+                return true;
+            }
+        err = QStringLiteral("axe « %1 » inconnu (\"X\", \"Y\", \"Z\", nom d'un axe de référence ou {\"part\", \"edge\"|\"face\"}).").arg(v.toString());
+        return false;
+    }
+    const QJsonObject o = v.toObject();
+    int ap = -1;
+    if (!partIndex(m_doc, o.value("part"), ap, err)) return false;
+    geom::RefAxis ax;
+    geom::IoResult r;
+    if (o.contains("edge")) {
+        const TopTools_IndexedMapOfShape edges = mapOf(m_doc.part(ap).shape, TopAbs_EDGE);
+        const int id = o.value("edge").toInt();
+        if (id < 1 || id > edges.Extent()) { err = QStringLiteral("arête E%1 inexistante.").arg(id); return false; }
+        r = geom::axisOfEdge(TopoDS::Edge(edges(id)), ax);
+        label = QStringLiteral("arête E%1").arg(id);
+    } else {
+        const TopTools_IndexedMapOfShape faces = mapOf(m_doc.part(ap).shape, TopAbs_FACE);
+        const int id = o.value("face").toInt();
+        if (id < 1 || id > faces.Extent()) { err = QStringLiteral("face F%1 inexistante.").arg(id); return false; }
+        r = geom::axisOfFace(TopoDS::Face(faces(id)), ax);
+        label = QStringLiteral("axe de F%1").arg(id);
+    }
+    if (!r.ok) { err = QString::fromStdString(r.message); return false; }
+    p = gp_Pnt(ax.ox, ax.oy, ax.oz);
+    d = gp_Dir(ax.dx, ax.dy, ax.dz);
+    return true;
+}
+
+// Bêta 0.15 : répétition de composants (copies des pièces, géométrie partagée).
+AiTools::Result AiTools::patternComponents(const QJsonObject& a) {
+    QString err;
+    std::vector<int> parts;
+    for (const QJsonValue& v : a.value("parts").toArray()) {
+        int p = -1;
+        if (!partIndex(m_doc, v, p, err)) return error(err);
+        if (std::find(parts.begin(), parts.end(), p) == parts.end()) parts.push_back(p);
+    }
+    if (parts.empty()) return error(QStringLiteral("« parts » : numéros des pièces à répéter attendus."));
+    const bool circular = a.value("type").toString(QStringLiteral("linear")) == QLatin1String("circular");
+    const int count = a.value("count").toInt(0);
+    if (count < 2 || count > 500) return error(QStringLiteral("« count » : 2 à 500 positions (original compris)."));
+    gp_Pnt p;
+    gp_Dir d;
+    QString label;
+    if (!readAxisArg(a.value(circular ? "axis" : "direction"), p, d, label, err)) return error(err);
+    if (a.value("reverse").toBool(false)) d.Reverse();
+    std::vector<gp_Trsf> moves;
+    QString how;
+    if (circular) {
+        const double angle = a.value("angle").toDouble(360);
+        if (std::abs(angle) < 1e-9 || std::abs(angle) > 360 + 1e-9) return error(QStringLiteral("« angle » : de -360 à 360°, non nul."));
+        const bool equal = a.value("equal_spacing").toBool(true);
+        moves = geom::circularPatternTransforms(p, d, count, angle, equal);
+        how = QStringLiteral("%1 positions autour de %2, %3°%4").arg(count).arg(label, n(angle), equal ? QStringLiteral(" (réparties)") : QString());
+    } else {
+        const double spacing = a.value("spacing").toDouble(0);
+        if (std::abs(spacing) < 1e-9) return error(QStringLiteral("« spacing » : pas non nul attendu (mm)."));
+        moves = geom::linearPatternTransforms(d, spacing, count, nullptr, 0, 1);
+        how = QStringLiteral("%1 positions selon %2, pas %3 mm").arg(count).arg(label, n(spacing));
+    }
+    checkpoint();
+    const int first = m_doc.count();
+    const int added = m_doc.addPatternCopies(parts, moves, geom::tr("Déplacement "));
+    QStringList names;
+    for (int i = first; i < m_doc.count(); ++i) names << QStringLiteral("%1 « %2 »").arg(i + 1).arg(QString::fromStdString(m_doc.part(i).name));
+    return okText(QStringLiteral("%1 copie(s) ajoutée(s) (%2) : pièces %3. Ce sont des pièces indépendantes (non contraintes).")
+                      .arg(added).arg(how, names.join(QStringLiteral(", "))), true);
+}
+
 AiTools::Result AiTools::pattern(const QJsonObject& a, geom::FeatureKind kind) {
     int part = -1;
     QString err;
@@ -900,48 +989,7 @@ AiTools::Result AiTools::pattern(const QJsonObject& a, geom::FeatureKind kind) {
     }
     // Direction / axe : "X", "Y", "Z", nom d'un axe de référence, ou {"part", "edge"} (droite : direction ; cercle : son axe) /
     // {"part", "face"} (axe d'un cylindre).
-    auto readAxis = [&](const QJsonValue& v, gp_Pnt& p, gp_Dir& d, QString& label) {
-        if (v.isString()) {
-            const QString ax = v.toString().toUpper();
-            if (ax == "X" || ax == "Y" || ax == "Z") {
-                p = gp::Origin();
-                d = ax == "X" ? gp::DX() : ax == "Y" ? gp::DY() : gp::DZ();
-                label = QStringLiteral("axe %1").arg(ax);
-                return true;
-            }
-            for (const geom::RefAxis& ra : m_doc.refAxes())
-                if (QString::fromStdString(ra.name).compare(v.toString(), Qt::CaseInsensitive) == 0) {
-                    p = gp_Pnt(ra.ox, ra.oy, ra.oz);
-                    d = gp_Dir(ra.dx, ra.dy, ra.dz);
-                    label = QString::fromStdString(ra.name);
-                    return true;
-                }
-            err = QStringLiteral("axe « %1 » inconnu (\"X\", \"Y\", \"Z\", nom d'un axe de référence ou {\"part\", \"edge\"|\"face\"}).").arg(v.toString());
-            return false;
-        }
-        const QJsonObject o = v.toObject();
-        int ap = -1;
-        if (!partIndex(m_doc, o.value("part"), ap, err)) return false;
-        geom::RefAxis ax;
-        geom::IoResult r;
-        if (o.contains("edge")) {
-            const TopTools_IndexedMapOfShape edges = mapOf(m_doc.part(ap).shape, TopAbs_EDGE);
-            const int id = o.value("edge").toInt();
-            if (id < 1 || id > edges.Extent()) { err = QStringLiteral("arête E%1 inexistante.").arg(id); return false; }
-            r = geom::axisOfEdge(TopoDS::Edge(edges(id)), ax);
-            label = QStringLiteral("arête E%1").arg(id);
-        } else {
-            const TopTools_IndexedMapOfShape faces = mapOf(m_doc.part(ap).shape, TopAbs_FACE);
-            const int id = o.value("face").toInt();
-            if (id < 1 || id > faces.Extent()) { err = QStringLiteral("face F%1 inexistante.").arg(id); return false; }
-            r = geom::axisOfFace(TopoDS::Face(faces(id)), ax);
-            label = QStringLiteral("axe de F%1").arg(id);
-        }
-        if (!r.ok) { err = QString::fromStdString(r.message); return false; }
-        p = gp_Pnt(ax.ox, ax.oy, ax.oz);
-        d = gp_Dir(ax.dx, ax.dy, ax.dz);
-        return true;
-    };
+    auto readAxis = [&](const QJsonValue& v, gp_Pnt& p, gp_Dir& d, QString& label) { return readAxisArg(v, p, d, label, err); };
     if (kind == geom::FeatureKind::LinearPattern) {
         gp_Pnt p;
         gp_Dir d;
@@ -1529,9 +1577,9 @@ bool readView(const QJsonValue& v, geom::ProjView& out) {
 }
 QString viewKey(geom::ProjView v) { return QString::fromUtf8(kViewFr[int(v)]); }
 
-const char* kDimKeys[7] = {"horizontal", "vertical", "aligned", "diameter", "radius", "angle", "chamfer"};
+const char* kDimKeys[8] = {"horizontal", "vertical", "aligned", "diameter", "radius", "angle", "chamfer", "parallel"};
 const char* kNoteKeys[6] = {"text", "balloon", "surface", "gdt", "datum", "weld"};
-const char* kDimFr[7] = {"horizontale", "verticale", "alignée", "diamètre", "rayon", "angle", "chanfrein"};
+const char* kDimFr[8] = {"horizontale", "verticale", "alignée", "diamètre", "rayon", "angle", "chanfrein", "entre arêtes"};
 const char* kNoteFr[6] = {"texte", "bulle", "état de surface", "tolérance géométrique", "référence", "soudure"};
 
 QString scaleText(double s) {
@@ -1588,7 +1636,9 @@ std::vector<geom::DSnap> viewSnaps(const geom::ComposedSheet& c, int view) {
 
 // Point désigné dans une vue : « P3 » (drawing_view_points) ou [x, y, z] (point 3D de la pièce, sommet ou centre).
 // circle : il faut un centre de cercle.
-bool readSnap(const geom::ComposedSheet& c, int view, const QJsonValue& v, bool circle, geom::DSnap& out, QString& err) {
+// only : -1 tout point ; 1 centre de cercle ; 2 milieu d'arête droite (cote entre arêtes, bêta 0.15).
+bool readSnap(const geom::ComposedSheet& c, int view, const QJsonValue& v, int only, geom::DSnap& out, QString& err) {
+    const bool circle = only == 1;
     const std::vector<geom::DSnap> snaps = viewSnaps(c, view);
     if (snaps.empty()) {
         err = QStringLiteral("la vue %1 n'a aucun point d'accroche.").arg(view + 1);
@@ -1612,7 +1662,7 @@ bool readSnap(const geom::ComposedSheet& c, int view, const QJsonValue& v, bool 
         }
         double best = 1e300;
         for (const geom::DSnap& s : snaps) {
-            if (circle && s.anchor.kind != 1) continue;
+            if (only >= 0 && s.anchor.kind != only) continue;
             const double d = std::hypot(s.anchor.p[0] - p.X(), s.anchor.p[1] - p.Y(), s.anchor.p[2] - p.Z());
             if (d < best) {
                 best = d;
@@ -1621,13 +1671,17 @@ bool readSnap(const geom::ComposedSheet& c, int view, const QJsonValue& v, bool 
         }
         if (best > 0.05) {
             err = QStringLiteral("aucun %1 de la vue %2 en %3 (le plus proche est à %4 mm) : voir drawing_view_points.")
-                      .arg(circle ? QStringLiteral("centre de cercle") : QStringLiteral("point"))
+                      .arg(circle ? QStringLiteral("centre de cercle") : only == 2 ? QStringLiteral("milieu d'arête") : QStringLiteral("point"))
                       .arg(view + 1).arg(p3(p.X(), p.Y(), p.Z()), best > 1e299 ? QStringLiteral("∞") : n(best));
             return false;
         }
     }
     if (circle && out.anchor.kind != 1) {
         err = QStringLiteral("il faut un centre de cercle (Ø) pour une cote de diamètre ou de rayon.");
+        return false;
+    }
+    if (only == 2 && out.anchor.kind != 2) {
+        err = QStringLiteral("il faut le milieu d'une arête droite (drawing_view_points, kind midpoint) pour une cote entre arêtes.");
         return false;
     }
     return true;
@@ -1727,7 +1781,10 @@ QString viewText(const geom::DSheet& sh, const geom::DSheet& prep, const geom::C
     QString kind;
     switch (v.kind) {
     case geom::DViewKind::Standard: kind = QStringLiteral("vue de %1").arg(viewKey(v.view)); break;
-    case geom::DViewKind::Section: kind = QStringLiteral("coupe %1-%1 dans la vue %2").arg(QString::fromStdString(v.label)).arg(v.parent + 1); break;
+    case geom::DViewKind::Section:
+        kind = QStringLiteral("coupe %1-%1 dans la vue %2").arg(QString::fromStdString(v.label)).arg(v.parent + 1);
+        if (std::abs(v.angle) > 1e-9 && v.path.size() < 2) kind += QStringLiteral(" (oblique, trait à %1°)").arg(n(v.angle));
+        break;
     case geom::DViewKind::Detail: kind = QStringLiteral("détail %1 (%2:1) de la vue %3").arg(QString::fromStdString(v.label), n(v.magnify)).arg(v.parent + 1); break;
     case geom::DViewKind::Auxiliary: kind = QStringLiteral("vue auxiliaire %1 de la vue %2").arg(QString::fromStdString(v.label)).arg(v.parent + 1); break;
     case geom::DViewKind::Flat: kind = QStringLiteral("développé de tôle"); break;
@@ -1900,7 +1957,7 @@ AiTools::Result AiTools::addDrawingView(const QJsonObject& a) {
             return true;
         }
         geom::DSnap sn;
-        if (!readSnap(before, parent, pv, false, sn, err)) return false;
+        if (!readSnap(before, parent, pv, -1, sn, err)) return false;
         px = sn.at.x;
         py = sn.at.y;
         return true;
@@ -1956,6 +2013,17 @@ AiTools::Result AiTools::addDrawingView(const QJsonObject& a) {
         if (!parentPoint(a.value("through"), px, py)) return error(err);
         const geom::DViewBox& b = before.views[size_t(parent)];
         v.cut = v.horizontal ? (py - b.origin.y) / b.k : (px - b.origin.x) / b.k;
+        if (a.contains("angle")) {   // bêta 0.15 : coupe oblique, angle du trait (degrés, sens trigonométrique)
+            const double ang = std::remainder(a.value("angle").toDouble(0), 180.0);
+            if (!std::isfinite(ang)) return error(QStringLiteral("« angle » attendu en degrés."));
+            if (std::abs(ang) > 1e-9 && std::abs(std::abs(ang) - 90) > 1e-9) {
+                v.angle = ang;
+                v.center = {(px - b.origin.x) / b.k, (py - b.origin.y) / b.k};
+            } else if (std::abs(ang) > 1e-9) {
+                v.horizontal = false;
+                v.cut = (px - b.origin.x) / b.k;
+            }
+        }
         v.label = geom::nextViewLabel(m_doc.drawing());
         prefX = v.horizontal ? (b.rect.xmin + b.rect.xmax) / 2 : b.rect.xmax + (b.rect.xmax - b.rect.xmin) / 2 + 25;
         prefY = v.horizontal ? b.rect.ymin - (b.rect.ymax - b.rect.ymin) / 2 - 30 : (b.rect.ymin + b.rect.ymax) / 2;
@@ -2037,9 +2105,9 @@ AiTools::Result AiTools::addDrawingDimension(const QJsonObject& a) {
     if (!viewIndex(sheet, a.value("view"), v, err)) return error(err);
     const QString kind = a.value("kind").toString();
     int k = -1;
-    for (int i = 0; i < 7; ++i)
+    for (int i = 0; i < 8; ++i)
         if (kind == QLatin1String(kDimKeys[i])) k = i;
-    if (k < 0) return error(QStringLiteral("« kind » attendu : horizontal, vertical, aligned, diameter, radius, angle, chamfer."));
+    if (k < 0) return error(QStringLiteral("« kind » attendu : horizontal, vertical, aligned, diameter, radius, angle, chamfer, parallel."));
     geom::DSheet prep;
     const geom::ComposedSheet c = composeDrawingSheet(sheet, prep);
     if (v >= int(c.views.size()) || !c.views[size_t(v)].ok) return error(QStringLiteral("vue %1 impossible à calculer.").arg(v + 1));
@@ -2054,7 +2122,7 @@ AiTools::Result AiTools::addDrawingDimension(const QJsonObject& a) {
                          .arg(d.kind == geom::DDimKind::Angle ? QStringLiteral(" (sommet de l'angle, puis un point sur chaque côté)") : QString()));
     std::vector<geom::DSnap> sn(static_cast<size_t>(need));
     for (int i = 0; i < need; ++i)
-        if (!readSnap(c, v, pts[i], circle, sn[size_t(i)], err)) return error(err);
+        if (!readSnap(c, v, pts[i], circle ? 1 : d.kind == geom::DDimKind::Parallel ? 2 : -1, sn[size_t(i)], err)) return error(err);
     d.a = sn[0].anchor;
     if (need >= 2) d.b = sn[1].anchor;
     if (need >= 3) d.c = sn[2].anchor;
@@ -2105,6 +2173,16 @@ AiTools::Result AiTools::addDrawingDimension(const QJsonObject& a) {
             const double rad = std::min(std::hypot(q1.x - p0.x, q1.y - p0.y), std::hypot(q2.x - p0.x, q2.y - p0.y)) * 0.6 + off;
             px = p0.x + ux * rad;
             py = p0.y + uy * rad;
+            break;
+        }
+        case geom::DDimKind::Parallel: {   // entre arêtes : au-delà du bout de la première arête, le long d'elle
+            double ux = sn[0].e1.x - sn[0].e0.x, uy = sn[0].e1.y - sn[0].e0.y;
+            const double l = std::max(1e-9, std::hypot(ux, uy));
+            ux /= l;
+            uy /= l;
+            if ((mx - cx) * ux + (my - cy) * uy < 0) { ux = -ux; uy = -uy; }
+            px = mx + ux * (l / 2 + off);
+            py = my + uy * (l / 2 + off);
             break;
         }
         default: {   // alignée, chanfrein : perpendiculaire au segment, vers l'extérieur
@@ -2162,7 +2240,7 @@ AiTools::Result AiTools::addDrawingAnnotation(const QJsonObject& a) {
         if (!viewIndex(sheet, a.value("view"), nt.view, err)) return error(err);
         if (nt.view >= int(c.views.size()) || !c.views[size_t(nt.view)].ok) return error(QStringLiteral("vue %1 impossible à calculer.").arg(nt.view + 1));
         if (a.contains("point")) {
-            if (!readSnap(c, nt.view, a.value("point"), false, sn, err)) return error(err);
+            if (!readSnap(c, nt.view, a.value("point"), -1, sn, err)) return error(err);
             haveSnap = true;
             nt.anchor = sn.anchor;
             nt.leader = true;
@@ -2466,6 +2544,15 @@ QJsonArray AiTools::schemas() {
                   obj({{"part", part}, {"features", intList}, {"axis", axis}, {"count", integer("")}, {"angle", num("degrés (défaut 360)")},
                        {"equal_spacing", boolean("")}}),
                   {"part", "features", "axis", "count"}));
+    t.append(tool("pattern_components",
+                  "Répétition de composants d'un assemblage : copies des pièces « parts » (géométrie partagée, pièces indépendantes, "
+                  "non contraintes), linear (pas « spacing » le long de « direction ») ou circular (autour de « axis », « angle », "
+                  "equal_spacing comme circular_pattern). count : positions original compris.",
+                  obj({{"parts", obj({{"type", "array"}, {"description", "Numéros des pièces (describe_document)."}})},
+                       {"type", enumStr({"linear", "circular"}, "Défaut linear.")}, {"direction", axis}, {"axis", axis},
+                       {"reverse", boolean("")}, {"spacing", num("mm entre deux copies")}, {"count", integer("")},
+                       {"angle", num("degrés (défaut 360)")}, {"equal_spacing", boolean("")}}),
+                  {"parts", "count"}));
     t.append(tool("mirror",
                   "Symétrie par rapport à un plan : des fonctions de l'historique (features), ou de toute la pièce (whole_part: true, la moitié "
                   "dessinée est complétée et fusionnée).",
@@ -2561,14 +2648,15 @@ QJsonArray AiTools::schemas() {
                        {"three_views", boolean("false : vue de face seule (défaut true).")},
                        {"auto_dimensions", boolean("Cotation automatique des vues (encombrement, perçages).")}, {"title", titleArg}}), {}));
     t.append(tool("add_drawing_view",
-                  "Ajoute une vue : standard (direction, alignée en rappel de projection sur align_to), coupe (section : trait horizontal ou vertical "
-                  "dans la vue mère, passant par « through »), détail (cercle de rayon « radius » mm du modèle autour de « center », agrandi), "
+                  "Ajoute une vue : standard (direction, alignée en rappel de projection sur align_to), coupe (section : trait horizontal, vertical "
+                  "ou oblique (angle) dans la vue mère, passant par « through »), détail (cercle de rayon « radius » mm du modèle autour de « center », agrandi), "
                   "développé d'une tôle (flat). Placée à une place libre sauf x, y imposés (mm papier).",
                   obj({{"sheet", sheetArg}, {"kind", enumStr({"standard", "section", "detail", "flat"}, "Défaut standard.")},
                        {"direction", enumStr({"front", "top", "right", "left", "bottom", "back"}, "Vue standard : côté regardé.")},
                        {"align_to", integer("Vue standard : vue de référence du rappel de projection.")},
                        {"parts", obj({{"type", "array"}, {"items", obj({{"type", "integer"}})}, {"description", "Vue standard : pièces montrées."}})},
                        {"parent", integer("Coupe, détail : vue mère.")}, {"orientation", enumStr({"horizontal", "vertical"}, "Coupe : trait de coupe.")},
+                       {"angle", num("Coupe oblique : angle du trait en degrés (0 horizontal, sens trigonométrique), remplace orientation.")},
                        {"through", pointArg}, {"flip", boolean("Coupe : regarder de l'autre côté.")}, {"center", pointArg},
                        {"radius", num("Détail : rayon du cercle (mm du modèle, défaut 10).")}, {"magnify", num("Détail : agrandissement (défaut 2).")},
                        {"part", part}, {"auto_dimensions", boolean("")}, {"hidden_lines", boolean("Arêtes cachées en traits interrompus.")},
@@ -2576,9 +2664,9 @@ QJsonArray AiTools::schemas() {
     t.append(tool("add_drawing_dimension",
                   "Ajoute une cote accrochée à des points de la pièce (elle suit les modifications) : horizontal / vertical / aligned (2 points), "
                   "diameter / radius (1 centre de cercle), angle (sommet puis un point sur chaque côté), chamfer (2 extrémités de l'arête du "
-                  "chanfrein). Tolérance facultative. Ligne de cote à « offset » mm de la pièce, côté extérieur (ou « position »).",
+                  "chanfrein), parallel (milieux de deux arêtes droites parallèles dans la vue : distance perpendiculaire entre elles). Tolérance facultative. Ligne de cote à « offset » mm de la pièce, côté extérieur (ou « position »).",
                   obj({{"sheet", sheetArg}, {"view", viewArg},
-                       {"kind", enumStr({"horizontal", "vertical", "aligned", "diameter", "radius", "angle", "chamfer"}, "")},
+                       {"kind", enumStr({"horizontal", "vertical", "aligned", "diameter", "radius", "angle", "chamfer", "parallel"}, "")},
                        {"points", obj({{"type", "array"}, {"description", "Points (P… ou [x,y,z]) dans l'ordre décrit."}})},
                        {"tolerance", tolArg}, {"text", str("Texte imposé ; <> y est remplacé par la valeur (ex. \"4 × <>\").")},
                        {"offset", num("mm papier (défaut 10).")}, {"position", anyValue("[x, y] mm papier de la ligne de cote / du texte.")}}),

@@ -14,6 +14,7 @@
   <a href="https://vlcad.crea-dictive.fr"><b>⬇ Download VLCAD</b></a> ·
   <a href="https://github.com/Luigi084/VLCAD/releases/latest">Latest release</a> ·
   <a href="CHANGELOG.en.md">What's new</a> ·
+  <a href="docs/notice/VLCAD-Manual-en.pdf">User manual (PDF)</a> ·
   <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
@@ -49,6 +50,13 @@ The installer is not signed: Windows may show “Windows protected your PC”; c
 On Mac, the application is not yet signed with an Apple developer account: the first time, macOS refuses to open
 it. Open **System Settings > Privacy & Security**, scroll down to the message about VLCAD and click
 **“Open Anyway”** (only once). Or, in the Terminal: `xattr -dr com.apple.quarantine /Applications/VLCAD.app`
+
+## User manual
+
+A complete **user manual in PDF**, illustrated with screenshots, takes you from installation to drawings, assemblies,
+sheet metal and quotes: [English (VLCAD-Manual-en.pdf)](docs/notice/VLCAD-Manual-en.pdf) ·
+[French (VLCAD-Notice-fr.pdf)](docs/notice/VLCAD-Notice-fr.pdf). It is rebuilt with every release (screenshots taken
+automatically in the software) and attached to each [GitHub release](https://github.com/Luigi084/VLCAD/releases/latest).
 
 ## Overview
 
@@ -151,15 +159,15 @@ The screenshots show the French interface; every label also exists in English, G
   symbol), bill of materials above the title block; several sheets (assembly drawing, one sheet per subassembly,
   then one per part, multi-page PDF).
 - Editable drawings (File > Drawing), saved in the project: sheets, views that follow the parts, associative manual
-  dimensions (horizontal, vertical, aligned, diameter, radius, angle, chamfer) with tolerances (±, deviations, fits
+  dimensions (horizontal, vertical, aligned, between parallel edges, diameter, radius, angle, chamfer) with tolerances (±, deviations, fits
   such as H7 / g6, limits), item balloons, ISO 1302 surface texture symbols, ISO 1101 geometric tolerance frames and
   datum features, ISO 2553 weld symbols and free text, snapping to vertices, centres and edge midpoints; aligned
-  projected views, auxiliary views, hatched sections (straight, stepped, half sections), enlarged detail views and
+  projected views, auxiliary views, hatched sections (straight, oblique, stepped, half sections), enlarged detail views and
   sheet metal flat patterns; movable bill of materials; PDF and DXF export. The AI assistant can make the drawing
   from a text request: sheets, views, sections, details, dimensions with tolerances and annotations.
 - Sheet metal (Sketch > Sheet metal): the closed outline of a sketch becomes a plate of constant thickness, with
   flanges bent on the sides you click (angle up to 180°, straight length, up or down), inside bend radius and K-factor
-  (DIN 6935 or set), radius per bend (closed hems); flanges on part of a side (start and end setbacks) with bend
+  (DIN 6935 or set), radius per bend (closed hems); flanges on part of a side (start and end setbacks), flanges on a flange (U or C returns, Z steps, hat profiles), with bend
   reliefs (rectangular or obround notches), round or square corner reliefs where two flanges meet, identical in 3D
   and in the flat pattern; flanges added by right-clicking an edge of the plate; flat pattern with the holes and cuts
   made afterwards, exported as DXF with bend lines (layer PLIAGE) or shown in a drawing.
@@ -176,8 +184,8 @@ The screenshots show the French interface; every label also exists in English, G
   parallel, angle, tangent (cylinder on plane, two cylinders); distance or angle between a minimum and a maximum
   (slide, hinge); click an element on each part and the part moves into place (translation and rotation); fixed
   parts, mates listed in the tree with their status, redundant mates flagged, remaining degrees of freedom of each
-  part; drag a part with the mouse while respecting its mates; automatic repositioning after a part is modified or
-  moved.
+  part; drag a part with the mouse while respecting its mates; preview of each new mate before confirming, with
+  flip; automatic repositioning after a part is modified or moved; linear or circular component patterns.
 - Surface analysis (Evaluate > Surfaces): zebra stripes (continuous stripes = tangent blend, broken = sharp edge) or
   curvature map (colour by the smallest local radius, logarithmic scale from R ≥ 1000 mm to R ≤ 1 mm).
 - Display styles: shaded with edges, shaded, hidden lines removed, hidden lines dashed, wireframe; perspective or
@@ -253,17 +261,20 @@ interference detection, then constrained assemblies.
 4. **Complete drawings**: ~~title block, printable PDF to scale~~ (**available since beta 0.7**); ~~several sheets~~
    (**available since beta 0.10**); ~~manual dimensioning, section and detail views~~ (**available since beta
    0.11**); ~~angle and chamfer dimensions, tolerances, balloons, surface symbols, aligned projected and auxiliary
-   views, stepped and half sections~~ (**available since beta 0.12**); ~~bill of materials~~ (**available since beta 0.4**, link to quotes still to come); ~~automatic
+   views, stepped and half sections~~ (**available since beta 0.12**); ~~dimensions between parallel edges, oblique
+   sections~~ (**available since beta 0.15**); ~~bill of materials~~ (**available since beta 0.4**, link to quotes still to come); ~~automatic
    dimensioning, hole callouts, ISO 6410 threads~~ (**available since beta 0.6**).
 5. **Assemblies** with mates between parts: ~~coincident, distance, concentric~~ (**available since beta 0.2**);
    ~~parallel, angle, tangent, automatic repositioning~~ (**available since beta 0.3**); ~~subassembly tree kept in
    STEP import and export~~ (**available since beta 0.8**); ~~assemblies made of separate part files (.vlasm, .vlpart
    with their STEP, relative and absolute paths)~~ (**available since beta 0.9**); ~~drag and drop in the tree,
    indented BOM, Pack and Go~~ (**available since beta 0.10**); ~~mates on edges and vertices, limits, degrees of
-   freedom, constrained dragging~~ (**available since beta 0.14**).
+   freedom, constrained dragging~~ (**available since beta 0.14**); ~~mate preview with flip, linear and circular
+   component patterns~~ (**available since beta 0.15**).
 6. ~~Sheet metal (bends, flat pattern)~~ (**available since beta 0.12**: plate and flanges; **beta 0.13**: holes in the
    flat pattern, flange by clicking an edge, radius per bend and closed hems, flat pattern in drawings; **beta 0.14**:
-   partial flanges, bend and corner reliefs; still to come: flanges on a flange). Later: `.blend` import.
+   partial flanges, bend and corner reliefs; **beta 0.15**: flanges on a flange — U, C, Z and hat profiles). Later:
+   `.blend` import.
 
 ## Building from source
 

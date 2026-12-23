@@ -56,6 +56,9 @@ struct DView {
                                        // et perpendiculaires ; vide : un trait droit à « cut »
     Vec2 auxA, auxB;                   // vue auxiliaire : arête de la vue mère ; la vue regarde perpendiculairement à
                                        // elle, dans le plan de la vue mère (côté retourné si « flip »)
+    // Bêta 0.15 : coupe oblique (trait droit incliné, sans « path ») : angle du trait en degrés dans le repère de la vue
+    // mère (0 : trait horizontal ou vertical selon « horizontal ») et un point du trait (« center »).
+    double angle = 0;
 };
 
 // Point d'accroche d'une cote : sommet ou centre de cercle d'une pièce, en 3D (repère du document). rel : position
@@ -68,7 +71,9 @@ struct DAnchor {
     double radius = 0;                 // centre de cercle : rayon
 };
 
-enum class DDimKind { Horizontal, Vertical, Aligned, Diameter, Radius, Angle, Chamfer };
+// Parallel (bêta 0.15) : distance entre deux arêtes droites parallèles dans la vue (a, b : milieux d'arête), mesurée
+// perpendiculairement à elles.
+enum class DDimKind { Horizontal, Vertical, Aligned, Diameter, Radius, Angle, Chamfer, Parallel };
 
 // Tolérance d'une cote (bêta 0.12, ISO 14405-1 / ISO 286) : aucune, symétrique (±upper), écarts (upper, lower,
 // superposés), ajustement (« H7 », « g6 »), cotes limites (max et min superposées).
@@ -161,6 +166,7 @@ struct DSnap {
     Vec2 at;
     int view = -1;
     DAnchor anchor;
+    Vec2 e0, e1;                       // milieu d'arête droite : extrémités de l'arête sur la feuille (bêta 0.15)
 };
 
 struct DViewBox {
@@ -228,6 +234,8 @@ bool usesDrawingAnnotations(const DrawingModel& m);
 // … des éléments de la bêta 0.13 (tolérances géométriques, références, soudures, accroches au milieu d'une arête,
 // développé, nomenclature déplacée) ?
 bool usesDrawingBeta13(const DrawingModel& m);
+// … des éléments de la bêta 0.15 (cotes entre arêtes parallèles, coupes obliques) ?
+bool usesDrawingBeta15(const DrawingModel& m);
 
 // Plan d'une feuille en vraie grandeur (DXF) : mm papier ÷ échelle.
 void scaleDrawing(Drawing& d, std::vector<DxfText>& texts, double k);

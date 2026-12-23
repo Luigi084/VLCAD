@@ -62,7 +62,9 @@ private:
     enum class Mode {
         Select, DimH, DimV, DimAligned, DimDiameter, DimRadius, CutH, CutV, Detail,
         // bêta 0.12
-        DimAngle, DimChamfer, NoteBalloon, NoteSurface, NoteText, ViewProjected, ViewAux, CutPath, CutHalf, ViewFlat, NoteGdt, NoteDatum, NoteWeld
+        DimAngle, DimChamfer, NoteBalloon, NoteSurface, NoteText, ViewProjected, ViewAux, CutPath, CutHalf, ViewFlat, NoteGdt, NoteDatum, NoteWeld,
+        // bêta 0.15
+        DimParallel, CutOblique
     };
 
     // Modèle courant (copie de travail pendant un glisser).
@@ -100,7 +102,7 @@ private:
     void mouseDouble(QMouseEvent* e);
     void wheel(QWheelEvent* e);
     void contextMenu(const QPoint& at);
-    int snapAt(const QPointF& screen, int view = -1, bool circles = false) const;
+    int snapAt(const QPointF& screen, int view = -1, bool circles = false, bool edges = false) const;
     int viewAt(const QPointF& paper) const;
     int dimAt(const QPointF& paper) const;
     int noteAt(const QPointF& paper) const;

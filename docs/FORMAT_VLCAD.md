@@ -371,6 +371,26 @@ inférieur et reste lisible par la bêta 0.13.
     deux rabats sans retrait se rejoignent (les rabats commencent au bord du dégagement).
 - Assemblage de fichiers : `.vlasm` en `"version": 2` quand ses contraintes utilisent ces éléments (sinon 1).
 
+## Extensions de la bêta 0.15 (`formatVersion` 14)
+
+Un fichier passe au format 14 seulement s'il utilise un des éléments suivants ; sinon il garde le format 13 ou
+inférieur et reste lisible par la bêta 0.14.
+
+- Tôle (`sheet`) : `"next"` dans un rabat — rabats pliés au bout de celui-ci, dans l'ordre :
+  `[{ "angle": 90, "length": 10, "radius": 2, "down": false }, …]`. `angle` de 1 à 180°, `length` (longueur droite,
+  mm) ≥ 0 ; `radius` absent : rayon de la tôle ; `down` : `false` = vers la face du dessus de la tôle portée par le
+  rabat (retour en U ou en C), `true` = vers l'autre face (marche en Z). Chaque pli part du bout de la paroi
+  précédente ; le développé met bout à bout les longueurs droites et les longueurs de pli (facteur K de la tôle), avec
+  une ligne de pliage par pli. Une valeur hors limites rend la tôle invalide (message).
+- Mise en plan :
+  - cote `"kind": "parallel"` : distance entre deux arêtes droites parallèles dans la vue ; `a` et `b` sont des milieux
+    d'arête (`"kind": "mid"`), la distance est mesurée perpendiculairement à la première. Arêtes non parallèles dans
+    la vue (plus de 0,5°) ou vues en bout : cote « en l'air » ;
+  - coupe oblique : `"angle"` (degrés, de -90 à 90, sens trigonométrique, dans le repère de la vue mère) et
+    `"through": [u, v]` (un point du trait, coordonnées de la vue mère) dans une vue `"kind": "section"` sans `path`.
+    `horizontal` et `cut` sont alors sans effet ; `flip` retourne le côté regardé. La coupe regarde perpendiculairement
+    au trait, dans le plan de la vue mère ; le trait devient l'axe horizontal de la vue en coupe.
+
 ## Assemblage de fichiers : `.vlasm` et `.vlpart` (bêta 0.9)
 
 Comme SolidWorks (`.sldasm` → `.sldprt`), un assemblage peut être enregistré en plusieurs fichiers qui se désignent
@@ -452,5 +472,7 @@ gardée.
   seul rayon et perdrait les tolérances géométriques, les soudures et le développé de la mise en plan.
 - Un fichier au format 13 (ou un `.vlasm` en version 2) est refusé par une version antérieure à la bêta 0.14 : elle
   perdrait les contraintes sur arêtes et sommets et les bornes, et construirait la tôle sans retraits ni dégagements.
+- Un fichier au format 14 est refusé par une version antérieure à la bêta 0.15 : elle construirait la tôle sans ses
+  rabats sur un rabat et perdrait les cotes entre arêtes et les coupes obliques (lues comme des coupes droites).
 - Un fichier au format 11 est refusé par une version antérieure à la bêta 0.12 : elle ne saurait pas reconstruire la
   tôle et perdrait les annotations de la mise en plan.

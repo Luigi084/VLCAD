@@ -69,6 +69,8 @@ public:
     explicit MainWindow(QWidget* parent = nullptr);
     // Fichiers passés au lancement (double-clic sur un .step, glisser sur l'icône) : ouverts comme avec Fichier > Ouvrir.
     void openPaths(const QStringList& paths);
+    // Captures d'écran de la notice (bêta 0.15, --capture-notice=<dossier>) : scénario fixe, puis sortie.
+    void runNoticeCapture(const QString& dir);
 
 protected:
     void closeEvent(QCloseEvent* event) override;
@@ -154,6 +156,8 @@ private:
     bool m_mdPending = false;   // un calcul d'aperçu est demandé (les mouvements de souris se regroupent)
     QString mateLabel(const geom::Mate& m) const;
     bool applyMates(std::vector<geom::Mate> mates, const QString& title, const QString& okMessage);
+    void componentPatternDialog(bool circular);   // bêta 0.15 : répétition de composants
+    void previewMate(std::vector<geom::Mate> mates, const QString& title, const QString& okMessage);   // bêta 0.15
     // Bêta 0.3 : après la modification ou le déplacement d'une pièce contrainte (part, -1 : n'importe laquelle),
     // l'assemblage est recalé dans la même étape d'annulation. Désactivable (onglet Assemblage).
     void autoSolveMates(int part);

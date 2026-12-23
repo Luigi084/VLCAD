@@ -4,6 +4,7 @@
 #include "OcctViewport.h"
 #include "core/I18n.h"
 #include "geom/Assembly.h"
+#include "geom/Feature.h"
 #include "ui/Ribbon.h"
 
 #include <algorithm>
@@ -18,6 +19,7 @@
 #include <QLabel>
 #include <QMenu>
 #include <QMessageBox>
+#include <QPushButton>
 #include <QSignalBlocker>
 #include <QStatusBar>
 #include <QTimer>
@@ -88,6 +90,93 @@ bool MainWindow::applyMates(std::vector<geom::Mate> mates, const QString& title,
     statusBar()->showMessage(msg + vt(" (Ctrl+Z pour annuler)"), 10000);
     log(msg);
     return true;
+}
+
+// Bêta 0.15 : aperçu de la nouvelle contrainte (dernière de « mates ») avant de la valider : les pièces sont montrées
+// à leur place calculée, sans toucher au document ; « Inverser le sens » quand l'autre sens donne une autre place.
+void MainWindow::previewMate(std::vector<geom::Mate> mates, const QString& title, const QString& okMessage) {
+    if (mates.empty()) return;
+    auto solveWith = [&](bool flip, geom::MateSolve& s) {
+        std::vector<geom::Mate> m = mates;
+        m.back().flip = flip;
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        const geom::IoResult r = geom::solveMates(m_doc.parts(), m, s);
+        QApplication::restoreOverrideCursor();
+        return r;
+    };
+    geom::MateSolve s0;
+    const bool flip0 = mates.back().flip;
+    if (const geom::IoResult r = solveWith(flip0, s0); !r.ok) {
+        showError(title, QString::fromStdString(r.message));
+        return;
+    }
+    if (s0.moves.empty()) {   // déjà en place : rien à montrer
+        applyMates(std::move(mates), title, okMessage);
+        return;
+    }
+    // L'autre sens donne-t-il une autre place ? (contraintes de coïncidence, distance, tangence)
+    geom::MateSolve s1;
+    bool canFlip = false;
+    const geom::MateType type = mates.back().type;
+    if (type == geom::MateType::Coincident || type == geom::MateType::Distance || type == geom::MateType::Tangent) {
+        if (solveWith(!flip0, s1).ok) {
+            canFlip = s1.moves.size() != s0.moves.size();
+            for (size_t k = 0; k < s0.moves.size() && !canFlip; ++k) {
+                const gp_Trsf &a = s0.moves[k].second, &b = s1.moves[k].second;
+                if (s0.moves[k].first != s1.moves[k].first || (a.TranslationPart() - b.TranslationPart()).Modulus() > 1e-6) canFlip = true;
+                for (int i = 1; i <= 3 && !canFlip; ++i)
+                    for (int j = 1; j <= 3; ++j)
+                        if (std::abs(a.Value(i, j) - b.Value(i, j)) > 1e-9) canFlip = true;
+            }
+        }
+    }
+    std::vector<int> shown;
+    auto restore = [this, &shown] {
+        for (int i : shown)
+            if (i >= 0 && i < m_doc.count()) m_viewport->replaceShape(i, m_doc.part(i).shape);
+        shown.clear();
+    };
+    auto show = [this, &shown, &restore](const geom::MateSolve& s) {
+        restore();
+        for (const auto& [i, t] : s.moves) {
+            m_viewport->replaceShape(i, geom::rigidMoved(m_doc.part(i).shape, t));
+            shown.push_back(i);
+        }
+    };
+    bool flip = flip0;
+    show(s0);
+
+    QDialog dlg(this);
+    dlg.setWindowTitle(vt("Aperçu — %1").arg(title));
+    auto* form = new QFormLayout(&dlg);
+    auto* info = new QLabel(vt("La pièce est montrée à la place que lui donne la contrainte. Validez, ou annulez pour la laisser où "
+                               "elle était."), &dlg);
+    info->setWordWrap(true);
+    form->addRow(info);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    if (canFlip) {
+        QPushButton* fb = buttons->addButton(vt("Inverser le sens"), QDialogButtonBox::ActionRole);
+        fb->setToolTip(vt("Retourne la pièce : faces de même sens au lieu d'opposées (ou tangence de l'autre côté)"));
+        connect(fb, &QPushButton::clicked, &dlg, [&] {
+            flip = !flip;
+            show(flip == flip0 ? s0 : s1);
+        });
+    }
+    connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    form->addRow(buttons);
+    // En bas à gauche de la vue, pour ne pas cacher les pièces.
+    dlg.adjustSize();
+    const QPoint corner = m_viewport->mapToGlobal(QPoint(12, m_viewport->height() - dlg.sizeHint().height() - 40));
+    dlg.move(corner);
+    const bool ok = dlg.exec() == QDialog::Accepted;
+    restore();
+    if (!ok) {
+        statusBar()->showMessage(vt("Contrainte d'assemblage abandonnée."), 4000);
+        return;
+    }
+    mates.back().flip = flip;
+    applyMates(std::move(mates), title, okMessage);
 }
 
 void MainWindow::autoSolveMates(int part) {
@@ -185,7 +274,7 @@ void MainWindow::mateCommand(geom::MateType type) {
         m.name = QStringLiteral("%1 %2").arg(mateWord(type)).arg(n).toStdString();
         std::vector<geom::Mate> all = m_doc.mates();
         all.push_back(m);
-        applyMates(std::move(all), title, vt("Contrainte « %1 » ajoutée.").arg(QString::fromStdString(m.name)));
+        previewMate(std::move(all), title, vt("Contrainte « %1 » ajoutée.").arg(QString::fromStdString(m.name)));
     };
     m_refPickCancelHandler = [this] { statusBar()->showMessage(vt("Contrainte d'assemblage abandonnée."), 4000); };
     const auto kind = type == geom::MateType::Tangent ? OcctViewport::RefKind::Face : OcctViewport::RefKind::Element;

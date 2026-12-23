@@ -80,6 +80,10 @@ public:
     }
     void remove(int index);
     void insert(int index, Part part);
+    // Bêta 0.15 : répétition de composants. Pour chaque déplacement, une copie des pièces « parts » (géométrie partagée,
+    // historique complété d'un déplacement « moveName » + numéro), nommée « nom (n) », ajoutée à la fin. Renvoie le nombre de
+    // copies ajoutées.
+    int addPatternCopies(const std::vector<int>& parts, const std::vector<gp_Trsf>& moves, const std::string& moveName);
     void clear();
     // Remplace tout le contenu (ouverture d'un projet) ; vide l'historique.
     void setParts(std::vector<Part> parts);

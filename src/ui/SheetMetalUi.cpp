@@ -302,8 +302,9 @@ bool MainWindow::askSheetMetal(const QString& title, geom::Feature& f) {
     cornerRow->addWidget(cornerSize);
     form->addRow(vt("Dégagement d'angle"), cornerRow);
 
-    auto* table = new QTableWidget(int(edges.size()), 7, &dlg);
-    table->setHorizontalHeaderLabels({vt("Rabat"), vt("Angle"), vt("Longueur droite"), vt("Rayon"), vt("Sens"), vt("Retrait début"), vt("Retrait fin")});
+    auto* table = new QTableWidget(int(edges.size()), 8, &dlg);
+    table->setHorizontalHeaderLabels({vt("Rabat"), vt("Angle"), vt("Longueur droite"), vt("Rayon"), vt("Sens"), vt("Retrait début"), vt("Retrait fin"),
+                                      vt("Rabats suivants")});
     table->verticalHeader()->setVisible(false);
     table->setSelectionMode(QAbstractItemView::NoSelection);
     table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
@@ -313,6 +314,17 @@ bool MainWindow::askSheetMetal(const QString& title, geom::Feature& f) {
     std::vector<QDoubleSpinBox*> bendR;
     std::vector<QComboBox*> dir;
     std::vector<ExprSpinBox*> offA, offB;
+    std::vector<QPushButton*> nextBtn;
+    std::vector<std::vector<geom::SheetFlange::Next>> nexts(edges.size());   // rabats sur le rabat (bêta 0.15)
+    std::function<void()> refreshLater;
+    // Texte du bouton : « aucun », ou les plis en résumé (90° × 10, 45° × 8).
+    auto nextText = [](const std::vector<geom::SheetFlange::Next>& v) {
+        if (v.empty()) return vt("aucun…");
+        QStringList parts;
+        for (const auto& n : v) parts << QStringLiteral("%1° × %2%3").arg(QLocale().toString(n.angle, 'g', 4), QLocale().toString(n.length, 'g', 6),
+                                                                         n.down ? QStringLiteral(" Z") : QString());
+        return parts.join(QStringLiteral(", "));
+    };
     for (size_t i = 0; i < edges.size(); ++i) {
         const geom::SheetFlange g = rowFlange[i] >= 0 ? w.flanges[size_t(rowFlange[i])] : geom::SheetFlange{};
         auto* c = new QCheckBox(vt("Côté %1 (%2 mm)").arg(i + 1).arg(loc(edges[i].length)), table);
@@ -349,6 +361,85 @@ bool MainWindow::askSheetMetal(const QString& title, geom::Feature& f) {
         ob->setToolTip(vt("Partie du côté laissée à plat, depuis la fin de la ligne d'esquisse."));
         table->setCellWidget(int(i), 5, oa);
         table->setCellWidget(int(i), 6, ob);
+        nexts[i] = g.next;
+        auto* nb = new QPushButton(nextText(g.next), table);
+        nb->setToolTip(vt("Rabats pliés au bout de ce rabat, l'un après l'autre : retour en U ou en C, marche en Z, profil en chapeau…"));
+        table->setCellWidget(int(i), 7, nb);
+        nextBtn.push_back(nb);
+        connect(nb, &QPushButton::clicked, &dlg, [&, i, nb] {
+            // Petit dialogue : un pli par ligne (angle, longueur droite, rayon, sens).
+            QDialog nd(&dlg);
+            nd.setWindowTitle(vt("Rabats sur le rabat — côté %1").arg(i + 1));
+            auto* lay = new QVBoxLayout(&nd);
+            auto* help = new QLabel(vt("Chaque rabat se plie au bout de la paroi précédente. « Même sens » : vers la face du "
+                                       "dessus de la tôle (profil en U ou en C) ; « sens inverse » : vers l'autre face (marche en Z)."), &nd);
+            help->setWordWrap(true);
+            lay->addWidget(help);
+            auto* t = new QTableWidget(0, 4, &nd);
+            t->setHorizontalHeaderLabels({vt("Angle"), vt("Longueur droite"), vt("Rayon"), vt("Sens")});
+            t->verticalHeader()->setVisible(true);
+            t->setSelectionBehavior(QAbstractItemView::SelectRows);
+            auto addRow = [&](const geom::SheetFlange::Next& n) {
+                const int row = t->rowCount();
+                t->insertRow(row);
+                auto* a2 = new QDoubleSpinBox(t);
+                a2->setRange(1, 180);
+                a2->setDecimals(2);
+                a2->setSuffix(QStringLiteral("°"));
+                a2->setValue(n.angle);
+                auto* l2 = mmBox(t, 0, 100000);
+                l2->setValue(n.length);
+                auto* r2 = mmBox(t, -1, 1000);
+                r2->setSpecialValueText(vt("tôle"));
+                r2->setValue(n.radius >= 0 ? n.radius : -1);
+                auto* d2 = new QComboBox(t);
+                d2->addItems({vt("Même sens (U, C)"), vt("Sens inverse (Z)")});
+                d2->setCurrentIndex(n.down ? 1 : 0);
+                t->setCellWidget(row, 0, a2);
+                t->setCellWidget(row, 1, l2);
+                t->setCellWidget(row, 2, r2);
+                t->setCellWidget(row, 3, d2);
+            };
+            for (const auto& n : nexts[i]) addRow(n);
+            for (int c = 0; c < 4; ++c) t->setColumnWidth(c, c == 3 ? 170 : 120);
+            t->setMinimumWidth(580);
+            lay->addWidget(t, 1);
+            auto* row = new QHBoxLayout;
+            auto* add = new QPushButton(vt("Ajouter"), &nd);
+            auto* del = new QPushButton(vt("Supprimer"), &nd);
+            row->addWidget(add);
+            row->addWidget(del);
+            row->addStretch(1);
+            lay->addLayout(row);
+            connect(add, &QPushButton::clicked, &nd, [&] {
+                geom::SheetFlange::Next n;
+                n.length = 10;
+                addRow(n);
+            });
+            connect(del, &QPushButton::clicked, &nd, [&] {
+                const int r0 = t->currentRow() >= 0 ? t->currentRow() : t->rowCount() - 1;
+                if (r0 >= 0) t->removeRow(r0);
+            });
+            auto* bb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &nd);
+            connect(bb, &QDialogButtonBox::accepted, &nd, &QDialog::accept);
+            connect(bb, &QDialogButtonBox::rejected, &nd, &QDialog::reject);
+            lay->addWidget(bb);
+            if (nd.exec() != QDialog::Accepted) return;
+            std::vector<geom::SheetFlange::Next> v;
+            for (int k = 0; k < t->rowCount(); ++k) {
+                geom::SheetFlange::Next n;
+                n.angle = static_cast<QDoubleSpinBox*>(t->cellWidget(k, 0))->value();
+                n.length = static_cast<QDoubleSpinBox*>(t->cellWidget(k, 1))->value();
+                const double rv = static_cast<QDoubleSpinBox*>(t->cellWidget(k, 2))->value();
+                n.radius = rv >= 0 ? rv : -1;
+                n.down = static_cast<QComboBox*>(t->cellWidget(k, 3))->currentIndex() == 1;
+                v.push_back(n);
+            }
+            nexts[i] = v;
+            nb->setText(nextText(v));
+            if (!on[i]->isChecked() && !v.empty()) on[i]->setChecked(true);
+            if (refreshLater) refreshLater();
+        });
         offA.push_back(oa);
         offB.push_back(ob);
         bendR.push_back(rr);
@@ -359,7 +450,7 @@ bool MainWindow::askSheetMetal(const QString& title, geom::Feature& f) {
     }
     table->resizeColumnsToContents();
     table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
-    table->setMinimumWidth(700);
+    table->setMinimumWidth(820);
     right->addWidget(table, 1);
     auto* info = new QLabel(&dlg);
     info->setWordWrap(true);
@@ -391,6 +482,7 @@ bool MainWindow::askSheetMetal(const QString& title, geom::Feature& f) {
             bendR[i]->setEnabled(on[i]->isChecked());
             offA[i]->setEnabled(on[i]->isChecked());
             offB[i]->setEnabled(on[i]->isChecked());
+            nextBtn[i]->setEnabled(on[i]->isChecked());
             if (!on[i]->isChecked()) continue;
             geom::SheetFlange g = flangeFor(edges[i]);
             g.angle = angle[i]->value();
@@ -399,6 +491,7 @@ bool MainWindow::askSheetMetal(const QString& title, geom::Feature& f) {
             g.radius = bendR[i]->value() >= 0 ? bendR[i]->value() : -1;
             g.offsetStart = offA[i]->value();
             g.offsetEnd = offB[i]->value();
+            g.next = nexts[i];
             w.flanges.push_back(g);
         }
     };
@@ -431,6 +524,7 @@ bool MainWindow::askSheetMetal(const QString& title, geom::Feature& f) {
         buttons->button(QDialogButtonBox::Ok)->setEnabled(r.ok);
         preview->update();
     };
+    refreshLater = refresh;
     preview->onClick = [&](int i) { on[size_t(i)]->toggle(); };
     for (size_t i = 0; i < edges.size(); ++i) {
         connect(on[i], &QCheckBox::toggled, &dlg, refresh);
@@ -456,7 +550,7 @@ bool MainWindow::askSheetMetal(const QString& title, geom::Feature& f) {
     connect(cornerRelief, &QComboBox::currentIndexChanged, &dlg, refresh);
     for (ExprSpinBox* b : {reliefW, reliefD, cornerSize}) connect(b, &QDoubleSpinBox::valueChanged, &dlg, refresh);
     refresh();
-    dlg.resize(1160, 560);
+    dlg.resize(1280, 580);
     if (dlg.exec() != QDialog::Accepted) return false;
     read();
     f.sheet = w;

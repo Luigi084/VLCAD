@@ -1,6 +1,7 @@
 // Contraintes d'assemblage : coïncidence, distance, concentricité, solveur, déplacement avec rotation, projet (bêta 0.2).
 #include <QtTest>
 #include <cmath>
+#include <set>
 
 #include <BRepAdaptor_Surface.hxx>
 #include <BRep_Tool.hxx>
@@ -17,6 +18,7 @@
 #include "geom/Assembly.h"
 #include "geom/Document.h"
 #include "geom/Feature.h"
+#include "geom/Pattern.h"
 #include "project/Project.h"
 
 using namespace cao::geom;
@@ -449,6 +451,69 @@ private slots:
         // Retour exact au départ : la fonction disparaît.
         appendRigidMove(h, moveTransform(h[1]).Inverted(), "y");
         QCOMPARE(int(h.size()), 1);
+    }
+
+    // Bêta 0.15 : répétition de composants (copies indépendantes, géométrie partagée, historique complété).
+    void componentPattern() {
+        Document d;
+        Feature fb;
+        fb.kind = FeatureKind::Box;
+        fb.sx = 10; fb.sy = 4; fb.sz = 2;
+        fb.name = "Boîte";
+        TopoDS_Shape s;
+        QVERIFY(rebuildPart({fb}, s).ok);
+        gp_Trsf off;
+        off.SetTranslation(gp_Vec(20, 0, 0));
+        d.add("Patte", s);
+        d.setHistory(0, {fb});
+        d.moveRigid(0, off, "Déplacement 1");   // patte à x = 20..30
+        d.add("Socle", box(-5, -5, -10, 10, 10, 10));
+        d.setFixed(1, true);
+        Mate m;
+        m.type = MateType::Coincident;
+        m.a = mateRefOf(d.part(1).id, planeFace(d.part(1).shape, gp::DZ(), 0));
+        m.b = mateRefOf(d.part(0).id, planeFace(d.part(0).shape, -gp::DZ(), 0));
+        d.setMates({m});
+        // Circulaire : 4 positions réparties sur 360° autour de Z.
+        const auto rot = circularPatternTransforms(gp_Pnt(0, 0, 0), gp::DZ(), 4, 360, true);
+        QCOMPARE(int(rot.size()), 3);
+        QCOMPARE(d.addPatternCopies({0}, rot, "Déplacement "), 3);
+        QCOMPARE(d.count(), 5);
+        QCOMPARE(d.part(2).name, std::string("Patte (2)"));
+        QCOMPARE(d.part(4).name, std::string("Patte (4)"));
+        std::set<unsigned> ids;
+        for (const Part& p : d.parts()) ids.insert(p.id);
+        QCOMPARE(int(ids.size()), 5);   // identifiants tous différents
+        QCOMPARE(int(d.mates().size()), 1);   // la contrainte reste sur l'original
+        QCOMPARE(d.mates()[0].b.part, d.part(0).id);
+        double bb[6];
+        bounds(d.part(3).shape, bb);   // demi-tour : x de -30 à -20
+        QVERIFY(near(bb[0], -30) && near(bb[3], -20) && near(bb[1], -4) && near(bb[4], 0));
+        // L'historique de la copie rejoue la même forme.
+        TopoDS_Shape again;
+        QVERIFY(rebuildPart(d.part(3).history, again).ok);
+        double ab[6];
+        bounds(again, ab);
+        for (int k = 0; k < 6; ++k) QVERIFY(near(ab[k], bb[k]));
+        QVERIFY(d.part(2).fixed == d.part(0).fixed);
+        // Linéaire de deux pièces (dont une sans historique) : 2 copies chacune, premier numéro libre.
+        const auto lin = linearPatternTransforms(gp::DY(), 50, 3, nullptr, 0, 1);
+        QCOMPARE(d.addPatternCopies({0, 1}, lin, "Déplacement "), 4);
+        QCOMPARE(d.count(), 9);
+        QCOMPARE(d.part(5).name, std::string("Patte (5)"));
+        QCOMPARE(d.part(6).name, std::string("Socle (2)"));
+        QCOMPARE(d.part(8).name, std::string("Socle (3)"));
+        bounds(d.part(8).shape, bb);
+        QVERIFY(near(bb[1], 95) && near(bb[4], 105) && near(bb[0], -5));
+        QVERIFY(d.part(8).history.empty() && d.part(8).fixed);
+        // Résolution : les copies ne sont pas contraintes, rien ne bouge.
+        MateSolve so;
+        QVERIFY(solveMates(d.parts(), d.mates(), so).ok);
+        QVERIFY(so.moves.empty());
+        QCOMPARE(d.addPatternCopies({42}, lin, "x"), 0);   // indice invalide : ignoré
+        // Copie d'une copie : numérotée comme l'original.
+        QCOMPARE(d.addPatternCopies({2}, {lin[0]}, "Déplacement "), 1);
+        QCOMPARE(d.part(9).name, std::string("Patte (7)"));
     }
 
     // Bêta 0.14 : sommet sur sommet, sommet sur plan, arête dans un plan, arêtes alignées, cercle concentrique.

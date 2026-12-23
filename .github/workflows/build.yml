@@ -99,6 +99,24 @@ jobs:
           name: vlcad-linux
           path: dist/*.AppImage
           if-no-files-found: error
+      # Notice d'utilisation (bêta 0.15) : captures d'écran prises dans l'application compilée, sur un écran virtuel,
+      # puis PDF français et anglais joints à la version. Un échec n'empêche pas la publication (avertissement).
+      - name: Notice d'utilisation (PDF)
+        id: notice
+        if: ${{ needs.version.outputs.package == 'true' }}
+        continue-on-error: true
+        run: |
+          sudo apt-get install -y --no-install-recommends xvfb xauth libgl1-mesa-dri fonts-dejavu-core
+          python3 -m pip install --user --break-system-packages markdown weasyprint
+          tools/notice/make_notice.sh build/linux/vlcad notice
+      - name: Notice absente
+        if: ${{ needs.version.outputs.package == 'true' && steps.notice.outcome != 'success' }}
+        run: echo "::warning title=Notice::La notice PDF n'a pas pu être construite (voir l'étape « Notice d'utilisation »)."
+      - uses: actions/upload-artifact@v6
+        if: ${{ needs.version.outputs.package == 'true' && steps.notice.outcome == 'success' }}
+        with:
+          name: vlcad-notice
+          path: notice/*.pdf
 
   windows:
     name: Windows (installateur)

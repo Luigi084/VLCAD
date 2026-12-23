@@ -176,12 +176,16 @@ DrawingEditor::DrawingEditor(geom::Document& doc, DrawingHost host, QWidget* par
            mkMode(Mode::CutV, "dp-coupe-v", vt("Coupe V"), vt("Coupe par un trait vertical : cliquez dans une vue à l'endroit du plan de coupe")),
            mkMode(Mode::CutPath, "dp-coupe-brisee", vt("Coupe brisée"),
                   vt("Coupe à plans parallèles : cliquez les points du trait (marches à angle droit), double-clic ou Entrée pour finir")),
-           mkMode(Mode::CutHalf, "dp-demi-coupe", vt("Demi-coupe"), vt("Demi-coupe : cliquez le centre (axe) dans une vue"))});
+           mkMode(Mode::CutHalf, "dp-demi-coupe", vt("Demi-coupe"), vt("Demi-coupe : cliquez le centre (axe) dans une vue")),
+           mkMode(Mode::CutOblique, "dp-coupe-oblique", vt("Coupe oblique"),
+                  vt("Coupe par un trait incliné : cliquez deux points du trait dans une vue"))});
     group({mkMode(Mode::Detail, "dp-detail", vt("Détail"), vt("Vue de détail agrandie : cliquez le centre puis le bord du cercle"))});
     m_bar->addSeparator();
     group({mkMode(Mode::DimH, "dp-cote-h", vt("Horizontale"), vt("Cote horizontale : deux points, puis la place de la cote")),
            mkMode(Mode::DimV, "dp-cote-v", vt("Verticale"), vt("Cote verticale : deux points, puis la place de la cote")),
            mkMode(Mode::DimAligned, "dp-cote-alignee", vt("Alignée"), vt("Cote alignée sur deux points, puis la place de la cote")),
+           mkMode(Mode::DimParallel, "dp-cote-aretes", vt("Entre arêtes"),
+                  vt("Distance entre deux arêtes parallèles : cliquez les deux arêtes, puis la place de la cote")),
            mkMode(Mode::DimDiameter, "dp-cote-diametre", vt("Diamètre"), vt("Cote de diamètre : un cercle, puis la place du texte")),
            mkMode(Mode::DimRadius, "dp-cote-rayon", vt("Rayon"), vt("Cote de rayon : un cercle ou un arc, puis la place du texte")),
            mkMode(Mode::DimAngle, "dp-cote-angle", vt("Angle"), vt("Cote d'angle : le sommet, un point de chaque côté, puis la place de l'arc (son côté choisit l'angle ou son supplément)")),
@@ -463,6 +467,11 @@ void DrawingEditor::updateStatus() {
         hint = m_picks.size() < 2 ? vt("Cliquez le point %1 (sommet ou centre, dans une même vue).").arg(m_picks.size() + 1)
                                   : vt("Cliquez la place de la ligne de cote.");
         break;
+    case Mode::DimParallel:
+        hint = m_picks.size() < 2 ? vt("Cliquez l'arête droite %1 (parallèle à la première, dans la même vue).").arg(m_picks.size() + 1)
+                                  : vt("Cliquez la place de la ligne de cote.");
+        break;
+    case Mode::CutOblique: hint = vt("Cliquez le point %1 du trait de coupe dans une vue (accroché aux points proches).").arg(m_picks.size() + 1); break;
     case Mode::DimDiameter:
     case Mode::DimRadius:
         hint = m_picks.empty() ? vt("Cliquez un cercle ou un arc (ou son centre).") : vt("Cliquez la place du texte.");
@@ -684,7 +693,7 @@ void DrawingEditor::viewProperties(int i) {
     QComboBox* dir = nullptr;
     QCheckBox *autoDims = nullptr, *flip = nullptr;
     QLineEdit* label = nullptr;
-    QDoubleSpinBox *magnify = nullptr, *radius = nullptr, *cut = nullptr;
+    QDoubleSpinBox *magnify = nullptr, *radius = nullptr, *cut = nullptr, *angle = nullptr;
     if (cur.kind == geom::DViewKind::Standard) {
         dir = new QComboBox(&dlg);
         for (geom::ProjView v : {geom::ProjView::Front, geom::ProjView::Top, geom::ProjView::Left, geom::ProjView::Right,
@@ -708,7 +717,18 @@ void DrawingEditor::viewProperties(int i) {
         label->setMaxLength(3);
         form->addRow(vt("Repère"), label);
     }
-    if (cur.kind == geom::DViewKind::Section) {
+    const bool oblique = cur.kind == geom::DViewKind::Section && std::abs(cur.angle) > 1e-9 && cur.path.size() < 2;
+    if (oblique) {   // bêta 0.15 : coupe oblique
+        angle = new QDoubleSpinBox(&dlg);
+        angle->setRange(-90, 90);
+        angle->setDecimals(2);
+        angle->setSuffix(QStringLiteral("°"));
+        angle->setValue(cur.angle);
+        form->addRow(vt("Angle du trait de coupe"), angle);
+        flip = new QCheckBox(vt("Regarder de l'autre côté"), &dlg);
+        flip->setChecked(cur.flip);
+        form->addRow(QString(), flip);
+    } else if (cur.kind == geom::DViewKind::Section) {
         cut = new QDoubleSpinBox(&dlg);
         cut->setRange(-1e6, 1e6);
         cut->setDecimals(3);
@@ -749,6 +769,7 @@ void DrawingEditor::viewProperties(int i) {
         if (autoDims) v.autoDims = autoDims->isChecked();
         if (label && !label->text().trimmed().isEmpty()) v.label = label->text().trimmed().toUpper().toStdString();
         if (cut) v.cut = cut->value();
+        if (angle && std::abs(angle->value()) > 1e-9) v.angle = angle->value();
         if (flip) v.flip = flip->isChecked();
         if (magnify) v.magnify = magnify->value();
         if (radius) v.radius = radius->value();
@@ -1090,7 +1111,7 @@ QPointF DrawingEditor::dimLabelPos(int i) const {
     return {cx + d.px, cy + d.py};
 }
 
-int DrawingEditor::snapAt(const QPointF& screen, int view, bool circles) const {
+int DrawingEditor::snapAt(const QPointF& screen, int view, bool circles, bool edges) const {
     if (!m_haveResult) return -1;
     int best = -1;
     double bestD = 12;   // pixels
@@ -1098,8 +1119,16 @@ int DrawingEditor::snapAt(const QPointF& screen, int view, bool circles) const {
         const geom::DSnap& sn = m_result.snaps[size_t(i)];
         if (view >= 0 && sn.view != view) continue;
         if (circles && sn.anchor.kind != 1) continue;
+        if (edges && sn.anchor.kind != 2) continue;
         const QPointF p = toScreen(sn.at.x, sn.at.y);
         double d = std::hypot(p.x() - screen.x(), p.y() - screen.y());
+        if (edges) {   // bêta 0.15 : clic n'importe où sur l'arête
+            const QPointF a = toScreen(sn.e0.x, sn.e0.y), b = toScreen(sn.e1.x, sn.e1.y);
+            const double ex = b.x() - a.x(), ey = b.y() - a.y(), l2 = ex * ex + ey * ey;
+            if (l2 < 4) continue;   // arête vue en bout
+            const double t = std::clamp(((screen.x() - a.x()) * ex + (screen.y() - a.y()) * ey) / l2, 0.0, 1.0);
+            d = std::hypot(a.x() + t * ex - screen.x(), a.y() + t * ey - screen.y());
+        }
         if (circles && sn.view >= 0 && sn.view < int(m_result.views.size())) {
             // Clic sur le cercle lui-même.
             const double r = sn.anchor.radius * m_result.views[size_t(sn.view)].k *
@@ -1243,6 +1272,7 @@ void DrawingEditor::paintCanvas(QPainter& p) {
             for (const geom::DSnap& sn : m_result.snaps) {
                 if (!m_picks.empty() && sn.view != m_picks.front().view) continue;
                 if ((m_mode == Mode::DimDiameter || m_mode == Mode::DimRadius) && sn.anchor.kind != 1) continue;
+                if (m_mode == Mode::DimParallel && sn.anchor.kind != 2) continue;
                 const QPointF q = toScreen(sn.at.x, sn.at.y);
                 if (sn.anchor.kind == 2) p.drawRect(QRectF(q.x() - 2, q.y() - 2, 4, 4));   // milieu d'arête : carré
                 else p.drawEllipse(q, 2.2, 2.2);
@@ -1253,9 +1283,13 @@ void DrawingEditor::paintCanvas(QPainter& p) {
             p.setPen(QPen(QColor(224, 112, 0), 2));
             p.setBrush(Qt::NoBrush);
             p.drawEllipse(toScreen(sn.at.x, sn.at.y), 6, 6);
+            if (m_mode == Mode::DimParallel) p.drawLine(toScreen(sn.e0.x, sn.e0.y), toScreen(sn.e1.x, sn.e1.y));
         }
         p.setPen(QPen(blue, 2));
-        for (const geom::DSnap& sn : m_picks) p.drawEllipse(toScreen(sn.at.x, sn.at.y), 5, 5);
+        for (const geom::DSnap& sn : m_picks) {
+            p.drawEllipse(toScreen(sn.at.x, sn.at.y), 5, 5);
+            if (m_mode == Mode::DimParallel) p.drawLine(toScreen(sn.e0.x, sn.e0.y), toScreen(sn.e1.x, sn.e1.y));
+        }
         if (m_haveDetailCenter) p.drawEllipse(toScreen(m_detailCenter.x(), m_detailCenter.y()), 4, 4);
     }
     if (m_busy) {
@@ -1305,6 +1339,7 @@ void DrawingEditor::mousePress(QMouseEvent* e) {
     case Mode::DimH:
     case Mode::DimV:
     case Mode::DimAligned:
+    case Mode::DimParallel:
     case Mode::DimDiameter:
     case Mode::DimRadius:
     case Mode::DimAngle:
@@ -1319,11 +1354,26 @@ void DrawingEditor::mousePress(QMouseEvent* e) {
                           m_mode == Mode::NoteDatum || m_mode == Mode::NoteWeld;
         const size_t need = circle || note ? 1 : m_mode == Mode::DimAngle ? 3 : 2;
         if (m_picks.size() < need) {
-            const int s = snapAt(pos, m_picks.empty() ? -1 : m_picks.front().view, circle);
+            const bool edges = m_mode == Mode::DimParallel;
+            const int s = snapAt(pos, m_picks.empty() ? -1 : m_picks.front().view, circle, edges);
             if (s < 0) return;
             const geom::DSnap& sn = m_result.snaps[size_t(s)];
             for (const geom::DSnap& q : m_picks)
                 if (sn.anchor.kind == q.anchor.kind && std::hypot(sn.at.x - q.at.x, sn.at.y - q.at.y) < 1e-6) return;   // même point
+            if (edges && !m_picks.empty()) {   // la deuxième arête doit être parallèle à la première
+                const geom::DSnap& q = m_picks.front();
+                const double ax = q.e1.x - q.e0.x, ay = q.e1.y - q.e0.y, bx = sn.e1.x - sn.e0.x, by = sn.e1.y - sn.e0.y;
+                const double la = std::hypot(ax, ay), lb = std::hypot(bx, by);
+                if (la < 1e-9 || lb < 1e-9 || std::abs(ax * by - ay * bx) / (la * lb) > std::sin(0.5 * 3.14159265358979 / 180)) {
+                    m_status->setText(vt("Ces deux arêtes ne sont pas parallèles dans cette vue."));
+                    return;
+                }
+                const double dist = std::abs((sn.at.x - q.at.x) * -ay + (sn.at.y - q.at.y) * ax) / la;
+                if (dist < 1e-6) {
+                    m_status->setText(vt("Ces deux arêtes sont sur la même droite dans cette vue."));
+                    return;
+                }
+            }
             m_picks.push_back(sn);
             updateStatus();
             m_canvas->update();
@@ -1383,6 +1433,7 @@ void DrawingEditor::mousePress(QMouseEvent* e) {
         case Mode::DimH: d.kind = geom::DDimKind::Horizontal; break;
         case Mode::DimV: d.kind = geom::DDimKind::Vertical; break;
         case Mode::DimAligned: d.kind = geom::DDimKind::Aligned; break;
+        case Mode::DimParallel: d.kind = geom::DDimKind::Parallel; break;
         case Mode::DimDiameter: d.kind = geom::DDimKind::Diameter; break;
         case Mode::DimRadius: d.kind = geom::DDimKind::Radius; break;
         case Mode::DimAngle: d.kind = geom::DDimKind::Angle; break;
@@ -1472,6 +1523,59 @@ void DrawingEditor::mousePress(QMouseEvent* e) {
         m_picks.clear();
         edit([&](geom::DrawingModel& m) { m.sheets[size_t(m_sheet)].views.push_back(a); },
              vt("Vue auxiliaire %1 ajoutée : glissez-la à sa place.").arg(QString::fromStdString(a.label)));
+        m_selView = int(model().sheets[size_t(m_sheet)].views.size()) - 1;
+        setMode(Mode::Select);
+        return;
+    }
+    case Mode::CutOblique: {   // bêta 0.15 : deux points du trait incliné, dans une même vue
+        int vi = m_picks.empty() ? viewAt(paper) : m_picks.front().view;
+        if (vi < 0 || sheet.views[size_t(vi)].kind == geom::DViewKind::Detail || sheet.views[size_t(vi)].kind == geom::DViewKind::Flat ||
+            !m_result.views[size_t(vi)].ok)
+            return;
+        geom::DSnap sn;
+        const int s = snapAt(pos, vi);
+        if (s >= 0) sn = m_result.snaps[size_t(s)];
+        else {
+            sn.at = {paper.x(), paper.y()};
+            sn.view = vi;
+        }
+        if (!m_picks.empty() && std::hypot(sn.at.x - m_picks.front().at.x, sn.at.y - m_picks.front().at.y) < 0.5) return;
+        m_picks.push_back(sn);
+        if (m_picks.size() < 2) {
+            updateStatus();
+            m_canvas->update();
+            return;
+        }
+        const geom::DViewBox& box = m_result.views[size_t(vi)];
+        const geom::Vec2 a{(m_picks[0].at.x - box.origin.x) / box.k, (m_picks[0].at.y - box.origin.y) / box.k};
+        const geom::Vec2 b{(m_picks[1].at.x - box.origin.x) / box.k, (m_picks[1].at.y - box.origin.y) / box.k};
+        m_picks.clear();
+        double ang = std::atan2(b.y - a.y, b.x - a.x) * 180 / 3.14159265358979;
+        ang = std::remainder(ang, 180.0);   // trait sans sens : -90..90
+        geom::DView c;
+        c.kind = geom::DViewKind::Section;
+        c.parent = vi;
+        if (std::abs(ang) < 0.01) {          // en fait horizontal
+            c.horizontal = true;
+            c.cut = a.y;
+        } else if (std::abs(std::abs(ang) - 90) < 0.01) {   // en fait vertical
+            c.horizontal = false;
+            c.cut = a.x;
+        } else {
+            c.angle = ang;
+            c.center = a;
+        }
+        c.label = geom::nextViewLabel(model());
+        // Place : du côté où l'on regarde (normale au trait, vers le bas pour un trait presque horizontal).
+        const geom::Bounds2D& r = box.rect;
+        const double t = ang * 3.14159265358979 / 180;
+        const double lx = std::sin(t), ly = -std::cos(t);
+        const double w = r.xmax - r.xmin, h = r.ymax - r.ymin;
+        c.x = (r.xmin + r.xmax) / 2 + lx * (std::max(w, h) + 30);
+        c.y = (r.ymin + r.ymax) / 2 + ly * (std::max(w, h) + 30);
+        freeSpot(sheet, m_result.views, std::max(w, h), std::max(w, h) + 10, c.x, c.y);
+        edit([&](geom::DrawingModel& m) { m.sheets[size_t(m_sheet)].views.push_back(c); },
+             vt("Coupe %1-%1 ajoutée : glissez-la à sa place, double-clic pour la retourner.").arg(QString::fromStdString(c.label)));
         m_selView = int(model().sheets[size_t(m_sheet)].views.size()) - 1;
         setMode(Mode::Select);
         return;
@@ -1657,7 +1761,7 @@ void DrawingEditor::mouseMove(QMouseEvent* e) {
     if (m_mode == Mode::Select || m_mode == Mode::ViewProjected) view = dimAt(paper) >= 0 || noteAt(paper) >= 0 ? -1 : viewAt(paper);
     else if (m_mode != Mode::NoteText && (m_mode != Mode::Detail || m_haveDetailCenter == false))
         snap = snapAt(pos, m_picks.empty() ? (m_cutView >= 0 ? m_cutView : -1) : m_picks.front().view,
-                      m_mode == Mode::DimDiameter || m_mode == Mode::DimRadius);
+                      m_mode == Mode::DimDiameter || m_mode == Mode::DimRadius, m_mode == Mode::DimParallel);
     const size_t need = m_mode == Mode::DimDiameter || m_mode == Mode::DimRadius || m_mode == Mode::NoteBalloon || m_mode == Mode::NoteSurface ||
                                 m_mode == Mode::NoteGdt || m_mode == Mode::NoteDatum || m_mode == Mode::NoteWeld
                             ? 1u

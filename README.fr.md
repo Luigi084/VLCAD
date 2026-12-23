@@ -14,6 +14,7 @@
   <a href="https://vlcad.crea-dictive.fr"><b>⬇ Télécharger VLCAD</b></a> ·
   <a href="https://github.com/Luigi084/VLCAD/releases/latest">Dernière version</a> ·
   <a href="CHANGELOG.md">Nouveautés</a> ·
+  <a href="docs/notice/VLCAD-Notice-fr.pdf">Notice d'utilisation (PDF)</a> ·
   <a href="CONTRIBUTING.fr.md">Contribuer</a>
 </p>
 
@@ -52,6 +53,13 @@ Sur Mac, l'application n'est pas encore signée par un compte développeur Apple
 refuse de la lancer. Ouvrez **Réglages Système > Confidentialité et sécurité**, descendez jusqu'au message
 concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, dans le Terminal :
 `xattr -dr com.apple.quarantine /Applications/VLCAD.app`
+
+## Notice d'utilisation
+
+Une **notice d'utilisation complète en PDF**, illustrée de captures d'écran, accompagne de l'installation jusqu'à la
+mise en plan, aux assemblages, à la tôlerie et aux devis : [français (VLCAD-Notice-fr.pdf)](docs/notice/VLCAD-Notice-fr.pdf)
+· [anglais (VLCAD-Manual-en.pdf)](docs/notice/VLCAD-Manual-en.pdf). Elle est refaite à chaque version (captures prises
+automatiquement dans le logiciel) et jointe à chaque [version publiée sur GitHub](https://github.com/Luigi084/VLCAD/releases/latest).
 
 ## Aperçu
 
@@ -154,17 +162,19 @@ concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, d
   de projection européenne), nomenclature au-dessus du cartouche ; plusieurs feuilles (plan d'ensemble, une feuille
   par sous-ensemble puis une par pièce, PDF de plusieurs pages).
 - Mise en plan éditable (Fichier > Mise en plan), enregistrée dans le projet : feuilles, vues qui suivent les pièces,
-  cotes manuelles associatives (horizontale, verticale, alignée, diamètre, rayon, angle, chanfrein) avec tolérances
+  cotes manuelles associatives (horizontale, verticale, alignée, entre arêtes parallèles, diamètre, rayon, angle,
+  chanfrein) avec tolérances
   (±, écarts, ajustements H7 / g6, cotes limites), bulles de repère, symboles d'état de surface ISO 1302, cadres de
   tolérance géométrique ISO 1101 et références, symboles de soudure ISO 2553 et texte libre, accroche aux sommets,
-  centres et milieux d'arêtes ; vues projetées alignées, vues auxiliaires, coupes hachurées (droites, brisées,
-  demi-coupes), vues de détail agrandies et développés de tôle ; nomenclature déplaçable ; export PDF et DXF.
+  centres et milieux d'arêtes ; vues projetées alignées, vues auxiliaires, coupes hachurées (droites, obliques,
+  brisées, demi-coupes), vues de détail agrandies et développés de tôle ; nomenclature déplaçable ; export PDF et DXF.
   L'assistant IA peut faire le plan sur demande écrite : feuilles, vues, coupes, détails, cotes avec tolérances et
   annotations.
 - Tôlerie (Esquisse > Tôle) : le contour fermé d'une esquisse devient une plaque d'épaisseur constante, avec des
   rabats pliés sur les côtés cliqués (angle jusqu'à 180°, longueur droite, vers le haut ou le bas), rayon intérieur de
   pliage et facteur K (DIN 6935 ou imposé), rayon propre à chaque pli (ourlets écrasés) ; rabat sur une partie d'un
-  côté (retraits de début et de fin) avec dégagements de pliage (entailles rectangulaires ou oblongues), dégagements
+  côté (retraits de début et de fin), rabats sur un rabat (retours en U ou en C, marches en Z, profils en chapeau),
+  avec dégagements de pliage (entailles rectangulaires ou oblongues), dégagements
   d'angle ronds ou carrés là où deux rabats se rejoignent, identiques en 3D et à plat ; rabat ajouté par clic droit
   sur un bord de la plaque ; développé avec les perçages et enlèvements faits ensuite, exporté en DXF avec les lignes
   de pliage (calque PLIAGE) ou montré dans la mise en plan.
@@ -181,7 +191,8 @@ concernant VLCAD et cliquez **« Ouvrir quand même »** (une seule fois). Ou, d
   angle entre un minimum et un maximum (coulisse, charnière) ; un clic sur un élément de chaque pièce et la pièce se
   place (translation et rotation) ; pièces fixes, contraintes dans l'arbre avec leur état, contraintes redondantes
   signalées, degrés de liberté restants de chaque pièce ; glisser une pièce à la souris en respectant ses
-  contraintes ; recalage automatique après la modification ou le déplacement d'une pièce.
+  contraintes ; aperçu de chaque nouvelle contrainte avant validation, avec inversion du sens ; recalage automatique
+  après la modification ou le déplacement d'une pièce ; répétition linéaire ou circulaire de composants.
 - Analyse des surfaces (Évaluer > Surfaces) : zébrures (bandes continues = raccord tangent, cassées = arête vive) ou
   carte de courbure (couleur selon le plus petit rayon local, échelle logarithmique de R ≥ 1000 mm à R ≤ 1 mm).
 - Styles d'affichage : ombré avec arêtes, ombré, lignes cachées supprimées, lignes cachées en pointillés, filaire ;
@@ -260,6 +271,7 @@ assemblages contraints.
    ~~plusieurs feuilles~~ (**disponible depuis la bêta 0.10**) ; ~~cotation manuelle, vues de coupe et de détail~~
    (**disponibles depuis la bêta 0.11**) ; ~~cotes d'angle et de chanfrein, tolérances, bulles, états de surface, vues
    projetées alignées et auxiliaires, coupes brisées et demi-coupes~~ (**disponibles depuis la bêta 0.12**) ;
+   ~~cotes entre arêtes parallèles, coupes obliques~~ (**disponibles depuis la bêta 0.15**) ;
    ~~nomenclature (BOM)~~ (**disponible depuis la
    bêta 0.4**, liaison aux devis à venir) ; ~~cotation automatique, repères de perçage, filetages ISO 6410~~
    (**disponibles depuis la bêta 0.6**).
@@ -269,11 +281,12 @@ assemblages contraints.
    ~~assemblages de fichiers de pièces séparés (.vlasm, .vlpart avec leur STEP, chemins relatifs et absolus)~~
    (**disponibles depuis la bêta 0.9**) ; ~~glisser-déposer dans l'arbre, nomenclature indentée, Pack and Go~~
    (**disponibles depuis la bêta 0.10**) ; ~~contraintes sur arêtes et sommets, bornes, degrés de liberté, glisser
-   contraint~~ (**disponibles depuis la bêta 0.14**).
+   contraint~~ (**disponibles depuis la bêta 0.14**) ; ~~aperçu des contraintes avec inversion, répétition linéaire et
+   circulaire de composants~~ (**disponibles depuis la bêta 0.15**).
 6. ~~Tôlerie (plis, mise à plat)~~ (**disponible depuis la bêta 0.12** : plaque et rabats ; **bêta 0.13** : perçages
    dans le développé, rabat par clic sur une arête, rayon par pli et ourlets écrasés, développé dans la mise en plan ;
-   **bêta 0.14** : rabats en retrait, dégagements de pliage et d'angle ; à venir : rabats sur un rabat). Plus tard :
-   import `.blend`.
+   **bêta 0.14** : rabats en retrait, dégagements de pliage et d'angle ; **bêta 0.15** : rabats sur un rabat —
+   profils en U, en C, en Z et en chapeau). Plus tard : import `.blend`.
 
 ## Compiler depuis les sources
 

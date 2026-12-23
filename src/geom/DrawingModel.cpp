@@ -46,6 +46,7 @@ VF frameOf(ProjView v) {
 
 double dot3(const gp_Pnt& p, const gp_Dir& d) { return p.X() * d.X() + p.Y() * d.Y() + p.Z() * d.Z(); }
 Vec2 uvOf(const VF& f, const gp_Pnt& p) { return {dot3(p, f.x), dot3(p, f.y)}; }
+double dot3v(const gp_Vec& p, const gp_Dir& d) { return p.X() * d.X() + p.Y() * d.Y() + p.Z() * d.Z(); }
 
 std::array<double, 6> boxOf(const TopoDS_Shape& s) {
     Bnd_Box b;
@@ -64,6 +65,7 @@ struct Cand {
     int kind = 0;
     gp_Pnt p;
     double radius = 0;
+    gp_Vec half;                       // milieu d'arête droite : demi-arête (bêta 0.15, cotes entre arêtes)
 };
 
 // Points accrochables d'une forme : sommets (kind 0), centres des cercles / arcs (1), milieux des arêtes droites (2).
@@ -71,7 +73,7 @@ std::vector<Cand> candidatesOf(const TopoDS_Shape& s) {
     std::vector<Cand> out;
     TopTools_IndexedMapOfShape vm, em;
     TopExp::MapShapes(s, TopAbs_VERTEX, vm);
-    for (int i = 1; i <= vm.Extent(); ++i) out.push_back({0, BRep_Tool::Pnt(TopoDS::Vertex(vm(i))), 0});
+    for (int i = 1; i <= vm.Extent(); ++i) out.push_back({0, BRep_Tool::Pnt(TopoDS::Vertex(vm(i))), 0, gp_Vec()});
     TopExp::MapShapes(s, TopAbs_EDGE, em);
     std::vector<Cand> circles;
     for (int i = 1; i <= em.Extent(); ++i) {
@@ -80,12 +82,13 @@ std::vector<Cand> candidatesOf(const TopoDS_Shape& s) {
         try {
             BRepAdaptor_Curve c(e);
             if (c.GetType() == GeomAbs_Line) {   // bêta 0.13 : milieu des arêtes droites
-                out.push_back({2, c.Value((c.FirstParameter() + c.LastParameter()) / 2), 0});
+                const gp_Pnt a = c.Value(c.FirstParameter()), b = c.Value(c.LastParameter());
+                out.push_back({2, c.Value((c.FirstParameter() + c.LastParameter()) / 2), 0, gp_Vec(a, b) * 0.5});
                 continue;
             }
             if (c.GetType() != GeomAbs_Circle) continue;
             const gp_Circ ci = c.Circle();
-            const Cand cand{1, ci.Location(), ci.Radius()};
+            const Cand cand{1, ci.Location(), ci.Radius(), gp_Vec()};
             const bool dup = std::any_of(circles.begin(), circles.end(), [&](const Cand& o) {
                 return o.p.Distance(cand.p) < 1e-6 && std::abs(o.radius - cand.radius) < 1e-6;
             });
@@ -500,6 +503,16 @@ bool usesDrawingBeta13(const DrawingModel& m) {
     return false;
 }
 
+bool usesDrawingBeta15(const DrawingModel& m) {
+    for (const DSheet& s : m.sheets) {
+        for (const DDim& d : s.dims)
+            if (d.kind == DDimKind::Parallel) return true;
+        for (const DView& v : s.views)
+            if (v.kind == DViewKind::Section && std::abs(v.angle) > 1e-9) return true;
+    }
+    return false;
+}
+
 bool usesDrawingAnnotations(const DrawingModel& m) {
     for (const DSheet& s : m.sheets) {
         if (!s.notes.empty()) return true;
@@ -633,7 +646,7 @@ std::shared_ptr<const Entry> flatView(const std::vector<const DrawPart*>& parts,
     }
     e->bounds = boundsOf(e->lines);
     e->boxes[part->name] = {e->bounds.xmin, e->bounds.ymin, 0, e->bounds.xmax, e->bounds.ymax, 0};
-    auto snap = [&](Vec2 q, int kind, double radius) {
+    auto snap = [&](Vec2 q, int kind, double radius, Vec2 half = {0, 0}) {
         for (const Entry::Snap& s : e->snaps)
             if (s.c.kind == kind && std::hypot(s.uv.x - q.x, s.uv.y - q.y) < 1e-6) return;
         Entry::Snap sn;
@@ -642,13 +655,14 @@ std::shared_ptr<const Entry> flatView(const std::vector<const DrawPart*>& parts,
         sn.c.kind = kind;
         sn.c.p = gp_Pnt(q.x, q.y, 0);
         sn.c.radius = radius;
+        sn.c.half = gp_Vec(e->frame.x) * half.x + gp_Vec(e->frame.y) * half.y;
         e->snaps.push_back(sn);
     };
     for (const Entity2D& en : fp.drawing.entities) {
         if (en.kind == EntityKind::Line) {
             snap(en.a, 0, 0);
             snap(en.b, 0, 0);
-            if (en.layer != kBendLayer) snap({(en.a.x + en.b.x) / 2, (en.a.y + en.b.y) / 2}, 2, 0);
+            if (en.layer != kBendLayer) snap({(en.a.x + en.b.x) / 2, (en.a.y + en.b.y) / 2}, 2, 0, {(en.b.x - en.a.x) / 2, (en.b.y - en.a.y) / 2});
         } else if (en.kind == EntityKind::Circle || en.kind == EntityKind::Arc) {
             snap(en.center, 1, en.radius);
         } else {
@@ -690,6 +704,29 @@ VF sectionFrame(const VF& pf, bool horizontal, bool flip) {
     return horizontal ? frameFacing(obs, obs.Crossed(pf.x)) : frameFacing(obs, pf.y);
 }
 
+// Coupe oblique (bêta 0.15) : trait droit incliné.
+bool isOblique(const DView& v) { return v.kind == DViewKind::Section && std::abs(v.angle) > 1e-9 && v.path.size() < 2; }
+
+// Sens du trait (A) et normale des plans de coupe (Nl), en 3D, d'une coupe dont la vue mère a le repère pf.
+void cutAxes(const VF& pf, const DView& v, gp_Dir& A, gp_Dir& Nl) {
+    if (isOblique(v)) {
+        const double t = v.angle * kPi / 180;
+        A = gp_Dir(gp_Vec(pf.x) * std::cos(t) + gp_Vec(pf.y) * std::sin(t));
+        Nl = gp_Dir(gp_Vec(pf.x) * -std::sin(t) + gp_Vec(pf.y) * std::cos(t));
+        return;
+    }
+    A = v.horizontal ? pf.x : pf.y;
+    Nl = v.horizontal ? pf.y : pf.x;
+}
+
+VF sectionFrameOf(const VF& pf, const DView& v) {
+    if (!isOblique(v)) return sectionFrame(pf, v.horizontal, v.flip);
+    gp_Dir A, Nl;
+    cutAxes(pf, v, A, Nl);
+    const gp_Dir obs = v.flip ? Nl.Reversed() : Nl;
+    return frameFacing(obs, obs.Crossed(A));   // le trait devient l'axe horizontal de la coupe
+}
+
 bool auxFrame(const VF& pf, Vec2 a, Vec2 b, bool flip, VF& out) {
     const double dx = b.x - a.x, dy = b.y - a.y, l = std::hypot(dx, dy);
     if (l < 1e-9) return false;
@@ -712,10 +749,10 @@ std::shared_ptr<const Entry> sectionView(const DView& v, const VF& pf, const std
                                          double sheetScale, const ComposeOptions& opt, DrawingCache& cache) {
     auto e = std::make_shared<Entry>();
     // Sens principal du trait (A) et normale des plans de coupe (Nl) dans le repère de la vue mère.
-    const gp_Dir A = v.horizontal ? pf.x : pf.y;
-    const gp_Dir Nl = v.horizontal ? pf.y : pf.x;
+    gp_Dir A, Nl;
+    cutAxes(pf, v, A, Nl);
     const gp_Dir obs = v.flip ? Nl.Reversed() : Nl;
-    e->frame = sectionFrame(pf, v.horizontal, v.flip);
+    e->frame = sectionFrameOf(pf, v);
     for (ProjView w : {ProjView::Front, ProjView::Back, ProjView::Top, ProjView::Bottom, ProjView::Left, ProjView::Right})
         if (frameOf(w).n.IsEqual(obs, 1e-9)) e->dir = w;
     double size = 100;
@@ -734,7 +771,9 @@ std::shared_ptr<const Entry> sectionView(const DView& v, const VF& pf, const std
     std::vector<Joint> joints;
     auto along = [&](Vec2 q) { return v.horizontal ? q.x : q.y; };
     auto level = [&](Vec2 q) { return v.horizontal ? q.y : q.x; };
-    if (v.path.size() < 2) {
+    if (isOblique(v)) {
+        mains.push_back({-L, L, v.center.x * gp_Vec(pf.x).Dot(gp_Vec(Nl)) + v.center.y * gp_Vec(pf.y).Dot(gp_Vec(Nl))});
+    } else if (v.path.size() < 2) {
         mains.push_back({-L, L, v.cut});
     } else {
         const size_t n = v.path.size() - 1;
@@ -970,7 +1009,7 @@ std::vector<std::pair<bool, VF>> sheetFrames(const DSheet& sheet) {
         if (v.kind == DViewKind::Flat) { f[i] = {true, frameOf(ProjView::Top)}; continue; }   // plan du développé
         if (v.parent < 0 || v.parent >= int(i) || !f[size_t(v.parent)].first) continue;
         const VF& pf = f[size_t(v.parent)].second;
-        if (v.kind == DViewKind::Section) f[i] = {true, sectionFrame(pf, v.horizontal, v.flip)};
+        if (v.kind == DViewKind::Section) f[i] = {true, sectionFrameOf(pf, v)};
         else if (v.kind == DViewKind::Detail) f[i] = {true, pf};
         else f[i].first = auxFrame(pf, v.auxA, v.auxB, v.flip, f[i].second);
     }
@@ -985,6 +1024,7 @@ std::string viewKey(const DView& v, const VF& pf, const std::vector<const DrawPa
     else if (v.kind == DViewKind::Section) {
         k = "X" + frameKey(pf) + std::to_string(int(v.horizontal)) + std::to_string(int(v.flip)) + fmt(v.cut) + "/";
         for (const Vec2& q : v.path) k += fmt(q.x) + "," + fmt(q.y) + ";";
+        if (isOblique(v)) k += "O" + fmt(v.angle) + "," + fmt(v.center.x) + "," + fmt(v.center.y);
     } else {
         k = "A" + frameKey(pf) + std::to_string(int(v.flip)) + fmt(v.auxA.x) + "," + fmt(v.auxA.y) + "," + fmt(v.auxB.x) + "," + fmt(v.auxB.y);
     }
@@ -1157,7 +1197,19 @@ ComposedSheet composeSheet(DSheet& sheet, const std::vector<DrawPart>& parts, co
             // Trait (repère de la vue mère) : droit à « cut », ou brisé (path), prolongé à ses deux bouts jusqu'à 5 mm
             // au-delà de la vue mère.
             std::vector<Vec2> pts;
-            if (v.path.size() < 2) {
+            const double ta = v.angle * kPi / 180;
+            const Vec2 tl{std::cos(ta), std::sin(ta)};   // coupe oblique : sens du trait (repère de la vue mère)
+            if (isOblique(v)) {
+                // Trait prolongé jusqu'à 5 mm (papier) au-delà de la boîte de la vue mère, des deux côtés.
+                double t0 = 1e300, t1 = -1e300;
+                for (const Vec2 q : {Vec2{pb.xmin, pb.ymin}, Vec2{pb.xmax, pb.ymin}, Vec2{pb.xmin, pb.ymax}, Vec2{pb.xmax, pb.ymax}}) {
+                    const double t = (q.x - v.center.x) * tl.x + (q.y - v.center.y) * tl.y;
+                    t0 = std::min(t0, t);
+                    t1 = std::max(t1, t);
+                }
+                pts = {{v.center.x + tl.x * (t0 - ext), v.center.y + tl.y * (t0 - ext)},
+                       {v.center.x + tl.x * (t1 + ext), v.center.y + tl.y * (t1 + ext)}};
+            } else if (v.path.size() < 2) {
                 if (v.horizontal) pts = {{pb.xmin - ext, v.cut}, {pb.xmax + ext, v.cut}};
                 else pts = {{v.cut, pb.ymin - ext}, {v.cut, pb.ymax + ext}};
             } else {
@@ -1190,13 +1242,14 @@ ComposedSheet composeSheet(DSheet& sheet, const std::vector<DrawPart>& parts, co
             // la vue mère : le trait horizontal a pour normale l'axe v, le vertical l'axe u ; l'observateur est du côté
             // +normale (retourné : -normale) et regarde vers l'autre côté.
             const double sg = v.flip ? 1 : -1;
-            const Vec2 look = v.horizontal ? Vec2{0, sg} : Vec2{sg, 0};
+            Vec2 look = v.horizontal ? Vec2{0, sg} : Vec2{sg, 0};
+            if (isOblique(v)) look = {-tl.y * sg, tl.x * sg};   // normale (-sin, cos) du trait : même règle
             for (const Vec2 end : {Vec2{P[0].x + t0.x * 3, P[0].y + t0.y * 3}, Vec2{P.back().x + t1.x * 3, P.back().y + t1.y * 3}}) {
                 const Vec2 tail{end.x - look.x * 10, end.y - look.y * 10};
                 out.drawing.entities.push_back(lineE(tail, end, kDimLayer));
                 arrowHead(out.drawing, end, look, 3.5);
                 const Vec2 lt{tail.x - look.x * 2, tail.y - look.y * 2 - big / 2};
-                addText(out.texts, lt.x + (v.horizontal ? 0 : -look.x * big / 2), lt.y, big, v.label, 1);
+                addText(out.texts, lt.x + (v.horizontal && !isOblique(v) ? 0 : -look.x * big / 2), lt.y, big, v.label, 1);
             }
         } else if (v.kind == DViewKind::Detail) {
             const Placed& par = placed[size_t(v.parent)];
@@ -1256,6 +1309,21 @@ ComposedSheet composeSheet(DSheet& sheet, const std::vector<DrawPart>& parts, co
                 label = t;
             }
             drawLeaderText(dl, dt, 1, th, {(A.x + B.x) / 2, (A.y + B.y) / 2}, at, label, false);
+        } else if (d.kind == DDimKind::Parallel) {
+            // Bêta 0.15 : distance entre deux arêtes droites parallèles dans la vue, perpendiculairement à elles.
+            const Vec2 ua{dot3v(sa->c.half, p.frame.x), dot3v(sa->c.half, p.frame.y)};
+            const Vec2 ub{dot3v(sb->c.half, p.frame.x), dot3v(sb->c.half, p.frame.y)};
+            const double la = std::hypot(ua.x, ua.y), lb = std::hypot(ub.x, ub.y);
+            if (sa->c.kind != 2 || sb->c.kind != 2 || la < 1e-9 || lb < 1e-9 ||
+                std::abs(ua.x * ub.y - ua.y * ub.x) / (la * lb) > std::sin(0.5 * kPi / 180)) {
+                db.dangling = true;   // arête vue en bout, ou arêtes non parallèles dans cette vue
+                ++out.dangling;
+                continue;
+            }
+            const Vec2 nrm{-ua.y / la, ua.x / la};
+            db.value = std::abs((B.x - A.x) * nrm.x + (B.y - A.y) * nrm.y) * toModel;
+            if (db.value < 1e-9) { db.dangling = true; ++out.dangling; continue; }
+            drawLinearDim(dl, dt, 1, th, A, B, nrm, at, dimLabel(d, db.value, opt.decimalComma), dimTolerance(d, db.value, opt.decimalComma));
         } else {
             Vec2 dir{1, 0};
             if (d.kind == DDimKind::Vertical) dir = {0, 1};
@@ -1476,6 +1544,12 @@ ComposedSheet composeSheet(DSheet& sheet, const std::vector<DrawPart>& parts, co
             ds.anchor.p[1] = sn->c.p.Y();
             ds.anchor.p[2] = sn->c.p.Z();
             ds.anchor.radius = sn->c.radius;
+            if (sn->c.kind == 2) {   // bêta 0.15 : extrémités de l'arête projetée (cotes entre arêtes)
+                const double mg = v.kind == DViewKind::Detail ? v.magnify : 1.0;
+                const Vec2 hv{dot3v(sn->c.half, p.frame.x) * mg, dot3v(sn->c.half, p.frame.y) * mg};
+                ds.e0 = p.toPaper({sn->uv.x - hv.x, sn->uv.y - hv.y});
+                ds.e1 = p.toPaper({sn->uv.x + hv.x, sn->uv.y + hv.y});
+            }
             auto b = p.e->boxes.find(sn->part);
             if (b != p.e->boxes.end())
                 for (int q = 0; q < 3; ++q) {

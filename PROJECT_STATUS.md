@@ -1,6 +1,6 @@
 # PROJECT_STATUS — VLCAD
 
-Version actuelle : **beta 0.14** (CMake : 0.14.0). Historique détaillé : `CHANGELOG.md`.
+Version actuelle : **beta 0.15** (CMake : 0.15.0). Historique détaillé : `CHANGELOG.md`.
 
 ## Architecture
 - `cao_core` : tâches en arrière-plan (`TaskScheduler`), registre des commandes texte, version générée (`core/Version.h`). Sans GUI, sans OpenCASCADE.
@@ -60,6 +60,7 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Barre d'outils au clic sur face / arête, menu clic droit d'arête, mesure au survol, commandes grisées selon la sélection | **alpha 0.26** | essai GUI (M200) |
 | Assistant IA (Claude, ChatGPT, Ollama) : 17 outils sur le document (axes, points et fin jusqu'à une face en 0.30), notice, coffre des clés, plan d'abord, un Ctrl+Z par demande | **alpha 0.29** | 8 tests (`test_ai`) + essai GUI avec un faux serveur Ollama |
 | Axes de référence (arête, cercle, cylindre / cône, 2 points, 2 plans) et points (sommet, point cliqué, centre de cercle / face, milieu d'arête, coordonnées) ; plan perpendiculaire à un axe ; extrusion jusqu'à une face courbe prolongée | **alpha 0.30** | 4 tests (`test_refplanes`, `test_ai`) + essai GUI (tube Ø 40) |
+| Notice d'utilisation PDF français / anglais (32 captures prises par le logiciel, `--capture-notice`), jointe aux versions ; tôlerie : rabats sur un rabat ; mise en plan : cote entre arêtes parallèles, coupe oblique ; assemblages : aperçu des contraintes avec inversion, répétition linéaire / circulaire de composants ; IA : `pattern_components` (39 outils) ; format 14 | **beta 0.15** | 1 nouveau cas (`test_sheetmetal`), 1 (`test_drawingmodel`), 1 (`test_assembly`), 1 (`test_ai`), 2 cas étendus (`test_project`, `test_ai`), `test_customai` (39 outils) + essai GUI (dialogue « Rabats sur le rabat », profil en C construit ; cote entre arêtes et coupe oblique cliquées dans l'éditeur ; aperçu d'une coïncidence retourné puis validé ; répétitions circulaire et linéaire, axe pris sur une arête) + notice capturée et composée en fr et en en |
 | Assemblages : contraintes sur arêtes et sommets (sommet sur sommet / plan / axe, arête dans un plan, arêtes alignées, cercle concentrique), bornes min / max de distance et d'angle, degrés de liberté et contraintes redondantes dans l'arbre, glisser une pièce en respectant ses contraintes ; mise en plan par l'assistant IA (7 outils) ; tôlerie : rabats en retrait, dégagements de pliage (rectangulaires, oblongs) et d'angle (ronds, carrés) identiques en 3D et à plat ; format 13 | **beta 0.14** | 4 nouveaux cas (`test_assembly`), 2 (`test_sheetmetal`), 1 (`test_ai`), 1 cas étendu (`test_project`), `test_customai` (38 outils) + essai GUI (cube glissé sur une plaque, axe coulissant dans son alésage, arête choisie pour une coïncidence ; plan d'une platine fait par les outils de l'IA, rouvert dans l'éditeur ; tôle à 3 rabats avec dégagement d'angle rond et un rabat en retrait) |
 | Tôlerie, suite : perçages et enlèvements faits après la tôle reportés dans le développé (plaque et parois des rabats, déplacements pris en compte), rabat par clic droit sur une arête, rayon par pli et ourlets écrasés, développé dans la mise en plan ; mise en plan : tolérances géométriques ISO 1101, références, soudures ISO 2553, accroche au milieu des arêtes, nomenclature déplaçable ; format 12 | **beta 0.13** | 3 nouveaux cas (`test_sheetmetal`), 2 (`test_drawingmodel`), 2 cas étendus (`test_project`) + essai GUI (bac en U avec un pli R6, rabat ajouté par clic droit sur une arête, vue « développé », cadre de tolérance, référence, soudure) |
 | Tôlerie : tôle depuis une esquisse (plaque, rabats pliés à 1–180° vers le haut ou le bas, rayon intérieur, facteur K DIN 6935 ou imposé), développé en direct et en DXF (calque PLIAGE) ; mise en plan annotée (cotes d'angle et de chanfrein, tolérances, bulles, états de surface ISO 1302, texte), vues projetées alignées, vues auxiliaires, coupes brisées, demi-coupes ; format 11 | **beta 0.12** | 6 tests (`test_sheetmetal`, nouveau), 4 nouveaux cas (`test_drawingmodel`), 1 (`test_project`) + essai GUI (bac 80 × 45, 3 rabats dont un vers le bas, développé 128,33 × 69,16 relu dans le DXF ; épaisseur passée à 1 mm ; plan du bloc chanfreiné : cotes d'angle 135° et de chanfrein, bulle, état de surface, texte, vue projetée, vue auxiliaire, coupe brisée et demi-coupe) |
@@ -86,13 +87,21 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Clic droit sur face / pièce (mesures, vue normale, esquisse, édition directe, masquer / isoler) | **alpha 0.16** | essai GUI Linux (M200 et 3MF) |
 | Import SVG dans l'esquisse (logos), courbes en segments + arcs | **alpha 0.11** | 12 tests + 1 500 SVG réels + essai GUI Linux (import puis extrusion) |
 
-## En préparation pour la bêta 0.15
-- Tôlerie : rabats sur un rabat, choix « matière à l'intérieur / pli à l'extérieur » et longueur mesurée à l'arête
-  vive, table de facteurs K par matériau.
-- Mise en plan : cotes accrochées aux arêtes (distance arête-arête, parallèles), coupes obliques, nomenclature
-  dessinée hors du cadre sur une feuille pleine.
-- Assemblages : aperçu de la contrainte pendant le choix des éléments, répétition de composants, contraintes de
-  came / engrenage.
+## En préparation pour la bêta 0.16
+- Tôlerie : choix « matière à l'intérieur / pli à l'extérieur » et longueur mesurée à l'arête vive, table de facteurs
+  K par matériau, rabat sur un arc du contour.
+- Mise en plan : nomenclature dessinée hors du cadre sur une feuille pleine, coupe oblique brisée, cote entre une
+  arête et un point.
+- Assemblages : répétition de composants paramétrique (nombre et pas modifiables après coup, copies qui suivent),
+  aperçu pendant le choix du deuxième élément, contraintes de came / engrenage.
+- Notice : à relire par Vincent et par un anglophone ; captures de la notice anglaise avec une interface en anglais
+  (déjà le cas), à étendre aux dialogues de l'esquisse.
+- Limites connues (bêta 0.15) : la répétition de composants crée des copies indépendantes (la changer = supprimer
+  les copies et recommencer) et ne recopie pas les contraintes ; l'aperçu d'une contrainte est une fenêtre modale (la
+  vue ne tourne pas pendant l'aperçu) ; la cote entre arêtes ne prend que des arêtes droites, parallèles dans la vue
+  à 0,5° près ; coupe oblique à trait droit seulement ; rabats sur un rabat : pas de dégagement au bout d'un rabat
+  suivant, pli de la suite vers l'intérieur du profil sans contrôle de collision avec la plaque (rabats qui se
+  recoupent en 3D refusés par la construction).
 - macOS : la bêta 0.13.1 publie une image disque même sans le job arm64 (Mac Apple Silicon de GitHub saturés,
   job jamais attribué) ; à surveiller (assemblage sur macos-15-intel, jamais essayé).
 - Limites connues des assemblages (bêta 0.14) : degrés de liberté calculés dans la position actuelle (une contrainte
@@ -129,7 +138,35 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
   mise en plan, contre aucun modèle réel).
 - Limites connues de la cotation automatique : cotes de position depuis les bords de la vue seulement ; repères des
   trous qui ne sont des cercles dans aucune vue omis ; phase des filets fixée par l'axe X du repère du filetage.
-- Numérotation : bêta 0.15 = 0.15.0 ; une correction de la bêta 0.14 serait la bêta 0.14.1 (0.14.1).
+- Numérotation : bêta 0.16 = 0.16.0 ; une correction de la bêta 0.15 serait la bêta 0.15.1 (0.15.1).
+
+## Vérifié pour la bêta 0.15
+- `test_sheetmetal` (12 cas, 1 nouveau) : rabat de 20 portant un retour de 10 vers le haut (profil en C) : volume,
+  boîte (y de -4 à 60, z jusqu'à 28), développé à 2 plis (longueur 2 BA + 30, aire exacte, lignes de pliage à
+  -BA/2 et -(BA + 20 + BA/2)), 3 zones (dont le retour, normale -Z, dépliage d'un point exact) ; même retour vers le
+  bas (marche en Z, texte « BAS ») ; chapeau à 2 rabats suivants = 3 plis ; angle de 200° refusé ; format 14.
+- `test_drawingmodel` (12 cas, 1 nouveau) : parallélogramme de face : cote entre ses côtés inclinés = 2400 / √2000
+  (53,67), extrémités de l'arête sur la feuille (√2000) ; arête du bas (non parallèle) et arête vue en bout : cotes en
+  l'air (2) ; coupe oblique à 45° par l'axe du trou d'un bloc : vue calculée, « COUPE B-B », 2 traits forts, plus de
+  10 hachures dans une face de 40√2 × 60, trait mixte incliné à 45° sur la vue mère, cache distinct après changement
+  d'angle, retournée, hors de la pièce : impossible et signalée.
+- `test_project` : coupe oblique (angle 30°, point du trait) et cote entre arêtes relues, format 14 ; rabats suivants
+  relus (format 14).
+- `test_assembly` (17 cas, 1 nouveau) : répétition circulaire d'une patte avec historique (4 positions) : copies
+  « Patte (2) » à « (4) », identifiants uniques, contrainte restée sur l'original, demi-tour exact (x de -30 à -20),
+  historique rejoué identique ; répétition linéaire de deux pièces (premier numéro libre, « Socle (3) » à y = 95…105,
+  pièce fixe gardée) ; aucune pièce ne bouge à la résolution ; indice invalide ignoré ; copie d'une copie numérotée
+  comme l'original (« Patte (7) »).
+- `test_ai` (17 cas, 1 nouveau) : `pattern_components` circulaire (6 vis : 5 copies) puis linéaire, refus (pas nul,
+  1 position, pièce inexistante), un Ctrl+Z ; cote `parallel` de 80 entre les arêtes avant et arrière, refus d'un
+  sommet, coupe oblique à 30° décrite « oblique, trait à 30° ». `test_customai` : 39 outils.
+- Catalogues : 0 manquant, 0 inutilisé dans les 4 langues ; ctest 41/41 en C et en fr_FR.UTF-8.
+- Essai GUI (Xvfb) : dialogue de tôle, bouton « Rabats suivants », 2 rabats ajoutés, pièce construite en profil fermé ;
+  cote « Entre arêtes » (arête surlignée au survol, cote 20) et coupe oblique en diagonale de la vue de dessus
+  (angle 32,01° relu dans ses propriétés) ; coïncidence : aperçu (pièce retournée sur la plaque), « Inverser le sens »,
+  OK (pièce affleurante, 1 contrainte) ; répétition circulaire 4 positions autour de Z, puis linéaire de 3 pièces
+  selon une arête choisie dans la vue (6 copies).
+- Notice : 32 captures en français et en anglais sans échec, PDF composés (weasyprint).
 
 ## Vérifié pour la bêta 0.14
 - `test_assembly` (16 cas, 4 nouveaux) : sommet (30, 0, 0) d'un cube posé sur le sommet (10, 10, 10) d'un autre par

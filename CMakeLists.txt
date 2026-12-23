@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
-project(VLCAD VERSION 0.14.0 LANGUAGES CXX)
+project(VLCAD VERSION 0.15.0 LANGUAGES CXX)
 # Libellé affiché à l'utilisateur (titre, À propos, installateur).
-set(VLCAD_VERSION_LABEL "beta 0.14")
+set(VLCAD_VERSION_LABEL "beta 0.15")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -140,6 +140,7 @@ add_executable(vlcad WIN32 MACOSX_BUNDLE
     src/ui/EquationDialogs.cpp src/ui/InterferenceDialog.cpp src/ui/HoleDialog.cpp src/ui/AssemblyUi.cpp src/ui/BomDialog.cpp
     src/ui/ThreadDialog.cpp
     src/ui/SheetMetalUi.cpp
+    src/ui/NoticeCapture.cpp
     src/ui/AiPanel.cpp src/ui/AiPanel.h
     src/ui/OcctViewport.cpp src/ui/OcctViewport.h
     src/ui/SketchCanvas.cpp src/ui/SketchCanvas.h

@@ -510,10 +510,39 @@ private slots:
         QVERIFY(r.ok && r.text.contains("ATTENTION"));
         QVERIFY(t.run("edit_drawing", J(R"({"item":"sheet","sheet":3,"delete":true})")).ok);
         QCOMPARE(int(doc.drawing().sheets.size()), 2);
+        // Bêta 0.15 : cote entre arêtes parallèles (milieux des arêtes avant et arrière), coupe oblique.
+        r = t.run("add_drawing_dimension", J(R"({"sheet":1,"view":2,"kind":"parallel","points":[[60,0,8],[60,80,8]]})"));
+        QVERIFY2(r.ok && r.text.contains(" 80 mm") && r.text.contains(QString::fromUtf8("entre arêtes")), qPrintable(r.text));
+        r = t.run("add_drawing_dimension", J(R"({"sheet":1,"view":2,"kind":"parallel","points":[[0,0,8],[120,0,8]]})"));
+        QVERIFY(!r.ok && r.text.contains(QString::fromUtf8("milieu d'arête")));
+        r = t.run("add_drawing_view", J(R"({"sheet":1,"kind":"section","parent":2,"angle":30,"through":[10,10,8]})"));
+        QVERIFY2(r.ok, qPrintable(r.text));
+        QVERIFY(std::abs(doc.drawing().sheets[0].views.back().angle - 30) < 1e-9);
+        QVERIFY(t.run("describe_drawing", J(R"({"sheet":1})")).text.contains(QString::fromUtf8("oblique, trait à 30°")));
         // Toute la demande s'annule d'un Ctrl+Z ; la pièce reste.
         QVERIFY(doc.undo());
         QVERIFY(doc.drawing().empty());
         QCOMPARE(doc.count(), 1);
+    }
+
+    // Bêta 0.15 : répétition de composants par l'assistant.
+    void componentPatternTool() {
+        geom::Document doc;
+        AiTools t(doc);
+        t.beginRequest();
+        QVERIFY(t.run("create_extrusion", J(R"({"plane":"Dessus","name":"Vis","operation":"new",
+            "profiles":[{"type":"circle","center":[30,0],"diameter":6}],"end":{"type":"blind","distance":20}})")).ok);
+        AiTools::Result r = t.run("pattern_components", J(R"({"parts":[1],"type":"circular","axis":"Z","count":6})"));
+        QVERIFY2(r.ok && r.changed && r.text.contains("5 copie(s)") && r.text.contains("Vis (6)"), qPrintable(r.text));
+        QCOMPARE(doc.count(), 6);
+        r = t.run("pattern_components", J(R"({"parts":[1],"direction":"X","spacing":100,"count":2})"));
+        QVERIFY2(r.ok && r.text.contains("Vis (7)"), qPrintable(r.text));
+        QCOMPARE(doc.count(), 7);
+        QVERIFY(!t.run("pattern_components", J(R"({"parts":[1],"direction":"X","spacing":0,"count":3})")).ok);
+        QVERIFY(!t.run("pattern_components", J(R"({"parts":[1],"direction":"X","spacing":5,"count":1})")).ok);
+        QVERIFY(!t.run("pattern_components", J(R"({"parts":[9],"direction":"X","spacing":5,"count":3})")).ok);
+        QVERIFY(doc.undo());   // une seule étape pour toute la demande
+        QCOMPARE(doc.count(), 0);
     }
 
     void anthropicRequestAndReply() {

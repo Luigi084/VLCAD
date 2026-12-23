@@ -287,6 +287,16 @@ QJsonObject featureToJson(const geom::Feature& f, std::vector<TopoDS_Shape>& sha
                 go["direction"] = g.down ? "down" : "up";
                 if (g.radius >= 0) go["radius"] = g.radius;   // bêta 0.13 : rayon propre au pli
                 if (g.offsetStart > 0 || g.offsetEnd > 0) go["offsets"] = QJsonArray{g.offsetStart, g.offsetEnd};   // bêta 0.14
+                if (!g.next.empty()) {   // bêta 0.15 : rabats sur le rabat
+                    QJsonArray nx;
+                    for (const geom::SheetFlange::Next& n : g.next) {
+                        QJsonObject no{{"angle", n.angle}, {"length", n.length}};
+                        if (n.radius >= 0) no["radius"] = n.radius;
+                        if (n.down) no["down"] = true;
+                        nx.append(no);
+                    }
+                    go["next"] = nx;
+                }
                 fl.append(go);
             }
             so["flanges"] = fl;
@@ -498,6 +508,16 @@ bool featureFromJson(const QJsonObject& o, const std::vector<TopoDS_Shape>& shap
                     g.offsetStart = off[0].toDouble();
                     g.offsetEnd = off[1].toDouble();
                     if (g.offsetStart < 0 || g.offsetEnd < 0) return false;
+                }
+                for (const QJsonValue& nv : go.value("next").toArray()) {
+                    const QJsonObject no = nv.toObject();
+                    geom::SheetFlange::Next n;
+                    n.angle = no.value("angle").toDouble(90);
+                    n.length = no.value("length").toDouble(0);
+                    n.radius = no.value("radius").toDouble(-1);
+                    n.down = no.value("down").toBool(false);
+                    if (!(n.angle >= 1 && n.angle <= 180) || n.length < 0) return false;
+                    g.next.push_back(n);
                 }
                 if (g.edgeId == 0 && g.edgeIndex < 0) return false;
                 sm.flanges.push_back(g);
@@ -761,11 +781,15 @@ QByteArray projectToJson(const ProjectData& data, const QString& createdBy) {
                 if (f.kind == geom::FeatureKind::SheetMetal)   // rayon propre à un pli : ignoré (pièce fausse) avant 0.13
                     for (const geom::SheetFlange& g : f.sheet.flanges) beta13 = beta13 || g.radius >= 0;
             }
+        bool beta15 = geom::usesDrawingBeta15(data.drawing);   // rabats sur un rabat, cotes entre arêtes, coupes obliques
+        for (const geom::Part& p : data.parts)
+            for (const geom::Feature& f : p.history)
+                beta15 = beta15 || (f.kind == geom::FeatureKind::SheetMetal && geom::usesSheetBeta15(f.sheet));
         bool beta14 = geom::usesMatesBeta14(data.mates);   // contraintes sur arêtes, sommets, bornes ; dégagements de tôle
         for (const geom::Part& p : data.parts)
             for (const geom::Feature& f : p.history)
                 beta14 = beta14 || (f.kind == geom::FeatureKind::SheetMetal && geom::usesSheetBeta14(f.sheet));
-        root["formatVersion"] = beta14 ? 13 : beta13 ? 12 : beta12 ? 11 : beta11 ? 10 : beta8 ? 9 : beta5 ? 8 : beta3 ? 7 : beta2 ? 6 : sweep ? 5 : patterns ? 4 : face ? 3 : extended ? 2 : 1;
+        root["formatVersion"] = beta15 ? 14 : beta14 ? 13 : beta13 ? 12 : beta12 ? 11 : beta11 ? 10 : beta8 ? 9 : beta5 ? 8 : beta3 ? 7 : beta2 ? 6 : sweep ? 5 : patterns ? 4 : face ? 3 : extended ? 2 : 1;
     }
     if (!createdBy.isEmpty()) root["createdBy"] = createdBy;
     root["savedAt"] = QDateTime::currentDateTime().toString(Qt::ISODate);
@@ -1070,7 +1094,7 @@ ProjectResult projectFromJson(const QByteArray& json, ProjectData& out) {
 namespace {
 const char* const kViewNames[] = {"top", "bottom", "front", "back", "left", "right"};
 const char* const kViewKinds[] = {"standard", "section", "detail", "auxiliary", "flat"};
-const char* const kDimKinds[] = {"horizontal", "vertical", "aligned", "diameter", "radius", "angle", "chamfer"};
+const char* const kDimKinds[] = {"horizontal", "vertical", "aligned", "diameter", "radius", "angle", "chamfer", "parallel"};
 const char* const kNoteKinds[] = {"text", "balloon", "surface", "gdt", "datum", "weld"};
 const char* const kTolKinds[] = {"none", "symmetric", "deviations", "fit", "limits"};
 
@@ -1143,6 +1167,10 @@ QJsonObject drawingModelToJson(const geom::DrawingModel& m) {
                 vo["horizontal"] = v.horizontal;
                 vo["cut"] = v.cut;
                 if (v.flip) vo["flip"] = true;
+                if (std::abs(v.angle) > 1e-9 && v.path.size() < 2) {   // bêta 0.15 : coupe oblique
+                    vo["angle"] = v.angle;
+                    vo["through"] = pt(v.center);
+                }
                 if (v.path.size() >= 2) {
                     QJsonArray path;
                     for (const geom::Vec2& q : v.path) path.append(pt(q));
@@ -1248,6 +1276,13 @@ void drawingModelFromJson(const QJsonObject& root, geom::DrawingModel& m) {
             v.align = vo.value("align").toInt(-1);
             v.alignX = vo.value("alignX").toBool(true);
             for (const QJsonValue& q : vo.value("path").toArray()) v.path.push_back(ptOf(q));
+            if (v.kind == geom::DViewKind::Section && vo.value("through").isArray()) {
+                const double ang = vo.value("angle").toDouble(0);
+                if (std::isfinite(ang)) {
+                    v.angle = std::remainder(ang, 180.0);   // trait sans sens : -90..90
+                    v.center = ptOf(vo.value("through"));
+                }
+            }
             if (vo.value("edge").isArray()) {
                 v.auxA = ptOf(vo.value("edge").toArray().at(0));
                 v.auxB = ptOf(vo.value("edge").toArray().at(1));

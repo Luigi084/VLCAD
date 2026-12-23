@@ -34,6 +34,15 @@ struct SheetFlange {
     // bêta 0.14 : rabat sur une partie du côté, en retrait de « offsetStart » mm de son début et de « offsetEnd » mm de
     // sa fin (sens de la ligne d'esquisse) ; un retrait appelle un dégagement de pliage (SheetMetalSpec::bendRelief).
     double offsetStart = 0, offsetEnd = 0;
+    // bêta 0.15 : rabats sur le rabat, pliés l'un après l'autre au bout de la paroi précédente (retour en U ou en C,
+    // marche en Z…). « down » de chacun : vers la face « haut » de la tôle portée par la paroi précédente (false : même
+    // côté que le premier pli vers le haut, profil en U / C) ou vers l'autre face (true, profil en Z).
+    struct Next {
+        double angle = 90, length = 10;
+        double radius = -1;   // négatif : rayon de la tôle
+        bool down = false;
+    };
+    std::vector<Next> next;
 };
 
 // Dégagements (bêta 0.14), retirés de la plaque : identiques dans la tôle pliée et dans le développé.
@@ -64,6 +73,11 @@ double reliefDepthOf(const SheetMetalSpec& s);
 double cornerSizeOf(const SheetMetalSpec& s);
 // La tôle utilise-t-elle des réglages de la bêta 0.14 (rabat en retrait, dégagement d'angle, dimensions imposées) ?
 bool usesSheetBeta14(const SheetMetalSpec& s);
+// … de la bêta 0.15 (rabats sur un rabat) ?
+bool usesSheetBeta15(const SheetMetalSpec& s);
+// Plis d'un rabat dans l'ordre : le rabat lui-même puis ses rabats suivants (chacun vu comme un rabat : angle, longueur,
+// rayon, sens).
+std::vector<SheetFlange> flangeChain(const SheetFlange& f);
 
 // Facteur K utilisé : celui de la spécification, sinon DIN 6935.
 double sheetK(const SheetMetalSpec& s);

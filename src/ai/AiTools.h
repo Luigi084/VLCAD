@@ -5,6 +5,9 @@
 
 #include <memory>
 
+#include <gp_Dir.hxx>
+#include <gp_Pnt.hxx>
+
 #include "geom/Document.h"
 #include "geom/ShapeIO.h"
 
@@ -55,6 +58,8 @@ private:
     Result shell(const QJsonObject& a);
     Result createThread(const QJsonObject& a);   // bêta 0.5
     Result pattern(const QJsonObject& a, geom::FeatureKind kind);
+    Result patternComponents(const QJsonObject& a);   // bêta 0.15
+    bool readAxisArg(const QJsonValue& v, gp_Pnt& p, gp_Dir& d, QString& label, QString& err) const;
     Result createRefPlane(const QJsonObject& a);
     Result createRefAxis(const QJsonObject& a);
     Result createRefPoint(const QJsonObject& a);

@@ -528,7 +528,11 @@ std::string featureSummary(const Feature& f) {
         return t;
     }
     case FeatureKind::SheetMetal:
-        return trf("%1 — %2 mm, R %3, %4 pli(s)", {f.name, mm(f.sheet.thickness), mm(f.sheet.radius), std::to_string(f.sheet.flanges.size())});
+    {
+        size_t bends = 0;   // rabats sur un rabat compris (bêta 0.15)
+        for (const SheetFlange& g : f.sheet.flanges) bends += 1 + g.next.size();
+        return trf("%1 — %2 mm, R %3, %4 pli(s)", {f.name, mm(f.sheet.thickness), mm(f.sheet.radius), std::to_string(bends)});
+    }
     case FeatureKind::Move: {
         std::string t;
         auto add = [&](const char* axis, double v) {

@@ -641,6 +641,107 @@ private slots:
         QCOMPARE(hatchRight, 0);   // moitié droite : vue extérieure, sans hachures
     }
 
+    void parallelDimsAndObliqueSection() {
+        // Bêta 0.15. Parallélogramme de face (XZ) : (0,0) (60,0) (80,40) (20,40), épaisseur 60 selon Y. Côtés inclinés
+        // parallèles, de direction (20, 40) : distance perpendiculaire 60 × 40 / √2000.
+        BRepBuilderAPI_MakePolygon poly;
+        for (auto [x, z] : std::vector<std::pair<double, double>>{{0, 0}, {60, 0}, {80, 40}, {20, 40}}) poly.Add(gp_Pnt(x, 0, z));
+        poly.Close();
+        std::vector<DrawPart> parts{{"Para", BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(poly.Wire()).Face(), gp_Vec(0, 60, 0)).Shape(), {}}};
+        DSheet s = oneView();
+        DrawingCache cache;
+        ComposedSheet c = composeSheet(s, parts, {}, cache);
+        auto mid = [&](double x, double z) -> const DSnap* {
+            const DSnap* sn = snapAt(c, 0, 2, x, 0, z);
+            return sn ? sn : snapAt(c, 0, 2, x, 60, z);
+        };
+        const DSnap* left = mid(10, 20);
+        const DSnap* right = mid(70, 20);
+        const DSnap* bottom = mid(30, 0);
+        QVERIFY(left && right && bottom);
+        // Extrémités de l'arête sur la feuille (échelle 1) : longueur √2000.
+        QVERIFY(std::abs(std::hypot(left->e1.x - left->e0.x, left->e1.y - left->e0.y) - std::sqrt(2000.0)) < 1e-6);
+        // Arête vue en bout (selon Y) : extrémités confondues.
+        const DSnap* endOn = nullptr;
+        for (const DSnap& sn : c.snaps)
+            if (sn.view == 0 && sn.anchor.kind == 2 && std::abs(sn.anchor.p[1] - 30) < 1e-6) endOn = &sn;
+        QVERIFY(endOn && std::hypot(endOn->e1.x - endOn->e0.x, endOn->e1.y - endOn->e0.y) < 1e-9);
+        DDim d;
+        d.kind = DDimKind::Parallel;
+        d.a = left->anchor;
+        d.b = right->anchor;
+        d.px = 60;
+        d.py = 40;
+        DDim notParallel = d;
+        notParallel.b = bottom->anchor;
+        DDim seenEndOn = d;
+        seenEndOn.b = endOn->anchor;
+        s.dims = {d, notParallel, seenEndOn};
+        c = composeSheet(s, parts, {}, cache);
+        QVERIFY(!c.dims[0].dangling);
+        QVERIFY(std::abs(c.dims[0].value - 2400 / std::sqrt(2000.0)) < 1e-6);
+        QVERIFY(hasText(c, "53.67"));
+        QVERIFY(c.dims[1].dangling && c.dims[2].dangling);
+        QCOMPARE(c.dangling, 2);
+        DrawingModel m;
+        m.sheets.push_back(s);
+        QVERIFY(usesDrawingBeta15(m));
+
+        // Coupe oblique à 45° par l'axe du trou du bloc (x = 50, z = 20 dans la vue de face).
+        std::vector<DrawPart> bp{{"Bloc", block(), {}}};
+        DSheet t = oneView();
+        DView cut;
+        cut.kind = DViewKind::Section;
+        cut.parent = 0;
+        cut.angle = 45;
+        cut.center = {50, 20};
+        cut.label = "B";
+        cut.x = 150;
+        cut.y = 90;
+        t.views.push_back(cut);
+        DrawingModel mt;
+        mt.sheets.push_back(t);
+        QVERIFY(usesDrawingBeta15(mt));
+        c = composeSheet(t, bp, {}, cache);
+        QVERIFY2(c.views[1].ok, c.views[1].message.c_str());
+        QVERIFY(hasText(c, "COUPE B-B"));
+        QCOMPARE(countLayer(c.drawing, kCutLineLayer), 2);
+        QVERIFY(countLayer(c.drawing, kHatchLayer) > 10);
+        // Trait de coupe incliné à 45° sur la vue de face, au-delà de la pièce.
+        bool slanted = false;
+        for (const Entity2D& e : c.drawing.entities)
+            if (e.layer == kCenterLayer && e.kind == EntityKind::Line) {
+                const double dx = e.b.x - e.a.x, dy = e.b.y - e.a.y;
+                if (std::hypot(dx, dy) > 56 && std::abs(std::abs(dx) - std::abs(dy)) < 1e-6) slanted = true;
+            }
+        QVERIFY(slanted);
+        // Hachures : face coupée 40√2 de long (le long du trait) sur 60 (selon Y), l'axe du trou étant dans le plan.
+        double x0 = 1e300, x1 = -1e300, y0 = 1e300, y1 = -1e300;
+        for (const Entity2D& e : c.drawing.entities)
+            if (e.layer == kHatchLayer)
+                for (const Vec2& q : {e.a, e.b}) {
+                    x0 = std::min(x0, q.x);
+                    x1 = std::max(x1, q.x);
+                    y0 = std::min(y0, q.y);
+                    y1 = std::max(y1, q.y);
+                }
+        const double w = x1 - x0, h = y1 - y0;
+        QVERIFY2((std::abs(w - 40 * std::sqrt(2.0)) < 0.5 && std::abs(h - 60) < 0.5) || (std::abs(h - 40 * std::sqrt(2.0)) < 0.5 && std::abs(w - 60) < 0.5),
+                 (std::to_string(w) + " x " + std::to_string(h)).c_str());
+        QVERIFY(isCached(t, bp, {}, cache));
+        t.views[1].angle = 30;
+        QVERIFY(!isCached(t, bp, {}, cache));
+        c = composeSheet(t, bp, {}, cache);
+        QVERIFY(c.views[1].ok);
+        t.views[1].flip = true;
+        c = composeSheet(t, bp, {}, cache);
+        QVERIFY(c.views[1].ok);
+        // Trait hors de la pièce : impossible, signalé.
+        t.views[1].center = {500, 500};
+        c = composeSheet(t, bp, {}, cache);
+        QVERIFY(!c.views[1].ok);
+    }
+
     void helpers() {
         DrawingModel m;
         QCOMPARE(nextViewLabel(m), std::string("A"));

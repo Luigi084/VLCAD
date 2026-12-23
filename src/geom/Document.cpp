@@ -1,4 +1,5 @@
 #include "Document.h"
+#include <algorithm>
 #include <set>
 #include <BRep_Builder.hxx>
 
@@ -56,6 +57,48 @@ void Document::insert(int index, Part part) {
     m_parts.insert(m_parts.begin() + index, std::move(part));
     ensurePartIds();
     ++m_rev;
+}
+
+int Document::addPatternCopies(const std::vector<int>& parts, const std::vector<gp_Trsf>& moves, const std::string& moveName) {
+    auto exists = [this](const std::string& n) {
+        return std::any_of(m_parts.begin(), m_parts.end(), [&](const Part& p) { return p.name == n; });
+    };
+    // Copies faites depuis l'état d'origine (indices valables tant qu'on ajoute à la fin).
+    std::vector<Part> sources;
+    for (int i : parts)
+        if (i >= 0 && i < count()) sources.push_back(m_parts[size_t(i)]);
+    int added = 0;
+    std::vector<int> next(sources.size(), 2);   // « nom (2) », « nom (3) »… : premier numéro libre
+    for (const gp_Trsf& t : moves) {
+        for (size_t si = 0; si < sources.size(); ++si) {
+            const Part& src = sources[si];
+            Part q = src;
+            q.id = 0;   // nouvel identifiant (les contraintes de l'original ne s'appliquent pas à la copie)
+            // Copie d'une copie (« Patte (3) ») : numérotée comme l'original (« Patte (5) »), pas « Patte (3) (2) ».
+            std::string base = src.name;
+            if (const size_t open = base.rfind(" ("); open != std::string::npos && base.size() > open + 3 && base.back() == ')' &&
+                std::all_of(base.begin() + long(open) + 2, base.end() - 1, [](char c) { return c >= '0' && c <= '9'; }))
+                base.erase(open);
+            std::string n;
+            do n = base + " (" + std::to_string(next[si]++) + ")";
+            while (exists(n));
+            q.name = n;
+            m_parts.push_back(std::move(q));
+            ensurePartIds();
+            Part& added_ = m_parts.back();
+            if (added_.history.empty()) added_.shape = rigidMoved(added_.shape, t);
+            else {
+                int nm = 1;
+                for (const Feature& f : added_.history)
+                    if (f.kind == FeatureKind::Move) ++nm;
+                appendRigidMove(added_.history, t, moveName + std::to_string(nm));
+                added_.shape = rigidMoved(added_.shape, t);
+            }
+            ++added;
+        }
+    }
+    ++m_rev;
+    return added;
 }
 
 void Document::moveRigid(int index, const gp_Trsf& t, const std::string& moveName) {

@@ -1,6 +1,6 @@
 # IA personnalisée : connexion de VLCAD à votre serveur d'IA
 
-VLCAD beta 0.14 implémente le **protocole « VLCAD ↔ IA locale personnalisée » version 1**, dans sa révision 9 :
+VLCAD beta 0.15 implémente le **protocole « VLCAD ↔ IA locale personnalisée » version 1**, dans sa révision 9 :
 connexion par identifiant et mot de passe, `assistant.thinking`, `reasoning_limit`, numéros `seq` avec des trous,
 `user.message` avec `request_id`, vision des captures, `context.summary` (révisions 1 à 5), file d'attente
 `turn.queued` / `turn.dequeued` avec `reason` (révisions 5 et 6), modification d'un message `message.edit` et
@@ -63,8 +63,8 @@ Dans le panneau :
 
 ### `hello`
 
-- `client` : `{ "name": "VLCAD", "version": "0.14.0", "os": "<système>", "locale": "fr-FR" }`.
-- `tools` : 38 outils, déclarés à chaque connexion (§ 8.1).
+- `client` : `{ "name": "VLCAD", "version": "0.15.0", "os": "<système>", "locale": "fr-FR" }`.
+- `tools` : 39 outils, déclarés à chaque connexion (§ 8.1).
 
 | Outil | `effect` | Confirmation | Rôle |
 |---|---|---|---|
@@ -80,6 +80,7 @@ Dans le panneau :
 | `shell` | modify | non | Coque (alpha 0.34) : épaisseur, faces retirées `open_faces` (numéros F), matière vers l'extérieur facultative ; sans face, creux fermé. |
 | `linear_pattern` / `circular_pattern` | modify | non | Répétition (alpha 0.34) de fonctions de l'historique (`features`, numéros de `describe_document`) : direction ou axe (`"X"`, axe de référence, `{"part", "edge"}`, `{"part", "face"}`), pas et nombre, 2e direction ; angle réparti ou entre copies. Copies toutes hors de la pièce : refusé, pièce inchangée. |
 | `create_thread` | modify | non | Filetage (arbre) ou taraudage (trou) modélisé (bêta 0.5) : `part`, `face` (numéro F d'une face cylindrique) ; facultatifs `diameter`, `pitch` (défaut : désignation ISO proposée d'après le Ø de la face, pas gros), `length` ou `whole_length`, `left_hand`, `other_end`. Trou trop grand ou trop petit, longueur qui dépasse le cylindre : refusé avec la cote attendue. Délai 120 s. |
+| `pattern_components` | modify | non | Répétition de composants (bêta 0.15) : copies des pièces `parts` (numéros), `type` linear (`direction`, `spacing`) ou circular (`axis`, `angle`, `equal_spacing`), `count` original compris, `reverse` ; copies nommées « nom (2) »…, géométrie partagée, non contraintes. |
 | `mirror` | modify | non | Symétrie (alpha 0.34) de fonctions (`features`) ou de toute la pièce (`whole_part`) par rapport à un plan. |
 | `create_reference_plane` / `_axis` / `_point` | modify | non | Géométrie de référence. |
 | `edit_feature` | modify | non | Modifie une fonction de l'historique (distance, angle, rayon…) et recalcule. Tient lieu de `set_parameter`. Depuis alpha 0.35, une valeur texte qui cite des cotes nommées (`"largeur / 2"`) lie le paramètre ; un nombre retire le lien. |
@@ -91,8 +92,8 @@ Dans le panneau :
 | `describe_drawing` | read | non | Mise en plan (bêta 0.14) : feuilles (format, échelle, cartouche), vues V1… (genre, centre et emprise en mm papier), cotes D1… avec leur valeur mesurée et leur tolérance, annotations N1…. Délai 120 s. |
 | `drawing_view_points` | read | non | Points d'accroche d'une vue (P1… : sommets, centres de cercles avec Ø, milieux d'arêtes), point 3D de la pièce et position sur la feuille ; filtre `kind`. Délai 120 s. |
 | `create_drawing_sheet` | modify | non | Nouvelle feuille : 3 vues européennes (ou la face seule, `three_views`), format (`paper` : A4, A4 paysage, A3…) et échelle (`scale` : 0.5, « 1:2 ») choisis pour que tout tienne ou imposés (débordement signalé), `bom`, `auto_dimensions`, cartouche `title`. Délai 120 s. |
-| `add_drawing_view` | modify | non | Vue standard (`direction`, `align_to` pour le rappel de projection), coupe (`parent`, `orientation`, `through` : point), détail (`center`, `radius`, `magnify`), développé de tôle (`part`) ; posée à une place libre sauf `x`, `y` (feuille pleine signalée). Délai 120 s. |
-| `add_drawing_dimension` | modify | non | Cote associative dans une vue : `kind` horizontal, vertical, aligned (2 points), diameter, radius (1 centre), angle (sommet + 2 points), chamfer (2 points) ; points « P3 » ou [x, y, z] ; `tolerance` (symmetric, deviation, fit, limits), `text` (« <> » = valeur), `offset` ou `position`. Rend la valeur mesurée. Délai 120 s. |
+| `add_drawing_view` | modify | non | Vue standard (`direction`, `align_to` pour le rappel de projection), coupe (`parent`, `orientation`, `through` : point ; `angle` : coupe oblique, bêta 0.15), détail (`center`, `radius`, `magnify`), développé de tôle (`part`) ; posée à une place libre sauf `x`, `y` (feuille pleine signalée). Délai 120 s. |
+| `add_drawing_dimension` | modify | non | Cote associative dans une vue : `kind` horizontal, vertical, aligned (2 points), diameter, radius (1 centre), angle (sommet + 2 points), chamfer (2 points), parallel (milieux de 2 arêtes droites parallèles, bêta 0.15) ; points « P3 » ou [x, y, z] ; `tolerance` (symmetric, deviation, fit, limits), `text` (« <> » = valeur), `offset` ou `position`. Rend la valeur mesurée. Délai 120 s. |
 | `add_drawing_annotation` | modify | non | Texte, bulle, état de surface, tolérance géométrique (`symbol`, valeur dans `text`, `datums`, `diameter`, `modifier`), référence (lettre suivante libre), soudure (`symbol`, `text`, `extra`, `other_side`, `all_around`, `field_weld`) ; toutes sauf le texte montrent un point d'une vue. Délai 120 s. |
 | `edit_drawing` | modify | non | `item` sheet (format — vues réparties dans le nouveau cadre —, échelle, nomenclature, cartouche, suppression), view (place, cotation automatique, arêtes cachées, agrandissement, côté de coupe, suppression avec ses coupes, détails et cotes), dimension (tolérance, texte, déplacement, suppression), annotation (texte, références, déplacement, suppression). Délai 120 s. |
 | `get_selection` | read | non | Pièces sélectionnées (`P2`) et face cliquée (`P2.F5`, type, Ø). |
@@ -109,7 +110,7 @@ une chaîne (« Dessus ») ou un objet (`{"part": 1, "face": 3}`).
   `solids`, `features`, `bbox_mm`, `material` (si toutes les pièces ont le même).
 - `selection` : `[{ "ref": "P1", "kind": "part", "part": 1, "label": "Bloc" }, { "ref": "P1.F5", "kind": "face/cylinder", "part": 1, "face": 5, "label": "Face F5 cylindrique Ø10 de « Bloc »" }]`.
 - `active_mode` : `part_design` ou `sketch`.
-- `app` : `{ "name": "VLCAD", "version": "0.14.0" }`.
+- `app` : `{ "name": "VLCAD", "version": "0.15.0" }`.
 - **`summary`** (§ 7.5, révision 4) : le texte lisible de `describe_document`, raccourci au besoin, que le serveur
   transmet au modèle. L'assistant « voit » ainsi les pièces sans appeler d'outil.
 

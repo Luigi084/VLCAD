@@ -827,6 +827,9 @@ void MainWindow::buildMenus() {
         m_mateDragAction->setToolTip(vt("Saisissez une pièce à la souris et glissez : elle ne bouge que selon ce que ses contraintes "
                                         "d'assemblage lui laissent libre (coulisse, rotation autour d'un axe…), et entraîne les pièces liées."));
         m_modelOnly << m_mateDragAction;
+        // Bêta 0.15 : répétition de composants.
+        m_modelOnly << ic("asm-repetition-lineaire", add(asmMenu, vt("Répétition &linéaire de composants…"), {}, [this] { componentPatternDialog(false); }));
+        m_modelOnly << ic("asm-repetition-circulaire", add(asmMenu, vt("Répétition c&irculaire de composants…"), {}, [this] { componentPatternDialog(true); }));
         QAction* fix = ic("asm-fixe", add(asmMenu, vt("Pièce &fixe"), {}, [this] {
             const int p = currentPart();
             if (p < 0) {
@@ -4124,7 +4127,8 @@ void MainWindow::buildRibbon() {
         {"f-symetrie", VT_NOOP("Symétrie")}, {"f-percage", VT_NOOP("Perçage")}, {"f-filetage", VT_NOOP("Filetage")}, {"f-tole", VT_NOOP("Tôle")}, {"f-developpe", VT_NOOP("Développé")}, {"asm-coincidence", VT_NOOP("Coïncidence")}, {"asm-distance", VT_NOOP("Distance")},
         {"asm-concentrique", VT_NOOP("Concentricité")}, {"asm-resoudre", VT_NOOP("Résoudre")}, {"asm-fixe", VT_NOOP("Pièce fixe")},
         {"asm-parallele", VT_NOOP("Parallélisme")}, {"asm-angle", VT_NOOP("Angle")}, {"asm-tangence", VT_NOOP("Tangence")},
-        {"asm-auto", VT_NOOP("Recalage auto")}, {"asm-glisser", VT_NOOP("Glisser")}, {"nomenclature", VT_NOOP("Nomenclature")},
+        {"asm-auto", VT_NOOP("Recalage auto")}, {"asm-glisser", VT_NOOP("Glisser")},
+        {"asm-repetition-lineaire", VT_NOOP("Linéaire")}, {"asm-repetition-circulaire", VT_NOOP("Circulaire")}, {"nomenclature", VT_NOOP("Nomenclature")},
         {"style-affichage", VT_NOOP("Style")}, {"coupe", VT_NOOP("Vue en coupe")}, {"section-props", VT_NOOP("Propriétés de section")},
         {"orientation", VT_NOOP("Orientation")}, {"perspective", VT_NOOP("Perspective")}, {"fond", VT_NOOP("Fond")},
         {"materiau", VT_NOOP("Matériau")}, {"masse", VT_NOOP("Masse")}, {"copier", VT_NOOP("Copier")}, {"coller", VT_NOOP("Coller")},
@@ -4291,6 +4295,9 @@ void MainWindow::buildRibbon() {
     g->addLarge(A("asm-fixe"));
     g->addSmall(A("asm-auto"));
     g->addLarge(A("deplacer"));
+    g = m_ribbon->addGroup(assembly, vt("Répétition"));
+    g->addLarge(A("asm-repetition-lineaire"));
+    g->addLarge(A("asm-repetition-circulaire"));
     g = m_ribbon->addGroup(assembly, vt("Contrôle"));
     g->addLarge(A("interferences"));
     g->addLarge(A("masse"));

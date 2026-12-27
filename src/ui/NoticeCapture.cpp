@@ -1,4 +1,4 @@
-// Captures d'écran de la notice d'utilisation (bêta 0.15).
+// Captures d'écran de la notice d'utilisation (bêta 0.16).
 //
 // « vlcad --no-splash --lang=fr --capture-notice=<dossier> » joue un scénario fixe (pièces de démonstration,
 // esquisse, dialogues, tôle, assemblage, mise en plan, assistant IA…) et enregistre une image PNG par étape dans le
@@ -28,6 +28,7 @@
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
+#include <BRepAlgoAPI_Fuse.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
 #include <gp_Ax2.hxx>
@@ -246,6 +247,11 @@ void MainWindow::runNoticeCapture(const QString& dir) {
         f.sheet.flanges[2].offsetStart = 15;
         f.sheet.flanges[2].offsetEnd = 15;
         f.sheet.cornerRelief = geom::CornerRelief::Round;
+        f.sheet.kByMaterial = true;   // bêta 0.16 : facteur K selon le matériau (table des aciers)
+        f.sheet.kMaterial = "Aciers";
+        f.sheet.kTable[0] = 0.38;
+        f.sheet.kTable[1] = 0.43;
+        f.sheet.kTable[2] = 0.50;
         shotModal(QStringLiteral("tole-dialogue"), [&] { askSheetMetal(vt("Tôle"), f); });
 
         // Pièce de tôle de démonstration (montrée plus loin).
@@ -401,14 +407,83 @@ void MainWindow::runNoticeCapture(const QString& dir) {
         m_tree->clearSelection();
         if (QTreeWidgetItem* it = partItem(2)) it->setSelected(true);
         shotModal(QStringLiteral("repetition-composants"), [this] { componentPatternDialog(false); }, {}, true);
+        // Bêta 0.16 : la répétition est paramétrique (groupe dans l'arbre, copies en italique qui suivent le cube).
+        {
+            geom::ComponentPattern cp;
+            cp.sources = {m_doc.part(2).id};
+            cp.dx = 0;
+            cp.dy = 1;
+            cp.axisLabel = vt("axe Y de l'origine").toStdString();
+            cp.step = 25;
+            cp.count = 2;
+            m_doc.addPattern(cp);
+            bool all = false;
+            m_doc.takeFollowed(all);
+            syncFromDocument();
+            rebuildTree(2);
+            fit();
+            shotWindow(QStringLiteral("repetition-parametrique"));
+        }
         shotModal(QStringLiteral("nomenclature"), [this] { bomDialog(); });
         shotModal(QStringLiteral("interferences"), [this] { interferenceDialog(); });
+        tab(0);
+    }
+
+    // 11. Bêta 0.16 : engrenage entre deux roues sur leurs axes, puis feuille de nomenclature seule.
+    {
+        auto cyl = [](double x, double r, double h) {
+            return BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(x, 0, 0), gp::DZ()), r, h).Shape();
+        };
+        m_doc.checkpoint();
+        m_doc.setPatterns({});
+        m_doc.setMates({});
+        while (m_doc.count() > 0) m_doc.remove(0);
+        TopoDS_Shape frame = BRepAlgoAPI_Fuse(BRepPrimAPI_MakeBox(gp_Pnt(-30, -30, -10), 100, 60, 10).Shape(), cyl(0, 5, 10)).Shape();
+        frame = BRepAlgoAPI_Fuse(frame, cyl(30, 4, 10)).Shape();
+        m_doc.add(fr ? "Bâti" : "Frame", frame);
+        m_doc.add(fr ? "Roue A" : "Wheel A", cyl(0, 20, 5));
+        m_doc.add(fr ? "Roue B" : "Wheel B", cyl(30, 10, 5));
+        m_doc.setFixed(0, true);
+        auto mate = [&](geom::MateType t, int a, const TopoDS_Face& fa, int b, const TopoDS_Face& fb, const QString& n, double v = 0) {
+            geom::Mate m;
+            m.type = t;
+            m.a = {m_doc.part(a).id, geom::faceRef(fa)};
+            m.b = {m_doc.part(b).id, geom::faceRef(fb)};
+            m.value = v;
+            m.name = n.toStdString();
+            return m;
+        };
+        m_doc.setMates({mate(geom::MateType::Concentric, 0, cylFace(frame, 5), 1, cylFace(m_doc.part(1).shape, 20), vt("Concentricité") + " 1"),
+                        mate(geom::MateType::Concentric, 0, cylFace(frame, 4), 2, cylFace(m_doc.part(2).shape, 10), vt("Concentricité") + " 2"),
+                        mate(geom::MateType::Gear, 1, cylFace(m_doc.part(1).shape, 20), 2, cylFace(m_doc.part(2).shape, 10), vt("Engrenage") + " 1", 2)});
+        m_doc.setColor(1, 0xD98C26);
+        m_doc.setColor(2, 0x408CD9);
+        syncFromDocument();
+        rebuildTree(1);
+        tab(5);
+        fit();
+        shotModal(QStringLiteral("engrenage"), [this] { editMate(2); }, {}, true);
+        m_doc.setDrawing({});
+        tools.run(QStringLiteral("create_drawing_sheet"),
+                  QJsonDocument::fromJson(QStringLiteral(R"({"bom_sheet":true,"title":{"title":"%1","author":"L. Laplace","number":"ENS-001"}})")
+                                              .arg(fr ? QStringLiteral("Réducteur") : QStringLiteral("Gear unit")).toUtf8()).object());
+        syncFromDocument();
+        openDrawingEditor();
+        pause(2500);
+        if (QWidget* ed = m_drawingEditor) {
+            ed->move(0, 0);
+            ed->resize(1440, 900);
+            shotWidget(QStringLiteral("feuille-nomenclature"), ed, 1000);
+            ed->close();
+        }
+        pause(300);
         tab(0);
     }
 
     // Fin : document laissé vide (rien à enregistrer), liste des images dans le journal.
     m_doc.checkpoint();
     while (m_doc.count() > 0) m_doc.remove(0);
+    m_doc.setPatterns({});
     m_doc.setMates({});
     m_doc.setDrawing({});
     syncFromDocument();

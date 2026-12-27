@@ -156,7 +156,9 @@ private:
     bool m_mdPending = false;   // un calcul d'aperçu est demandé (les mouvements de souris se regroupent)
     QString mateLabel(const geom::Mate& m) const;
     bool applyMates(std::vector<geom::Mate> mates, const QString& title, const QString& okMessage);
-    void componentPatternDialog(bool circular);   // bêta 0.15 : répétition de composants
+    void componentPatternDialog(bool circular, int editIndex = -1);   // bêta 0.15, paramétrique en 0.16
+    void addPatternTreeItems();                                      // bêta 0.16
+    void patternMenu(int k, const QPoint& globalPos);
     void previewMate(std::vector<geom::Mate> mates, const QString& title, const QString& okMessage);   // bêta 0.15
     // Bêta 0.3 : après la modification ou le déplacement d'une pièce contrainte (part, -1 : n'importe laquelle),
     // l'assemblage est recalé dans la même étape d'annulation. Désactivable (onglet Assemblage).

@@ -1,6 +1,6 @@
 # PROJECT_STATUS — VLCAD
 
-Version actuelle : **beta 0.15** (CMake : 0.15.0). Historique détaillé : `CHANGELOG.md`.
+Version actuelle : **beta 0.16** (CMake : 0.16.0). Historique détaillé : `CHANGELOG.md`.
 
 ## Architecture
 - `cao_core` : tâches en arrière-plan (`TaskScheduler`), registre des commandes texte, version générée (`core/Version.h`). Sans GUI, sans OpenCASCADE.
@@ -60,6 +60,7 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Barre d'outils au clic sur face / arête, menu clic droit d'arête, mesure au survol, commandes grisées selon la sélection | **alpha 0.26** | essai GUI (M200) |
 | Assistant IA (Claude, ChatGPT, Ollama) : 17 outils sur le document (axes, points et fin jusqu'à une face en 0.30), notice, coffre des clés, plan d'abord, un Ctrl+Z par demande | **alpha 0.29** | 8 tests (`test_ai`) + essai GUI avec un faux serveur Ollama |
 | Axes de référence (arête, cercle, cylindre / cône, 2 points, 2 plans) et points (sommet, point cliqué, centre de cercle / face, milieu d'arête, coordonnées) ; plan perpendiculaire à un axe ; extrusion jusqu'à une face courbe prolongée | **alpha 0.30** | 4 tests (`test_refplanes`, `test_ai`) + essai GUI (tube Ø 40) |
+| Assemblages : répétition de composants paramétrique (copies qui suivent l'original, modifiable par double-clic, copies indépendantes sur demande, aussi en .vlasm v3), contraintes d'engrenage et de pignon-crémaillère ; tôlerie : facteur K selon le matériau (table modifiable), longueur des rabats à l'arête vive extérieure / intérieure ; mise en plan : feuille de nomenclature sur plusieurs colonnes, cote arête – point ; notice : 35 captures ; format 15 | **beta 0.16** | 2 nouveaux cas (`test_assembly`), 1 (`test_project`), 1 (`test_fileassembly`), 1 (`test_sheetmetal`), 1 (`test_drawingmodel`), 2 cas étendus (`test_project`, `test_ai`) + essai GUI (répétition linéaire créée, original déplacé de 30 mm en Z : copies suivies ; double-clic : 3 → 5 positions, pas 60 ; table des facteurs K, « selon le matériau » ; feuille de nomenclature ; cote arête – point de 10 mm) + notice capturée et composée en fr et en en |
 | Notice d'utilisation PDF français / anglais (32 captures prises par le logiciel, `--capture-notice`), jointe aux versions ; tôlerie : rabats sur un rabat ; mise en plan : cote entre arêtes parallèles, coupe oblique ; assemblages : aperçu des contraintes avec inversion, répétition linéaire / circulaire de composants ; IA : `pattern_components` (39 outils) ; format 14 | **beta 0.15** | 1 nouveau cas (`test_sheetmetal`), 1 (`test_drawingmodel`), 1 (`test_assembly`), 1 (`test_ai`), 2 cas étendus (`test_project`, `test_ai`), `test_customai` (39 outils) + essai GUI (dialogue « Rabats sur le rabat », profil en C construit ; cote entre arêtes et coupe oblique cliquées dans l'éditeur ; aperçu d'une coïncidence retourné puis validé ; répétitions circulaire et linéaire, axe pris sur une arête) + notice capturée et composée en fr et en en |
 | Assemblages : contraintes sur arêtes et sommets (sommet sur sommet / plan / axe, arête dans un plan, arêtes alignées, cercle concentrique), bornes min / max de distance et d'angle, degrés de liberté et contraintes redondantes dans l'arbre, glisser une pièce en respectant ses contraintes ; mise en plan par l'assistant IA (7 outils) ; tôlerie : rabats en retrait, dégagements de pliage (rectangulaires, oblongs) et d'angle (ronds, carrés) identiques en 3D et à plat ; format 13 | **beta 0.14** | 4 nouveaux cas (`test_assembly`), 2 (`test_sheetmetal`), 1 (`test_ai`), 1 cas étendu (`test_project`), `test_customai` (38 outils) + essai GUI (cube glissé sur une plaque, axe coulissant dans son alésage, arête choisie pour une coïncidence ; plan d'une platine fait par les outils de l'IA, rouvert dans l'éditeur ; tôle à 3 rabats avec dégagement d'angle rond et un rabat en retrait) |
 | Tôlerie, suite : perçages et enlèvements faits après la tôle reportés dans le développé (plaque et parois des rabats, déplacements pris en compte), rabat par clic droit sur une arête, rayon par pli et ourlets écrasés, développé dans la mise en plan ; mise en plan : tolérances géométriques ISO 1101, références, soudures ISO 2553, accroche au milieu des arêtes, nomenclature déplaçable ; format 12 | **beta 0.13** | 3 nouveaux cas (`test_sheetmetal`), 2 (`test_drawingmodel`), 2 cas étendus (`test_project`) + essai GUI (bac en U avec un pli R6, rabat ajouté par clic droit sur une arête, vue « développé », cadre de tolérance, référence, soudure) |
@@ -87,21 +88,27 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Clic droit sur face / pièce (mesures, vue normale, esquisse, édition directe, masquer / isoler) | **alpha 0.16** | essai GUI Linux (M200 et 3MF) |
 | Import SVG dans l'esquisse (logos), courbes en segments + arcs | **alpha 0.11** | 12 tests + 1 500 SVG réels + essai GUI Linux (import puis extrusion) |
 
-## En préparation pour la bêta 0.16
-- Tôlerie : choix « matière à l'intérieur / pli à l'extérieur » et longueur mesurée à l'arête vive, table de facteurs
-  K par matériau, rabat sur un arc du contour.
-- Mise en plan : nomenclature dessinée hors du cadre sur une feuille pleine, coupe oblique brisée, cote entre une
-  arête et un point.
-- Assemblages : répétition de composants paramétrique (nombre et pas modifiables après coup, copies qui suivent),
-  aperçu pendant le choix du deuxième élément, contraintes de came / engrenage.
-- Notice : à relire par Vincent et par un anglophone ; captures de la notice anglaise avec une interface en anglais
-  (déjà le cas), à étendre aux dialogues de l'esquisse.
-- Limites connues (bêta 0.15) : la répétition de composants crée des copies indépendantes (la changer = supprimer
-  les copies et recommencer) et ne recopie pas les contraintes ; l'aperçu d'une contrainte est une fenêtre modale (la
-  vue ne tourne pas pendant l'aperçu) ; la cote entre arêtes ne prend que des arêtes droites, parallèles dans la vue
-  à 0,5° près ; coupe oblique à trait droit seulement ; rabats sur un rabat : pas de dégagement au bout d'un rabat
-  suivant, pli de la suite vers l'intérieur du profil sans contrôle de collision avec la plaque (rabats qui se
-  recoupent en 3D refusés par la construction).
+## En préparation pour la bêta 0.17
+- Tôlerie : rabat sur un arc du contour, choix « matière à l'intérieur / pli à l'extérieur » (position du rabat par
+  rapport au bord de la plaque).
+- Assemblages : contrainte de came ; aperçu pendant le choix du deuxième élément ; répétition de composants le long
+  d'une courbe ou selon une répétition de fonction.
+- Mise en plan : coupe oblique brisée ; nomenclature : colonnes choisies (masse, matériau…).
+- Notice : à relire par Vincent et par un anglophone.
+- Limites connues (bêta 0.16) : les copies d'une répétition de composants sont fixes et ne reçoivent pas les
+  contraintes de l'original (pour les contraindre : « Rendre les copies indépendantes ») ; une copie dont l'original
+  n'est plus dans le document devient indépendante. Engrenage et pignon-crémaillère lient les mouvements à partir de la
+  position actuelle, sans dents (pas de calage angulaire, pas d'entraxe imposé : à placer par les autres contraintes) ;
+  la crémaillère se désigne par une arête droite seulement. Facteur K selon le matériau : la table est celle de
+  l'ordinateur au moment du réglage (les facteurs sont copiés dans la pièce ; changer la table ne refait pas les pièces
+  existantes) ; longueur à l'arête vive : prise à la tangence prolongée au-delà de 90°. Feuille de nomenclature : une
+  feuille, les lignes en trop sont signalées mais pas reportées sur une deuxième feuille. Cote arête – point : l'arête
+  est désignée par son milieu (arête droite seulement).
+- Limites connues (bêta 0.15) : l'aperçu d'une contrainte est une fenêtre modale (la vue ne tourne pas pendant
+  l'aperçu) ; la cote entre arêtes ne prend que des arêtes droites, parallèles dans la vue à 0,5° près ; coupe oblique
+  à trait droit seulement ; rabats sur un rabat : pas de dégagement au bout d'un rabat suivant, pli de la suite vers
+  l'intérieur du profil sans contrôle de collision avec la plaque (rabats qui se recoupent en 3D refusés par la
+  construction).
 - macOS : la bêta 0.13.1 publie une image disque même sans le job arm64 (Mac Apple Silicon de GitHub saturés,
   job jamais attribué) ; à surveiller (assemblage sur macos-15-intel, jamais essayé).
 - Limites connues des assemblages (bêta 0.14) : degrés de liberté calculés dans la position actuelle (une contrainte
@@ -138,7 +145,33 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
   mise en plan, contre aucun modèle réel).
 - Limites connues de la cotation automatique : cotes de position depuis les bords de la vue seulement ; repères des
   trous qui ne sont des cercles dans aucune vue omis ; phase des filets fixée par l'axe X du repère du filetage.
-- Numérotation : bêta 0.16 = 0.16.0 ; une correction de la bêta 0.15 serait la bêta 0.15.1 (0.15.1).
+- Numérotation : bêta 0.17 = 0.17.0 ; une correction de la bêta 0.16 serait la bêta 0.16.1 (0.16.1).
+
+## Vérifié pour la bêta 0.16
+- `test_assembly` (19 cas, 2 nouveaux) : répétition paramétrique : copies refaites quand l'historique, le matériau ou
+  la place de l'original changent ; nombre passé de 3 à 5 puis 2 (copies ajoutées, retirées) ; copie supprimée restée
+  supprimée ; refus (aucune pièce, nombre hors 2–500, pas nul, copie prise comme source) ; Ctrl+Z ; copies rendues
+  indépendantes ; source supprimée. Engrenage R20 / R10 : roue A tournée de 10° → B à −20°, même sens → +20° ;
+  crémaillère : 20 mm × 10° en radians = 3,49 mm ; projet relu au format 15 ; degrés de liberté : chaque roue garde
+  1 rotation et 1 translation, aucune contrainte redondante.
+- `test_project` (14 cas, 1 nouveau) : répétitions de composants relues (copies, copie supprimée) ; feuille de
+  nomenclature et cote arête – point relues ; tôle : longueur à l'arête vive et facteurs K du matériau relus (format 15).
+- `test_fileassembly` (9 cas, 1 nouveau) : répétition dans un `.vlasm` version 3, copie relue à 200 mm selon Y.
+- `test_sheetmetal` (13 cas, 1 nouveau) : longueurs à l'arête vive extérieure et intérieure (90° et plus), rabat trop
+  court refusé, facteur K choisi selon R / t et selon le matériau (nom exact, puis famille).
+- `test_drawingmodel` (13 cas, 1 nouveau) : feuille de nomenclature : 40 lignes en A4 = 1 colonne et 8 lignes en
+  trop, A3 paysage = 2 colonnes, 400 lignes en trop signalées, tableau trop haut signalé ; cote arête – point = 40.
+- `test_ai` : `pattern_components` paramétrique (décrit par `describe_document`, répétition 1 passée à 3 puis 6
+  positions, refus) ; cote `edge_point` de 80 mm ; `bom_sheet` « 1 colonne ». `test_customai` : 39 outils.
+- Catalogues : 0 manquant, 0 inutilisé dans les 4 langues (2 793 textes) ; ctest 41/41 en C et en fr_FR.UTF-8 ;
+  analyse clang (-Wall) des fichiers modifiés sans nouvel avertissement.
+- Essai GUI (Xvfb) : répétition linéaire de 3 positions, groupe dans l'arbre, copies en italique ; original déplacé de
+  30 mm selon +Z : les copies suivent ; double-clic sur la répétition : 5 positions au pas de 60 (2 copies ajoutées) ;
+  dialogue de tôle : « selon le matériau », table des facteurs K, longueur des rabats ; éditeur de plan : bouton
+  « Nomenclature » (feuille 2 avec le tableau seul, cartouche « — Nomenclature »), cote « Arête – point » de 10 mm.
+  Engrenage et crémaillère : vérifiés par les tests et la capture de la notice (dialogue de la contrainte), pas cliqués
+  à la souris.
+- Notice : 35 captures en français et en anglais sans échec, PDF composés (weasyprint).
 
 ## Vérifié pour la bêta 0.15
 - `test_sheetmetal` (12 cas, 1 nouveau) : rabat de 20 portant un retour de 10 vers le haut (profil en C) : volume,

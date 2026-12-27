@@ -19,6 +19,7 @@
 
 #include "geom/Feature.h"
 #include "geom/ShapeIO.h"
+#include "geom/Document.h"
 #include "project/FileAssembly.h"
 
 using namespace cao;
@@ -208,6 +209,51 @@ private slots:
         AssemblyReport r4;
         QVERIFY(saveFileAssembly(dir + "/Machine.vlasm", back, l2, r4, "test").ok);
         QCOMPARE(r4.written, QStringList({dir + "/Bras.vlasm"}));
+    }
+
+    // Bêta 0.16 : répétition paramétrique dans le .vlasm principal (chemins de composants), version 3.
+    void componentPatternInAssembly() {
+        QTemporaryDir tmp;
+        const QString dir = tmp.path() + "/rep";
+        QDir().mkpath(dir);
+        ProjectData d = machine();
+        geom::Document doc;
+        doc.setParts(d.parts);
+        geom::ComponentPattern p;
+        p.sources = {doc.part(3).id};   // Socle, à la racine
+        p.dx = 0;
+        p.dy = 1;
+        p.step = 200;
+        p.count = 2;
+        p.axisLabel = "axe Y";
+        QCOMPARE(doc.addPattern(p), 1);
+        d.parts = doc.parts();
+        d.patterns = doc.patterns();
+        FileLinks links;
+        AssemblyReport rep;
+        QVERIFY(saveFileAssembly(dir + "/Machine.vlasm", d, links, rep, "test").ok);
+        const QJsonObject top = readJson(dir + "/Machine.vlasm");
+        QCOMPARE(top.value("version").toInt(), 3);
+        QCOMPARE(top.value("patterns").toArray().size(), 1);
+        ProjectData back;
+        FileLinks l2;
+        AssemblyReport r2;
+        QVERIFY(loadFileAssembly(dir + "/Machine.vlasm", back, l2, r2).ok);
+        QCOMPARE(back.parts.size(), size_t(5));
+        QCOMPARE(back.patterns.size(), size_t(1));
+        auto nameOf = [&back](unsigned id) {
+            for (const geom::Part& q : back.parts)
+                if (q.id == id) return q.name;
+            return std::string();
+        };
+        QCOMPARE(nameOf(back.patterns[0].sources[0]), std::string("Socle"));
+        QCOMPARE(nameOf(back.patterns[0].copies[0][0]), std::string("Socle (2)"));
+        geom::Document again;
+        again.setParts(back.parts);
+        again.setPatterns(back.patterns);
+        QCOMPARE(again.count(), 5);
+        QVERIFY(minCorner(again.part(again.indexOfId(back.patterns[0].copies[0][0])).shape)
+                    .Distance(minCorner(again.part(again.indexOfId(back.patterns[0].sources[0])).shape).Translated(gp_Vec(0, 200, 0))) < 1e-6);
     }
 
     void movedFolderAndAbsolutePaths() {

@@ -3,6 +3,45 @@
 The complete history, since the first version, is in French in [CHANGELOG.md](CHANGELOG.md). This file holds the
 English release notes from alpha 0.33 onwards.
 
+## beta 0.16 — 27 December 2026
+
+### Assemblies
+- **Parametric component patterns**: the pattern is kept in the project (tree > "Component patterns") and its copies,
+  in italics, **follow the original**: shape, history, material, colour and moves. Double-click the pattern to change
+  the count, spacing, direction or patterned parts (copies added or removed). A deleted copy stays deleted;
+  right-click: "Make the copies independent" or "Delete the pattern and its copies". Copies are fixed and not mated.
+  Also in file assemblies (`.vlasm` version 3).
+- **Gear mate**: rotations of two wheels linked by a ratio (suggested: ratio of the radii), opposite or same direction
+  (belt, internal ring gear), from the current position.
+- **Rack and pinion mate**: pinion rotation linked to rack travel (suggested pitch radius: the pinion's). "Mechanical"
+  group of the Assembly tab; Drag, solving and degrees of freedom take them into account.
+- AI assistant: `pattern_components` creates a parametric pattern and edits an existing one (`pattern`);
+  `describe_document` lists the patterns.
+
+### Sheet metal
+- **K-factor by material**: table per material family (steels, stainless, aluminiums, copper alloys, titanium) or per
+  specific material, three K-factors by R / t, editable ("Table…" button) and kept on the computer; the chosen factors
+  are saved in the part.
+- **Flange length**: straight after the bend (as before), or to the outer or inner virtual sharp (dimensions of a
+  drawing without the radii). A flange too short for the chosen length is refused.
+
+### Drawings
+- **Bill of materials sheet** ("Bill of materials" button): the assembly table alone, at the top of the sheet, in
+  several columns when it is long; rows that do not fit are reported. AI assistant: `create_drawing_sheet` with
+  `bom_sheet`.
+- **Edge – point dimension**: distance from a point to a straight edge, measured square to the edge. AI assistant:
+  `add_drawing_dimension` with `"kind": "edge_point"`.
+
+### Manual
+- French and English PDF manual updated: parametric patterns, gear mate, K-factor by material, flange length, bill of
+  materials sheet, edge – point dimension; 35 screenshots.
+
+### Format
+- Project format 15 as soon as one of these features is used.
+
+### Not done yet
+- Cam mate, flange on an arc of the outline, flange position (material inside / outside): to come.
+
 ## beta 0.15 — 23 December 2026
 
 ### User manual

@@ -742,6 +742,93 @@ private slots:
         QVERIFY(!c.views[1].ok);
     }
 
+    // Bêta 0.16 : feuille de nomenclature (colonnes, débordement), cote d'un point à une arête.
+    void bomSheetAndEdgePoint() {
+        std::vector<DrawPart> parts{{"Bloc", block(), {}}};
+        DSheet s;
+        s.bomSheet = true;
+        s.paper = 0;   // A4 vertical : 297 de haut
+        ComposeOptions opt;
+        opt.bomHeaders = {"Rep.", "Qté", "Désignation", "Matériau", "Masse"};
+        auto lines = [](int n) {
+            std::vector<BomLine> v;
+            for (int i = 1; i <= n; ++i) {
+                BomLine l;
+                l.item = i;
+                l.quantity = 1;
+                l.name = "Pièce " + std::to_string(i);
+                v.push_back(l);
+            }
+            return v;
+        };
+        // Lignes par colonne : (297 - 10 - 5 - (10 + 30 + 5)) / 7 - 1 = 32.
+        opt.bom = lines(10);
+        DrawingCache cache;
+        ComposedSheet c = composeSheet(s, parts, opt, cache);
+        QVERIFY(c.status.ok);
+        QCOMPARE(c.bomColumns, 1);
+        QCOMPARE(c.bomOverflow, 0);
+        QVERIFY(c.bom.valid && std::abs(c.bom.ymax - (297 - 10 - 5)) < 1e-6 && std::abs(c.bom.xmax - (210 - 10 - 5)) < 1e-6);
+        // En-tête en haut : « Rep. » au-dessus de « 1 ».
+        double yHead = -1, yOne = -1, yTen = -1;
+        for (const DxfText& t : c.texts) {
+            if (t.text == "Rep.") yHead = t.y;
+            if (t.text == "Pièce 1") yOne = t.y;
+            if (t.text == "Pièce 10") yTen = t.y;
+        }
+        QVERIFY(yHead > yOne && yOne > yTen && yTen > 0);
+        opt.bom = lines(40);   // A4 vertical : une colonne de 32 lignes, la suite ne tient pas à sa gauche
+        c = composeSheet(s, parts, opt, cache);
+        QCOMPARE(c.bomColumns, 1);
+        QCOMPARE(c.bomOverflow, 8);
+        s.paper = 2;   // A3 paysage : deux colonnes
+        c = composeSheet(s, parts, opt, cache);
+        QCOMPARE(c.bomColumns, 2);
+        QCOMPARE(c.bomOverflow, 0);
+        QVERIFY(c.bom.xmin >= 20 + 5 - 1e-6);
+        opt.bom = lines(400);   // trop pour l'A3 : lignes non dessinées signalées
+        c = composeSheet(s, parts, opt, cache);
+        QVERIFY(c.bomColumns >= 2 && c.bomOverflow > 0 && c.bomOverflow < 400);
+        QVERIFY(c.bom.xmin >= 20 + 5 - 1e-6);
+        // Nomenclature au-dessus du cartouche trop haute : signalée.
+        DSheet n = oneView();
+        n.paper = 0;
+        n.bom = true;
+        c = composeSheet(n, parts, opt, cache);
+        QVERIFY(c.bomTooTall);
+        opt.bom = lines(3);
+        c = composeSheet(n, parts, opt, cache);
+        QVERIFY(!c.bomTooTall);
+        DrawingModel m;
+        m.sheets = {s};
+        QVERIFY(usesDrawingBeta16(m));
+
+        // Cote d'un point à une arête : sommet (100, 0, 40) du bloc à l'arête du bas de la vue de face (z = 0) : 40.
+        DSheet f = oneView();
+        c = composeSheet(f, parts, {}, cache);
+        const DSnap* bottom = snapAt(c, 0, 2, 50, 0, 0);
+        if (!bottom) bottom = snapAt(c, 0, 2, 50, 60, 0);
+        const DSnap* corner = snapAt(c, 0, 0, 100, 0, 40);
+        if (!corner) corner = snapAt(c, 0, 0, 100, 60, 40);
+        QVERIFY(bottom && corner);
+        DDim d;
+        d.kind = DDimKind::EdgePoint;
+        d.a = bottom->anchor;
+        d.b = corner->anchor;
+        d.px = 120;
+        d.py = 60;
+        DDim wrong = d;   // premier point pas un milieu d'arête : en l'air
+        wrong.a = corner->anchor;
+        wrong.b = bottom->anchor;
+        f.dims = {d, wrong};
+        c = composeSheet(f, parts, {}, cache);
+        QVERIFY(!c.dims[0].dangling);
+        QVERIFY(std::abs(c.dims[0].value - 40) < 1e-6);
+        QVERIFY(c.dims[1].dangling);
+        m.sheets = {f};
+        QVERIFY(usesDrawingBeta16(m));
+    }
+
     void helpers() {
         DrawingModel m;
         QCOMPARE(nextViewLabel(m), std::string("A"));

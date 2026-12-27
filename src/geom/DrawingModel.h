@@ -73,7 +73,8 @@ struct DAnchor {
 
 // Parallel (bêta 0.15) : distance entre deux arêtes droites parallèles dans la vue (a, b : milieux d'arête), mesurée
 // perpendiculairement à elles.
-enum class DDimKind { Horizontal, Vertical, Aligned, Diameter, Radius, Angle, Chamfer, Parallel };
+// EdgePoint (bêta 0.16) : distance d'un point (b) à une arête droite (a : milieu d'arête), perpendiculairement à elle.
+enum class DDimKind { Horizontal, Vertical, Aligned, Diameter, Radius, Angle, Chamfer, Parallel, EdgePoint };
 
 // Tolérance d'une cote (bêta 0.12, ISO 14405-1 / ISO 286) : aucune, symétrique (±upper), écarts (upper, lower,
 // superposés), ajustement (« H7 », « g6 »), cotes limites (max et min superposées).
@@ -133,6 +134,9 @@ struct DSheet {
     TitleBlock title;
     bool bom = false;                  // nomenclature au-dessus du cartouche
     bool bomMoved = false;             // bêta 0.13 : nomenclature déplacée, coin bas droit en (bomX, bomY) mm papier
+    // Bêta 0.16 : feuille de nomenclature — tableau sous le bord haut du cadre, à droite, en-tête en haut, sur plusieurs
+    // colonnes (de droite à gauche) s'il est trop long ; « bom », « bomMoved » sont alors sans effet.
+    bool bomSheet = false;
     double bomX = 0, bomY = 0;
     std::vector<DView> views;
     std::vector<DDim> dims;
@@ -193,6 +197,9 @@ struct ComposedSheet {
     std::vector<DSnap> snaps;
     int dangling = 0;
     Bounds2D bom;                      // bêta 0.13 : place de la nomenclature (mm papier), si elle est dessinée
+    int bomColumns = 0;                // bêta 0.16 : feuille de nomenclature, nombre de colonnes du tableau
+    int bomOverflow = 0;               // lignes de nomenclature qui ne tiennent pas sur la feuille (non dessinées)
+    bool bomTooTall = false;           // nomenclature au-dessus du cartouche plus haute que le cadre
 };
 
 // Vues déjà calculées (projections, coupes, points d'accroche), réutilisées tant que les pièces et les réglages de la
@@ -236,6 +243,8 @@ bool usesDrawingAnnotations(const DrawingModel& m);
 bool usesDrawingBeta13(const DrawingModel& m);
 // … des éléments de la bêta 0.15 (cotes entre arêtes parallèles, coupes obliques) ?
 bool usesDrawingBeta15(const DrawingModel& m);
+// … de la bêta 0.16 (feuille de nomenclature, cote arête-point) ?
+bool usesDrawingBeta16(const DrawingModel& m);
 
 // Plan d'une feuille en vraie grandeur (DXF) : mm papier ÷ échelle.
 void scaleDrawing(Drawing& d, std::vector<DxfText>& texts, double k);

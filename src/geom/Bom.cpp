@@ -294,7 +294,7 @@ std::string bomCsv(const std::vector<BomLine>& lines, const std::vector<std::str
 }
 
 void bomTable(const std::vector<BomLine>& lines, const std::vector<std::string>& h, double right, double bottom, double th,
-              Drawing& frame, std::vector<TableText>& texts) {
+              Drawing& frame, std::vector<TableText>& texts, bool headerTop) {
     // Colonnes : repère, quantité, désignation, matériau, masse unitaire (kg). ISO 7573 : au-dessus du cartouche,
     // en-tête en bas, repères de bas en haut.
     std::vector<std::vector<std::string>> rows;
@@ -303,6 +303,7 @@ void bomTable(const std::vector<BomLine>& lines, const std::vector<std::string>&
     for (const BomLine& l : lines)
         rows.push_back({std::to_string(l.item), std::to_string(l.quantity), l.name, l.material.empty() ? "-" : l.material,
                         l.unitMass >= 0 ? fixedNumber(l.unitMass, 3) : "-"});
+    if (headerTop) std::reverse(rows.begin(), rows.end());   // dessinées de bas en haut : en-tête en dernier, en haut
     const double pad = th * 0.6, rowH = th * 2;
     std::vector<double> w(5, 0);
     for (const auto& r : rows)

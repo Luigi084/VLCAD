@@ -52,6 +52,11 @@ struct SheetFlange {
 //    sommet ; les deux rabats commencent au bord du dégagement.
 enum class BendRelief { None = 0, Rectangular = 1, Obround = 2 };
 enum class CornerRelief { None = 0, Round = 1, Square = 2 };
+// Bêta 0.16 : longueur d'un rabat mesurée depuis la fin du pli (droite seule), ou jusqu'à l'arête vive extérieure ou
+// intérieure (point d'intersection des faces prolongées, « virtual sharp »). Pour un pli de plus de 90°, l'arête vive
+// partirait à l'infini : la longueur est alors mesurée jusqu'à la tangente au pli parallèle à la paroi précédente
+// (R + t extérieure, R intérieure).
+enum class FlangeLength { Tangent = 0, OuterSharp = 1, InnerSharp = 2 };
 
 struct SheetMetalSpec {
     double thickness = 2;    // t (mm)
@@ -65,7 +70,30 @@ struct SheetMetalSpec {
     double reliefDepth = 0;  // profondeur (0 : automatique, R + t)
     CornerRelief cornerRelief = CornerRelief::None;
     double cornerSize = 0;   // Ø du trou ou côté du carré d'angle (0 : automatique, 2 (R + t))
+    // bêta 0.16
+    FlangeLength lengthRef = FlangeLength::Tangent;
+    // Facteur K selon le matériau : trois valeurs selon le rapport R / t du pli (R ≤ t, t < R ≤ 3 t, R > 3 t), prises dans
+    // la table du matériau « kMaterial » au moment du réglage (la pièce se reconstruit pareil partout).
+    bool kByMaterial = false;
+    double kTable[3] = {0.38, 0.43, 0.50};
+    std::string kMaterial;
 };
+
+// Table des facteurs K par matériau (bêta 0.16) : une ligne par famille de la bibliothèque (« Aciers », « Aluminiums »…)
+// ou par matériau précis (« Inox 304 »), trois valeurs selon R / t. Valeurs par défaut : celles, courantes, du pliage
+// en l'air (tableau des guides de tôlerie : matériaux tendres, mi-durs, durs), à ajuster à la presse de l'atelier.
+struct KFactorRow {
+    std::string name;
+    double k[3] = {0.38, 0.43, 0.50};
+};
+std::vector<KFactorRow> defaultKTable();
+// Ligne de la table pour un matériau : son nom exact, sinon sa famille dans la bibliothèque ; -1 si aucune.
+int matchKRow(const std::vector<KFactorRow>& table, const std::string& material);
+
+// Recul d'un pli (mm) : ce qu'il faut ôter d'une longueur mesurée selon « ref » pour avoir la longueur droite.
+double flangeSetback(FlangeLength ref, double angleDeg, double radius, double thickness);
+// K d'un pli de rayon « radius » selon les réglages de la tôle (imposé, table du matériau ou DIN 6935).
+double sheetKAt(const SheetMetalSpec& s, double radius);
 
 // Dimensions effectives des dégagements (automatiques comprises).
 double reliefWidthOf(const SheetMetalSpec& s);
@@ -75,6 +103,8 @@ double cornerSizeOf(const SheetMetalSpec& s);
 bool usesSheetBeta14(const SheetMetalSpec& s);
 // … de la bêta 0.15 (rabats sur un rabat) ?
 bool usesSheetBeta15(const SheetMetalSpec& s);
+// … de la bêta 0.16 (longueur à l'arête vive, facteur K selon le matériau) ?
+bool usesSheetBeta16(const SheetMetalSpec& s);
 // Plis d'un rabat dans l'ordre : le rabat lui-même puis ses rabats suivants (chacun vu comme un rabat : angle, longueur,
 // rayon, sens).
 std::vector<SheetFlange> flangeChain(const SheetFlange& f);

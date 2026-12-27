@@ -391,6 +391,40 @@ inférieur et reste lisible par la bêta 0.14.
     `horizontal` et `cut` sont alors sans effet ; `flip` retourne le côté regardé. La coupe regarde perpendiculairement
     au trait, dans le plan de la vue mère ; le trait devient l'axe horizontal de la vue en coupe.
 
+## Extensions de la bêta 0.16 (`formatVersion` 15)
+
+Un fichier passe au format 15 seulement s'il utilise un des éléments suivants ; sinon il garde le format 14 ou
+inférieur et reste lisible par la bêta 0.15.
+
+- `"patterns"` (racine) : répétitions de composants paramétriques.
+
+  ```json
+  "patterns": [ { "id": 1, "name": "Répétition linéaire 1", "type": "linear", "parts": [3],
+                  "direction": [0, 1, 0], "axisLabel": "axe Y de l'origine", "spacing": 25, "count": 3,
+                  "copies": [[4], [null]] } ]
+  ```
+
+  `parts` : identifiants des pièces répétées ; `type` `linear` (`direction`, `spacing` en mm) ou `circular` (`origin` :
+  point de l'axe, `direction` : sens de l'axe, `angle` en degrés, `equalSpacing` : angle total réparti ou angle entre
+  deux copies) ; `count` de 2 à 500, original compris ; `copies[k][s]` : identifiant de la copie de `parts[s]` à la
+  position k + 2, `null` = copie supprimée par l'utilisateur (place laissée vide). Les copies sont des pièces
+  ordinaires du fichier (géométrie, historique = historique de l'original + un déplacement « Répétition k », `fixed`) ;
+  à la lecture, elles sont refaites depuis l'original. Une répétition dont aucune pièce répétée n'est retrouvée est
+  ignorée.
+- Tôle (`sheet`) : `"lengthRef"` : `"tangent"` (absent : droite après le pli), `"outerSharp"` ou `"innerSharp"`
+  (longueur jusqu'à l'arête vive extérieure ou intérieure ; au-delà de 90°, à la tangence prolongée) ;
+  `"kByMaterial": { "material": "Aciers", "k": [0.38, 0.43, 0.50] }` : facteurs K copiés de la table pour R ≤ t,
+  t < R ≤ 3 t et R > 3 t (chacun dans ]0 ; 1]), qui remplacent le facteur K DIN ou imposé ; `material` : ligne de la
+  table utilisée (affichage).
+- Contraintes : `"type": "gear"` (`value` : rapport > 0, `flip` : même sens de rotation) et `"type": "rackPinion"`
+  (`a` : face cylindrique ou arête circulaire du pignon, `b` : arête droite de la crémaillère ; `value` : rayon
+  primitif en mm > 0, `flip` : sens inversé). Les deux lient les mouvements à partir de la position enregistrée.
+- Mise en plan : feuille `"bomSheet": true` (feuille de nomenclature : tableau de l'ensemble seul, en colonnes ; la
+  clé `bom` des autres feuilles est alors `false`) ; cote `"kind": "edgePoint"` : `a` milieu d'une arête droite
+  (`"kind": "mid"`), `b` un point quelconque ; distance de `b` à la droite de l'arête.
+- `.vlasm` en version 3 dès qu'il porte des répétitions (`"patterns"` de l'assemblage principal, pièces désignées par
+  leur chemin de composants, `[1, 0]`) ou une contrainte d'engrenage / pignon-crémaillère.
+
 ## Assemblage de fichiers : `.vlasm` et `.vlpart` (bêta 0.9)
 
 Comme SolidWorks (`.sldasm` → `.sldprt`), un assemblage peut être enregistré en plusieurs fichiers qui se désignent
@@ -474,5 +508,8 @@ gardée.
   perdrait les contraintes sur arêtes et sommets et les bornes, et construirait la tôle sans retraits ni dégagements.
 - Un fichier au format 14 est refusé par une version antérieure à la bêta 0.15 : elle construirait la tôle sans ses
   rabats sur un rabat et perdrait les cotes entre arêtes et les coupes obliques (lues comme des coupes droites).
+- Un fichier au format 15 (ou un `.vlasm` en version 3) est refusé par une version antérieure à la bêta 0.16 : elle
+  perdrait les répétitions paramétriques (copies devenues indépendantes), les engrenages, la feuille de nomenclature
+  et les cotes arête – point, et construirait la tôle avec un autre facteur K ou d'autres longueurs de rabat.
 - Un fichier au format 11 est refusé par une version antérieure à la bêta 0.12 : elle ne saurait pas reconstruire la
   tôle et perdrait les annotations de la mise en plan.

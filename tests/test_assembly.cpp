@@ -11,7 +11,10 @@
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <Bnd_Box.hxx>
+#include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
+#include <TopoDS_Edge.hxx>
+#include <TopoDS_Vertex.hxx>
 #include <TopoDS.hxx>
 #include <gp_Ax2.hxx>
 
@@ -514,6 +517,216 @@ private slots:
         // Copie d'une copie : numérotée comme l'original.
         QCOMPARE(d.addPatternCopies({2}, {lin[0]}, "Déplacement "), 1);
         QCOMPARE(d.part(9).name, std::string("Patte (7)"));
+    }
+
+    // Bêta 0.16 : engrenage et pignon-crémaillère — mouvements liés à partir de la position actuelle.
+    void gearAndRack() {
+        auto cyl = [](double x, double r, double h) {
+            return BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(x, 0, 0), gp::DZ()), r, h).Shape();
+        };
+        // Bâti : socle (dessus à z = 0) et deux axes Ø10 et Ø8.
+        TopoDS_Shape bati = BRepAlgoAPI_Fuse(box(-50, -60, -10, 110, 90, 10), cyl(0, 5, 10)).Shape();
+        bati = BRepAlgoAPI_Fuse(bati, cyl(30, 4, 10)).Shape();
+        // Roues : R20 (avec un ergot pour la saisir) et R10.
+        const TopoDS_Shape roueA = BRepAlgoAPI_Fuse(cyl(0, 20, 5), box(20, -2, 0, 5, 4, 5)).Shape();
+        Document d;
+        d.add("Bâti", bati);
+        d.add("Roue A", roueA);
+        d.add("Roue B", cyl(30, 10, 5));
+        d.setFixed(0, true);
+        std::vector<Mate> m{mate(MateType::Concentric, d, 0, cylFace(bati, 5), 1, cylFace(roueA, 20)),
+                            mate(MateType::Concentric, d, 0, cylFace(bati, 4), 2, cylFace(d.part(2).shape, 10)),
+                            mate(MateType::Gear, d, 1, cylFace(roueA, 20), 2, cylFace(d.part(2).shape, 10), 2)};
+        d.setMates(m);
+        QVERIFY(usesMatesBeta16(d.mates()) && !usesMatesBeta16({m[0]}));
+        QCOMPARE(std::string(mateTypeName(MateType::Gear)), std::string("Engrenage"));
+        // Résoudre : déjà satisfait (rien ne bouge) ; l'engrenage retire une rotation.
+        MateSolve s;
+        QVERIFY(solveMates(d.parts(), d.mates(), s).ok);
+        QVERIFY(s.moves.empty());
+        QVERIFY(near(mateError(d.parts(), d.mates()[2]), 0, 1e-9));
+        DofReport dof;
+        QVERIFY(mateDof(d.parts(), d.mates(), dof).ok);
+        // Chaque roue garde sa rotation et son coulissement sur l'axe (comptés pièce par pièce, la rotation liée compte
+        // pour chacune) ; l'engrenage n'est pas redondant.
+        for (const PartDof& p : dof.parts)
+            if (p.part == 1 || p.part == 2) QVERIFY2(p.rotations == 1 && p.translations == 1, std::to_string(p.rotations).c_str());
+        QVERIFY(dof.redundantMates.empty());
+        // La roue A tirée par son ergot de 10° : la roue B tourne de 20° en sens inverse.
+        const double a10 = 10 * kPi / 180;
+        QVERIFY(dragWithMates(d.parts(), d.mates(), 1, gp_Pnt(22.5, 0, 2.5), gp_Pnt(22.5 * std::cos(a10), 22.5 * std::sin(a10), 2.5), s).ok);
+        auto zAngle = [&s](int part) {
+            for (const auto& [i, t] : s.moves)
+                if (i == part) return std::atan2(t.Value(2, 1), t.Value(1, 1)) * 180 / kPi;
+            return 0.0;
+        };
+        QVERIFY2(near(zAngle(1), 10, 1e-3), std::to_string(zAngle(1)).c_str());
+        QVERIFY2(near(zAngle(2), -20, 1e-3), std::to_string(zAngle(2)).c_str());
+        m[2].flip = true;   // même sens (courroie)
+        d.setMates(m);
+        QVERIFY(dragWithMates(d.parts(), d.mates(), 1, gp_Pnt(22.5, 0, 2.5), gp_Pnt(22.5 * std::cos(a10), 22.5 * std::sin(a10), 2.5), s).ok);
+        QVERIFY(near(zAngle(2), 20, 1e-3));
+        // Paire refusée : une face plane pour un engrenage.
+        QVERIFY(!checkMateElements(MateType::Gear, cylFace(roueA, 20), planeFace(bati, gp::DZ(), 0)).ok);
+
+        // Crémaillère posée sur le socle, parallèle à X ; arête droite du dessus, côté y = -40.
+        Document r;
+        r.add("Bâti", bati);
+        r.add("Pignon", roueA);
+        r.add("Crémaillère", box(-40, -40, 0, 80, 5, 5));
+        r.setFixed(0, true);
+        TopoDS_Edge edge;
+        for (TopExp_Explorer ex(r.part(2).shape, TopAbs_EDGE); ex.More(); ex.Next()) {
+            const TopoDS_Edge e = TopoDS::Edge(ex.Current());
+            TopoDS_Vertex v1, v2;
+            TopExp::Vertices(e, v1, v2);
+            const gp_Pnt p1 = BRep_Tool::Pnt(v1), p2 = BRep_Tool::Pnt(v2);
+            if (std::abs(p1.Y() + 40) < 1e-9 && std::abs(p2.Y() + 40) < 1e-9 && std::abs(p1.Z() - 5) < 1e-9 && std::abs(p2.Z() - 5) < 1e-9) edge = e;
+        }
+        QVERIFY(!edge.IsNull());
+        QVERIFY(checkMateElements(MateType::RackPinion, cylFace(roueA, 20), edge).ok);
+        QVERIFY(!checkMateElements(MateType::RackPinion, cylFace(roueA, 20), cylFace(d.part(2).shape, 10)).ok);
+        Mate rp;
+        rp.type = MateType::RackPinion;
+        rp.a = mateRefOf(r.part(1).id, cylFace(roueA, 20));
+        rp.b = mateRefOf(r.part(2).id, edge);
+        rp.value = 20;
+        r.setMates({mate(MateType::Concentric, r, 0, cylFace(bati, 5), 1, cylFace(roueA, 20)),
+                    mate(MateType::Coincident, r, 0, planeFace(bati, gp::DZ(), 0), 2, planeFace(r.part(2).shape, -gp::DZ(), 0)),
+                    mate(MateType::Parallel, r, 0, planeFace(bati, -gp::DY(), 60), 2, planeFace(r.part(2).shape, -gp::DY(), 40)), rp});
+        QVERIFY(solveMates(r.parts(), r.mates(), s).ok);
+        QVERIFY(s.moves.empty());
+        {
+            const IoResult dr = dragWithMates(r.parts(), r.mates(), 1, gp_Pnt(22.5, 0, 2.5), gp_Pnt(22.5 * std::cos(a10), 22.5 * std::sin(a10), 2.5), s);
+            QVERIFY2(dr.ok, dr.message.c_str());
+        }
+        double travel = 0;
+        for (const auto& [i, t] : s.moves)
+            if (i == 2) travel = t.TranslationPart().X();
+        QVERIFY2(near(std::abs(travel), 20 * a10, 1e-3), std::to_string(travel).c_str());   // 3,49 mm
+        // Projet : valeur et type relus.
+        cao::project::ProjectData in;
+        in.parts = r.parts();
+        in.mates = r.mates();
+        cao::project::ProjectData out;
+        QVERIFY(cao::project::projectFromJson(cao::project::projectToJson(in, "test"), out).ok);
+        QCOMPARE(int(out.mates.size()), 4);
+        QVERIFY(out.mates[3].type == MateType::RackPinion && out.mates[3].value == 20 && out.mates[3].b.kind == MateRefKind::Edge);
+        QVERIFY(cao::project::projectToJson(in, "test").contains("\"formatVersion\": 15"));
+    }
+
+    // Bêta 0.16 : répétition paramétrique — copies qui suivent la pièce répétée, réglages modifiables après coup.
+    void parametricPattern() {
+        Document d;
+        Feature fb;
+        fb.kind = FeatureKind::Box;
+        fb.sx = 10; fb.sy = 4; fb.sz = 2;
+        TopoDS_Shape s;
+        QVERIFY(rebuildPart({fb}, s).ok);
+        d.add("Patte", s);
+        d.setHistory(0, {fb});
+        d.setMaterial(0, "Acier");
+        ComponentPattern p;
+        p.sources = {d.part(0).id};
+        p.dx = 1; p.dy = 0; p.dz = 0;
+        p.step = 20;
+        p.count = 3;
+        p.axisLabel = "axe X";
+        QCOMPARE(d.addPattern(p), 2);
+        QCOMPARE(d.count(), 3);
+        QCOMPARE(int(d.patterns().size()), 1);
+        QCOMPARE(d.patterns()[0].name, std::string("Répétition linéaire 1"));
+        QCOMPARE(d.part(1).name, std::string("Patte (2)"));
+        QVERIFY(d.part(1).fixed && d.part(2).fixed && !d.part(0).fixed);
+        QCOMPARE(d.patternOfCopy(d.part(2).id), 0);
+        QCOMPARE(d.patternOfSource(d.part(0).id), 0);
+        QCOMPARE(d.patternOfCopy(d.part(0).id), -1);
+        double bb[6];
+        bounds(d.part(2).shape, bb);
+        QVERIFY(near(bb[0], 40) && near(bb[3], 50));
+        bool all = false;
+        d.takeFollowed(all);
+        QVERIFY(all);
+        // L'original change de taille et de matière : les copies suivent, à leur place.
+        Feature big = fb;
+        big.sx = 15;
+        QVERIFY(rebuildPart({big}, s).ok);
+        d.setHistory(0, {big});
+        d.replace(0, s);
+        d.setMaterial(0, "Laiton");
+        bounds(d.part(1).shape, bb);
+        QVERIFY(near(bb[0], 20) && near(bb[3], 35));
+        QCOMPARE(d.part(2).material, std::string("Laiton"));
+        TopoDS_Shape again;
+        QVERIFY(rebuildPart(d.part(2).history, again).ok);
+        double ab[6];
+        bounds(again, ab);
+        QVERIFY(near(ab[0], 40) && near(ab[3], 55));
+        const std::vector<int> f = d.takeFollowed(all);
+        QVERIFY(!all && f == std::vector<int>({1, 2}));
+        // L'original est déplacé : les copies aussi.
+        gp_Trsf up;
+        up.SetTranslation(gp_Vec(0, 0, 5));
+        d.moveRigid(0, up, "Déplacement 1");
+        bounds(d.part(2).shape, bb);
+        QVERIFY(near(bb[2], 5) && near(bb[5], 7));
+        // Nombre et pas changés.
+        ComponentPattern q = d.patterns()[0];
+        q.count = 5;
+        q.step = 30;
+        QVERIFY(d.updatePattern(0, q).ok);
+        QCOMPARE(d.count(), 5);
+        bounds(d.part(4).shape, bb);
+        QVERIFY(near(bb[0], 120));
+        QCOMPARE(d.part(1).name, std::string("Patte (2)"));   // copies existantes gardées (même nom, même identifiant)
+        // Une copie supprimée reste supprimée.
+        const unsigned gone = d.part(2).id;
+        d.remove(2);
+        QCOMPARE(d.patterns()[0].copies[1][0], 0u);
+        d.setMaterial(0, "Acier");
+        QCOMPARE(d.count(), 4);
+        QCOMPARE(d.indexOfId(gone), -1);
+        q = d.patterns()[0];
+        q.count = 2;   // moins de positions : copies en trop supprimées
+        QVERIFY(d.updatePattern(0, q).ok);
+        QCOMPARE(d.count(), 2);
+        // Valeurs refusées.
+        q.count = 1;
+        QVERIFY(!d.updatePattern(0, q).ok);
+        q.count = 3;
+        q.step = 0;
+        QVERIFY(!d.updatePattern(0, q).ok);
+        q.step = 10;
+        q.sources = {d.part(1).id};   // une copie ne se répète pas par sa propre répétition
+        QVERIFY(!d.updatePattern(0, q).ok);
+        // Annuler : répétition et copies d'avant.
+        d.checkpoint();
+        d.removePattern(0, true);
+        QCOMPARE(d.count(), 1);
+        QVERIFY(d.patterns().empty());
+        QVERIFY(d.undo());
+        QCOMPARE(d.count(), 2);
+        QCOMPARE(int(d.patterns().size()), 1);
+        // Copies rendues indépendantes : libres, ne suivent plus.
+        d.removePattern(0, false);
+        QCOMPARE(d.count(), 2);
+        QVERIFY(!d.part(1).fixed);
+        d.setMaterial(0, "Inox");
+        QCOMPARE(d.part(1).material, std::string("Acier"));
+        // Pièce répétée supprimée : la répétition disparaît, ses copies restent.
+        p.sources = {d.part(0).id};
+        p.circular = true;
+        p.dx = 0; p.dz = 1;
+        p.step = 360;
+        p.count = 4;
+        QCOMPARE(d.addPattern(p), 3);
+        QCOMPARE(d.count(), 5);
+        d.remove(0);
+        QVERIFY(d.patterns().empty());
+        QCOMPARE(d.count(), 4);
+        ComponentPattern bad;
+        QVERIFY(!validatePattern(bad).ok);   // aucune pièce
+        QCOMPARE(d.addPattern(bad), -1);
     }
 
     // Bêta 0.14 : sommet sur sommet, sommet sur plan, arête dans un plan, arêtes alignées, cercle concentrique.

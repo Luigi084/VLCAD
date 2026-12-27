@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Notice d'utilisation de VLCAD en PDF (bêta 0.15).
+"""Notice d'utilisation de VLCAD en PDF (bêta 0.16).
 
     python3 tools/notice/build_notice.py --lang fr --images <dossier des captures> --out VLCAD-Notice-fr.pdf
 

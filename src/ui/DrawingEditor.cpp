@@ -126,6 +126,8 @@ DrawingEditor::DrawingEditor(geom::Document& doc, DrawingHost host, QWidget* par
     act("dp-feuille-ajouter", vt("Feuille"), vt("Nouvelle feuille : 3 vues des pièces sélectionnées dans l'arbre (sinon de toutes)"),
         [this] { addSheet(); });
     act("dp-feuille", vt("Cartouche"), vt("Format, échelle, cartouche et nomenclature de la feuille"), [this] { sheetProperties(); });
+    act("dp-feuille-nomenclature", vt("Nomenclature"), vt("Nouvelle feuille de nomenclature : le tableau de l'ensemble seul, sur plusieurs colonnes si besoin"),
+        [this] { addBomSheet(); });
     m_bar->addSeparator();
     // Outils regroupés en boutons à menu : le bouton garde le dernier outil choisi (comme SolidWorks).
     auto mkAct = [&](const char* ic, const QString& text, const QString& tip, std::function<void()> f) {
@@ -186,6 +188,8 @@ DrawingEditor::DrawingEditor(geom::Document& doc, DrawingHost host, QWidget* par
            mkMode(Mode::DimAligned, "dp-cote-alignee", vt("Alignée"), vt("Cote alignée sur deux points, puis la place de la cote")),
            mkMode(Mode::DimParallel, "dp-cote-aretes", vt("Entre arêtes"),
                   vt("Distance entre deux arêtes parallèles : cliquez les deux arêtes, puis la place de la cote")),
+           mkMode(Mode::DimEdgePoint, "dp-cote-arete-point", vt("Arête – point"),
+                  vt("Distance d'un point à une arête droite : cliquez l'arête, le point, puis la place de la cote")),
            mkMode(Mode::DimDiameter, "dp-cote-diametre", vt("Diamètre"), vt("Cote de diamètre : un cercle, puis la place du texte")),
            mkMode(Mode::DimRadius, "dp-cote-rayon", vt("Rayon"), vt("Cote de rayon : un cercle ou un arc, puis la place du texte")),
            mkMode(Mode::DimAngle, "dp-cote-angle", vt("Angle"), vt("Cote d'angle : le sommet, un point de chaque côté, puis la place de l'arc (son côté choisit l'angle ou son supplément)")),
@@ -363,7 +367,7 @@ void DrawingEditor::recompose() {
     geom::DSheet sheet = preparedSheet(m_sheet);
     std::vector<geom::DrawPart> parts = drawParts();
     geom::ComposeOptions opt = composeOptions();
-    if (sheet.bom && m_host.bom) {
+    if ((sheet.bom || sheet.bomSheet) && m_host.bom) {
         opt.bom = m_host.bom();
         if (m_host.bomHeaders) opt.bomHeaders = m_host.bomHeaders();
     }
@@ -454,6 +458,10 @@ void DrawingEditor::updateStatus() {
         s = vt("%1 vue(s), %2 cote(s), %3 annotation(s)").arg(m_result.views.size()).arg(m_result.dims.size()).arg(m_result.notes.size());
         if (m_result.dangling > 0)
             s += QStringLiteral(" — ") + vt("%1 cote(s) en l'air (point introuvable dans la pièce modifiée) : en rouge, à supprimer ou refaire").arg(m_result.dangling);
+        if (m_result.bomOverflow > 0)
+            s += QStringLiteral(" — ") + vt("%1 ligne(s) de nomenclature ne tiennent pas sur la feuille : prenez un format plus grand").arg(m_result.bomOverflow);
+        if (m_result.bomTooTall)
+            s += QStringLiteral(" — ") + vt("nomenclature plus haute que le cadre : mettez-la sur une feuille de nomenclature (bouton « Nomenclature »)");
         for (size_t i = 0; i < m_result.views.size(); ++i)
             if (!m_result.views[i].ok && !m_result.views[i].message.empty())
                 s += QStringLiteral(" — ") + vt("vue %1 : %2").arg(i + 1).arg(QString::fromStdString(m_result.views[i].message));
@@ -466,6 +474,10 @@ void DrawingEditor::updateStatus() {
     case Mode::DimAligned:
         hint = m_picks.size() < 2 ? vt("Cliquez le point %1 (sommet ou centre, dans une même vue).").arg(m_picks.size() + 1)
                                   : vt("Cliquez la place de la ligne de cote.");
+        break;
+    case Mode::DimEdgePoint:
+        hint = m_picks.empty() ? vt("Cliquez l'arête droite.") : m_picks.size() < 2 ? vt("Cliquez le point (dans la même vue).")
+                                                                                   : vt("Cliquez la place de la ligne de cote.");
         break;
     case Mode::DimParallel:
         hint = m_picks.size() < 2 ? vt("Cliquez l'arête droite %1 (parallèle à la première, dans la même vue).").arg(m_picks.size() + 1)
@@ -536,6 +548,32 @@ void DrawingEditor::addSheet() {
     recompose();
 }
 
+// Bêta 0.16 : feuille qui ne porte que la nomenclature de l'ensemble (cartouche repris de la feuille courante).
+void DrawingEditor::addBomSheet() {
+    if (!m_host.bom || m_host.bom().empty()) {
+        QMessageBox::information(this, vt("Mise en plan"), vt("Pas de nomenclature : ouvrez ou créez d'abord des pièces."));
+        return;
+    }
+    geom::DSheet sh;
+    sh.bomSheet = true;
+    const auto& sheets = model().sheets;
+    if (!sheets.empty() && m_sheet >= 0 && m_sheet < int(sheets.size())) {
+        sh.title = sheets[size_t(m_sheet)].title;
+        sh.paper = sheets[size_t(m_sheet)].paper;
+    } else if (m_host.titleDefaults) {
+        sh.title = m_host.titleDefaults();
+    }
+    sh.title.title = sh.title.title.empty() ? vt("Nomenclature").toStdString() : sh.title.title + " — " + vt("Nomenclature").toStdString();
+    edit([&](geom::DrawingModel& m) {
+        for (geom::DSheet& s : m.sheets) s.bom = false;   // le tableau passe sur sa feuille
+        m.sheets.push_back(sh);
+    }, vt("Feuille de nomenclature ajoutée."));
+    m_sheet = int(m_doc.drawing().sheets.size()) - 1;
+    rebuildTabs();
+    fit();
+    recompose();
+}
+
 void DrawingEditor::deleteSelection() {
     if (m_selNote >= 0) {
         const int n = m_selNote;
@@ -597,6 +635,10 @@ void DrawingEditor::sheetProperties() {
     auto* date = line(cur.title.date);
     auto* bom = new QCheckBox(vt("Nomenclature au-dessus du cartouche"), &dlg);
     bom->setChecked(cur.bom);
+    auto* bomSheet = new QCheckBox(vt("Feuille de nomenclature (tableau seul, en haut à droite, sur plusieurs colonnes)"), &dlg);
+    bomSheet->setChecked(cur.bomSheet);
+    bom->setEnabled(!cur.bomSheet);
+    connect(bomSheet, &QCheckBox::toggled, bom, [bom](bool on) { bom->setEnabled(!on); });
     form->addRow(vt("Format"), paper);
     form->addRow(vt("Échelle"), scale);
     form->addRow(vt("Titre"), title);
@@ -607,6 +649,7 @@ void DrawingEditor::sheetProperties() {
     form->addRow(vt("Masse"), mass);
     form->addRow(vt("Date"), date);
     form->addRow(QString(), bom);
+    form->addRow(QString(), bomSheet);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
     QPushButton* del = buttons->addButton(vt("Supprimer la feuille"), QDialogButtonBox::DestructiveRole);
     bool deleteIt = false;
@@ -631,6 +674,8 @@ void DrawingEditor::sheetProperties() {
         s.title.mass = mass->text().trimmed().toStdString();
         s.title.date = date->text().trimmed().toStdString();
         s.bom = bom->isChecked();
+        s.bomSheet = bomSheet->isChecked();
+        if (s.bomSheet) s.bom = false;
         // Changement d'échelle : les vues gardent leur centre, cotes rapprochées ou écartées d'autant.
         if (std::abs(newScale - oldScale) > 1e-12)
             for (geom::DDim& d : s.dims) {
@@ -1034,7 +1079,7 @@ void DrawingEditor::exportDrawing(bool pdf) {
     int dangling = 0;
     for (geom::DSheet& s : sheets) {
         geom::ComposeOptions o = opt;
-        if (!s.bom) o.bom.clear();
+        if (!s.bom && !s.bomSheet) o.bom.clear();
         geom::ComposedSheet c = geom::composeSheet(s, parts, o, *m_cache);
         if (!c.status.ok) { r = c.status; break; }
         dangling += c.dangling;
@@ -1272,7 +1317,7 @@ void DrawingEditor::paintCanvas(QPainter& p) {
             for (const geom::DSnap& sn : m_result.snaps) {
                 if (!m_picks.empty() && sn.view != m_picks.front().view) continue;
                 if ((m_mode == Mode::DimDiameter || m_mode == Mode::DimRadius) && sn.anchor.kind != 1) continue;
-                if (m_mode == Mode::DimParallel && sn.anchor.kind != 2) continue;
+                if ((m_mode == Mode::DimParallel || (m_mode == Mode::DimEdgePoint && m_picks.empty())) && sn.anchor.kind != 2) continue;
                 const QPointF q = toScreen(sn.at.x, sn.at.y);
                 if (sn.anchor.kind == 2) p.drawRect(QRectF(q.x() - 2, q.y() - 2, 4, 4));   // milieu d'arête : carré
                 else p.drawEllipse(q, 2.2, 2.2);
@@ -1283,12 +1328,16 @@ void DrawingEditor::paintCanvas(QPainter& p) {
             p.setPen(QPen(QColor(224, 112, 0), 2));
             p.setBrush(Qt::NoBrush);
             p.drawEllipse(toScreen(sn.at.x, sn.at.y), 6, 6);
-            if (m_mode == Mode::DimParallel) p.drawLine(toScreen(sn.e0.x, sn.e0.y), toScreen(sn.e1.x, sn.e1.y));
+            if (m_mode == Mode::DimParallel || (m_mode == Mode::DimEdgePoint && m_picks.empty()))
+                p.drawLine(toScreen(sn.e0.x, sn.e0.y), toScreen(sn.e1.x, sn.e1.y));
         }
         p.setPen(QPen(blue, 2));
         for (const geom::DSnap& sn : m_picks) {
             p.drawEllipse(toScreen(sn.at.x, sn.at.y), 5, 5);
-            if (m_mode == Mode::DimParallel) p.drawLine(toScreen(sn.e0.x, sn.e0.y), toScreen(sn.e1.x, sn.e1.y));
+            if ((m_mode == Mode::DimParallel || m_mode == Mode::DimEdgePoint) && sn.anchor.kind == 2 && &sn == &m_picks.front())
+                p.drawLine(toScreen(sn.e0.x, sn.e0.y), toScreen(sn.e1.x, sn.e1.y));
+            else if (m_mode == Mode::DimParallel)
+                p.drawLine(toScreen(sn.e0.x, sn.e0.y), toScreen(sn.e1.x, sn.e1.y));
         }
         if (m_haveDetailCenter) p.drawEllipse(toScreen(m_detailCenter.x(), m_detailCenter.y()), 4, 4);
     }
@@ -1340,6 +1389,7 @@ void DrawingEditor::mousePress(QMouseEvent* e) {
     case Mode::DimV:
     case Mode::DimAligned:
     case Mode::DimParallel:
+    case Mode::DimEdgePoint:
     case Mode::DimDiameter:
     case Mode::DimRadius:
     case Mode::DimAngle:
@@ -1354,12 +1404,20 @@ void DrawingEditor::mousePress(QMouseEvent* e) {
                           m_mode == Mode::NoteDatum || m_mode == Mode::NoteWeld;
         const size_t need = circle || note ? 1 : m_mode == Mode::DimAngle ? 3 : 2;
         if (m_picks.size() < need) {
-            const bool edges = m_mode == Mode::DimParallel;
+            const bool edges = m_mode == Mode::DimParallel || (m_mode == Mode::DimEdgePoint && m_picks.empty());
             const int s = snapAt(pos, m_picks.empty() ? -1 : m_picks.front().view, circle, edges);
             if (s < 0) return;
             const geom::DSnap& sn = m_result.snaps[size_t(s)];
             for (const geom::DSnap& q : m_picks)
                 if (sn.anchor.kind == q.anchor.kind && std::hypot(sn.at.x - q.at.x, sn.at.y - q.at.y) < 1e-6) return;   // même point
+            if (m_mode == Mode::DimEdgePoint && m_picks.size() == 1) {   // le point ne doit pas être sur la droite de l'arête
+                const geom::DSnap& q = m_picks.front();
+                const double ax = q.e1.x - q.e0.x, ay = q.e1.y - q.e0.y, la = std::hypot(ax, ay);
+                if (la < 1e-9 || std::abs((sn.at.x - q.at.x) * -ay + (sn.at.y - q.at.y) * ax) / la < 1e-6) {
+                    m_status->setText(vt("Ce point est sur la droite de l'arête : la distance est nulle."));
+                    return;
+                }
+            }
             if (edges && !m_picks.empty()) {   // la deuxième arête doit être parallèle à la première
                 const geom::DSnap& q = m_picks.front();
                 const double ax = q.e1.x - q.e0.x, ay = q.e1.y - q.e0.y, bx = sn.e1.x - sn.e0.x, by = sn.e1.y - sn.e0.y;
@@ -1434,6 +1492,7 @@ void DrawingEditor::mousePress(QMouseEvent* e) {
         case Mode::DimV: d.kind = geom::DDimKind::Vertical; break;
         case Mode::DimAligned: d.kind = geom::DDimKind::Aligned; break;
         case Mode::DimParallel: d.kind = geom::DDimKind::Parallel; break;
+        case Mode::DimEdgePoint: d.kind = geom::DDimKind::EdgePoint; break;
         case Mode::DimDiameter: d.kind = geom::DDimKind::Diameter; break;
         case Mode::DimRadius: d.kind = geom::DDimKind::Radius; break;
         case Mode::DimAngle: d.kind = geom::DDimKind::Angle; break;
@@ -1761,7 +1820,8 @@ void DrawingEditor::mouseMove(QMouseEvent* e) {
     if (m_mode == Mode::Select || m_mode == Mode::ViewProjected) view = dimAt(paper) >= 0 || noteAt(paper) >= 0 ? -1 : viewAt(paper);
     else if (m_mode != Mode::NoteText && (m_mode != Mode::Detail || m_haveDetailCenter == false))
         snap = snapAt(pos, m_picks.empty() ? (m_cutView >= 0 ? m_cutView : -1) : m_picks.front().view,
-                      m_mode == Mode::DimDiameter || m_mode == Mode::DimRadius, m_mode == Mode::DimParallel);
+                      m_mode == Mode::DimDiameter || m_mode == Mode::DimRadius,
+                      m_mode == Mode::DimParallel || (m_mode == Mode::DimEdgePoint && m_picks.empty()));
     const size_t need = m_mode == Mode::DimDiameter || m_mode == Mode::DimRadius || m_mode == Mode::NoteBalloon || m_mode == Mode::NoteSurface ||
                                 m_mode == Mode::NoteGdt || m_mode == Mode::NoteDatum || m_mode == Mode::NoteWeld
                             ? 1u

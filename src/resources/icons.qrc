@@ -19,10 +19,14 @@
         <file>icons/ribbon/dark/asm-coincidence@2x.png</file>
         <file>icons/ribbon/dark/asm-concentrique.png</file>
         <file>icons/ribbon/dark/asm-concentrique@2x.png</file>
+        <file>icons/ribbon/dark/asm-cremaillere.png</file>
+        <file>icons/ribbon/dark/asm-cremaillere@2x.png</file>
         <file>icons/ribbon/dark/asm-ddl.png</file>
         <file>icons/ribbon/dark/asm-ddl@2x.png</file>
         <file>icons/ribbon/dark/asm-distance.png</file>
         <file>icons/ribbon/dark/asm-distance@2x.png</file>
+        <file>icons/ribbon/dark/asm-engrenage.png</file>
+        <file>icons/ribbon/dark/asm-engrenage@2x.png</file>
         <file>icons/ribbon/dark/asm-fixe.png</file>
         <file>icons/ribbon/dark/asm-fixe@2x.png</file>
         <file>icons/ribbon/dark/asm-glisser.png</file>
@@ -121,6 +125,8 @@
         <file>icons/ribbon/dark/dp-cote-alignee@2x.png</file>
         <file>icons/ribbon/dark/dp-cote-angle.png</file>
         <file>icons/ribbon/dark/dp-cote-angle@2x.png</file>
+        <file>icons/ribbon/dark/dp-cote-arete-point.png</file>
+        <file>icons/ribbon/dark/dp-cote-arete-point@2x.png</file>
         <file>icons/ribbon/dark/dp-cote-aretes.png</file>
         <file>icons/ribbon/dark/dp-cote-aretes@2x.png</file>
         <file>icons/ribbon/dark/dp-cote-diametre.png</file>
@@ -147,6 +153,8 @@
         <file>icons/ribbon/dark/dp-dxf@2x.png</file>
         <file>icons/ribbon/dark/dp-feuille-ajouter.png</file>
         <file>icons/ribbon/dark/dp-feuille-ajouter@2x.png</file>
+        <file>icons/ribbon/dark/dp-feuille-nomenclature.png</file>
+        <file>icons/ribbon/dark/dp-feuille-nomenclature@2x.png</file>
         <file>icons/ribbon/dark/dp-feuille.png</file>
         <file>icons/ribbon/dark/dp-feuille@2x.png</file>
         <file>icons/ribbon/dark/dp-gdt.png</file>
@@ -341,10 +349,14 @@
         <file>icons/ribbon/light/asm-coincidence@2x.png</file>
         <file>icons/ribbon/light/asm-concentrique.png</file>
         <file>icons/ribbon/light/asm-concentrique@2x.png</file>
+        <file>icons/ribbon/light/asm-cremaillere.png</file>
+        <file>icons/ribbon/light/asm-cremaillere@2x.png</file>
         <file>icons/ribbon/light/asm-ddl.png</file>
         <file>icons/ribbon/light/asm-ddl@2x.png</file>
         <file>icons/ribbon/light/asm-distance.png</file>
         <file>icons/ribbon/light/asm-distance@2x.png</file>
+        <file>icons/ribbon/light/asm-engrenage.png</file>
+        <file>icons/ribbon/light/asm-engrenage@2x.png</file>
         <file>icons/ribbon/light/asm-fixe.png</file>
         <file>icons/ribbon/light/asm-fixe@2x.png</file>
         <file>icons/ribbon/light/asm-glisser.png</file>
@@ -443,6 +455,8 @@
         <file>icons/ribbon/light/dp-cote-alignee@2x.png</file>
         <file>icons/ribbon/light/dp-cote-angle.png</file>
         <file>icons/ribbon/light/dp-cote-angle@2x.png</file>
+        <file>icons/ribbon/light/dp-cote-arete-point.png</file>
+        <file>icons/ribbon/light/dp-cote-arete-point@2x.png</file>
         <file>icons/ribbon/light/dp-cote-aretes.png</file>
         <file>icons/ribbon/light/dp-cote-aretes@2x.png</file>
         <file>icons/ribbon/light/dp-cote-diametre.png</file>
@@ -469,6 +483,8 @@
         <file>icons/ribbon/light/dp-dxf@2x.png</file>
         <file>icons/ribbon/light/dp-feuille-ajouter.png</file>
         <file>icons/ribbon/light/dp-feuille-ajouter@2x.png</file>
+        <file>icons/ribbon/light/dp-feuille-nomenclature.png</file>
+        <file>icons/ribbon/light/dp-feuille-nomenclature@2x.png</file>
         <file>icons/ribbon/light/dp-feuille.png</file>
         <file>icons/ribbon/light/dp-feuille@2x.png</file>
         <file>icons/ribbon/light/dp-gdt.png</file>

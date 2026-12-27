@@ -513,6 +513,15 @@ bool usesDrawingBeta15(const DrawingModel& m) {
     return false;
 }
 
+bool usesDrawingBeta16(const DrawingModel& m) {
+    for (const DSheet& s : m.sheets) {
+        if (s.bomSheet) return true;
+        for (const DDim& d : s.dims)
+            if (d.kind == DDimKind::EdgePoint) return true;
+    }
+    return false;
+}
+
 bool usesDrawingAnnotations(const DrawingModel& m) {
     for (const DSheet& s : m.sheets) {
         if (!s.notes.empty()) return true;
@@ -1309,13 +1318,15 @@ ComposedSheet composeSheet(DSheet& sheet, const std::vector<DrawPart>& parts, co
                 label = t;
             }
             drawLeaderText(dl, dt, 1, th, {(A.x + B.x) / 2, (A.y + B.y) / 2}, at, label, false);
-        } else if (d.kind == DDimKind::Parallel) {
-            // Bêta 0.15 : distance entre deux arêtes droites parallèles dans la vue, perpendiculairement à elles.
+        } else if (d.kind == DDimKind::Parallel || d.kind == DDimKind::EdgePoint) {
+            // Bêta 0.15 : distance entre deux arêtes droites parallèles dans la vue, perpendiculairement à elles ;
+            // bêta 0.16 : d'un point à une arête droite.
+            const bool edgePoint = d.kind == DDimKind::EdgePoint;
             const Vec2 ua{dot3v(sa->c.half, p.frame.x), dot3v(sa->c.half, p.frame.y)};
             const Vec2 ub{dot3v(sb->c.half, p.frame.x), dot3v(sb->c.half, p.frame.y)};
             const double la = std::hypot(ua.x, ua.y), lb = std::hypot(ub.x, ub.y);
-            if (sa->c.kind != 2 || sb->c.kind != 2 || la < 1e-9 || lb < 1e-9 ||
-                std::abs(ua.x * ub.y - ua.y * ub.x) / (la * lb) > std::sin(0.5 * kPi / 180)) {
+            if (sa->c.kind != 2 || la < 1e-9 ||
+                (!edgePoint && (sb->c.kind != 2 || lb < 1e-9 || std::abs(ua.x * ub.y - ua.y * ub.x) / (la * lb) > std::sin(0.5 * kPi / 180)))) {
                 db.dangling = true;   // arête vue en bout, ou arêtes non parallèles dans cette vue
                 ++out.dangling;
                 continue;
@@ -1568,7 +1579,36 @@ ComposedSheet composeSheet(DSheet& sheet, const std::vector<DrawPart>& parts, co
     std::vector<DxfText> ft;
     drawSheet(sp, sheet.title, frame, ft);
     size_t bomFirst = 0, bomLast = 0;
-    if (sheet.bom && !opt.bom.empty()) {
+    if (sheet.bomSheet && !opt.bom.empty()) {
+        // Feuille de nomenclature (bêta 0.16) : colonnes de droite à gauche, chacune entre le bord haut du cadre et le
+        // dessus du cartouche, en-tête en haut de chaque colonne.
+        const PaperFormat& pf = paperFormat(sheet.paper);
+        const double gap = 5, th = sp.toModel(3.5), rowH = th * 2;
+        const double top = sp.toModel(pf.height - kFrameMargin - gap), bottom = sp.toModel(kFrameMargin + kTitleBlockHeight + gap);
+        const double minLeft = sp.toModel(kFrameLeft + gap);
+        const int perCol = std::max(1, int(std::floor((top - bottom) / rowH + 1e-9)) - 1);
+        double right = sp.toModel(pf.width - kFrameMargin - gap);
+        std::vector<TableText> tt;
+        bomFirst = frame.entities.size();
+        size_t at = 0;
+        while (at < opt.bom.size()) {
+            const size_t n = std::min(opt.bom.size() - at, size_t(perCol));
+            const std::vector<BomLine> chunk(opt.bom.begin() + long(at), opt.bom.begin() + long(at + n));
+            Drawing col;
+            std::vector<TableText> ct;
+            bomTable(chunk, opt.bomHeaders, right, top - rowH * double(n + 1), th, col, ct, true);
+            const Bounds2D cb = boundsOf(col);
+            if (cb.xmin < minLeft - 1e-9) break;   // plus de place à gauche
+            frame.entities.insert(frame.entities.end(), col.entities.begin(), col.entities.end());
+            tt.insert(tt.end(), ct.begin(), ct.end());
+            ++out.bomColumns;
+            at += n;
+            right = cb.xmin - sp.toModel(gap);
+        }
+        out.bomOverflow = int(opt.bom.size() - at);
+        bomLast = frame.entities.size();
+        for (const TableText& t : tt) ft.push_back({t.x, t.y, t.height, t.text, "NOMENCLATURE"});
+    } else if (sheet.bom && !opt.bom.empty()) {
         Vec2 tr = titleBlockTopRight(sp);
         if (sheet.bomMoved) tr = {sheet.bomX / s, sheet.bomY / s};   // coin bas droit choisi (mm papier)
         std::vector<TableText> tt;
@@ -1582,6 +1622,7 @@ ComposedSheet composeSheet(DSheet& sheet, const std::vector<DrawPart>& parts, co
         Drawing bd;
         bd.entities.assign(frame.entities.begin() + long(bomFirst), frame.entities.begin() + long(bomLast));
         out.bom = boundsOf(bd);
+        out.bomTooTall = !sheet.bomSheet && out.bom.ymax > paperFormat(sheet.paper).height - kFrameMargin + 1e-6;
     }
     out.drawing.entities.insert(out.drawing.entities.end(), frame.entities.begin(), frame.entities.end());
     out.texts.insert(out.texts.end(), ft.begin(), ft.end());

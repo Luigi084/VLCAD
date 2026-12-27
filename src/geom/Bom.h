@@ -67,7 +67,8 @@ struct TableText {
     double height = 3.5;
     std::string text;
 };
+// headerTop (bêta 0.16, feuille de nomenclature) : en-tête en haut, repères de haut en bas.
 void bomTable(const std::vector<BomLine>& lines, const std::vector<std::string>& headers, double right, double bottom,
-              double textHeight, Drawing& frame, std::vector<TableText>& texts);
+              double textHeight, Drawing& frame, std::vector<TableText>& texts, bool headerTop = false);
 
 } // namespace cao::geom

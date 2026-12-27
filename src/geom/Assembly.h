@@ -23,8 +23,14 @@ enum class MateType {
     // bêta 0.3
     Parallel = 3,     // deux plans (normales), deux axes, ou un axe parallèle à un plan
     Angle = 4,        // angle « value » (degrés, 0 à 180) entre deux normales de plans ou entre deux axes
-    Tangent = 5       // cylindre tangent à un plan (côté extérieur de la face, ou intérieur si flip), ou deux
+    Tangent = 5,      // cylindre tangent à un plan (côté extérieur de la face, ou intérieur si flip), ou deux
                       // cylindres tangents (extérieurement, ou intérieurement si flip)
+    // bêta 0.16 : contraintes mécaniques, qui lient des mouvements (pas des positions) : à partir de la position
+    // actuelle, une rotation de la pièce a entraîne celle de la pièce b.
+    Gear = 6,         // engrenage : axes a et b (faces cylindriques ou coniques, arêtes circulaires) ; b tourne de
+                      // « value » fois l'angle de a, en sens inverse (même sens si flip : courroie, couronne)
+    RackPinion = 7    // pignon et crémaillère : axe du pignon (a) et arête droite de la crémaillère (b) ; b avance de
+                      // « value » mm (rayon primitif) par radian de rotation de a (sens inverse si flip)
 };
 
 // Élément désigné d'une pièce : identifiant stable de la pièce, élément retrouvé par sa signature (coordonnées
@@ -51,7 +57,7 @@ struct Mate {
     double min = 0, max = 0;
 };
 
-constexpr int kMateTypeCount = 6;
+constexpr int kMateTypeCount = 8;
 
 // « Coïncidence », « Distance », « Concentricité »… (texte français, à traduire à l'affichage).
 const char* mateTypeName(MateType t);
@@ -65,6 +71,8 @@ TopoDS_Shape findMateElement(const TopoDS_Shape& shape, const MateRef& ref);
 // L'élément (face, arête droite ou circulaire, sommet) convient-il au type ? Et la paire ?
 IoResult checkMateElement(MateType t, const TopoDS_Shape& element);
 IoResult checkMateElements(MateType t, const TopoDS_Shape& a, const TopoDS_Shape& b);
+// Rayon d'une face cylindrique ou d'une arête circulaire (0 sinon) : rapport d'engrenage proposé (bêta 0.16).
+double mateElementRadius(const TopoDS_Shape& element);
 // Signature d'un élément choisi (face, arête ou sommet), avec son genre.
 MateRef mateRefOf(unsigned part, const TopoDS_Shape& element);
 // Valeur actuelle (distance en mm, signée pour deux plans ; angle en degrés) mesurée par une contrainte de distance ou
@@ -72,6 +80,8 @@ MateRef mateRefOf(unsigned part, const TopoDS_Shape& element);
 bool currentMateValue(const std::vector<Part>& parts, const Mate& m, double& out);
 // Contraintes de la bêta 0.14 (arête, sommet, bornes) : perdues ou fausses avant, format de fichier 13.
 bool usesMatesBeta14(const std::vector<Mate>& mates);
+// Bêta 0.16 : engrenage, pignon-crémaillère ?
+bool usesMatesBeta16(const std::vector<Mate>& mates);
 // Les deux faces forment-elles une paire valable (angle : deux plans ou deux axes ; tangence : au moins un cylindre) ?
 IoResult checkMatePair(MateType t, const TopoDS_Face& a, const TopoDS_Face& b);
 // Angle actuel (degrés) entre les normales ou les axes des deux faces ; -1 si illisible.

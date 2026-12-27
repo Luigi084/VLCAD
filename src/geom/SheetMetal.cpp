@@ -1,4 +1,5 @@
 #include "SheetMetal.h"
+#include "Materials.h"
 #include "Drafting.h"
 #include "EdgeConvert.h"
 #include "Profile.h"
@@ -71,7 +72,42 @@ double dinKFactor(double radius, double thickness) {
     return k / 2;
 }
 
-double sheetK(const SheetMetalSpec& s) { return s.kFactor > 0 ? s.kFactor : dinKFactor(s.radius, s.thickness); }
+double sheetKAt(const SheetMetalSpec& s, double radius) {
+    if (s.kFactor > 0) return s.kFactor;
+    if (s.kByMaterial && s.thickness > 0) {
+        const double ratio = radius / s.thickness;
+        return ratio <= 1 + 1e-9 ? s.kTable[0] : ratio <= 3 + 1e-9 ? s.kTable[1] : s.kTable[2];
+    }
+    return dinKFactor(radius, s.thickness);
+}
+
+double sheetK(const SheetMetalSpec& s) { return sheetKAt(s, s.radius); }
+
+double flangeSetback(FlangeLength ref, double angleDeg, double radius, double thickness) {
+    if (ref == FlangeLength::Tangent) return 0;
+    const double r = ref == FlangeLength::OuterSharp ? radius + thickness : radius;
+    return angleDeg <= 90 + 1e-9 ? r * std::tan(angleDeg * kPi / 360) : r;
+}
+
+std::vector<KFactorRow> defaultKTable() {
+    return {{"Aluminiums", {0.33, 0.40, 0.50}},
+            {"Cuivreux", {0.33, 0.40, 0.50}},
+            {"Aciers", {0.38, 0.43, 0.50}},
+            {"Aciers inoxydables", {0.40, 0.45, 0.50}},
+            {"Titane", {0.40, 0.45, 0.50}}};
+}
+
+int matchKRow(const std::vector<KFactorRow>& table, const std::string& material) {
+    if (material.empty()) return -1;
+    for (size_t i = 0; i < table.size(); ++i)
+        if (table[i].name == material) return int(i);
+    if (const IndustrialMaterial* m = findMaterial(material))
+        for (size_t i = 0; i < table.size(); ++i)
+            if (table[i].name == m->family) return int(i);
+    return -1;
+}
+
+bool usesSheetBeta16(const SheetMetalSpec& s) { return s.kByMaterial || s.lengthRef != FlangeLength::Tangent; }
 
 double bendAllowance(double angleDeg, double radius, double thickness, double k) {
     return angleDeg * kPi / 180 * (radius + k * thickness);
@@ -111,8 +147,18 @@ bool usesSheetBeta14(const SheetMetalSpec& s) {
     return false;
 }
 
-double flangeK(const SheetMetalSpec& s, const SheetFlange& f) {
-    return s.kFactor > 0 ? s.kFactor : dinKFactor(flangeRadius(s, f), s.thickness);
+double flangeK(const SheetMetalSpec& s, const SheetFlange& f) { return sheetKAt(s, flangeRadius(s, f)); }
+
+// Longueurs droites des parois d'un rabat et de ses rabats suivants (bêta 0.16) : longueur saisie moins le recul du pli
+// qui la précède et, pour une paroi suivie d'un autre pli, le recul de celui-ci (mesure d'arête vive à arête vive).
+std::vector<double> chainStraights(const SheetMetalSpec& s, const std::vector<SheetFlange>& chain) {
+    std::vector<double> out;
+    for (size_t k = 0; k < chain.size(); ++k) {
+        double L = chain[k].length - flangeSetback(s.lengthRef, chain[k].angle, flangeRadius(s, chain[k]), s.thickness);
+        if (k + 1 < chain.size()) L -= flangeSetback(s.lengthRef, chain[k + 1].angle, flangeRadius(s, chain[k + 1]), s.thickness);
+        out.push_back(L);
+    }
+    return out;
 }
 
 IoResult sheetEdges(const Drawing& sketch, std::vector<SheetEdge>& out) {
@@ -168,6 +214,9 @@ IoResult validateSheet(const Drawing& sketch, const SheetMetalSpec& s) {
     if (!(s.thickness > 0)) return fail(tr("L'épaisseur de la tôle doit être positive."));
     if (s.radius < 0) return fail(tr("Le rayon de pliage ne peut pas être négatif."));
     if (s.kFactor > 0 && s.kFactor > 1) return fail(tr("Le facteur K doit être compris entre 0 et 1."));
+    if (s.kByMaterial)
+        for (double k : s.kTable)
+            if (!(k > 0) || k > 1) return fail(tr("Le facteur K doit être compris entre 0 et 1."));
     std::vector<SheetEdge> edges;
     if (IoResult r = sheetEdges(sketch, edges); !r.ok) return r;
     std::set<int> used;
@@ -182,6 +231,11 @@ IoResult validateSheet(const Drawing& sketch, const SheetMetalSpec& s) {
             if (n.angle < 1 - 1e-9 || n.angle > 180 + 1e-9) return fail(tr("L'angle d'un rabat doit être compris entre 1° et 180°."));
             if (n.length < 0) return fail(tr("La longueur d'un rabat ne peut pas être négative."));
         }
+        if (s.lengthRef != FlangeLength::Tangent)   // bêta 0.16 : la longueur doit couvrir les reculs des plis
+            for (double L : chainStraights(s, flangeChain(f)))
+                if (L < -1e-9)
+                    return fail(trf("Côté %1 : rabat plus court que le recul du pli (longueur mesurée à l'arête vive) : allongez-le.",
+                                    {std::to_string(k + 1)}));
     }
     if (s.reliefWidth < 0 || s.reliefDepth < 0 || s.cornerSize < 0) return fail(tr("Les dimensions des dégagements ne peuvent pas être négatives."));
     for (size_t k = 0; k < s.flanges.size(); ++k) {
@@ -350,7 +404,11 @@ std::vector<ChainBend> chainBends(const SheetMetalSpec& s, const SheetFlange& f,
     gp_Trsf place;
     double flat = 0;
     const gp_Vec ov(e.out.x, e.out.y, 0);
-    for (const SheetFlange& g : flangeChain(f)) {
+    const std::vector<SheetFlange> chain = flangeChain(f);
+    const std::vector<double> straight = chainStraights(s, chain);
+    for (size_t gi = 0; gi < chain.size(); ++gi) {
+        SheetFlange g = chain[gi];
+        g.length = std::max(0.0, straight[gi]);   // longueur droite de la paroi (bêta 0.16 : mesure à l'arête vive)
         ChainBend c;
         c.f = g;
         c.place = place;

@@ -40,6 +40,8 @@ const char* mateIcon(geom::MateType t) {
     case geom::MateType::Parallel: return "asm-parallele";
     case geom::MateType::Angle: return "asm-angle";
     case geom::MateType::Tangent: return "asm-tangence";
+    case geom::MateType::Gear: return "asm-engrenage";
+    case geom::MateType::RackPinion: return "asm-cremaillere";
     }
     return "asm-coincidence";
 }
@@ -60,6 +62,8 @@ QString MainWindow::mateLabel(const geom::Mate& m) const {
     else if (m.type == geom::MateType::Angle) t += QStringLiteral(" — %1°").arg(loc.toString(m.value, 'g', 6));
     if (m.flip && alignable(m.type)) t += vt(" (alignées)");
     if (m.flip && m.type == geom::MateType::Tangent) t += vt(" (intérieure)");
+    if (m.type == geom::MateType::Gear) t += vt(" — rapport %1%2").arg(loc.toString(m.value, 'g', 6), m.flip ? vt(", même sens") : QString());
+    if (m.type == geom::MateType::RackPinion) t += vt(" — R %1 mm%2").arg(loc.toString(m.value, 'g', 6), m.flip ? vt(", sens inversé") : QString());
     return t;
 }
 
@@ -230,6 +234,8 @@ void MainWindow::mateCommand(geom::MateType type) {
     case geom::MateType::Parallel: what = vt("une face plane, cylindrique ou conique, ou une arête"); break;
     case geom::MateType::Angle: what = vt("une face plane ou cylindrique, ou une arête"); break;
     case geom::MateType::Tangent: what = vt("une face plane ou cylindrique"); break;
+    case geom::MateType::Gear: what = vt("une face cylindrique ou conique (ou une arête circulaire) de la roue"); break;
+    case geom::MateType::RackPinion: what = vt("la face cylindrique du pignon ou une arête droite de la crémaillère"); break;
     default: what = vt("une face plane, une arête ou un sommet"); break;
     }
     m_refPickHandler = [this, type](const std::vector<OcctViewport::RefPick>& picks) {
@@ -266,6 +272,21 @@ void MainWindow::mateCommand(geom::MateType type) {
             bool ok = false;
             m.value = QInputDialog::getDouble(this, title, vt("Angle entre les normales (ou les axes), en degrés :"),
                                               now >= 0 ? std::round(now * 1000) / 1000 : 90.0, 0, 180, 3, &ok);
+            if (!ok) return;
+        }
+        if (type == geom::MateType::Gear) {   // bêta 0.16 : rapport proposé d'après les rayons
+            const double ra = geom::mateElementRadius(ea), rb = geom::mateElementRadius(eb);
+            bool ok = false;
+            m.value = QInputDialog::getDouble(this, title, vt("Rapport : tours de la seconde roue pour un tour de la première (rayon 1 / rayon 2, "
+                                                             "ou dents 1 / dents 2) :"),
+                                              ra > 0 && rb > 0 ? std::round(ra / rb * 1e6) / 1e6 : 1.0, 1e-4, 1e4, 4, &ok);
+            if (!ok) return;
+        }
+        if (type == geom::MateType::RackPinion) {   // rayon primitif proposé : celui du pignon
+            const double r = std::max(geom::mateElementRadius(ea), geom::mateElementRadius(eb));
+            bool ok = false;
+            m.value = QInputDialog::getDouble(this, title, vt("Rayon primitif du pignon (mm) : avance de la crémaillère par radian :"),
+                                              r > 0 ? r : 10.0, 1e-4, 1e5, 3, &ok);
             if (!ok) return;
         }
         int n = 1;
@@ -330,6 +351,15 @@ void MainWindow::editMate(int k) {
         value->setValue(m.value);
         form->addRow(vt("Angle"), value);
     }
+    ExprSpinBox* mech = nullptr;   // bêta 0.16 : rapport d'engrenage, rayon primitif
+    if (m.type == geom::MateType::Gear || m.type == geom::MateType::RackPinion) {
+        mech = new ExprSpinBox(&dlg);
+        mech->setRange(1e-4, m.type == geom::MateType::Gear ? 1e4 : 1e5);
+        mech->setDecimals(4);
+        if (m.type == geom::MateType::RackPinion) mech->setSuffix(QStringLiteral(" mm"));
+        mech->setValue(m.value);
+        form->addRow(m.type == geom::MateType::Gear ? vt("Rapport") : vt("Rayon primitif"), mech);
+    }
     // Bornes (bêta 0.14) : la distance ou l'angle peut varier librement entre un minimum et un maximum.
     QCheckBox* limited = nullptr;
     ExprSpinBox *lo = nullptr, *hi = nullptr;
@@ -363,10 +393,12 @@ void MainWindow::editMate(int k) {
         connect(limited, &QCheckBox::toggled, &dlg, sync);
     }
     QCheckBox* flip = nullptr;
-    if (alignable(m.type) || m.type == geom::MateType::Tangent) {
+    if (alignable(m.type) || m.type == geom::MateType::Tangent || m.type == geom::MateType::Gear || m.type == geom::MateType::RackPinion) {
         flip = new QCheckBox(m.type == geom::MateType::Tangent
                                  ? vt("Tangence intérieure (cylindre de l'autre côté du plan, ou dans l'autre cylindre)")
-                                 : vt("Faces alignées (normales de même sens) au lieu d'être en vis-à-vis"), &dlg);
+                             : m.type == geom::MateType::Gear       ? vt("Même sens de rotation (courroie, couronne à denture intérieure)")
+                             : m.type == geom::MateType::RackPinion ? vt("Sens d'avance inversé")
+                                                                    : vt("Faces alignées (normales de même sens) au lieu d'être en vis-à-vis"), &dlg);
         flip->setChecked(m.flip);
         form->addRow(flip);
     }
@@ -376,6 +408,7 @@ void MainWindow::editMate(int k) {
     connect(bb, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
     if (dlg.exec() != QDialog::Accepted) return;
     if (value) m.value = value->value();
+    if (mech) m.value = mech->value();
     if (flip) m.flip = flip->isChecked();
     if (limited) {
         m.limited = limited->isChecked();

@@ -64,7 +64,9 @@ private:
         // bêta 0.12
         DimAngle, DimChamfer, NoteBalloon, NoteSurface, NoteText, ViewProjected, ViewAux, CutPath, CutHalf, ViewFlat, NoteGdt, NoteDatum, NoteWeld,
         // bêta 0.15
-        DimParallel, CutOblique
+        DimParallel, CutOblique,
+        // bêta 0.16
+        DimEdgePoint
     };
 
     // Modèle courant (copie de travail pendant un glisser).
@@ -79,6 +81,7 @@ private:
     void setMode(Mode m);
     void updateStatus();
     void addSheet();
+    void addBomSheet();   // bêta 0.16
     void deleteSheet();
     void sheetProperties();
     void viewProperties(int view);

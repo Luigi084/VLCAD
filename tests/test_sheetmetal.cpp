@@ -12,6 +12,7 @@
 #include <TopoDS.hxx>
 #include <TopoDS_Vertex.hxx>
 #include "geom/Feature.h"
+#include "geom/Materials.h"
 #include "geom/Profile.h"
 #include "geom/SheetMetal.h"
 
@@ -92,6 +93,87 @@ private slots:
         s.kFactor = 0.42;
         QVERIFY(std::abs(sheetK(s) - 0.42) < 1e-12);
         QVERIFY(std::abs(bendAllowance(90, 2, 2, 0.325) - kPi / 2 * 2.65) < 1e-12);
+    }
+
+    // Bêta 0.16 : longueur à l'arête vive, facteur K selon le matériau.
+    void sharpLengthAndMaterialK() {
+        QVERIFY(std::abs(flangeSetback(FlangeLength::Tangent, 90, 2, 2)) < 1e-12);
+        QVERIFY(std::abs(flangeSetback(FlangeLength::OuterSharp, 90, 2, 2) - 4) < 1e-12);
+        QVERIFY(std::abs(flangeSetback(FlangeLength::InnerSharp, 90, 2, 2) - 2) < 1e-12);
+        QVERIFY(std::abs(flangeSetback(FlangeLength::OuterSharp, 60, 2, 2) - 4 * std::tan(kPi / 6)) < 1e-12);
+        QVERIFY(std::abs(flangeSetback(FlangeLength::OuterSharp, 135, 2, 2) - 4) < 1e-12);   // au-delà de 90° : tangente
+        // Rabat de 24 à l'arête vive extérieure = paroi droite de 20 : même pièce (sommet à 24).
+        SheetMetalSpec s;
+        s.flanges = {flange(1, 90, 24)};
+        s.lengthRef = FlangeLength::OuterSharp;
+        TopoDS_Shape out;
+        QVERIFY(sheetMetalSolid(rect(), s, out).ok);
+        double x0, y0, z0, x1, y1, z1;
+        box(out).Get(x0, y0, z0, x1, y1, z1);
+        QVERIFY(std::abs(z1 - 24) < 1e-6);
+        const double v20 = 12000 + kPi / 4 * 12 * 100 + 20 * 2 * 100;
+        QVERIFY(std::abs(volume(out) - v20) < 1e-3);
+        s.lengthRef = FlangeLength::InnerSharp;   // 22 à l'arête vive intérieure : 20 aussi
+        s.flanges = {flange(1, 90, 22)};
+        QVERIFY(sheetMetalSolid(rect(), s, out).ok);
+        QVERIFY(std::abs(volume(out) - v20) < 1e-3);
+        FlatPattern fs, ft;
+        QVERIFY(flatPattern(rect(), s, fs, false).ok);
+        SheetMetalSpec t = s;
+        t.lengthRef = FlangeLength::Tangent;
+        t.flanges = {flange(1, 90, 20)};
+        QVERIFY(flatPattern(rect(), t, ft, false).ok);
+        QVERIFY(std::abs(fs.bounds.ymin - ft.bounds.ymin) < 1e-9);
+        // Profil en C mesuré d'arête vive à arête vive : paroi intermédiaire = 30 - 2 × 4.
+        s.lengthRef = FlangeLength::OuterSharp;
+        s.flanges = {flange(1, 90, 30)};
+        s.flanges[0].next = {SheetFlange::Next{90, 10, -1, false}};
+        QVERIFY(flatPattern(rect(), s, fs, false).ok);
+        t.flanges = {flange(1, 90, 22)};
+        t.flanges[0].next = {SheetFlange::Next{90, 6, -1, false}};
+        QVERIFY(flatPattern(rect(), t, ft, false).ok);
+        QVERIFY(std::abs(fs.bounds.ymin - ft.bounds.ymin) < 1e-9);
+        // Rabat plus court que le recul : refusé.
+        s.flanges = {flange(1, 90, 3)};
+        QVERIFY(!validateSheet(rect(), s).ok);
+        QVERIFY(usesSheetBeta16(s));
+        // K du matériau : selon R / t.
+        SheetMetalSpec k;
+        k.kByMaterial = true;
+        k.kTable[0] = 0.30;
+        k.kTable[1] = 0.40;
+        k.kTable[2] = 0.50;
+        QVERIFY(std::abs(sheetKAt(k, 2) - 0.30) < 1e-12);    // R = t
+        QVERIFY(std::abs(sheetKAt(k, 5) - 0.40) < 1e-12);    // R = 2,5 t
+        QVERIFY(std::abs(sheetKAt(k, 10) - 0.50) < 1e-12);   // R = 5 t
+        k.flanges = {flange(1, 90, 20)};
+        SheetMetalSpec imposed = k;
+        imposed.kByMaterial = false;
+        imposed.kFactor = 0.30;
+        QVERIFY(flatPattern(rect(), k, fs, false).ok);
+        QVERIFY(flatPattern(rect(), imposed, ft, false).ok);
+        QVERIFY(std::abs(fs.bounds.ymin - ft.bounds.ymin) < 1e-9);
+        QVERIFY(std::abs(fs.bounds.ymin + (kPi / 2 * (2 + 0.3 * 2) + 20)) < 1e-9);
+        k.flanges[0].radius = 10;   // pli de R10 : K = 0,5
+        QVERIFY(flatPattern(rect(), k, fs, false).ok);
+        QVERIFY(std::abs(fs.bounds.ymin + (kPi / 2 * (10 + 0.5 * 2) + 20)) < 1e-9);
+        k.kTable[1] = 1.5;
+        QVERIFY(!validateSheet(rect(), k).ok);
+        QVERIFY(usesSheetBeta16(k) && !usesSheetBeta16(SheetMetalSpec{}));
+        // Table : nom exact, sinon famille de la bibliothèque.
+        const std::vector<KFactorRow> table = defaultKTable();
+        QCOMPARE(int(table.size()), 5);
+        for (const IndustrialMaterial& m : materialLibrary()) {
+            int want = -1;
+            for (size_t i = 0; i < table.size(); ++i)
+                if (table[i].name == m.family) want = int(i);
+            QCOMPARE(matchKRow(table, m.name), want);
+        }
+        std::vector<KFactorRow> mine = table;
+        mine.push_back({"Inox 304", {0.45, 0.47, 0.5}});
+        QCOMPARE(matchKRow(mine, "Inox 304"), 5);   // nom exact : prioritaire sur la famille
+        QCOMPARE(matchKRow(table, "Matériau inconnu"), -1);
+        QCOMPARE(matchKRow(table, ""), -1);
     }
 
     void edges() {

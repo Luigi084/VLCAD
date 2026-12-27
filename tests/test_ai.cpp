@@ -515,6 +515,12 @@ private slots:
         QVERIFY2(r.ok && r.text.contains(" 80 mm") && r.text.contains(QString::fromUtf8("entre arêtes")), qPrintable(r.text));
         r = t.run("add_drawing_dimension", J(R"({"sheet":1,"view":2,"kind":"parallel","points":[[0,0,8],[120,0,8]]})"));
         QVERIFY(!r.ok && r.text.contains(QString::fromUtf8("milieu d'arête")));
+        // Bêta 0.16 : cote d'un point à une arête, feuille de nomenclature.
+        r = t.run("add_drawing_dimension", J(R"({"sheet":1,"view":2,"kind":"edge_point","points":[[60,0,8],[0,80,8]]})"));
+        QVERIFY2(r.ok && r.text.contains(" 80 mm") && r.text.contains(QString::fromUtf8("arête-point")), qPrintable(r.text));
+        r = t.run("create_drawing_sheet", J(R"({"bom_sheet":true})"));
+        QVERIFY2(r.ok && r.text.contains(QString::fromUtf8("nomenclature")) && r.text.contains("1 colonne"), qPrintable(r.text));
+        QVERIFY(doc.drawing().sheets.back().bomSheet);
         r = t.run("add_drawing_view", J(R"({"sheet":1,"kind":"section","parent":2,"angle":30,"through":[10,10,8]})"));
         QVERIFY2(r.ok, qPrintable(r.text));
         QVERIFY(std::abs(doc.drawing().sheets[0].views.back().angle - 30) < 1e-9);
@@ -534,6 +540,15 @@ private slots:
             "profiles":[{"type":"circle","center":[30,0],"diameter":6}],"end":{"type":"blind","distance":20}})")).ok);
         AiTools::Result r = t.run("pattern_components", J(R"({"parts":[1],"type":"circular","axis":"Z","count":6})"));
         QVERIFY2(r.ok && r.changed && r.text.contains("5 copie(s)") && r.text.contains("Vis (6)"), qPrintable(r.text));
+        QCOMPARE(doc.count(), 6);
+        QVERIFY(t.run("describe_document", J("{}")).text.contains(QString::fromUtf8("Répétitions de composants")));
+        // Bêta 0.16 : la répétition se modifie (3 positions au lieu de 6).
+        r = t.run("pattern_components", J(R"({"pattern":1,"parts":[1],"type":"circular","axis":"Z","count":3})"));
+        QVERIFY2(r.ok && r.text.contains(QString::fromUtf8("modifiée")), qPrintable(r.text));
+        QCOMPARE(doc.count(), 3);
+        QVERIFY(!t.run("pattern_components", J(R"({"pattern":4,"parts":[1],"type":"circular","axis":"Z","count":3})")).ok);
+        QVERIFY(!t.run("pattern_components", J(R"({"parts":[2],"direction":"X","spacing":10,"count":2})")).ok);   // copie
+        r = t.run("pattern_components", J(R"({"pattern":1,"parts":[1],"type":"circular","axis":"Z","count":6})"));
         QCOMPARE(doc.count(), 6);
         r = t.run("pattern_components", J(R"({"parts":[1],"direction":"X","spacing":100,"count":2})"));
         QVERIFY2(r.ok && r.text.contains("Vis (7)"), qPrintable(r.text));

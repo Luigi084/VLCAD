@@ -262,7 +262,8 @@ interference detection, then constrained assemblies.
    (**available since beta 0.10**); ~~manual dimensioning, section and detail views~~ (**available since beta
    0.11**); ~~angle and chamfer dimensions, tolerances, balloons, surface symbols, aligned projected and auxiliary
    views, stepped and half sections~~ (**available since beta 0.12**); ~~dimensions between parallel edges, oblique
-   sections~~ (**available since beta 0.15**); ~~bill of materials~~ (**available since beta 0.4**, link to quotes still to come); ~~automatic
+   sections~~ (**available since beta 0.15**); ~~bill of materials sheet, edge-to-point dimensions~~ (**available since beta
+   0.16**); ~~bill of materials~~ (**available since beta 0.4**, link to quotes still to come); ~~automatic
    dimensioning, hole callouts, ISO 6410 threads~~ (**available since beta 0.6**).
 5. **Assemblies** with mates between parts: ~~coincident, distance, concentric~~ (**available since beta 0.2**);
    ~~parallel, angle, tangent, automatic repositioning~~ (**available since beta 0.3**); ~~subassembly tree kept in
@@ -270,10 +271,12 @@ interference detection, then constrained assemblies.
    with their STEP, relative and absolute paths)~~ (**available since beta 0.9**); ~~drag and drop in the tree,
    indented BOM, Pack and Go~~ (**available since beta 0.10**); ~~mates on edges and vertices, limits, degrees of
    freedom, constrained dragging~~ (**available since beta 0.14**); ~~mate preview with flip, linear and circular
-   component patterns~~ (**available since beta 0.15**).
+   component patterns~~ (**available since beta 0.15**); ~~parametric component patterns, gear and rack and pinion
+   mates~~ (**available since beta 0.16**). Later: cam mate.
 6. ~~Sheet metal (bends, flat pattern)~~ (**available since beta 0.12**: plate and flanges; **beta 0.13**: holes in the
    flat pattern, flange by clicking an edge, radius per bend and closed hems, flat pattern in drawings; **beta 0.14**:
-   partial flanges, bend and corner reliefs; **beta 0.15**: flanges on a flange — U, C, Z and hat profiles). Later:
+   partial flanges, bend and corner reliefs; **beta 0.15**: flanges on a flange — U, C, Z and hat profiles;
+   **beta 0.16**: K-factor by material, flange length to the virtual sharp). Later: flange on an arc of the outline,
    `.blend` import.
 
 ## Building from source

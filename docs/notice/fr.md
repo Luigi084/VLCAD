@@ -426,7 +426,15 @@ Tôle).
 ![Dialogue de tôle : aperçu du développé à gauche, réglages à droite.](image:tole-dialogue)
 
 - **Épaisseur** et **Rayon intérieur de pliage** ;
-- **Facteur K** : automatique selon DIN 6935 (d'après R / t), ou imposé ;
+- **Facteur K** : automatique selon DIN 6935 (d'après R / t), **selon le matériau**, ou imposé. « Selon le
+  matériau » prend la ligne de la table qui correspond au matériau de la pièce (son nom exact, sinon sa famille :
+  aciers, aciers inoxydables, aluminiums, cuivreux, titane) ; chaque ligne donne trois facteurs K, pour R ≤ t,
+  t < R ≤ 3 t et R > 3 t. Le bouton **Table…** modifie la table (ajouter une ligne par matériau précis, revenir aux
+  valeurs par défaut) pour la caler sur les essais de votre presse plieuse ; elle est gardée sur l'ordinateur. Les
+  facteurs choisis sont enregistrés dans la pièce, qui se reconstruit pareil sur une autre machine ;
+- **Longueur des rabats** : la longueur saisie est la partie **droite après le pli** (par défaut), ou la longueur
+  **jusqu'à l'arête vive extérieure** ou **intérieure**, comme sur un plan coté sans les rayons (pour un pli de 90° au plus ;
+  au-delà, cotes prises à la tangence prolongée). Un rabat trop court pour la longueur choisie est refusé ;
 - **Épaisseur de l'autre côté du plan d'esquisse** ;
 - un tableau des côtés droits du contour : cochez un côté pour y plier un **rabat** (ou cliquez-le dans l'aperçu),
   puis son **angle** (jusqu'à 180°), sa **longueur droite**, son **rayon** (« tôle » : celui de la tôle ; 0 avec
@@ -492,6 +500,8 @@ Onglet **Assemblage** :
 | Parallélisme | plans, axes | directions parallèles |
 | Angle | deux plans ou deux axes | angle donné |
 | Tangence | cylindre et plan, deux cylindres | surfaces tangentes |
+| Engrenage | deux faces cylindriques ou arêtes circulaires | rotations liées par un rapport |
+| Pignon-crémaillère | face cylindrique ou arête circulaire du pignon, arête droite de la crémaillère | rotation du pignon liée à la translation de la crémaillère |
 
 Choisissez la contrainte, puis cliquez un élément sur chacune des deux pièces. Une paire qui ne convient pas est
 refusée avec la raison. Avant d'être ajoutée, la contrainte est montrée en **aperçu** : la pièce apparaît à la place
@@ -504,6 +514,17 @@ Les contraintes s'affichent dans l'arbre avec leur état (satisfaite, en conflit
 double-clic les modifie.
 
 ![Modifier une contrainte : faces alignées ou en vis-à-vis.](image:contrainte)
+
+**Engrenage et pignon-crémaillère** (groupe **Mécanique**) : ces contraintes ne placent pas les pièces, elles **lient
+leurs mouvements** à partir de la position actuelle. Placez d'abord chaque roue sur son axe (concentricité), puis
+**Engrenage** : cliquez la face cylindrique (ou l'arête circulaire) de chaque roue ; le **rapport** proposé est le
+rapport des rayons (roue A / roue B) : quand A tourne de 10°, B tourne de 20° en sens inverse avec un rapport de 2.
+**Même sens de rotation** convient à une courroie ou à une couronne à denture intérieure. **Pignon-crémaillère** :
+cliquez le pignon puis une arête droite de la crémaillère, dans le sens de son déplacement ; le
+**rayon primitif** proposé est celui du pignon : un tour de pignon fait avancer la crémaillère de 2 π R. Le mouvement
+se voit avec **Glisser** ; les degrés de liberté en tiennent compte (chaque contrainte retire un mouvement).
+
+![Engrenage entre deux roues montées sur le bâti : rapport 2.](image:engrenage)
 
 **Bornes** : une distance ou un angle peut rester libre entre un minimum et un maximum (coulisse à course limitée,
 charnière à débattement limité) : double-clic sur la contrainte > « … libre entre deux bornes ».
@@ -535,15 +556,27 @@ cylindrique). Le **nombre** compte l'original.
 
 ![Répétition linéaire de composants : pièces à répéter, direction, nombre, pas.](image:repetition-composants)
 
-Les copies sont des pièces à part entière, nommées « Cube (2) », « Cube (3) »… : elles partagent la géométrie de
-l'original (la nomenclature les compte ensemble), gardent son historique complété d'un déplacement, et peuvent ensuite
-être contraintes, déplacées ou supprimées une à une. Les contraintes de l'original ne sont pas recopiées.
+La répétition est **paramétrique** : elle apparaît dans l'arbre sous **Répétitions de composants**, et ses copies
+(« Cube (2) », « Cube (3) »…, en italique) **suivent l'original** : modifiez sa forme, son matériau ou sa couleur,
+déplacez-le, et les copies se refont à leur place. Un double-clic sur la répétition rouvre son dialogue pour changer le
+nombre, le pas, la direction ou les pièces répétées ; les copies en trop sont retirées, celles qui manquent sont
+ajoutées.
+
+![Répétition paramétrique : le groupe dans l'arbre, la copie du cube en italique.](image:repetition-parametrique)
+
+Les copies partagent la géométrie de l'original (la nomenclature les compte ensemble) et sont fixes : elles ne se
+déplacent pas seules et les contraintes de l'original ne sont pas recopiées. Une copie supprimée le reste (sa place
+reste vide). Clic droit sur la répétition :
+
+- **Rendre les copies indépendantes** : la répétition disparaît, les copies deviennent des pièces ordinaires (à
+  contraindre ou déplacer une à une) ;
+- **Supprimer la répétition et ses copies**.
 
 ## Nomenclature
 
 **Outils > Nomenclature…** : les pièces identiques sont regroupées avec leur quantité, leur matériau, leurs masses
 unitaire et totale et leur encombrement ; par sous-ensemble (repères 2.1, 2.2…) au choix. Export CSV ; la nomenclature
-se place aussi sur le plan.
+se place aussi sur le plan, ou sur une **feuille de nomenclature** à part (voir Mise en plan).
 
 ![Nomenclature.](image:nomenclature)
 
@@ -567,19 +600,26 @@ les axes et les filetages dessinés selon ISO 6410. Le PDF est vectoriel, sur un
 
 ![Éditeur de mise en plan : trois vues, une coupe droite et une coupe oblique, cotes tolérancées, cote entre arêtes, référence, tolérance de position, état de surface, cartouche.](image:mise-en-plan)
 
-- **Feuille** : format, échelle, nomenclature ; **Cartouche** : titre, numéro, auteur, société, matériau (la masse et la
+- **Feuille** : format, échelle, nomenclature ; **Nomenclature** ajoute une **feuille de nomenclature** : le tableau
+  de l'ensemble seul, sans vue, en tête de feuille, sur plusieurs colonnes de droite à gauche quand les lignes ne
+  tiennent pas dans la hauteur (les lignes de trop sont signalées : prenez un format plus grand). La nomenclature
+  quitte alors les autres feuilles. **Cartouche** : titre, numéro, auteur, société, matériau (la masse et la
   date sont automatiques).
 - **Vue** : vues standard, vues projetées alignées (rappel de projection), vues auxiliaires, développé de tôle. Les
   vues suivent les pièces quand elles changent ; un glisser déplace une vue.
 - **Coupes** : horizontale, verticale, brisée, demi-coupe, **oblique** (deux clics sur le trait, à n'importe quel
   angle ; double-clic sur la coupe : angle exact, côté regardé), hachurées ; **Détail** : cercle agrandi.
 - **Cotes** : horizontale, verticale, alignée, **entre arêtes** (distance entre deux arêtes parallèles, mesurée
-  perpendiculairement à elles : cliquez n'importe où sur chaque arête, puis la place de la cote), Ø, R, angle,
+  perpendiculairement à elles : cliquez n'importe où sur chaque arête, puis la place de la cote), **arête – point**
+  (distance d'un point à une arête droite, mesurée perpendiculairement à l'arête : cliquez l'arête, puis le point —
+  sommet, centre ou milieu d'arête — puis la place de la cote), Ø, R, angle,
   chanfrein, accrochées aux sommets, centres et milieux d'arêtes (elles suivent la pièce). Double-clic : valeur
   affichée, texte (« <> » = valeur), **tolérance** (±, écarts, ajustement H7 / g6, cotes limites).
 - **Annotations** : bulle de repère, état de surface ISO 1302, tolérance géométrique ISO 1101 (14 caractéristiques,
   zone Ø, modificateurs Ⓜ Ⓛ, références), référence spécifiée (lettre), symbole de soudure ISO 2553, texte libre.
 - **PDF** et **DXF** : export de toutes les feuilles.
+
+![Feuille de nomenclature : le tableau de l'ensemble seul, avec son cartouche.](image:feuille-nomenclature)
 
 Molette : zoom ; <kbd>F</kbd> : ajuster ; double-clic sur un élément : ses propriétés ; **Supprimer** retire
 l'élément choisi ; <kbd>Ctrl</kbd>+<kbd>Z</kbd> annule.

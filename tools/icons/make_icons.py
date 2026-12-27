@@ -630,6 +630,33 @@ def _():
             L((5, 5), (27, 5), c="A", w=1.8) + L((8, 2.5), (5, 5), (8, 7.5), c="A", w=1.8) +
             L((24, 2.5), (27, 5), (24, 7.5), c="A", w=1.8))
 
+@icon("asm-engrenage")
+def _():
+    # engrenage (bêta 0.16) : deux roues dentées simplifiées qui s'engrènent
+    import math
+    def gear(cx, cy, r, n, col):
+        pts = []
+        for k in range(n * 2):
+            a = math.pi * k / n
+            rr = r + (2.2 if k % 2 == 0 else 0)
+            pts.append((cx + rr * math.cos(a), cy + rr * math.sin(a)))
+        return L(*pts, pts[0], c=col, w=1.4) + dot(cx, cy, 1.6)
+    return gear(11, 13, 7, 8, "S") + gear(23.5, 21.5, 4.5, 6, "A")
+
+@icon("asm-cremaillere")
+def _():
+    # pignon et crémaillère (bêta 0.16)
+    import math
+    pts = []
+    for k in range(16):
+        a = math.pi * k / 8
+        rr = 8 + (2.2 if k % 2 == 0 else 0)
+        pts.append((16 + rr * math.cos(a), 12 + rr * math.sin(a)))
+    teeth = []
+    for x in range(3, 30, 4):
+        teeth += [(x, 28), (x, 25), (x + 2, 25), (x + 2, 28)]
+    return L(*pts, pts[0], c="S", w=1.4) + dot(16, 12, 1.6) + L((2, 28), *teeth, (30, 28), c="A", w=1.4)
+
 @icon("asm-repetition-lineaire")
 def _():
     # répétition linéaire de composants (bêta 0.15) : une pièce pleine, deux copies en contour, flèche de direction
@@ -685,6 +712,12 @@ def _():
     return (rect(7, 8, 18, 16, "S", rx=0, sw=1.8) + L((9, 22), (13, 18), c="G", w=1.1) + L((13, 22), (17, 18), c="G", w=1.1) +
             L((3, 25), (29, 7), c="A", w=1.6) + arrow(1.5, 17, 5.5, 22.5, "A", 1.6, 3) + arrow(24.5, 2, 28.5, 7.5, "A", 1.6, 3))
 
+@icon("dp-feuille-nomenclature")
+def _():
+    # bêta 0.16 : feuille portant un tableau
+    return (rect(5, 3, 22, 26, "S", rx=1, sw=1.6) + rect(9, 8, 14, 15, "A", "none", rx=0, sw=1.2) +
+            L((9, 13), (23, 13), c="A", w=1.1) + L((9, 18), (23, 18), c="A", w=1.1) + L((13, 8), (13, 23), c="A", w=1.1))
+
 @icon("dp-detail")
 def _():
     return rect(3, 12, 14, 14, "S", rx=0, sw=1.8) + circ(16, 12, 5, "A", w=1.4) + circ(16, 12, 9.5, "A", "F", 1.6) + \
@@ -710,6 +743,12 @@ def _():
     # bêta 0.15 : deux arêtes parallèles inclinées et la cote perpendiculaire entre elles
     return (L((4, 20), (16, 4), c="S", w=2.2) + L((14, 28), (26, 12), c="S", w=2.2) +
             arrow(17, 16, 11, 11.5, "A", 1.6, 3) + arrow(17, 16, 23, 20.5, "A", 1.6, 3))
+
+@icon("dp-cote-arete-point")
+def _():
+    # bêta 0.16 : arête inclinée, point, cote perpendiculaire du point à l'arête
+    return (L((4, 22), (18, 4), c="S", w=2.2) + dot(24, 24, 2.4) +
+            arrow(16.5, 18.5, 12, 14.5, "A", 1.6, 3) + arrow(16.5, 18.5, 22, 22.5, "A", 1.6, 3))
 
 @icon("dp-cote-diametre")
 def _():

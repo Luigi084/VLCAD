@@ -19,7 +19,7 @@ namespace cao::project {
 // Un projet qui n'utilise pas ces options est encore écrit en version 1 (lisible par les versions précédentes).
 // Un fichier d'une version plus récente est refusé avec un message clair.
 // Version 3 (alpha 0.30) : extrusion « jusqu'à une face » (la face visée est enregistrée avec la géométrie).
-constexpr int kFormatVersion = 14;   // 4 : coque, répétitions, symétrie (alpha 0.34) ; 5 : balayage, cotes nommées (0.35) ;
+constexpr int kFormatVersion = 15;   // 4 : coque, répétitions, symétrie (alpha 0.34) ; 5 : balayage, cotes nommées (0.35) ;
                                     // 6 : perçages, contraintes d'assemblage (bêta 0.2) ;
                                     // 7 : parallélisme, angle, tangence (bêta 0.3) ;
                                     // 8 : filetages et taraudages modélisés (bêta 0.5)
@@ -30,7 +30,8 @@ constexpr int kFormatVersion = 14;   // 4 : coque, répétitions, symétrie (alp
                                     //      nomenclature déplacée dans la mise en plan (bêta 0.13)
                                     // 13 : contraintes d'assemblage sur arêtes et sommets, bornes min / max, tôle : rabats en retrait et
                                     //      dégagements (bêta 0.14)
-                                    // 14 : rabats sur un rabat (bêta 0.15)
+                                    // 14 : rabats sur un rabat, cotes entre arêtes, coupes obliques (bêta 0.15)
+                                    // 15 : répétitions de composants paramétriques (bêta 0.16)
 inline const char* kExtension = "vlcad";
 
 struct SketchState {
@@ -51,6 +52,7 @@ struct ProjectData {
     std::vector<geom::RefPoint> refPoints;
     std::vector<geom::NamedValue> variables;   // cotes nommées (alpha 0.35)
     std::vector<geom::Mate> mates;             // contraintes d'assemblage (bêta 0.2)
+    std::vector<geom::ComponentPattern> patterns;   // répétitions de composants paramétriques (bêta 0.16)
     int matesDropped = 0;            // lecture : contraintes illisibles ou citant une pièce absente (ignorées)
     SketchState sketch;
     geom::DrawingModel drawing;      // mise en plan (bêta 0.11)
@@ -72,6 +74,11 @@ QByteArray projectToJson(const ProjectData& data, const QString& createdBy = QSt
 // Contrainte d'assemblage <-> JSON (bêta 0.9 : aussi dans les .vlasm, où une pièce est désignée autrement que par
 // son identifiant) : refKey = clé de la référence de pièce, partRef / resolve = conversion identifiant <-> valeur.
 QJsonObject mateToJson(const geom::Mate& m, const QString& refKey, const std::function<QJsonValue(unsigned)>& partRef);
+// Répétition de composants (bêta 0.16) : pièces répétées et copies écrites par « partRef » (identifiant dans un projet,
+// chemin de composant dans un .vlasm) ; lecture : false si illisible ou si une pièce répétée est introuvable (une
+// copie introuvable devient une place vide, refaite… ou non : 0).
+QJsonObject patternToJson(const geom::ComponentPattern& p, const std::function<QJsonValue(unsigned)>& partRef);
+bool patternFromJson(const QJsonObject& o, const std::function<bool(const QJsonValue&, unsigned&)>& resolve, geom::ComponentPattern& out);
 bool mateFromJson(const QJsonObject& o, const QString& refKey, const std::function<bool(const QJsonValue&, unsigned&)>& resolve,
                   geom::Mate& m);
 ProjectResult projectFromJson(const QByteArray& json, ProjectData& out);

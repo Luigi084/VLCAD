@@ -173,6 +173,18 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     setSketching(false);
     registerCommands();
     applyTheme(true);
+    // Bêta 0.16 : copies des répétitions de composants refaites par le document (pièce répétée modifiée) : réaffichées.
+    auto* follow = new QTimer(this);
+    follow->setInterval(150);
+    connect(follow, &QTimer::timeout, this, [this] {
+        bool all = false;
+        const std::vector<int> v = m_doc.takeFollowed(all);
+        if (all) syncFromDocument();
+        else
+            for (int i : v)
+                if (i >= 0 && i < m_doc.count()) m_viewport->replaceShape(i, m_doc.part(i).shape);
+    });
+    follow->start();
     m_info = new QLabel(vt("Threads : %1  |  OpenCASCADE %2")
                             .arg(core::TaskScheduler::instance().threadCount())
                             .arg(QString::fromLatin1(OCC_VERSION_STRING_EXT)), this);
@@ -463,6 +475,12 @@ void MainWindow::buildLayout() {
             editMate(item->data(0, Qt::UserRole + 1).toInt());
             return;
         }
+        if (item && item->data(0, Qt::UserRole + 2).toInt() == 25) {   // répétition de composants (bêta 0.16)
+            const int k = item->data(0, Qt::UserRole + 1).toInt();
+            if (k >= 0 && k < int(m_doc.patterns().size())) componentPatternDialog(m_doc.patterns()[size_t(k)].circular, k);
+            return;
+        }
+        if (item && item->data(0, Qt::UserRole + 2).toInt() == 24) return;
         if (item && (item->data(0, Qt::UserRole + 2).toInt() == 22 || item->data(0, Qt::UserRole + 2).toInt() == 23)) return;   // degrés de liberté
         if (!item || isPartItem(item) || item->data(0, Qt::UserRole + 2).toInt() == 30) return;
         const int part = item->data(0, Qt::UserRole).toInt(), feat = item->data(0, Qt::UserRole + 1).toInt();
@@ -820,6 +838,9 @@ void MainWindow::buildMenus() {
         m_modelOnly << ic("asm-parallele", add(asmMenu, vt("&Parallélisme (plans, axes, axe et plan)"), {}, [this] { mateCommand(geom::MateType::Parallel); }));
         m_modelOnly << ic("asm-angle", add(asmMenu, vt("A&ngle entre deux faces…"), {}, [this] { mateCommand(geom::MateType::Angle); }));
         m_modelOnly << ic("asm-tangence", add(asmMenu, vt("&Tangence (cylindre et plan, deux cylindres)"), {}, [this] { mateCommand(geom::MateType::Tangent); }));
+        // Bêta 0.16 : contraintes mécaniques.
+        m_modelOnly << ic("asm-engrenage", add(asmMenu, vt("&Engrenage (rotations liées)"), {}, [this] { mateCommand(geom::MateType::Gear); }));
+        m_modelOnly << ic("asm-cremaillere", add(asmMenu, vt("Pignon-cré&maillère"), {}, [this] { mateCommand(geom::MateType::RackPinion); }));
         asmMenu->addSeparator();
         m_modelOnly << ic("asm-resoudre", add(asmMenu, vt("&Résoudre l'assemblage"), {}, [this] { solveAssembly(); }));
         m_mateDragAction = ic("asm-glisser", add(asmMenu, vt("&Glisser en respectant les contraintes"), {}, [this](bool on) { setMateDrag(on); }));
@@ -2268,6 +2289,11 @@ void MainWindow::showTreeMenu(const QPoint& pos) {
         mateMenu(item->data(0, Qt::UserRole + 1).toInt(), m_tree->viewport()->mapToGlobal(pos));
         return;
     }
+    if (item->data(0, Qt::UserRole + 2).toInt() == 25) {
+        m_tree->setCurrentItem(item);
+        patternMenu(item->data(0, Qt::UserRole + 1).toInt(), m_tree->viewport()->mapToGlobal(pos));
+        return;
+    }
     if (const int role = item->data(0, Qt::UserRole + 2).toInt(); role == 22 || role == 23) {   // degrés de liberté
         QMenu menu(this);
         menu.addAction(ribbonIcon(QStringLiteral("asm-glisser")), vt("Glisser en respectant les contraintes"), this, [this] { setMateDrag(true); });
@@ -2975,6 +3001,8 @@ void MainWindow::openProjectFile(const QString& path) {
             m_doc.setMates(data->mates);
             m_doc.setDrawing(data->drawing);
             m_doc.setEmptyGroups(data->emptyGroups);
+            m_doc.setPatterns(data->patterns);   // bêta 0.16 : copies refaites depuis les pièces répétées
+            { bool all = false; m_doc.takeFollowed(all); }
             if (m_drawingEditor) {
                 m_drawingEditor->resetForNewDocument();
                 m_drawingEditor->setWindowTitle(vt("Mise en plan — %1").arg(QFileInfo(path).fileName()));
@@ -3030,6 +3058,7 @@ project::ProjectData MainWindow::projectData() const {
     data.refPoints = m_doc.refPoints();
     data.variables = m_doc.variables();
     data.mates = m_doc.mates();
+    data.patterns = m_doc.patterns();
     data.drawing = m_doc.drawing();
     data.emptyGroups = m_doc.emptyGroups();
     project::SketchState& sk = data.sketch;
@@ -3243,6 +3272,19 @@ int MainWindow::mergeComponents(project::ProjectData& data, project::FileLinks& 
         mates.push_back(m);
     }
     m_doc.setMates(mates);
+    if (!data.patterns.empty()) {   // bêta 0.16 : répétitions renumérotées
+        std::vector<geom::ComponentPattern> pats = m_doc.patterns();
+        unsigned pid = 1;
+        for (const geom::ComponentPattern& q : pats) pid = std::max(pid, q.id + 1);
+        for (geom::ComponentPattern q : data.patterns) {
+            q.id = pid++;
+            for (unsigned& s : q.sources) s = ids[s];
+            for (auto& row : q.copies)
+                for (unsigned& c : row) c = c ? ids[c] : 0;
+            pats.push_back(std::move(q));
+        }
+        m_doc.setPatterns(std::move(pats));
+    }
     std::vector<geom::NamedValue> vars = m_doc.variables();
     for (const geom::NamedValue& v : data.variables)
         if (std::none_of(vars.begin(), vars.end(), [&v](const geom::NamedValue& x) { return x.name == v.name; })) vars.push_back(v);
@@ -3708,6 +3750,7 @@ void MainWindow::rebuildTree(int current) {
             gi->setForeground(0, m_tree->palette().color(QPalette::Disabled, QPalette::Text));
         }
     addMateTreeItems();
+    addPatternTreeItems();
     updateGroupChecks();
     m_treeSync = true;
     m_tree->setCurrentItem(cur);
@@ -4127,6 +4170,7 @@ void MainWindow::buildRibbon() {
         {"f-symetrie", VT_NOOP("Symétrie")}, {"f-percage", VT_NOOP("Perçage")}, {"f-filetage", VT_NOOP("Filetage")}, {"f-tole", VT_NOOP("Tôle")}, {"f-developpe", VT_NOOP("Développé")}, {"asm-coincidence", VT_NOOP("Coïncidence")}, {"asm-distance", VT_NOOP("Distance")},
         {"asm-concentrique", VT_NOOP("Concentricité")}, {"asm-resoudre", VT_NOOP("Résoudre")}, {"asm-fixe", VT_NOOP("Pièce fixe")},
         {"asm-parallele", VT_NOOP("Parallélisme")}, {"asm-angle", VT_NOOP("Angle")}, {"asm-tangence", VT_NOOP("Tangence")},
+        {"asm-engrenage", VT_NOOP("Engrenage")}, {"asm-cremaillere", VT_NOOP("Crémaillère")},
         {"asm-auto", VT_NOOP("Recalage auto")}, {"asm-glisser", VT_NOOP("Glisser")},
         {"asm-repetition-lineaire", VT_NOOP("Linéaire")}, {"asm-repetition-circulaire", VT_NOOP("Circulaire")}, {"nomenclature", VT_NOOP("Nomenclature")},
         {"style-affichage", VT_NOOP("Style")}, {"coupe", VT_NOOP("Vue en coupe")}, {"section-props", VT_NOOP("Propriétés de section")},
@@ -4289,6 +4333,9 @@ void MainWindow::buildRibbon() {
     g->addSmall(A("asm-parallele"));
     g->addSmall(A("asm-angle"));
     g->addSmall(A("asm-tangence"));
+    g = m_ribbon->addGroup(assembly, vt("Mécanique"));
+    g->addSmall(A("asm-engrenage"));
+    g->addSmall(A("asm-cremaillere"));
     g = m_ribbon->addGroup(assembly, vt("Pièces"));
     g->addLarge(A("asm-resoudre"));
     g->addLarge(A("asm-glisser"));

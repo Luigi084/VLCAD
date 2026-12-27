@@ -414,7 +414,15 @@ metal).
 ![Sheet metal dialog: flat pattern preview on the left, settings on the right.](image:tole-dialogue)
 
 - **Thickness** and **Inside bend radius**;
-- **K-factor**: automatic per DIN 6935 (from R / t), or set;
+- **K-factor**: automatic per DIN 6935 (from R / t), **by material**, or set. "By material" takes the row of the table
+  that matches the part's material (its exact name, otherwise its family: steels, stainless steels, aluminiums, copper
+  alloys, titanium); each row gives three K-factors, for R ≤ t, t < R ≤ 3 t and R > 3 t. The **Table…** button edits
+  the table (add a row for a specific material, go back to the default values) to match your press brake trials; it is
+  kept on the computer. The chosen factors are saved in the part, which rebuilds the same on another machine;
+- **Flange length**: the length typed is the **straight after the bend** (default), or the length **to the outer
+  virtual sharp** or **to the inner virtual sharp**, as on a drawing dimensioned without the radii (for a bend of 90°
+  or less; beyond that, dimensions are taken at the extended tangent). A flange too short for the chosen length is
+  refused;
 - **Thickness on the other side of the sketch plane**;
 - a table of the straight sides of the outline: tick a side to bend a **flange** on it (or click it in the preview),
   then its **angle** (up to 180°), its **straight length**, its **radius** ("sheet": the sheet's radius; 0 with 180°:
@@ -479,6 +487,8 @@ it meets.
 | Parallel | planes, axes | parallel directions |
 | Angle | two planes or two axes | given angle |
 | Tangent | cylinder and plane, two cylinders | tangent surfaces |
+| Gear | two cylindrical faces or circular edges | rotations linked by a ratio |
+| Rack and pinion | cylindrical face or circular edge of the pinion, straight edge of the rack | pinion rotation linked to rack travel |
 
 Choose the mate, then click an element on each of the two parts. An unsuitable pair is refused with the reason. Before
 it is added, the mate is shown as a **preview**: the part appears where it will go. **Flip direction** turns it over
@@ -491,6 +501,16 @@ Mates are listed in the tree with their status (satisfied, conflicting, element 
 one.
 
 ![Editing a mate: faces aligned or facing each other.](image:contrainte)
+
+**Gear and rack and pinion** (**Mechanical** group): these mates do not place the parts, they **link their motions**
+from the current position. First put each wheel on its axis (concentric), then **Gear**: click the cylindrical face
+(or circular edge) of each wheel; the suggested **ratio** is the ratio of the radii (wheel A / wheel B): when A turns
+by 10°, B turns by 20° the other way with a ratio of 2. **Same direction of rotation** suits a belt or an internal ring
+gear. **Rack**: click the pinion, then a straight edge of the rack along its travel; the suggested **pitch radius** is
+the pinion's: one turn of the pinion moves the rack by 2 π R. The motion shows with **Drag**; the degrees of freedom
+take it into account (each mate removes one motion).
+
+![Gear between two wheels mounted on the frame: ratio 2.](image:engrenage)
 
 **Limits**: a distance or an angle can stay free between a minimum and a maximum (slide with a limited stroke, hinge
 with limited travel): double-click the mate > "… free between two limits".
@@ -522,15 +542,26 @@ axis: X, Y, Z, a reference axis, or **Pick in the view…** (straight edge, circ
 
 ![Linear component pattern: parts to pattern, direction, count, spacing.](image:repetition-composants)
 
-The copies are parts in their own right, named "Block (2)", "Block (3)"…: they share the original's geometry (the bill
-of materials counts them together), keep its history plus a move, and can then be mated, moved or deleted one by one.
-The original's mates are not copied.
+The pattern is **parametric**: it appears in the tree under **Component patterns**, and its copies ("Block (2)",
+"Block (3)"…, in italics) **follow the original**: change its shape, material or colour, move it, and the copies are
+remade in their places. Double-clicking the pattern reopens its dialog to change the count, the spacing, the direction
+or the patterned parts; extra copies are removed, missing ones are added.
+
+![Parametric pattern: the group in the tree, the block's copy in italics.](image:repetition-parametrique)
+
+The copies share the original's geometry (the bill of materials counts them together) and are fixed: they do not move
+on their own and the original's mates are not copied. A deleted copy stays deleted (its place stays empty).
+Right-click the pattern:
+
+- **Make the copies independent**: the pattern goes away, the copies become ordinary parts (to mate or move one by
+  one);
+- **Delete the pattern and its copies**.
 
 ## Bill of materials
 
 **Tools > Bill of materials…**: identical parts are grouped with their quantity, material, unit and total mass and
 overall size; optionally by subassembly (item numbers 2.1, 2.2…). CSV export; the bill of materials can also be placed
-on the drawing.
+on the drawing, or on a separate **bill of materials sheet** (see Drawings).
 
 ![Bill of materials.](image:nomenclature)
 
@@ -553,19 +584,26 @@ ISO 7200 title block; an assembly gives several sheets (assembly, then one per s
 
 ![Drawing editor: three views, a straight and an oblique section, toleranced dimensions, a dimension between edges, datum, position tolerance, surface texture, title block.](image:mise-en-plan)
 
-- **Sheet**: paper size, scale, bill of materials; **Title block**: title, number, author, company, material (mass and
+- **Sheet**: paper size, scale, bill of materials; **Bill of materials** adds a **bill of materials sheet**: the
+  assembly table alone, without views, at the top of the sheet, in several columns from right to left when the rows do
+  not fit in the height (rows left over are reported: choose a larger paper size). The bill of materials then leaves
+  the other sheets. **Title block**: title, number, author, company, material (mass and
   date are automatic).
 - **View**: standard views, aligned projected views, auxiliary views, sheet metal flat pattern. Views follow the parts
   when they change; drag a view to move it.
 - **Sections**: horizontal, vertical, stepped, half section, **oblique** (two clicks on the line, at any angle;
   double-click the section: exact angle, side looked at), hatched; **Detail**: enlarged circle.
 - **Dimensions**: horizontal, vertical, aligned, **between edges** (distance between two parallel edges, measured
-  square to them: click anywhere on each edge, then where the dimension goes), Ø, R, angle, chamfer, attached to
+  square to them: click anywhere on each edge, then where the dimension goes), **edge – point** (distance from a point
+  to a straight edge, measured square to the edge: click the edge, then the point — vertex, centre or edge midpoint —
+  then where the dimension goes), Ø, R, angle, chamfer, attached to
   vertices, centres and edge midpoints (they follow the part). Double-click: displayed value, text ("<>" = value),
   **tolerance** (±, deviations, H7 / g6 fit, limits).
 - **Annotations**: item balloon, ISO 1302 surface texture, ISO 1101 geometric tolerance (14 characteristics, Ø zone,
   Ⓜ Ⓛ modifiers, datums), datum feature (letter), ISO 2553 weld symbol, free text.
 - **PDF** and **DXF**: export of all sheets.
+
+![Bill of materials sheet: the assembly table alone, with its title block.](image:feuille-nomenclature)
 
 Wheel: zoom; <kbd>F</kbd>: fit; double-click an element: its properties; **Delete** removes the selected element;
 <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes.

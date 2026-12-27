@@ -23,6 +23,10 @@
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSettings>
 #include <QLabel>
 #include <QLocale>
 #include <QMessageBox>
@@ -37,6 +41,102 @@
 namespace cao::ui {
 
 namespace {
+
+// Table des facteurs K par matériau (bêta 0.16), gardée dans les réglages ; par défaut, celle de la géométrie.
+std::vector<geom::KFactorRow> loadKTable() {
+    const QJsonArray a = QJsonDocument::fromJson(QSettings().value(QStringLiteral("sheetmetal/kTable")).toByteArray()).array();
+    std::vector<geom::KFactorRow> t;
+    for (const QJsonValue& v : a) {
+        const QJsonObject o = v.toObject();
+        const QJsonArray k = o.value(QStringLiteral("k")).toArray();
+        geom::KFactorRow r;
+        r.name = o.value(QStringLiteral("name")).toString().toStdString();
+        bool good = !r.name.empty() && k.size() == 3;
+        for (int i = 0; good && i < 3; ++i) {
+            r.k[i] = k[i].toDouble(-1);
+            good = r.k[i] > 0 && r.k[i] <= 1;
+        }
+        if (good) t.push_back(r);
+    }
+    return t.empty() ? geom::defaultKTable() : t;
+}
+
+void saveKTable(const std::vector<geom::KFactorRow>& t) {
+    QJsonArray a;
+    for (const geom::KFactorRow& r : t)
+        a.append(QJsonObject{{QStringLiteral("name"), QString::fromStdString(r.name)}, {QStringLiteral("k"), QJsonArray{r.k[0], r.k[1], r.k[2]}}});
+    QSettings().setValue(QStringLiteral("sheetmetal/kTable"), QJsonDocument(a).toJson(QJsonDocument::Compact));
+}
+
+// Édition de la table : une ligne par famille de matériaux ou par matériau précis.
+bool editKTable(QWidget* parent, std::vector<geom::KFactorRow>& table) {
+    QDialog dlg(parent);
+    dlg.setWindowTitle(vt("Facteurs K par matériau"));
+    auto* lay = new QVBoxLayout(&dlg);
+    auto* help = new QLabel(vt("Une ligne par famille de la bibliothèque (Aciers, Aluminiums…) ou par matériau précis (« Inox 304 » : "
+                               "prioritaire sur sa famille). Trois facteurs K selon le rapport rayon intérieur / épaisseur. Valeurs "
+                               "par défaut : pliage en l'air, à ajuster d'après les essais de votre presse."), &dlg);
+    help->setWordWrap(true);
+    lay->addWidget(help);
+    auto* tab = new QTableWidget(int(table.size()), 4, &dlg);
+    tab->setHorizontalHeaderLabels({vt("Matériau ou famille"), vt("R ≤ t"), vt("t < R ≤ 3 t"), vt("R > 3 t")});
+    tab->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+    auto spin = [&dlg](double v) {
+        auto* b = new QDoubleSpinBox(&dlg);
+        b->setRange(0.01, 1);
+        b->setDecimals(3);
+        b->setSingleStep(0.01);
+        b->setValue(v);
+        return b;
+    };
+    auto setRow = [&](int r, const geom::KFactorRow& row) {
+        tab->setItem(r, 0, new QTableWidgetItem(QString::fromStdString(row.name)));
+        for (int c = 0; c < 3; ++c) tab->setCellWidget(r, c + 1, spin(row.k[c]));
+    };
+    for (size_t r = 0; r < table.size(); ++r) setRow(int(r), table[r]);
+    lay->addWidget(tab, 1);
+    auto* row = new QHBoxLayout;
+    auto* add = new QPushButton(vt("Ajouter"), &dlg);
+    auto* del = new QPushButton(vt("Supprimer"), &dlg);
+    auto* defaults = new QPushButton(vt("Valeurs par défaut"), &dlg);
+    row->addWidget(add);
+    row->addWidget(del);
+    row->addWidget(defaults);
+    row->addStretch(1);
+    lay->addLayout(row);
+    QObject::connect(add, &QPushButton::clicked, &dlg, [&] {
+        const int r = tab->rowCount();
+        tab->insertRow(r);
+        setRow(r, geom::KFactorRow{vt("Nouveau matériau").toStdString(), {0.38, 0.43, 0.50}});
+        tab->editItem(tab->item(r, 0));
+    });
+    QObject::connect(del, &QPushButton::clicked, &dlg, [&] {
+        if (tab->currentRow() >= 0) tab->removeRow(tab->currentRow());
+    });
+    QObject::connect(defaults, &QPushButton::clicked, &dlg, [&] {
+        const std::vector<geom::KFactorRow> d = geom::defaultKTable();
+        tab->setRowCount(int(d.size()));
+        for (size_t r = 0; r < d.size(); ++r) setRow(int(r), d[r]);
+    });
+    auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    QObject::connect(box, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    QObject::connect(box, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+    lay->addWidget(box);
+    dlg.resize(640, 360);
+    if (dlg.exec() != QDialog::Accepted) return false;
+    std::vector<geom::KFactorRow> out;
+    for (int r = 0; r < tab->rowCount(); ++r) {
+        geom::KFactorRow k;
+        k.name = tab->item(r, 0) ? tab->item(r, 0)->text().trimmed().toStdString() : std::string();
+        if (k.name.empty()) continue;
+        for (int c = 0; c < 3; ++c) k.k[c] = static_cast<QDoubleSpinBox*>(tab->cellWidget(r, c + 1))->value();
+        out.push_back(k);
+    }
+    if (out.empty()) out = geom::defaultKTable();
+    table = out;
+    saveKTable(table);
+    return true;
+}
 constexpr double kPi = 3.14159265358979323846;
 QString loc(double v, int decimals = 2) {
     QString s = QLocale().toString(v, 'f', decimals);
@@ -254,17 +354,46 @@ bool MainWindow::askSheetMetal(const QString& title, geom::Feature& f) {
     auto* radius = mmBox(&dlg, 0, 500);
     radius->setValue(w.radius);
     form->addRow(vt("Rayon intérieur de pliage"), radius);
-    auto* kAuto = new QCheckBox(vt("automatique (DIN 6935)"), &dlg);
-    kAuto->setChecked(w.kFactor <= 0);
+    // Facteur K : DIN 6935, table du matériau (bêta 0.16) ou imposé.
+    auto* kMode = new QComboBox(&dlg);
+    kMode->addItems({vt("automatique (DIN 6935)"), vt("selon le matériau"), vt("imposé")});
+    kMode->setCurrentIndex(w.kByMaterial ? 1 : w.kFactor > 0 ? 2 : 0);
     auto* kBox = new QDoubleSpinBox(&dlg);
     kBox->setRange(0.01, 1);
     kBox->setDecimals(3);
     kBox->setSingleStep(0.01);
     kBox->setValue(w.kFactor > 0 ? w.kFactor : geom::sheetK(w));
+    std::vector<geom::KFactorRow> kTable = loadKTable();
+    if (w.kByMaterial && geom::matchKRow(kTable, w.kMaterial) < 0)   // valeurs de la pièce, absentes de la table d'ici
+        kTable.push_back(geom::KFactorRow{w.kMaterial, {w.kTable[0], w.kTable[1], w.kTable[2]}});
+    auto* kMat = new QComboBox(&dlg);
+    kMat->setToolTip(vt("Ligne de la table des facteurs K ; proposée d'après le matériau de la pièce."));
+    auto fillKMat = [&](const std::string& pick) {
+        const QSignalBlocker b(kMat);
+        kMat->clear();
+        for (const geom::KFactorRow& r : kTable)
+            kMat->addItem(QStringLiteral("%1 (%2 / %3 / %4)").arg(QString::fromStdString(r.name), loc(r.k[0], 2), loc(r.k[1], 2), loc(r.k[2], 2)));
+        kMat->setCurrentIndex(std::max(0, geom::matchKRow(kTable, pick)));
+    };
+    {
+        std::string pick = w.kMaterial;
+        if (!w.kByMaterial && currentPart() >= 0) pick = m_doc.part(currentPart()).material;
+        fillKMat(pick);
+    }
+    auto* kTableBtn = new QPushButton(vt("Table…"), &dlg);
+    kTableBtn->setToolTip(vt("Facteurs K par matériau (R ≤ t, t < R ≤ 3 t, R > 3 t)"));
     auto* kRow = new QHBoxLayout;
+    kRow->addWidget(kMode);
     kRow->addWidget(kBox);
-    kRow->addWidget(kAuto, 1);
+    kRow->addWidget(kMat, 1);
+    kRow->addWidget(kTableBtn);
     form->addRow(vt("Facteur K"), kRow);
+    auto* lengthRef = new QComboBox(&dlg);
+    lengthRef->addItems({vt("droite après le pli"), vt("jusqu'à l'arête vive extérieure"), vt("jusqu'à l'arête vive intérieure")});
+    lengthRef->setCurrentIndex(static_cast<int>(w.lengthRef));
+    lengthRef->setToolTip(vt("Ce que mesure la longueur d'un rabat. Arête vive : intersection des faces prolongées (cote d'un plan "
+                             "sans les rayons) ; au-delà de 90°, mesure jusqu'à la tangente au pli."));
+    form->addRow(vt("Longueur des rabats"), lengthRef);
     auto* reverse = new QCheckBox(vt("Épaisseur de l'autre côté du plan d'esquisse"), &dlg);
     reverse->setChecked(w.reverse);
     form->addRow(QString(), reverse);
@@ -464,7 +593,14 @@ bool MainWindow::askSheetMetal(const QString& title, geom::Feature& f) {
     auto read = [&] {
         w.thickness = thickness->value();
         w.radius = radius->value();
-        w.kFactor = kAuto->isChecked() ? -1 : kBox->value();
+        w.kFactor = kMode->currentIndex() == 2 ? kBox->value() : -1;
+        w.kByMaterial = kMode->currentIndex() == 1 && kMat->currentIndex() >= 0 && kMat->currentIndex() < int(kTable.size());
+        if (w.kByMaterial) {
+            const geom::KFactorRow& r = kTable[size_t(kMat->currentIndex())];
+            w.kMaterial = r.name;
+            for (int i = 0; i < 3; ++i) w.kTable[i] = r.k[i];
+        }
+        w.lengthRef = static_cast<geom::FlangeLength>(lengthRef->currentIndex());
         w.reverse = reverse->isChecked();
         w.bendRelief = static_cast<geom::BendRelief>(bendRelief->currentIndex());
         w.reliefWidth = reliefW->value();
@@ -497,8 +633,11 @@ bool MainWindow::askSheetMetal(const QString& title, geom::Feature& f) {
     };
     auto refresh = [&] {
         read();
-        kBox->setEnabled(!kAuto->isChecked());
-        if (kAuto->isChecked()) {
+        kBox->setVisible(kMode->currentIndex() != 1);
+        kBox->setEnabled(kMode->currentIndex() == 2);
+        kMat->setVisible(kMode->currentIndex() == 1);
+        kTableBtn->setVisible(kMode->currentIndex() == 1);
+        if (kMode->currentIndex() == 0) {
             const QSignalBlocker b(kBox);
             kBox->setValue(geom::dinKFactor(w.radius, w.thickness));
         }
@@ -544,7 +683,15 @@ bool MainWindow::askSheetMetal(const QString& title, geom::Feature& f) {
     connect(thickness, &QDoubleSpinBox::valueChanged, &dlg, refresh);
     connect(radius, &QDoubleSpinBox::valueChanged, &dlg, refresh);
     connect(kBox, &QDoubleSpinBox::valueChanged, &dlg, refresh);
-    connect(kAuto, &QCheckBox::toggled, &dlg, refresh);
+    connect(kMode, &QComboBox::currentIndexChanged, &dlg, refresh);
+    connect(kMat, &QComboBox::currentIndexChanged, &dlg, refresh);
+    connect(lengthRef, &QComboBox::currentIndexChanged, &dlg, refresh);
+    connect(kTableBtn, &QPushButton::clicked, &dlg, [&] {
+        const std::string cur = kMat->currentIndex() >= 0 && kMat->currentIndex() < int(kTable.size()) ? kTable[size_t(kMat->currentIndex())].name : std::string();
+        if (!editKTable(&dlg, kTable)) return;
+        fillKMat(cur);
+        refresh();
+    });
     connect(reverse, &QCheckBox::toggled, &dlg, refresh);
     connect(bendRelief, &QComboBox::currentIndexChanged, &dlg, refresh);
     connect(cornerRelief, &QComboBox::currentIndexChanged, &dlg, refresh);

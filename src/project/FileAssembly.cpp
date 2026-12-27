@@ -24,7 +24,8 @@ namespace cao::project {
 
 namespace {
 
-constexpr int kAssemblyVersion = 2;   // 2 : contraintes sur arêtes et sommets, bornes min / max (bêta 0.14)
+constexpr int kAssemblyVersion = 3;   // 2 : contraintes sur arêtes et sommets, bornes min / max (bêta 0.14)
+                                      // 3 : répétitions de composants paramétriques (bêta 0.16)
 constexpr const char* kAssemblyFormat = "VLCAD-assembly";
 
 ProjectResult fail(const QString& msg) {
@@ -409,6 +410,18 @@ struct Loader {
                 geom::Mate m;
                 if (pendingToMate(pm, m)) out.mates.push_back(std::move(m));
                 else ++out.matesDropped;
+            }
+            for (const QJsonValue& v : root.value("patterns").toArray()) {   // bêta 0.16
+                geom::ComponentPattern pt;
+                if (patternFromJson(v.toObject(), [&](const QJsonValue& r, unsigned& id) {
+                        MateEnd e;
+                        if (!r.isArray() || !endOf(r, e) || e.missing >= 0) return false;
+                        id = e.part;
+                        return true;
+                    }, pt))
+                    out.patterns.push_back(std::move(pt));
+                else
+                    report.warnings << vt("Répétition de composants illisible ou pièce répétée introuvable : ignorée.");
             }
             if (root.contains("document")) {   // plans, axes, points, cotes nommées, esquisse
                 ProjectData extras;
@@ -958,7 +971,7 @@ ProjectResult saveFileAssembly(const QString& path, ProjectData& data, FileLinks
             if (m.group == l) comps.append(m.component);
         QJsonObject root;
         root["format"] = QString::fromLatin1(kAssemblyFormat);
-        root["version"] = geom::usesMatesBeta14(data.mates) ? 2 : 1;   // 1 : lisible par les versions antérieures
+        root["version"] = (l.empty() && !data.patterns.empty()) || geom::usesMatesBeta16(data.mates) ? 3 : geom::usesMatesBeta14(data.mates) ? 2 : 1;   // 1 : lisible par les versions antérieures
         if (!createdBy.isEmpty()) root["createdBy"] = createdBy;
         root["savedAt"] = QDateTime::currentDateTime().toString(Qt::ISODate);
         root["name"] = l.empty() ? QFileInfo(top).completeBaseName() : QString::fromStdString(l.back());
@@ -1020,6 +1033,17 @@ ProjectResult saveFileAssembly(const QString& path, ProjectData& data, FileLinks
             }
         }
         if (!mates.isEmpty()) root["mates"] = mates;
+        if (l.empty() && !data.patterns.empty()) {   // répétitions de composants (bêta 0.16), chemins depuis l'assemblage principal
+            QJsonArray pats;
+            for (const geom::ComponentPattern& pt : data.patterns)
+                pats.append(patternToJson(pt, [&](unsigned id) {
+                    QJsonArray a;
+                    for (size_t i = 0; i < n; ++i)
+                        if (parts[i].id == id) indexPath({}, static_cast<int>(i), a);
+                    return a.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(a);
+                }));
+            root["patterns"] = pats;
+        }
         if (l.empty()) {   // assemblage principal : plans, axes, points, cotes nommées, esquisse
             ProjectData extras;
             extras.refPlanes = data.refPlanes;

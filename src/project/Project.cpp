@@ -198,7 +198,7 @@ const std::pair<geom::FeatureKind, const char*> kFeatureKinds[] = {
     {geom::FeatureKind::Thread, "thread"},     {geom::FeatureKind::SheetMetal, "sheetMetal"},
 };
 const char* kHoleTypes[] = {"simple", "tapped", "counterbore", "countersink"};
-const char* kMateTypes[] = {"coincident", "distance", "concentric", "parallel", "angle", "tangent"};
+const char* kMateTypes[] = {"coincident", "distance", "concentric", "parallel", "angle", "tangent", "gear", "rackPinion"};
 static_assert(sizeof(kMateTypes) / sizeof(kMateTypes[0]) == geom::kMateTypeCount);
 const char* kOpNames[] = {"new", "add", "cut"};
 
@@ -311,6 +311,12 @@ QJsonObject featureToJson(const geom::Feature& f, std::vector<TopoDS_Shape>& sha
                 if (sm.cornerSize > 0) ro["cornerSize"] = sm.cornerSize;
                 so["reliefs"] = ro;
             }
+            // Bêta 0.16 : longueur à l'arête vive, facteur K selon le matériau.
+            if (sm.lengthRef != geom::FlangeLength::Tangent)
+                so["lengthRef"] = sm.lengthRef == geom::FlangeLength::OuterSharp ? QStringLiteral("outerSharp") : QStringLiteral("innerSharp");
+            if (sm.kByMaterial)
+                so["kByMaterial"] = QJsonObject{{"material", QString::fromStdString(sm.kMaterial)},
+                                                {"k", QJsonArray{sm.kTable[0], sm.kTable[1], sm.kTable[2]}}};
             o["sheet"] = so;
         } else if (f.kind == geom::FeatureKind::Sweep) {
             QJsonObject pa;
@@ -538,6 +544,24 @@ bool featureFromJson(const QJsonObject& o, const std::vector<TopoDS_Shape>& shap
                 sm.reliefDepth = ro.value("depth").toDouble(0);
                 sm.cornerSize = ro.value("cornerSize").toDouble(0);
                 if (sm.reliefWidth < 0 || sm.reliefDepth < 0 || sm.cornerSize < 0) return false;
+            }
+            if (so.contains("lengthRef")) {   // bêta 0.16
+                const QString lr = so.value("lengthRef").toString();
+                if (lr == QLatin1String("outerSharp")) sm.lengthRef = geom::FlangeLength::OuterSharp;
+                else if (lr == QLatin1String("innerSharp")) sm.lengthRef = geom::FlangeLength::InnerSharp;
+                else if (lr == QLatin1String("tangent")) sm.lengthRef = geom::FlangeLength::Tangent;
+                else return false;
+            }
+            if (so.contains("kByMaterial")) {
+                const QJsonObject ko = so.value("kByMaterial").toObject();
+                const QJsonArray k = ko.value("k").toArray();
+                if (k.size() != 3) return false;
+                for (int i = 0; i < 3; ++i) {
+                    sm.kTable[i] = k[i].toDouble(-1);
+                    if (!(sm.kTable[i] > 0) || sm.kTable[i] > 1) return false;
+                }
+                sm.kByMaterial = true;
+                sm.kMaterial = ko.value("material").toString().toStdString();
             }
             return true;
         }
@@ -781,6 +805,10 @@ QByteArray projectToJson(const ProjectData& data, const QString& createdBy) {
                 if (f.kind == geom::FeatureKind::SheetMetal)   // rayon propre à un pli : ignoré (pièce fausse) avant 0.13
                     for (const geom::SheetFlange& g : f.sheet.flanges) beta13 = beta13 || g.radius >= 0;
             }
+        bool beta16 = !data.patterns.empty() || geom::usesDrawingBeta16(data.drawing) || geom::usesMatesBeta16(data.mates);   // répétitions de composants paramétriques, tôle (arête vive, K du matériau)
+        for (const geom::Part& p : data.parts)
+            for (const geom::Feature& f : p.history)
+                beta16 = beta16 || (f.kind == geom::FeatureKind::SheetMetal && geom::usesSheetBeta16(f.sheet));
         bool beta15 = geom::usesDrawingBeta15(data.drawing);   // rabats sur un rabat, cotes entre arêtes, coupes obliques
         for (const geom::Part& p : data.parts)
             for (const geom::Feature& f : p.history)
@@ -789,7 +817,7 @@ QByteArray projectToJson(const ProjectData& data, const QString& createdBy) {
         for (const geom::Part& p : data.parts)
             for (const geom::Feature& f : p.history)
                 beta14 = beta14 || (f.kind == geom::FeatureKind::SheetMetal && geom::usesSheetBeta14(f.sheet));
-        root["formatVersion"] = beta15 ? 14 : beta14 ? 13 : beta13 ? 12 : beta12 ? 11 : beta11 ? 10 : beta8 ? 9 : beta5 ? 8 : beta3 ? 7 : beta2 ? 6 : sweep ? 5 : patterns ? 4 : face ? 3 : extended ? 2 : 1;
+        root["formatVersion"] = beta16 ? 15 : beta15 ? 14 : beta14 ? 13 : beta13 ? 12 : beta12 ? 11 : beta11 ? 10 : beta8 ? 9 : beta5 ? 8 : beta3 ? 7 : beta2 ? 6 : sweep ? 5 : patterns ? 4 : face ? 3 : extended ? 2 : 1;
     }
     if (!createdBy.isEmpty()) root["createdBy"] = createdBy;
     root["savedAt"] = QDateTime::currentDateTime().toString(Qt::ISODate);
@@ -868,6 +896,12 @@ QByteArray projectToJson(const ProjectData& data, const QString& createdBy) {
         for (const geom::Mate& m : data.mates)
             mates.append(mateToJson(m, QStringLiteral("part"), [](unsigned id) { return QJsonValue(static_cast<qint64>(id)); }));
         root["mates"] = mates;
+    }
+    if (!data.patterns.empty()) {   // bêta 0.16
+        QJsonArray pats;
+        for (const geom::ComponentPattern& p : data.patterns)
+            pats.append(patternToJson(p, [](unsigned id) { return QJsonValue(static_cast<qint64>(id)); }));
+        root["patterns"] = pats;
     }
     const std::string bytes = geom::shapeToBytes(all);
     QJsonObject geo;
@@ -1061,6 +1095,17 @@ ProjectResult projectFromJson(const QByteArray& json, ProjectData& out) {
         }
         data.mates.push_back(std::move(m));
     }
+    // Répétitions de composants (bêta 0.16) : une répétition illisible est ignorée (ses copies restent des pièces).
+    for (const QJsonValue& v : root.value("patterns").toArray()) {
+        geom::ComponentPattern p;
+        if (patternFromJson(v.toObject(), [&data](const QJsonValue& r, unsigned& id) {
+                const qint64 n = r.toInteger(0);
+                if (n <= 0 || n >= 0xFFFFFFFFLL) return false;
+                id = static_cast<unsigned>(n);
+                return std::any_of(data.parts.begin(), data.parts.end(), [id](const geom::Part& q) { return q.id == id; });
+            }, p))
+            data.patterns.push_back(std::move(p));
+    }
 
     if (root.contains("sketch") && root.value("sketch").isObject()) {
         const QJsonObject sk = root.value("sketch").toObject();
@@ -1094,7 +1139,7 @@ ProjectResult projectFromJson(const QByteArray& json, ProjectData& out) {
 namespace {
 const char* const kViewNames[] = {"top", "bottom", "front", "back", "left", "right"};
 const char* const kViewKinds[] = {"standard", "section", "detail", "auxiliary", "flat"};
-const char* const kDimKinds[] = {"horizontal", "vertical", "aligned", "diameter", "radius", "angle", "chamfer", "parallel"};
+const char* const kDimKinds[] = {"horizontal", "vertical", "aligned", "diameter", "radius", "angle", "chamfer", "parallel", "edgePoint"};
 const char* const kNoteKinds[] = {"text", "balloon", "surface", "gdt", "datum", "weld"};
 const char* const kTolKinds[] = {"none", "symmetric", "deviations", "fit", "limits"};
 
@@ -1227,6 +1272,7 @@ QJsonObject drawingModelToJson(const geom::DrawingModel& m) {
         }
         if (!notes.isEmpty()) o["notes"] = notes;
         if (sh.bomMoved) o["bomAt"] = QJsonArray{sh.bomX, sh.bomY};
+        if (sh.bomSheet) o["bomSheet"] = true;   // bêta 0.16
         sheets.append(o);
     }
     return QJsonObject{{"sheets", sheets}};
@@ -1241,6 +1287,7 @@ void drawingModelFromJson(const QJsonObject& root, geom::DrawingModel& m) {
         sh.scale = o.value("scale").toDouble(1);
         if (!(sh.scale > 0)) sh.scale = 1;
         sh.bom = o.value("bom").toBool(false);
+        sh.bomSheet = o.value("bomSheet").toBool(false);
         if (o.value("bomAt").isArray()) {   // bêta 0.13 : nomenclature déplacée
             sh.bomMoved = true;
             sh.bomX = o.value("bomAt").toArray().at(0).toDouble();
@@ -1334,6 +1381,71 @@ void drawingModelFromJson(const QJsonObject& root, geom::DrawingModel& m) {
     }
 }
 
+QJsonObject patternToJson(const geom::ComponentPattern& p, const std::function<QJsonValue(unsigned)>& partRef) {
+    QJsonObject o;
+    o["id"] = static_cast<qint64>(p.id);
+    o["name"] = QString::fromStdString(p.name);
+    o["type"] = p.circular ? QStringLiteral("circular") : QStringLiteral("linear");
+    QJsonArray src;
+    for (unsigned s : p.sources) src.append(partRef(s));
+    o["parts"] = src;
+    if (p.circular) o["origin"] = QJsonArray{p.ox, p.oy, p.oz};
+    o["direction"] = QJsonArray{p.dx, p.dy, p.dz};
+    if (!p.axisLabel.empty()) o["axisLabel"] = QString::fromStdString(p.axisLabel);
+    o[p.circular ? "angle" : "spacing"] = p.step;
+    o["count"] = p.count;
+    if (p.circular) o["equalSpacing"] = p.equal;
+    QJsonArray rows;
+    for (const auto& row : p.copies) {
+        QJsonArray r;
+        for (unsigned c : row) r.append(c == 0 ? QJsonValue(QJsonValue::Null) : partRef(c));
+        rows.append(r);
+    }
+    o["copies"] = rows;
+    return o;
+}
+
+bool patternFromJson(const QJsonObject& o, const std::function<bool(const QJsonValue&, unsigned&)>& resolve, geom::ComponentPattern& out) {
+    geom::ComponentPattern p;
+    const qint64 id = o.value("id").toInteger(0);
+    if (id <= 0 || id >= 0xFFFFFFFFLL) return false;
+    p.id = static_cast<unsigned>(id);
+    p.name = o.value("name").toString().toStdString();
+    p.circular = o.value("type").toString() == QLatin1String("circular");
+    for (const QJsonValue& v : o.value("parts").toArray()) {
+        unsigned s = 0;
+        if (!resolve(v, s)) return false;
+        p.sources.push_back(s);
+    }
+    auto vec = [&o](const char* key, double& x, double& y, double& z) {
+        const QJsonArray a = o.value(key).toArray();
+        if (a.size() != 3) return false;
+        x = a[0].toDouble(0);
+        y = a[1].toDouble(0);
+        z = a[2].toDouble(0);
+        return std::isfinite(x) && std::isfinite(y) && std::isfinite(z);
+    };
+    if (!vec("direction", p.dx, p.dy, p.dz)) return false;
+    if (p.circular && !vec("origin", p.ox, p.oy, p.oz)) return false;
+    p.axisLabel = o.value("axisLabel").toString().toStdString();
+    p.step = o.value(p.circular ? "angle" : "spacing").toDouble(0);
+    p.count = o.value("count").toInt(0);
+    p.equal = o.value("equalSpacing").toBool(true);
+    if (!geom::validatePattern(p).ok) return false;
+    for (const QJsonValue& rv : o.value("copies").toArray()) {
+        std::vector<unsigned> row;
+        for (const QJsonValue& c : rv.toArray()) {
+            unsigned cid = 0;
+            if (c.isNull() || !resolve(c, cid)) cid = 0;   // supprimée, ou introuvable : place vide
+            row.push_back(cid);
+        }
+        row.resize(p.sources.size(), 0);
+        p.copies.push_back(std::move(row));
+    }
+    out = std::move(p);
+    return true;
+}
+
 QJsonObject mateToJson(const geom::Mate& m, const QString& refKey, const std::function<QJsonValue(unsigned)>& partRef) {
     auto ref = [&](const geom::MateRef& r) {
         const geom::FaceRef& f = r.face;
@@ -1346,7 +1458,9 @@ QJsonObject mateToJson(const geom::Mate& m, const QString& refKey, const std::fu
     QJsonObject o;
     o["type"] = QString::fromLatin1(kMateTypes[static_cast<int>(m.type)]);
     o["name"] = QString::fromStdString(m.name);
-    if (m.type == geom::MateType::Distance || m.type == geom::MateType::Angle) o["value"] = m.value;
+    if (m.type == geom::MateType::Distance || m.type == geom::MateType::Angle || m.type == geom::MateType::Gear ||
+        m.type == geom::MateType::RackPinion)
+        o["value"] = m.value;   // bêta 0.16 : rapport de l'engrenage, rayon primitif du pignon
     if (m.flip) o["flip"] = true;
     if (m.limited && (m.type == geom::MateType::Distance || m.type == geom::MateType::Angle)) o["limits"] = QJsonArray{m.min, m.max};
     o["a"] = ref(m.a);
@@ -1391,6 +1505,7 @@ bool mateFromJson(const QJsonObject& o, const QString& refKey, const std::functi
         if (m.type == geom::MateType::Angle && !(m.min >= 0 && m.max <= 180)) return false;
     }
     if (m.type == geom::MateType::Angle && !(m.value >= 0 && m.value <= 180)) known = false;
+    if ((m.type == geom::MateType::Gear || m.type == geom::MateType::RackPinion) && !(m.value > 0 && std::isfinite(m.value))) known = false;
     return known && ref(o.value("a").toObject(), m.a) && ref(o.value("b").toObject(), m.b) && m.a.part != m.b.part;
 }
 

@@ -66,6 +66,7 @@ private slots:
     void historyIsRestored();
     void shellPatternsMirrorAreRestored();
     void sheetMetalIsRestored();
+    void componentPatternsAreRestored();
     void emptyProject();
     void fileOnDiskWithAccents();
     void invalidFilesAreRejected();
@@ -411,6 +412,22 @@ void TestProject::sheetMetalIsRestored() {
                 !b2.flanges[0].next[0].down);
         QVERIFY(b2.flanges[0].next[1].angle == 45 && b2.flanges[0].next[1].radius == 3.5 && b2.flanges[0].next[1].down);
     }
+    // Bêta 0.16 : longueur à l'arête vive, facteur K du matériau (format 15).
+    sm.lengthRef = geom::FlangeLength::InnerSharp;
+    sm.kByMaterial = true;
+    sm.kMaterial = "Aciers inoxydables";
+    sm.kTable[0] = 0.4;
+    sm.kTable[1] = 0.45;
+    sm.kTable[2] = 0.5;
+    QVERIFY(project::projectToJson(in).contains("\"formatVersion\": 15"));
+    {
+        const geom::SheetMetalSpec b3 = roundTrip(in).parts[0].history[0].sheet;
+        QVERIFY(b3.lengthRef == geom::FlangeLength::InnerSharp && b3.kByMaterial);
+        QCOMPARE(b3.kMaterial, std::string("Aciers inoxydables"));
+        QVERIFY(b3.kTable[0] == 0.4 && b3.kTable[1] == 0.45 && b3.kTable[2] == 0.5);
+    }
+    sm.lengthRef = geom::FlangeLength::Tangent;
+    sm.kByMaterial = false;
     sm.flanges[0].next.clear();
     sm = geom::SheetMetalSpec{sm.thickness, sm.radius, sm.kFactor, sm.reverse, sm.flanges};
     sm.flanges[0].offsetStart = sm.flanges[0].offsetEnd = 0;
@@ -805,6 +822,59 @@ void TestProject::drawingAndEmptyGroupsAreRestored() {
     QCOMPARE(int(o15.dims.size()), 1);
     QVERIFY(o15.dims[0].kind == geom::DDimKind::Parallel && o15.dims[0].a.kind == 2 && o15.dims[0].b.kind == 2);
     QCOMPARE(o15.dims[0].b.p[0], 40.0);
+
+    // Bêta 0.16 : feuille de nomenclature, cote arête-point (format 15).
+    s13.bomSheet = true;
+    s13.dims[0].kind = geom::DDimKind::EdgePoint;
+    s13.dims[0].b.kind = 0;
+    QVERIFY(project::projectToJson(in).contains("\"formatVersion\": 15"));
+    out = roundTrip(in);
+    QVERIFY(out.drawing.sheets[1].bomSheet && !out.drawing.sheets[0].bomSheet);
+    QVERIFY(out.drawing.sheets[1].dims[0].kind == geom::DDimKind::EdgePoint && out.drawing.sheets[1].dims[0].b.kind == 0);
+}
+
+// Bêta 0.16 : répétition de composants paramétrique enregistrée (format 15), copies refaites à la lecture.
+void TestProject::componentPatternsAreRestored() {
+    geom::Document d;
+    d.add("Vis", BRepPrimAPI_MakeCylinder(3, 20).Shape());
+    geom::ComponentPattern p;
+    p.sources = {d.part(0).id};
+    p.circular = true;
+    p.ox = 50;
+    p.dx = 0;
+    p.dz = 1;
+    p.step = 360;
+    p.count = 4;
+    p.axisLabel = "axe Z";
+    QCOMPARE(d.addPattern(p), 3);
+    d.remove(2);   // une copie supprimée : place vide gardée
+    project::ProjectData in;
+    in.parts = d.parts();
+    in.patterns = d.patterns();
+    QVERIFY(project::projectToJson(in).contains("\"formatVersion\": 15"));
+    const project::ProjectData out = roundTrip(in);
+    QCOMPARE(int(out.patterns.size()), 1);
+    const geom::ComponentPattern& q = out.patterns[0];
+    QVERIFY(q.circular && q.count == 4 && std::abs(q.step - 360) < 1e-12 && q.equal);
+    QCOMPARE(q.ox, 50.0);
+    QCOMPARE(q.axisLabel, std::string("axe Z"));
+    QCOMPARE(q.sources, std::vector<unsigned>({d.part(0).id}));
+    QCOMPARE(int(q.copies.size()), 3);
+    QCOMPARE(q.copies[1][0], 0u);
+    QCOMPARE(q.copies[2][0], d.part(2).id);
+    geom::Document back;
+    back.setParts(out.parts);
+    back.setPatterns(out.patterns);
+    QCOMPARE(back.count(), 3);   // la copie supprimée n'est pas refaite
+    QCOMPARE(back.part(2).name, std::string("Vis (4)"));
+    QCOMPARE(back.patternOfCopy(back.part(1).id), 0);
+    // Sans répétition : format inchangé.
+    in.patterns.clear();
+    QVERIFY(!project::projectToJson(in).contains("\"formatVersion\": 15"));
+    // Pièce répétée absente : répétition ignorée.
+    in.patterns = d.patterns();
+    in.parts.erase(in.parts.begin());
+    QVERIFY(roundTrip(in).patterns.empty());
 }
 
 void TestProject::emptyProject() {

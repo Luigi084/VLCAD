@@ -53,6 +53,9 @@ struct Geo {
     gp_XYZ p;
     gp_XYZ d;
     double r = 0;
+    // Bêta 0.16 (contraintes mécaniques) : direction de repère perpendiculaire à l'axe, entraînée par la pièce (u), et
+    // la même dans la position de départ (u0) ; point de départ (p0).
+    gp_XYZ u, u0, p0;
     bool axis() const { return kind == GeoKind::Cylinder || kind == GeoKind::Cone || kind == GeoKind::Line || kind == GeoKind::Circle; }
     bool point() const { return kind == GeoKind::Point; }
     bool plane() const { return kind == GeoKind::Plane; }
@@ -140,13 +143,28 @@ bool resolveFace(const Part& part, const FaceRef& ref, TopoDS_Face& face) {
     return true;
 }
 
+gp_XYZ perpendicular(const gp_XYZ& n);
+
 bool resolve(const Part& part, const MateRef& ref, Geo& out) {
     if (part.shape.IsNull()) return false;
+    bool good = false;
     if (ref.kind == MateRefKind::Face) {
         TopoDS_Face f;
-        return resolveFace(part, ref.face, f) && geoOfFace(f, out);
+        good = resolveFace(part, ref.face, f) && geoOfFace(f, out);
+    } else {
+        good = geoOf(findMateElement(part.shape, ref), out);
     }
-    return geoOf(findMateElement(part.shape, ref), out);
+    if (good) {
+        out.u = out.u0 = perpendicular(out.d);
+        out.p0 = out.p;
+    }
+    return good;
+}
+
+// Angle (radians) dont la pièce a tourné autour de l'axe de g depuis la position de départ.
+double turned(const Geo& g) {
+    const gp_XYZ c = g.u0.Crossed(g.u);
+    return std::atan2(c.Dot(g.d), g.u0.Dot(g.u));
 }
 
 // Paire rangée : le point d'abord, puis l'axe, puis le plan (les écarts sont écrits pour cet ordre).
@@ -163,6 +181,9 @@ bool fits(MateType t, const Geo& a, const Geo& b) {
     case MateType::Tangent:
         return (a.kind == GeoKind::Cylinder && b.kind == GeoKind::Cylinder) || (a.kind == GeoKind::Plane && b.kind == GeoKind::Cylinder) ||
                (a.kind == GeoKind::Cylinder && b.kind == GeoKind::Plane);
+    case MateType::Gear: return a.axis() && b.axis() && a.kind != GeoKind::Line && b.kind != GeoKind::Line;
+    case MateType::RackPinion:
+        return (a.axis() && a.kind != GeoKind::Line && b.kind == GeoKind::Line) || (b.axis() && b.kind != GeoKind::Line && a.kind == GeoKind::Line);
     }
     return false;
 }
@@ -218,6 +239,19 @@ void residuals(MateType type, double value, bool flip, const Geo& a0, const Geo&
         }
         r.push_back((sgn * a.d.Dot(b.d) - std::cos(value * kPi / 180.0)) * L);
         return;
+    case MateType::Gear: {   // bêta 0.16 : rotations liées, b mesurée autour d'un axe orienté comme celui de a
+        const double s = a.d.Dot(b.d) < -1e-9 ? -1.0 : 1.0;
+        const double ta = turned(a), tb = s * turned(b);
+        r.push_back((tb + (flip ? -value : value) * ta) * L);
+        return;
+    }
+    case MateType::RackPinion: {   // avance de la crémaillère = rayon primitif × rotation du pignon
+        const Geo& pin = a.kind == GeoKind::Line ? b : a;
+        const Geo& rack = a.kind == GeoKind::Line ? a : b;
+        const double travel = (rack.p - rack.p0).Dot(rack.d);
+        r.push_back(travel - (flip ? -value : value) * turned(pin));
+        return;
+    }
     case MateType::Tangent: {
         if (a.axis() && b.axis()) {   // deux cylindres : axes parallèles, entraxe = somme (ou différence) des rayons
             push3((b.d - a.d * sgn) * L);
@@ -361,6 +395,8 @@ const char* mateTypeName(MateType t) {
     case MateType::Parallel: return GT_NOOP("Parallélisme");
     case MateType::Angle: return GT_NOOP("Angle");
     case MateType::Tangent: return GT_NOOP("Tangence");
+    case MateType::Gear: return GT_NOOP("Engrenage");
+    case MateType::RackPinion: return GT_NOOP("Pignon-crémaillère");
     }
     return "?";
 }
@@ -387,6 +423,12 @@ IoResult checkMateFace(MateType t, const TopoDS_Face& face) {
             if (k != GeomAbs_Plane && k != GeomAbs_Cylinder)
                 return fail(tr("Tangence : choisissez une face plane ou cylindrique."));
             break;
+        case MateType::Gear:
+        case MateType::RackPinion:
+            if (k != GeomAbs_Cylinder && k != GeomAbs_Cone)
+                return fail(tr("Engrenage : choisissez une face cylindrique ou conique (ou une arête circulaire) de la roue ; "
+                               "pour la crémaillère, une arête droite dans le sens de sa course."));
+            break;
         }
     } catch (const Standard_Failure&) {
         return fail(tr("Face illisible."));
@@ -402,6 +444,7 @@ IoResult checkMatePair(MateType t, const TopoDS_Face& fa, const TopoDS_Face& fb)
     if (fits(t, a, b)) return ok();
     if (t == MateType::Angle) return fail(tr("Angle : choisissez deux faces planes, ou deux faces cylindriques ou coniques."));
     if (t == MateType::Tangent) return fail(tr("Tangence : il faut au moins une face cylindrique (cylindre sur plan, ou deux cylindres)."));
+    if (t == MateType::RackPinion) return fail(tr("Pignon-crémaillère : une face cylindrique du pignon et une arête droite de la crémaillère."));
     return fail(tr("Ces deux faces ne conviennent pas à cette contrainte."));
 }
 
@@ -471,6 +514,11 @@ TopoDS_Shape findMateElement(const TopoDS_Shape& shape, const MateRef& ref) {
     return best < 0 ? TopoDS_Shape() : map(best);
 }
 
+double mateElementRadius(const TopoDS_Shape& element) {
+    Geo g;
+    return geoOf(element, g) && (g.kind == GeoKind::Cylinder || g.kind == GeoKind::Circle) ? g.r : 0.0;
+}
+
 MateRef mateRefOf(unsigned part, const TopoDS_Shape& element) {
     MateRef r;
     r.part = part;
@@ -499,6 +547,12 @@ IoResult checkMateElement(MateType t, const TopoDS_Shape& element) {
         if (g.point()) return fail(tr("Parallélisme et angle : un sommet n'a pas de direction ; choisissez une face ou une arête."));
         return ok();
     case MateType::Tangent: return fail(tr("Tangence : choisissez une face plane ou cylindrique."));
+    case MateType::Gear:
+        if (!g.axis() || g.kind == GeoKind::Line) return fail(tr("Engrenage : choisissez une face cylindrique ou conique, ou une arête circulaire."));
+        return ok();
+    case MateType::RackPinion:
+        if (!g.axis()) return fail(tr("Pignon-crémaillère : une face cylindrique ou une arête circulaire du pignon, une arête droite de la crémaillère."));
+        return ok();
     }
     return ok();
 }
@@ -512,6 +566,7 @@ IoResult checkMateElements(MateType t, const TopoDS_Shape& ea, const TopoDS_Shap
     if (!geoOf(ea, a) || !geoOf(eb, b)) return fail(tr("Élément illisible."));
     if (fits(t, a, b)) return ok();
     if (t == MateType::Angle) return fail(tr("Angle : choisissez deux plans, ou deux axes (faces cylindriques, arêtes droites ou circulaires)."));
+    if (t == MateType::RackPinion) return fail(tr("Pignon-crémaillère : une face cylindrique du pignon et une arête droite de la crémaillère."));
     return fail(tr("Ces deux éléments ne conviennent pas à cette contrainte."));
 }
 
@@ -519,6 +574,10 @@ bool usesMatesBeta14(const std::vector<Mate>& mates) {
     for (const Mate& m : mates)
         if (m.limited || m.a.kind != MateRefKind::Face || m.b.kind != MateRefKind::Face) return true;
     return false;
+}
+
+bool usesMatesBeta16(const std::vector<Mate>& mates) {
+    return std::any_of(mates.begin(), mates.end(), [](const Mate& m) { return m.type == MateType::Gear || m.type == MateType::RackPinion; });
 }
 
 bool currentMateValue(const std::vector<Part>& parts, const Mate& m, double& out) {
@@ -753,6 +812,7 @@ IoResult solveCore(const std::vector<Part>& parts, const std::vector<Mate>& mate
         Geo r = g;
         r.p = (g.p - c).Multiplied(R) + c + t;
         r.d = g.d.Multiplied(R);
+        r.u = g.u.Multiplied(R);
         return r;
     };
     using Resid = std::function<std::vector<double>(const std::vector<double>&)>;
@@ -1017,6 +1077,9 @@ IoResult solveCore(const std::vector<Part>& parts, const std::vector<Mate>& mate
             gp_Vec d(g->d);
             d.Transform(T);
             g->d = d.XYZ();
+            gp_Vec u(g->u);   // repère de rotation (contraintes mécaniques, bêta 0.16)
+            u.Transform(T);
+            g->u = u.XYZ();
         }
         std::vector<double> rr;
         residuals(m.type, m.value, m.flip, a, b, L, rr, e.sgn, &m);

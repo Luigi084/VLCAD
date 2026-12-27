@@ -439,6 +439,22 @@ QString AiTools::documentSummary() const {
     for (const geom::Part& p : m_doc.parts())
         if (p.fixed) fixedParts << QStringLiteral("« %1 »").arg(QString::fromStdString(p.name));
     if (!fixedParts.isEmpty()) t += QStringLiteral("\nPièces fixes (assemblage) : %1").arg(fixedParts.join(QStringLiteral(", ")));
+    if (!m_doc.patterns().empty()) {   // bêta 0.16
+        t += QStringLiteral("\nRépétitions de composants (les copies suivent les pièces répétées, ne pas les modifier directement) :");
+        for (size_t k = 0; k < m_doc.patterns().size(); ++k) {
+            const geom::ComponentPattern& p = m_doc.patterns()[k];
+            QStringList src, cps;
+            for (unsigned id : p.sources)
+                if (const int i = m_doc.indexOfId(id); i >= 0) src << QString::number(i + 1);
+            for (const auto& row : p.copies)
+                for (unsigned c : row)
+                    if (const int i = m_doc.indexOfId(c); i >= 0) cps << QString::number(i + 1);
+            t += QStringLiteral("\n  %1. « %2 » : %3, %4 positions, %5 %6 ; pièces %7 ; copies %8")
+                     .arg(k + 1).arg(QString::fromStdString(p.name), p.circular ? QStringLiteral("circulaire") : QStringLiteral("linéaire"))
+                     .arg(p.count).arg(n(p.step), p.circular ? QStringLiteral("°") : QStringLiteral("mm"))
+                     .arg(src.join(QStringLiteral(", ")), cps.isEmpty() ? QStringLiteral("aucune") : cps.join(QStringLiteral(", ")));
+        }
+    }
     if (!m_doc.mates().empty()) {
         t += QStringLiteral("\nContraintes d'assemblage :");
         auto name = [this](unsigned id) {
@@ -956,13 +972,45 @@ AiTools::Result AiTools::patternComponents(const QJsonObject& a) {
         moves = geom::linearPatternTransforms(d, spacing, count, nullptr, 0, 1);
         how = QStringLiteral("%1 positions selon %2, pas %3 mm").arg(count).arg(label, n(spacing));
     }
+    geom::ComponentPattern pt;
+    for (int i : parts) {
+        if (m_doc.patternOfCopy(m_doc.part(i).id) >= 0)
+            return error(QStringLiteral("la pièce %1 est une copie d'une répétition : répétez l'original.").arg(i + 1));
+        pt.sources.push_back(m_doc.part(i).id);
+    }
+    pt.circular = circular;
+    pt.ox = p.X();
+    pt.oy = p.Y();
+    pt.oz = p.Z();
+    pt.dx = d.X();
+    pt.dy = d.Y();
+    pt.dz = d.Z();
+    pt.axisLabel = label.toStdString();
+    pt.count = count;
+    pt.step = circular ? a.value("angle").toDouble(360) : a.value("spacing").toDouble(0);
+    pt.equal = a.value("equal_spacing").toBool(true);
+    (void)moves;
+    const int edit = a.value("pattern").toInt(0);   // modifier la répétition n° (describe_document)
+    if (a.contains("pattern") && (edit < 1 || edit > int(m_doc.patterns().size())))
+        return error(QStringLiteral("« pattern » : numéro de répétition de 1 à %1 (describe_document).").arg(m_doc.patterns().size()));
     checkpoint();
     const int first = m_doc.count();
-    const int added = m_doc.addPatternCopies(parts, moves, geom::tr("Déplacement "));
+    int added = 0;
+    if (edit > 0) {
+        pt.name = m_doc.patterns()[size_t(edit - 1)].name;
+        if (const geom::IoResult r = m_doc.updatePattern(edit - 1, pt); !r.ok) return error(QString::fromStdString(r.message));
+        added = m_doc.count() - first;
+    } else {
+        added = m_doc.addPattern(pt);
+        if (added < 0) return error(QStringLiteral("répétition refusée (valeurs invalides)."));
+    }
     QStringList names;
     for (int i = first; i < m_doc.count(); ++i) names << QStringLiteral("%1 « %2 »").arg(i + 1).arg(QString::fromStdString(m_doc.part(i).name));
-    return okText(QStringLiteral("%1 copie(s) ajoutée(s) (%2) : pièces %3. Ce sont des pièces indépendantes (non contraintes).")
-                      .arg(added).arg(how, names.join(QStringLiteral(", "))), true);
+    if (edit > 0)
+        return okText(QStringLiteral("Répétition %1 modifiée (%2) ; %3 copie(s) en plus ou en moins.").arg(edit).arg(how).arg(added), true);
+    return okText(QStringLiteral("%1 copie(s) ajoutée(s) (%2) : pièces %3. Elles suivent les pièces répétées (répétition %4 : la "
+                                 "modifier par pattern_components avec « pattern »).")
+                      .arg(added).arg(how, names.join(QStringLiteral(", "))).arg(m_doc.patterns().size()), true);
 }
 
 AiTools::Result AiTools::pattern(const QJsonObject& a, geom::FeatureKind kind) {
@@ -1577,9 +1625,9 @@ bool readView(const QJsonValue& v, geom::ProjView& out) {
 }
 QString viewKey(geom::ProjView v) { return QString::fromUtf8(kViewFr[int(v)]); }
 
-const char* kDimKeys[8] = {"horizontal", "vertical", "aligned", "diameter", "radius", "angle", "chamfer", "parallel"};
+const char* kDimKeys[9] = {"horizontal", "vertical", "aligned", "diameter", "radius", "angle", "chamfer", "parallel", "edge_point"};
 const char* kNoteKeys[6] = {"text", "balloon", "surface", "gdt", "datum", "weld"};
-const char* kDimFr[8] = {"horizontale", "verticale", "alignée", "diamètre", "rayon", "angle", "chanfrein", "entre arêtes"};
+const char* kDimFr[9] = {"horizontale", "verticale", "alignée", "diamètre", "rayon", "angle", "chanfrein", "entre arêtes", "arête-point"};
 const char* kNoteFr[6] = {"texte", "bulle", "état de surface", "tolérance géométrique", "référence", "soudure"};
 
 QString scaleText(double s) {
@@ -1736,7 +1784,7 @@ geom::ComposedSheet AiTools::composeDrawingSheet(const geom::DSheet& sheet, geom
     prepared = sheet;
     geom::ComposeOptions o;
     o.decimalComma = false;
-    if (prepared.bom) {
+    if (prepared.bom || prepared.bomSheet) {
         const auto& parts = m_doc.parts();
         o.bom = geom::buildBom(parts, [&parts](int i, std::string& label) {
             const geom::IndustrialMaterial* m = geom::findMaterial(parts[size_t(i)].material);
@@ -1906,6 +1954,25 @@ AiTools::Result AiTools::createDrawingSheet(const QJsonObject& a) {
         if (unique) tb.material = mat;
     }
     const bool bom = a.contains("bom") ? a.value("bom").toBool() : (names.size() != 1 && parts.size() > 1);
+    if (a.value("bom_sheet").toBool(false)) {   // bêta 0.16 : feuille de nomenclature seule
+        geom::DSheet sh;
+        sh.bomSheet = true;
+        sh.paper = paper >= 0 ? paper : 0;
+        sh.title = tb;
+        geom::DrawingModel m = m_doc.drawing();
+        for (geom::DSheet& o : m.sheets) o.bom = false;
+        sh.title.sheet = QStringLiteral("%1/%1").arg(m.sheets.size() + 1).toStdString();
+        m.sheets.push_back(sh);
+        setDrawingModel(std::move(m));
+        const int s = int(m_doc.drawing().sheets.size()) - 1;
+        geom::DSheet prep;
+        const geom::ComposedSheet c = composeDrawingSheet(s, prep);
+        QString t = QStringLiteral("Feuille de nomenclature %1 créée (%2) : %3 colonne(s).").arg(s + 1).arg(QString::fromLatin1(geom::paperFormat(sh.paper).name)).arg(c.bomColumns);
+        if (c.bomOverflow > 0) t += QStringLiteral(" ATTENTION : %1 ligne(s) ne tiennent pas, prends un format plus grand.").arg(c.bomOverflow);
+        Result r = okText(t, true);
+        r.drawing = true;
+        return r;
+    }
     bool fits = true;
     geom::DSheet sh = geom::defaultSheet(parts, names, tb, bom, paper, scale, &fits);
     if (!a.value("three_views").toBool(true)) sh.views.resize(1);   // face seulement
@@ -2105,9 +2172,9 @@ AiTools::Result AiTools::addDrawingDimension(const QJsonObject& a) {
     if (!viewIndex(sheet, a.value("view"), v, err)) return error(err);
     const QString kind = a.value("kind").toString();
     int k = -1;
-    for (int i = 0; i < 8; ++i)
+    for (int i = 0; i < 9; ++i)
         if (kind == QLatin1String(kDimKeys[i])) k = i;
-    if (k < 0) return error(QStringLiteral("« kind » attendu : horizontal, vertical, aligned, diameter, radius, angle, chamfer, parallel."));
+    if (k < 0) return error(QStringLiteral("« kind » attendu : horizontal, vertical, aligned, diameter, radius, angle, chamfer, parallel, edge_point."));
     geom::DSheet prep;
     const geom::ComposedSheet c = composeDrawingSheet(sheet, prep);
     if (v >= int(c.views.size()) || !c.views[size_t(v)].ok) return error(QStringLiteral("vue %1 impossible à calculer.").arg(v + 1));
@@ -2121,8 +2188,10 @@ AiTools::Result AiTools::addDrawingDimension(const QJsonObject& a) {
         return error(QStringLiteral("cote %1 : %2 point(s) attendu(s) dans « points »%3.").arg(QString::fromUtf8(kDimFr[k])).arg(need)
                          .arg(d.kind == geom::DDimKind::Angle ? QStringLiteral(" (sommet de l'angle, puis un point sur chaque côté)") : QString()));
     std::vector<geom::DSnap> sn(static_cast<size_t>(need));
-    for (int i = 0; i < need; ++i)
-        if (!readSnap(c, v, pts[i], circle ? 1 : d.kind == geom::DDimKind::Parallel ? 2 : -1, sn[size_t(i)], err)) return error(err);
+    for (int i = 0; i < need; ++i) {
+        const int only = circle ? 1 : d.kind == geom::DDimKind::Parallel || (d.kind == geom::DDimKind::EdgePoint && i == 0) ? 2 : -1;
+        if (!readSnap(c, v, pts[i], only, sn[size_t(i)], err)) return error(err);
+    }
     d.a = sn[0].anchor;
     if (need >= 2) d.b = sn[1].anchor;
     if (need >= 3) d.c = sn[2].anchor;
@@ -2175,7 +2244,8 @@ AiTools::Result AiTools::addDrawingDimension(const QJsonObject& a) {
             py = p0.y + uy * rad;
             break;
         }
-        case geom::DDimKind::Parallel: {   // entre arêtes : au-delà du bout de la première arête, le long d'elle
+        case geom::DDimKind::Parallel:
+        case geom::DDimKind::EdgePoint: {   // entre arêtes / arête-point : au-delà du bout de l'arête, le long d'elle
             double ux = sn[0].e1.x - sn[0].e0.x, uy = sn[0].e1.y - sn[0].e0.y;
             const double l = std::max(1e-9, std::hypot(ux, uy));
             ux /= l;
@@ -2545,13 +2615,15 @@ QJsonArray AiTools::schemas() {
                        {"equal_spacing", boolean("")}}),
                   {"part", "features", "axis", "count"}));
     t.append(tool("pattern_components",
-                  "Répétition de composants d'un assemblage : copies des pièces « parts » (géométrie partagée, pièces indépendantes, "
-                  "non contraintes), linear (pas « spacing » le long de « direction ») ou circular (autour de « axis », « angle », "
-                  "equal_spacing comme circular_pattern). count : positions original compris.",
+                  "Répétition de composants d'un assemblage, paramétrique : copies des pièces « parts » qui suivent les pièces "
+                  "répétées (géométrie partagée), linear (pas « spacing » le long de « direction ») ou circular (autour de « axis », "
+                  "« angle », equal_spacing comme circular_pattern). count : positions original compris. « pattern » (numéro, "
+                  "describe_document) : modifie cette répétition au lieu d'en créer une.",
                   obj({{"parts", obj({{"type", "array"}, {"description", "Numéros des pièces (describe_document)."}})},
                        {"type", enumStr({"linear", "circular"}, "Défaut linear.")}, {"direction", axis}, {"axis", axis},
                        {"reverse", boolean("")}, {"spacing", num("mm entre deux copies")}, {"count", integer("")},
-                       {"angle", num("degrés (défaut 360)")}, {"equal_spacing", boolean("")}}),
+                       {"angle", num("degrés (défaut 360)")}, {"equal_spacing", boolean("")},
+                       {"pattern", integer("Répétition à modifier (numéro)")}}),
                   {"parts", "count"}));
     t.append(tool("mirror",
                   "Symétrie par rapport à un plan : des fonctions de l'historique (features), ou de toute la pièce (whole_part: true, la moitié "
@@ -2645,6 +2717,7 @@ QJsonArray AiTools::schemas() {
                   obj({{"parts", obj({{"type", "array"}, {"items", obj({{"type", "integer"}})}, {"description", "Pièces montrées (numéros) ; défaut : toutes."}})},
                        {"paper", anyValue("Format : \"A4\" (vertical), \"A4 paysage\", \"A3\", \"A2\", \"A1\", \"A0\".")},
                        {"scale", anyValue("Échelle ISO 5455 : 1, 0.5, \"1:2\", \"2:1\"…")}, {"bom", boolean("Nomenclature au-dessus du cartouche.")},
+                       {"bom_sheet", boolean("Feuille de nomenclature seule (tableau de l'ensemble en colonnes, sans vue ; bêta 0.16).")},
                        {"three_views", boolean("false : vue de face seule (défaut true).")},
                        {"auto_dimensions", boolean("Cotation automatique des vues (encombrement, perçages).")}, {"title", titleArg}}), {}));
     t.append(tool("add_drawing_view",
@@ -2664,9 +2737,9 @@ QJsonArray AiTools::schemas() {
     t.append(tool("add_drawing_dimension",
                   "Ajoute une cote accrochée à des points de la pièce (elle suit les modifications) : horizontal / vertical / aligned (2 points), "
                   "diameter / radius (1 centre de cercle), angle (sommet puis un point sur chaque côté), chamfer (2 extrémités de l'arête du "
-                  "chanfrein), parallel (milieux de deux arêtes droites parallèles dans la vue : distance perpendiculaire entre elles). Tolérance facultative. Ligne de cote à « offset » mm de la pièce, côté extérieur (ou « position »).",
+                  "chanfrein), parallel (milieux de deux arêtes droites parallèles dans la vue : distance perpendiculaire entre elles), edge_point (milieu d'une arête droite puis un point : distance du point à l'arête). Tolérance facultative. Ligne de cote à « offset » mm de la pièce, côté extérieur (ou « position »).",
                   obj({{"sheet", sheetArg}, {"view", viewArg},
-                       {"kind", enumStr({"horizontal", "vertical", "aligned", "diameter", "radius", "angle", "chamfer", "parallel"}, "")},
+                       {"kind", enumStr({"horizontal", "vertical", "aligned", "diameter", "radius", "angle", "chamfer", "parallel", "edge_point"}, "")},
                        {"points", obj({{"type", "array"}, {"description", "Points (P… ou [x,y,z]) dans l'ordre décrit."}})},
                        {"tolerance", tolArg}, {"text", str("Texte imposé ; <> y est remplacé par la valeur (ex. \"4 × <>\").")},
                        {"offset", num("mm papier (défaut 10).")}, {"position", anyValue("[x, y] mm papier de la ligne de cote / du texte.")}}),

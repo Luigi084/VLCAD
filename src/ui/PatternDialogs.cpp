@@ -21,6 +21,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QListWidget>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QRadioButton>
@@ -671,11 +672,15 @@ void MainWindow::patternDialog(int part, geom::FeatureKind kind, int editIndex) 
     log(msg);
 }
 
-// Bêta 0.15 : répétition de composants d'un assemblage — copies des pièces choisies, décalées d'un pas le long d'une
-// direction, ou tournées autour d'un axe. Les copies sont des pièces indépendantes (géométrie partagée, historique
-// complété d'un déplacement) : elles se modifient, se contraignent ou se suppriment comme les autres.
-void MainWindow::componentPatternDialog(bool circular) {
-    const QString what = circular ? vt("Répétition circulaire de composants") : vt("Répétition linéaire de composants");
+// Répétition de composants d'un assemblage — copies des pièces choisies, décalées d'un pas le long d'une direction, ou
+// tournées autour d'un axe. Bêta 0.16 : paramétrique — les copies suivent les pièces répétées, et nombre, pas et
+// direction se changent après coup (editIndex : répétition modifiée).
+void MainWindow::componentPatternDialog(bool circular, int editIndex) {
+    const bool editing = editIndex >= 0 && editIndex < int(m_doc.patterns().size());
+    const geom::ComponentPattern current = editing ? m_doc.patterns()[size_t(editIndex)] : geom::ComponentPattern{};
+    if (editing) circular = current.circular;
+    const QString what = editing ? vt("Modifier « %1 »").arg(QString::fromStdString(current.name))
+                         : circular ? vt("Répétition circulaire de composants") : vt("Répétition linéaire de composants");
     if (m_sketching) return;
     if (m_doc.empty()) {
         QMessageBox::information(this, what, vt("Aucune pièce à répéter."));
@@ -684,7 +689,12 @@ void MainWindow::componentPatternDialog(bool circular) {
     if (m_edgeDlg) m_edgeDlg->close();
     if (m_featEdit.part >= 0) cancelFeatureEdit();
     if (m_explodeAction && m_explodeAction->isChecked()) setExploded(false, false);
-    const std::vector<int> preset = selectedParts();
+    std::vector<int> preset = selectedParts();
+    if (editing) {
+        preset.clear();
+        for (unsigned id : current.sources)
+            if (const int i = m_doc.indexOfId(id); i >= 0) preset.push_back(i);
+    }
 
     auto* dlg = new QDialog(this, Qt::Tool);
     dlg->setAttribute(Qt::WA_DeleteOnClose);
@@ -692,6 +702,8 @@ void MainWindow::componentPatternDialog(bool circular) {
     auto* form = new QFormLayout(dlg);
     auto* list = new QListWidget(dlg);
     for (int i = 0; i < m_doc.count(); ++i) {
+        // Les copies d'une répétition ne se répètent pas (elles suivent leur original).
+        if (m_doc.patternOfCopy(m_doc.part(i).id) >= 0) continue;
         auto* item = new QListWidgetItem(partName(m_doc, i), list);
         item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
         item->setCheckState(std::find(preset.begin(), preset.end(), i) != preset.end() ? Qt::Checked : Qt::Unchecked);
@@ -717,17 +729,23 @@ void MainWindow::componentPatternDialog(bool circular) {
     }
     QSettings st;
     const QString key = circular ? QStringLiteral("componentPattern/circular/") : QStringLiteral("componentPattern/linear/");
+    if (editing) {
+        rev->setChecked(false);
+        selectChoice(dir, QString::fromStdString(current.axisLabel.empty() ? std::string("?") : current.axisLabel),
+                     {current.ox, current.oy, current.oz, current.dx, current.dy, current.dz});
+    }
     auto* count = new QSpinBox(dlg);
     count->setRange(2, 500);
-    count->setValue(st.value(key + QStringLiteral("count"), circular ? 6 : 3).toInt());
+    count->setValue(editing ? current.count : st.value(key + QStringLiteral("count"), circular ? 6 : 3).toInt());
     form->addRow(vt("Nombre (original compris)"), count);
     QDoubleSpinBox* step = circular ? valueSpin(dlg, st.value(key + QStringLiteral("angle"), 360.0).toDouble(), -360, 360, QStringLiteral(" °"))
                                     : valueSpin(dlg, st.value(key + QStringLiteral("step"), 50.0).toDouble(), -1e5, 1e5, QStringLiteral(" mm"));
+    if (editing) step->setValue(current.step);
     form->addRow(circular ? vt("Angle") : vt("Pas"), step);
     QCheckBox* equal = nullptr;
     if (circular) {
         equal = new QCheckBox(vt("Espacement égal (angle total ; sinon angle entre deux copies)"), dlg);
-        equal->setChecked(st.value(key + QStringLiteral("equal"), true).toBool());
+        equal->setChecked(editing ? current.equal : st.value(key + QStringLiteral("equal"), true).toBool());
         form->addRow(equal);
     }
     auto* status = new QLabel(dlg);
@@ -749,8 +767,9 @@ void MainWindow::componentPatternDialog(bool circular) {
     auto refresh = [=] {
         const int n = int(checked().size());
         status->setText(n == 0 ? vt("Cochez au moins une pièce.")
-                               : vt("%1 copie(s) seront ajoutées (%2 pièce(s) × %3 position(s) de plus).")
-                                     .arg(n * (count->value() - 1)).arg(n).arg(count->value() - 1));
+                        : editing ? vt("%1 copie(s) en tout (%2 pièce(s) × %3 position(s) de plus).").arg(n * (count->value() - 1)).arg(n).arg(count->value() - 1)
+                                  : vt("%1 copie(s) seront ajoutées (%2 pièce(s) × %3 position(s) de plus).")
+                                        .arg(n * (count->value() - 1)).arg(n).arg(count->value() - 1));
         status->setStyleSheet(n == 0 ? QStringLiteral("color: #e07000;") : QString());
     };
     connect(list, &QListWidget::itemChanged, dlg, refresh);
@@ -816,42 +835,62 @@ void MainWindow::componentPatternDialog(bool circular) {
         const std::vector<double> v = unpack(dir->currentData());
         if (v.size() < 6) return;
         const double sgn = rev->isChecked() ? -1.0 : 1.0;
-        const gp_Vec d(sgn * v[3], sgn * v[4], sgn * v[5]);
-        if (d.Magnitude() < 1e-12) return;
-        std::vector<gp_Trsf> moves;
-        if (circular) {
-            if (std::abs(step->value()) < 1e-9) {
-                QMessageBox::information(dlg, what, vt("Angle nul : les copies seraient toutes au même endroit."));
-                return;
-            }
-            moves = geom::circularPatternTransforms(gp_Pnt(v[0], v[1], v[2]), gp_Dir(d), count->value(), step->value(), equal->isChecked());
-        } else {
-            if (std::abs(step->value()) < 1e-9) {
-                QMessageBox::information(dlg, what, vt("Pas nul : les copies seraient toutes au même endroit."));
-                return;
-            }
-            moves = geom::linearPatternTransforms(gp_Dir(d), step->value(), count->value(), nullptr, 0, 1);
+        geom::ComponentPattern pt = current;
+        pt.circular = circular;
+        pt.sources.clear();
+        for (int i : parts) pt.sources.push_back(m_doc.part(i).id);
+        pt.ox = v[0];
+        pt.oy = v[1];
+        pt.oz = v[2];
+        pt.dx = sgn * v[3];
+        pt.dy = sgn * v[4];
+        pt.dz = sgn * v[5];
+        pt.axisLabel = (rev->isChecked() ? QStringLiteral("−") : QString()).append(dir->currentText()).toStdString();
+        pt.step = step->value();
+        pt.count = count->value();
+        pt.equal = equal ? equal->isChecked() : true;
+        if (const geom::IoResult r = geom::validatePattern(pt); !r.ok) {
+            QMessageBox::information(dlg, what, QString::fromStdString(r.message));
+            return;
         }
         QSettings out;
         out.setValue(key + QStringLiteral("count"), count->value());
         out.setValue(key + (circular ? QStringLiteral("angle") : QStringLiteral("step")), step->value());
         if (equal) out.setValue(key + QStringLiteral("equal"), equal->isChecked());
         m_doc.checkpoint();
-        const int first = m_doc.count();
-        const int added = m_doc.addPatternCopies(parts, moves, geom::tr("Déplacement "));
-        m_viewport->setParts(m_doc.parts());
-        rebuildTree(first);
+        const int before = m_doc.count();
+        int added = 0;
+        if (editing) {
+            if (const geom::IoResult r = m_doc.updatePattern(editIndex, pt); !r.ok) {
+                m_doc.undo();
+                QMessageBox::information(dlg, what, QString::fromStdString(r.message));
+                return;
+            }
+            added = m_doc.count() - before;
+        } else {
+            added = m_doc.addPattern(pt);
+        }
+        bool all = false;
+        m_doc.takeFollowed(all);
+        syncFromDocument();
         m_treeSync = true;
         m_tree->clearSelection();
-        for (int i = first; i < m_doc.count(); ++i)
+        for (int i = before; i < m_doc.count(); ++i)
             if (QTreeWidgetItem* it = partItem(i)) it->setSelected(true);
         m_treeSync = false;
         syncViewportSelection();
-        const QString msg = (circular ? vt("%1 : %2 copie(s) ajoutée(s) — %3, autour de « %4 ».") : vt("%1 : %2 copie(s) ajoutée(s) — %3, selon « %4 »."))
-                                .arg(what).arg(added)
-                                .arg(circular ? vt("%1 positions sur %2°").arg(count->value()).arg(QString::number(step->value(), 'g', 7))
-                                              : vt("%1 positions au pas de %2 mm").arg(count->value()).arg(QString::number(step->value(), 'g', 7)),
-                                     dir->currentText());
+        const QString how = circular ? vt("%1 positions sur %2°").arg(count->value()).arg(QString::number(step->value(), 'g', 7))
+                                     : vt("%1 positions au pas de %2 mm").arg(count->value()).arg(QString::number(step->value(), 'g', 7));
+        QString msg;
+        if (editing) {
+            int copies = 0;
+            for (const auto& row : m_doc.patterns()[size_t(editIndex)].copies)
+                for (unsigned c : row) copies += c != 0 && m_doc.indexOfId(c) >= 0;
+            msg = vt("« %1 » modifiée — %2 : %3 copie(s).").arg(QString::fromStdString(current.name), how).arg(copies);
+        }
+        else
+            msg = (circular ? vt("%1 : %2 copie(s) ajoutée(s) — %3, autour de « %4 ».") : vt("%1 : %2 copie(s) ajoutée(s) — %3, selon « %4 »."))
+                      .arg(what).arg(added).arg(how, dir->currentText());
         statusBar()->showMessage(msg + vt(" (Ctrl+Z pour annuler)."), 10000);
         log(msg);
         dlg->close();
@@ -862,6 +901,80 @@ void MainWindow::componentPatternDialog(bool circular) {
     const QString msg = vt("%1 : cochez les pièces, choisissez la direction (ou l'axe) et le pas, puis OK.").arg(what);
     statusBar()->showMessage(msg);
     log(msg);
+}
+
+// Bêta 0.16 : les répétitions dans l'arbre (rôles : UserRole + 2 = 24 groupe, 25 répétition ; UserRole + 1 = rang).
+void MainWindow::addPatternTreeItems() {
+    const auto& pats = m_doc.patterns();
+    if (pats.empty()) return;
+    auto* group = new QTreeWidgetItem(m_tree, {vt("Répétitions de composants (%1)").arg(pats.size())});
+    group->setData(0, Qt::UserRole, -1);
+    group->setData(0, Qt::UserRole + 1, -1);
+    group->setData(0, Qt::UserRole + 2, 24);
+    group->setIcon(0, ribbonIcon(QStringLiteral("asm-repetition-lineaire")));
+    group->setFlags(group->flags() & ~Qt::ItemIsEditable);
+    for (size_t k = 0; k < pats.size(); ++k) {
+        const geom::ComponentPattern& p = pats[k];
+        QStringList names;
+        for (unsigned id : p.sources)
+            if (const int i = m_doc.indexOfId(id); i >= 0) names << QString::fromStdString(m_doc.part(i).name);
+        int copies = 0;
+        for (const auto& row : p.copies)
+            for (unsigned c : row) copies += c != 0 && m_doc.indexOfId(c) >= 0;
+        const QString how = p.circular ? vt("%1 × %2°").arg(p.count).arg(QString::number(p.step, 'g', 7))
+                                       : vt("%1 × %2 mm").arg(p.count).arg(QString::number(p.step, 'g', 7));
+        auto* it = new QTreeWidgetItem(group, {QStringLiteral("%1 — %2, %3").arg(QString::fromStdString(p.name), how, names.join(QStringLiteral(", ")))});
+        it->setData(0, Qt::UserRole, -1);
+        it->setData(0, Qt::UserRole + 1, int(k));
+        it->setData(0, Qt::UserRole + 2, 25);
+        it->setFlags(it->flags() & ~Qt::ItemIsEditable);
+        it->setIcon(0, ribbonIcon(p.circular ? QStringLiteral("asm-repetition-circulaire") : QStringLiteral("asm-repetition-lineaire")));
+        it->setToolTip(0, vt("%1 copie(s), %2 « %3 ». Elles suivent les pièces répétées. Double-clic : modifier ; clic droit : "
+                             "autres actions.").arg(copies).arg(p.circular ? vt("autour de") : vt("selon"),
+                                                                QString::fromStdString(p.axisLabel)));
+        // Copies : signalées dans l'arbre.
+        for (const auto& row : p.copies)
+            for (unsigned c : row)
+                if (const int i = m_doc.indexOfId(c); i >= 0)
+                    if (QTreeWidgetItem* pi = partItem(i)) {
+                        pi->setToolTip(0, vt("Copie de « %1 » : suit la pièce répétée (modifiez l'original). Elle est fixe pour "
+                                             "les contraintes d'assemblage.").arg(QString::fromStdString(p.name)));
+                        QFont f = pi->font(0);
+                        f.setItalic(true);
+                        pi->setFont(0, f);
+                    }
+    }
+    group->setExpanded(true);
+}
+
+void MainWindow::patternMenu(int k, const QPoint& globalPos) {
+    if (k < 0 || k >= int(m_doc.patterns().size())) return;
+    const geom::ComponentPattern p = m_doc.patterns()[size_t(k)];
+    const QString name = QString::fromStdString(p.name);
+    QMenu menu(this);
+    menu.addAction(vt("Modifier « %1 »…").arg(name), this, [this, k, p] { componentPatternDialog(p.circular, k); });
+    menu.addSeparator();
+    menu.addAction(vt("Rendre les copies indépendantes"), this, [this, k, name] {
+        m_doc.checkpoint();
+        m_doc.removePattern(k, false);
+        bool all = false;
+        m_doc.takeFollowed(all);
+        syncFromDocument();
+        const QString msg = vt("« %1 » supprimée : ses copies restent, comme pièces indépendantes (Ctrl+Z pour annuler).").arg(name);
+        statusBar()->showMessage(msg, 8000);
+        log(msg);
+    });
+    menu.addAction(ribbonIcon(QStringLiteral("supprimer")), vt("Supprimer la répétition et ses copies"), this, [this, k, name] {
+        m_doc.checkpoint();
+        m_doc.removePattern(k, true);
+        bool all = false;
+        m_doc.takeFollowed(all);
+        syncFromDocument();
+        const QString msg = vt("« %1 » et ses copies supprimées (Ctrl+Z pour annuler).").arg(name);
+        statusBar()->showMessage(msg, 8000);
+        log(msg);
+    });
+    menu.exec(globalPos);
 }
 
 } // namespace cao::ui

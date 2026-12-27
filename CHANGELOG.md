@@ -1,5 +1,46 @@
 # Historique des versions de VLCAD
 
+## beta 0.16 — 27 décembre 2026
+
+### Assemblages
+- **Répétition de composants paramétrique** : la répétition est gardée dans le projet (arbre > « Répétitions de
+  composants ») et ses copies, en italique, **suivent l'original** : forme, historique, matériau, couleur et
+  déplacement. Double-clic sur la répétition : nombre, pas, direction ou pièces répétées modifiables (copies ajoutées
+  ou retirées). Une copie supprimée le reste ; clic droit : « Rendre les copies indépendantes » ou « Supprimer la
+  répétition et ses copies ». Les copies sont fixes et non contraintes. Aussi dans les assemblages de fichiers
+  (`.vlasm` version 3).
+- **Contrainte d'engrenage** : rotations de deux roues liées par un rapport (proposé : rapport des rayons), en sens
+  inverse ou de même sens (courroie, couronne intérieure), à partir de la position actuelle.
+- **Contrainte pignon-crémaillère** : rotation du pignon liée à la translation de la crémaillère (rayon primitif
+  proposé : celui du pignon). Groupe « Mécanique » de l'onglet Assemblage ; Glisser, résolution et degrés de liberté en
+  tiennent compte.
+- Assistant IA : `pattern_components` crée une répétition paramétrique et modifie une répétition existante
+  (`pattern`) ; `describe_document` liste les répétitions.
+
+### Tôlerie
+- **Facteur K selon le matériau** : table par famille de matériaux (aciers, inox, aluminiums, cuivreux, titane) ou par
+  matériau précis, trois facteurs K selon R / t, modifiable (bouton « Table… ») et gardée sur l'ordinateur ; les
+  facteurs choisis sont enregistrés dans la pièce.
+- **Longueur des rabats** : droite après le pli (comme avant), ou jusqu'à l'arête vive extérieure ou intérieure (cotes
+  d'un plan sans les rayons). Un rabat trop court pour la longueur choisie est refusé.
+
+### Mise en plan
+- **Feuille de nomenclature** (bouton « Nomenclature ») : le tableau de l'ensemble seul, en tête de feuille, sur
+  plusieurs colonnes quand il est long ; lignes qui ne tiennent pas signalées. Assistant IA : `create_drawing_sheet`
+  avec `bom_sheet`.
+- **Cote arête – point** : distance d'un point à une arête droite, mesurée perpendiculairement à l'arête. Assistant
+  IA : `add_drawing_dimension` avec `"kind": "edge_point"`.
+
+### Notice
+- Notice PDF française et anglaise mise à jour : répétition paramétrique, engrenage, facteur K selon le matériau,
+  longueur des rabats, feuille de nomenclature, cote arête – point ; 35 captures.
+
+### Format
+- Projet au format 15 dès qu'une de ces nouveautés est utilisée.
+
+### Pas encore fait
+- Contrainte de came, rabat sur un arc du contour, position du rabat (matière intérieure / extérieure) : à venir.
+
 ## beta 0.15 — 23 décembre 2026
 
 ### Notice d'utilisation

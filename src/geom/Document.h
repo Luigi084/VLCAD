@@ -36,6 +36,29 @@ struct Part {
 
 // Document : liste de pièces, avec annulation / rétablissement des modifications.
 // Les formes OpenCASCADE étant partagées par référence, un instantané ne copie pas la géométrie.
+// Bêta 0.16 : répétition de composants paramétrique. Les copies sont des pièces du document « pilotées » : à chaque
+// changement d'une pièce répétée (forme, historique, déplacement, matière, couleur), ses copies sont refaites à leur
+// place ; le nombre, le pas et la direction se changent après coup.
+struct ComponentPattern {
+    unsigned id = 0;
+    std::string name;
+    std::vector<unsigned> sources;          // pièces répétées (identifiants)
+    bool circular = false;
+    double ox = 0, oy = 0, oz = 0;          // circulaire : point de l'axe
+    double dx = 1, dy = 0, dz = 0;          // linéaire : direction ; circulaire : sens de l'axe
+    std::string axisLabel;                  // libellé de la direction ou de l'axe (affichage)
+    double step = 50;                       // linéaire : pas (mm) ; circulaire : angle (°)
+    int count = 3;                          // positions, original compris
+    bool equal = true;                      // circulaire : angle total réparti (sinon angle entre deux copies)
+    // copies[k][s] : identifiant de la copie de sources[s] à la position k + 2 ; 0 : copie supprimée par l'utilisateur.
+    std::vector<std::vector<unsigned>> copies;
+};
+
+// Déplacements des positions 2 … count d'une répétition (vide si elle est invalide).
+std::vector<gp_Trsf> patternMoves(const ComponentPattern& p);
+// Contrôle des valeurs (nombre 2 à 500, pas / angle non nuls, direction non nulle, au moins une pièce).
+IoResult validatePattern(const ComponentPattern& p);
+
 class Document {
 public:
     int add(std::string name, TopoDS_Shape shape);
@@ -43,11 +66,15 @@ public:
     const std::vector<Part>& parts() const { return m_parts; }
     int count() const { return static_cast<int>(m_parts.size()); }
     bool empty() const { return m_parts.empty(); }
-    void replace(int index, TopoDS_Shape shape) { m_parts.at(static_cast<size_t>(index)).shape = std::move(shape); ++m_rev; }
+    void replace(int index, TopoDS_Shape shape) {
+        m_parts.at(static_cast<size_t>(index)).shape = std::move(shape);
+        ++m_rev;
+        followPart(index);
+    }
     void rename(int index, std::string name) { m_parts.at(static_cast<size_t>(index)).name = std::move(name); ++m_rev; }
     void setVisible(int index, bool on) { m_parts.at(static_cast<size_t>(index)).visible = on; ++m_rev; }
-    void setMaterial(int index, std::string m) { m_parts.at(static_cast<size_t>(index)).material = std::move(m); ++m_rev; }
-    void setColor(int index, int rgb) { m_parts.at(static_cast<size_t>(index)).color = rgb; ++m_rev; }
+    void setMaterial(int index, std::string m) { m_parts.at(static_cast<size_t>(index)).material = std::move(m); ++m_rev; followPart(index); }
+    void setColor(int index, int rgb) { m_parts.at(static_cast<size_t>(index)).color = rgb; ++m_rev; followPart(index); }
     void setFixed(int index, bool on) { m_parts.at(static_cast<size_t>(index)).fixed = on; ++m_rev; }
     void setAssembly(int index, std::vector<std::string> path) { m_parts.at(static_cast<size_t>(index)).assembly = std::move(path); ++m_rev; }
     void setProduct(int index, std::string product) { m_parts.at(static_cast<size_t>(index)).product = std::move(product); ++m_rev; }
@@ -77,6 +104,7 @@ public:
         ensureFeatureIds(h);
         m_parts.at(static_cast<size_t>(index)).history = std::move(h);
         ++m_rev;
+        followPart(index);
     }
     void remove(int index);
     void insert(int index, Part part);
@@ -84,6 +112,20 @@ public:
     // historique complété d'un déplacement « moveName » + numéro), nommée « nom (n) », ajoutée à la fin. Renvoie le nombre de
     // copies ajoutées.
     int addPatternCopies(const std::vector<int>& parts, const std::vector<gp_Trsf>& moves, const std::string& moveName);
+    // Bêta 0.16 : répétitions paramétriques.
+    const std::vector<ComponentPattern>& patterns() const { return m_patterns; }
+    // Ajoute une répétition (identifiant et copies créés) ; renvoie le nombre de copies ajoutées, -1 si invalide.
+    int addPattern(ComponentPattern p);
+    // Change nombre, pas, direction… (pièces répétées comprises) : copies ajoutées, retirées ou replacées.
+    IoResult updatePattern(int index, ComponentPattern p);
+    // Supprime la répétition ; avec ses copies, ou en les gardant comme pièces indépendantes.
+    void removePattern(int index, bool removeCopies);
+    void setPatterns(std::vector<ComponentPattern> p);   // lecture d'un projet : copies refaites
+    // Répétition dont la pièce est une copie (indice, -1 sinon) ; « source » : dont elle est une pièce répétée.
+    int patternOfCopy(unsigned partId) const;
+    int patternOfSource(unsigned partId) const;
+    // Pièces refaites par une répétition depuis le dernier appel (à réafficher) ; « all » : pièces ajoutées ou retirées.
+    std::vector<int> takeFollowed(bool& all);
     void clear();
     // Remplace tout le contenu (ouverture d'un projet) ; vide l'historique.
     void setParts(std::vector<Part> parts);
@@ -126,8 +168,15 @@ private:
         std::vector<Mate> mates;
         DrawingModel drawing;
         std::vector<std::vector<std::string>> groups;
+        std::vector<ComponentPattern> patterns;
     };
     void ensurePartIds();
+    void followPart(int index);
+    void syncPattern(size_t index);
+    std::vector<ComponentPattern> m_patterns;
+    std::vector<int> m_followed;
+    bool m_followedAll = false;
+    bool m_syncing = false;
     std::vector<Part> m_parts;
     std::vector<RefPlane> m_planes;
     std::vector<RefAxis> m_axes;

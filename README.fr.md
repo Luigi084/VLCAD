@@ -272,6 +272,7 @@ assemblages contraints.
    (**disponibles depuis la bêta 0.11**) ; ~~cotes d'angle et de chanfrein, tolérances, bulles, états de surface, vues
    projetées alignées et auxiliaires, coupes brisées et demi-coupes~~ (**disponibles depuis la bêta 0.12**) ;
    ~~cotes entre arêtes parallèles, coupes obliques~~ (**disponibles depuis la bêta 0.15**) ;
+   ~~feuille de nomenclature, cotes arête – point~~ (**disponibles depuis la bêta 0.16**) ;
    ~~nomenclature (BOM)~~ (**disponible depuis la
    bêta 0.4**, liaison aux devis à venir) ; ~~cotation automatique, repères de perçage, filetages ISO 6410~~
    (**disponibles depuis la bêta 0.6**).
@@ -282,11 +283,14 @@ assemblages contraints.
    (**disponibles depuis la bêta 0.9**) ; ~~glisser-déposer dans l'arbre, nomenclature indentée, Pack and Go~~
    (**disponibles depuis la bêta 0.10**) ; ~~contraintes sur arêtes et sommets, bornes, degrés de liberté, glisser
    contraint~~ (**disponibles depuis la bêta 0.14**) ; ~~aperçu des contraintes avec inversion, répétition linéaire et
-   circulaire de composants~~ (**disponibles depuis la bêta 0.15**).
+   circulaire de composants~~ (**disponibles depuis la bêta 0.15**) ; ~~répétition de composants paramétrique,
+   contraintes d'engrenage et de pignon-crémaillère~~ (**disponibles depuis la bêta 0.16**). Plus tard : contrainte de
+   came.
 6. ~~Tôlerie (plis, mise à plat)~~ (**disponible depuis la bêta 0.12** : plaque et rabats ; **bêta 0.13** : perçages
    dans le développé, rabat par clic sur une arête, rayon par pli et ourlets écrasés, développé dans la mise en plan ;
    **bêta 0.14** : rabats en retrait, dégagements de pliage et d'angle ; **bêta 0.15** : rabats sur un rabat —
-   profils en U, en C, en Z et en chapeau). Plus tard : import `.blend`.
+   profils en U, en C, en Z et en chapeau ; **bêta 0.16** : facteur K selon le matériau, longueur des rabats à
+   l'arête vive). Plus tard : rabat sur un arc du contour, import `.blend`.
 
 ## Compiler depuis les sources
 

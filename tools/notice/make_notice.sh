@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Notice d'utilisation en PDF, français et anglais (bêta 0.15).
+# Notice d'utilisation en PDF, français et anglais (bêta 0.16).
 #
 #   tools/notice/make_notice.sh <vlcad> <dossier de sortie>
 #

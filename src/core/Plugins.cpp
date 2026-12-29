@@ -1,0 +1,172 @@
+#include "Plugins.h"
+
+#include <QCryptographicHash>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QProcess>
+#include <QRegularExpression>
+#include <QStandardPaths>
+#include <QSysInfo>
+#include <QTemporaryDir>
+
+#include "core/I18n.h"
+#include "core/UpdateInfo.h"
+
+namespace cao::core {
+namespace {
+
+// Texte par langue : celle de l'interface, sinon anglais, sinon français.
+QString localized(const QJsonValue& v, const QString& language) {
+    const QJsonObject o = v.toObject();
+    for (const QString& l : {language, QStringLiteral("en"), QStringLiteral("fr")})
+        if (const QString s = o.value(l).toString(); !s.isEmpty()) return s;
+    return {};
+}
+
+bool parsePlugin(const QJsonObject& o, const QString& language, PluginInfo& p) {
+    static const QRegularExpression idRe(QStringLiteral("^[a-z0-9][a-z0-9-]{0,40}$"));   // sert de nom de dossier
+    static const QRegularExpression extRe(QStringLiteral("^[a-z0-9]{1,12}$"));
+    p.id = o.value(QStringLiteral("id")).toString();
+    p.version = o.value(QStringLiteral("version")).toString();
+    p.name = localized(o.value(QStringLiteral("name")), language);
+    p.description = localized(o.value(QStringLiteral("description")), language);
+    p.author = o.value(QStringLiteral("author")).toString();
+    p.license = o.value(QStringLiteral("license")).toString();
+    p.homepage = o.value(QStringLiteral("homepage")).toString();
+    for (const QJsonValue& e : o.value(QStringLiteral("extensions")).toArray())
+        if (const QString s = e.toString().toLower(); extRe.match(s).hasMatch()) p.extensions << s;
+    p.json = o;
+    return idRe.match(p.id).hasMatch() && parseVersion(p.version).valid() && !p.name.isEmpty() && !p.extensions.isEmpty() &&
+           o.value(QStringLiteral("api")).toInt() == kPluginApi;
+}
+
+} // namespace
+
+QString pluginPlatform() {
+#if defined(Q_OS_WIN)
+    return QStringLiteral("windows-x64");   // aussi sur Windows ARM, par émulation
+#elif defined(Q_OS_MACOS)
+    return QStringLiteral("macos");
+#else
+    return QSysInfo::currentCpuArchitecture() == QLatin1String("x86_64") ? QStringLiteral("linux-x64") : QString();
+#endif
+}
+
+bool parsePluginCatalog(const QByteArray& json, const QString& platform, const QString& language, QList<PluginInfo>& out,
+                        const QString& trusted, QString* error) {
+    out.clear();
+    QJsonParseError pe;
+    const QJsonDocument doc = QJsonDocument::fromJson(json, &pe);
+    if (!doc.isObject() || !doc.object().value(QStringLiteral("plugins")).isArray()) {
+        if (error) *error = doc.isNull() ? pe.errorString() : vt("catalogue de plugins invalide");
+        return false;
+    }
+    static const QRegularExpression shaRe(QStringLiteral("^[0-9a-f]{64}$"));
+    for (const QJsonValue& v : doc.object().value(QStringLiteral("plugins")).toArray()) {
+        PluginInfo p;
+        if (!parsePlugin(v.toObject(), language, p)) continue;
+        const QJsonObject f = p.json.value(QStringLiteral("files")).toObject().value(platform).toObject();
+        const QString url = f.value(QStringLiteral("url")).toString(), sha = f.value(QStringLiteral("sha256")).toString().toLower();
+        const auto size = qint64(f.value(QStringLiteral("size")).toDouble());
+        if (!platform.isEmpty() && url.startsWith(trusted) && !url.contains(QStringLiteral("..")) && shaRe.match(sha).hasMatch() && size > 0) {
+            p.url = QUrl(url);
+            p.sha256 = sha.toLatin1();
+            p.size = size;
+        }
+        out << p;
+    }
+    return true;
+}
+
+PluginStore::PluginStore(const QString& dir, const QString& language)
+    : m_dir(dir.isEmpty() ? defaultDir() : dir), m_language(language.isEmpty() ? i18n::currentLanguage() : language) {}
+
+QString PluginStore::defaultDir() {
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/VLCAD/plugins");
+}
+
+QString PluginStore::program(const QString& id) const {
+    QString p = m_dir + QLatin1Char('/') + id + QStringLiteral("/vlcad-plugin-") + id;
+#if defined(Q_OS_WIN)
+    p += QStringLiteral(".exe");
+#endif
+    return p;
+}
+
+QList<PluginInfo> PluginStore::installed() const {
+    QList<PluginInfo> list;
+    for (const QString& d : QDir(m_dir).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
+        QFile f(m_dir + QLatin1Char('/') + d + QStringLiteral("/plugin.json"));
+        if (!f.open(QIODevice::ReadOnly)) continue;
+        PluginInfo p;
+        if (parsePlugin(QJsonDocument::fromJson(f.readAll()).object(), m_language, p) && p.id == d && QFileInfo::exists(program(d))) list << p;
+    }
+    return list;
+}
+
+PluginInfo PluginStore::forExtension(const QString& extension) const {
+    for (const PluginInfo& p : installed())
+        if (p.extensions.contains(extension.toLower())) return p;
+    return {};
+}
+
+bool PluginStore::install(const PluginInfo& info, const QByteArray& program_, QString* error) {
+    auto fail = [&](const QString& m) { if (error) *error = m; return false; };
+    if (program_.size() != info.size || QCryptographicHash::hash(program_, QCryptographicHash::Sha256).toHex() != info.sha256)
+        return fail(vt("Le fichier téléchargé est incomplet ou modifié : il n'a pas été installé."));
+    if (QString why; QFileInfo::exists(m_dir + QLatin1Char('/') + info.id) && !remove(info.id, &why)) return fail(why);
+    const QString exe = program(info.id), dir = QFileInfo(exe).path();
+    // Description écrite en dernier : sans elle, une installation interrompue est ignorée.
+    QFile e(exe), j(dir + QStringLiteral("/plugin.json"));
+    const QByteArray json = QJsonDocument(info.json).toJson();
+    const bool ok = QDir().mkpath(dir) && e.open(QIODevice::WriteOnly) && e.write(program_) == program_.size() && e.flush() &&
+                    e.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+    e.close();
+    if (!ok || !j.open(QIODevice::WriteOnly) || j.write(json) != json.size()) {
+        j.close();
+        QDir(dir).removeRecursively();
+        return fail(vt("Impossible d'écrire dans le dossier des plugins : %1").arg(QDir::toNativeSeparators(m_dir)));
+    }
+    return true;
+}
+
+bool PluginStore::remove(const QString& id, QString* error) {
+    const QString dir = QFileInfo(program(id)).path();
+    QFile::remove(dir + QStringLiteral("/plugin.json"));
+    if (QDir(dir).removeRecursively()) return true;
+    if (error) *error = vt("Impossible de supprimer le plugin (en cours d'utilisation ?) : %1").arg(QDir::toNativeSeparators(dir));
+    return false;
+}
+
+bool PluginStore::convert(const PluginInfo& plugin, const QString& file, QByteArray& mesh, QString* error) const {
+    auto fail = [&](const QString& m) { if (error) *error = m; return false; };
+    QTemporaryDir tmp;
+    const QString out = tmp.filePath(QStringLiteral("import.vlmesh"));
+    QProcess p;
+    // Les bibliothèques de l'AppImage ne concernent pas les plugins.
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.remove(QStringLiteral("LD_LIBRARY_PATH"));
+    p.setProcessEnvironment(env);
+    p.setStandardOutputFile(QProcess::nullDevice());
+    p.start(program(plugin.id), {QStringLiteral("import"), QDir::toNativeSeparators(file), QDir::toNativeSeparators(out), m_language});
+    if (!p.waitForStarted(30000)) return fail(vt("Impossible de lancer le plugin « %1 » : %2").arg(plugin.name, p.errorString()));
+    if (!p.waitForFinished(600000)) {
+        p.kill();
+        p.waitForFinished(5000);
+        return fail(vt("Le plugin « %1 » ne répond pas.").arg(plugin.name));
+    }
+    if (p.exitStatus() != QProcess::NormalExit || p.exitCode() != 0) {
+        const QString why = QString::fromUtf8(p.readAllStandardError()).trimmed().left(2000);
+        return fail(p.exitStatus() == QProcess::NormalExit && !why.isEmpty() ? why
+                                                                           : vt("Le plugin « %1 » s'est arrêté sur une erreur.").arg(plugin.name));
+    }
+    QFile f(out);
+    if (!f.open(QIODevice::ReadOnly)) return fail(vt("Le plugin « %1 » s'est arrêté sur une erreur.").arg(plugin.name));
+    mesh = f.readAll();
+    return true;
+}
+
+} // namespace cao::core

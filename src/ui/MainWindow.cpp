@@ -15,7 +15,10 @@
 #include "core/Version.h"
 #include "geom/Dxf.h"
 #include "geom/FaceOutline.h"
+#include "geom/MeshFile.h"
 #include "geom/MeshIO.h"
+#include "core/Plugins.h"
+#include "PluginDialog.h"
 #include "geom/Boolean.h"
 #include "geom/Hole.h"
 #include "geom/DirectEdit.h"
@@ -71,6 +74,7 @@
 #include <TopoDS.hxx>
 
 #include <QActionGroup>
+#include <QRegularExpression>
 #include <QProcess>
 #include <QApplication>
 #include <QWidgetAction>
@@ -781,6 +785,7 @@ void MainWindow::buildMenus() {
     QMenu* tools = menuBar()->addMenu(vt("&Outils"));
     ic("assistant-ia", add(tools, vt("&Assistant IA…"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_I), [this] { showAssistant(); }));
     add(tools, vt("&Réglages de l'assistant IA…"), {}, [this] { m_aiPanel->openSettings(); });
+    add(tools, vt("&Plugins… (formats de fichiers en plus)"), {}, [this] { showPlugins(); });
     tools->addSeparator();
     m_modelOnly << ic("mesurer", add(tools, vt("&Mesurer"), {}, [this] { m_pickMeasure->setChecked(true); }));
     m_modelOnly << ic("cote-garder", add(tools, vt("&Conserver la cote affichée"), QKeySequence(Qt::CTRL | Qt::Key_K), [this] {
@@ -3418,12 +3423,17 @@ void MainWindow::rebuildRecentMenu() {
 // ---------- Fichiers ----------
 
 void MainWindow::openFiles() {
-    const QStringList paths = QFileDialog::getOpenFileNames(
-        this, vt("Ouvrir"), lastDir(DirKind::Open),
+    QString filter =
         vt("Projets et modèles 3D (*.vlcad *.vlasm *.vlpart *.step *.stp *.stl *.obj *.3mf);;"
            "Projets, assemblages et pièces VLCAD (*.vlcad *.vlasm *.vlpart);;"
                        "Modèles 3D (*.step *.stp *.stl *.obj *.3mf);;STEP (*.step *.stp);;"
-                       "Maillages STL, OBJ, 3MF (*.stl *.obj *.3mf);;Tous les fichiers (*)"));
+                       "Maillages STL, OBJ, 3MF (*.stl *.obj *.3mf);;Tous les fichiers (*)");
+    for (const core::PluginInfo& p : core::PluginStore().installed()) {
+        const QString ext = QStringLiteral("*.") + p.extensions.join(QStringLiteral(" *."));
+        filter.insert(filter.indexOf(QLatin1Char(')')), QLatin1Char(' ') + ext);   // premier filtre : tout ce qui s'ouvre
+        filter += QStringLiteral(";;%1 (%2)").arg(QString(p.name).remove(QRegularExpression(QStringLiteral("[();]"))), ext);
+    }
+    const QStringList paths = QFileDialog::getOpenFileNames(this, vt("Ouvrir"), lastDir(DirKind::Open), filter);
     if (!paths.isEmpty()) rememberDir(DirKind::Open, paths.first());
     for (const QString& p : paths) loadFile(p);
 }
@@ -3443,13 +3453,35 @@ void MainWindow::loadFile(const QString& path) {
         openProjectFile(path);
         return;
     }
+    // Format inconnu de VLCAD : plugin installé, ou proposition d'en chercher un.
+    static const QStringList builtin{QStringLiteral("step"), QStringLiteral("stp"), QStringLiteral("stl"), QStringLiteral("obj"), QStringLiteral("3mf")};
+    core::PluginInfo plugin;
+    const core::PluginStore store;
+    if (!builtin.contains(sfx)) {
+        plugin = store.forExtension(sfx);
+        if (plugin.id.isEmpty()) {
+            if (QMessageBox::question(this, vt("Ouverture impossible"),
+                                      vt("VLCAD ne lit pas les fichiers « .%1 » sans plugin. Voir les plugins disponibles ?").arg(sfx)) == QMessageBox::Yes)
+                showPlugins();
+            plugin = store.forExtension(sfx);   // vient d'être installé : ouvrir le fichier
+            if (plugin.id.isEmpty()) return;
+        }
+    }
     addRecent(path);
     const QString name = QFileInfo(path).completeBaseName();
     beginBusy(vt("Chargement de %1…").arg(name));
     const std::string p = path.toStdString();
-    core::TaskScheduler::instance().submit([this, p, name](const core::CancelToken&) {
+    core::TaskScheduler::instance().submit([this, p, path, name, plugin, store](const core::CancelToken&) {
         std::vector<geom::NamedShape> parts;
-        const geom::IoResult r = geom::readFileParts(p, parts);   // STEP : une entrée par pièce / corps
+        geom::IoResult r;
+        if (plugin.id.isEmpty()) {
+            r = geom::readFileParts(p, parts);   // STEP : une entrée par pièce / corps
+        } else {
+            QByteArray mesh;
+            QString why;
+            if (store.convert(plugin, path, mesh, &why)) r = geom::parseMeshFile({mesh.constData(), size_t(mesh.size())}, parts);
+            else r.message = why.toStdString();
+        }
         if (r.ok) {
             // Maillage d'affichage calculé ici, en parallèle (une pièce par cœur), avec la précision que la vue 3D
             // utilisera : l'affichage le réutilise au lieu de mailler chaque pièce sur le thread de l'interface.
@@ -3525,6 +3557,16 @@ void MainWindow::onLoaded(const QString& fileName, const std::vector<geom::Named
         : vt("« %1 » chargé.").arg(fileName);
     statusBar()->showMessage(msg, 6000);
     log(msg);
+    if (!r.message.empty()) {   // lecture partielle : pièces manquantes…
+        const QString warning = QString::fromStdString(r.message);
+        statusBar()->showMessage(msg + QLatin1Char(' ') + warning, 15000);
+        log(warning);
+    }
+}
+
+void MainWindow::showPlugins() {
+    PluginDialog dlg(this);
+    dlg.exec();
 }
 
 void MainWindow::addPart(const QString& name, const TopoDS_Shape& shape, bool undoable) {

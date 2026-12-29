@@ -147,6 +147,7 @@ automatiquement dans le logiciel) et jointe à chaque [version publiée sur GitH
 - Import STEP (assemblages séparés en pièces, arborescence des sous-ensembles, noms et positions conservés), STL,
   OBJ (une pièce par objet) et 3MF (une pièce par objet du plateau, fichiers de Bambu Studio / Orca / PrusaSlicer
   compris) ; export STEP avec l'arborescence et les exemplaires des pièces identiques, export STL.
+- Plugins au choix pour d'autres formats (Outils > Plugins) : [docs/PLUGINS.md](docs/PLUGINS.md).
 - Import DXF et SVG dans l'esquisse, export DXF (calques, traits cachés en pointillés).
 
 **3D**

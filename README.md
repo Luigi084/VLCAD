@@ -144,6 +144,7 @@ The screenshots show the French interface; every label also exists in English, G
 - STEP import (assemblies split into parts, subassembly tree, names and positions kept), STL, OBJ (one part per
   object) and 3MF (one part per plate object, Bambu Studio / Orca / PrusaSlicer files included); STEP export with
   the subassembly tree and instances of identical parts, STL export.
+- Optional plugins for more file formats (Tools > Plugins), see [docs/PLUGINS.md](docs/PLUGINS.md) (in French).
 - DXF and SVG import into the sketch, DXF export (layers, hidden lines dashed).
 
 **3D**

@@ -32,7 +32,8 @@ add_library(cao_core STATIC
     src/core/CommandRegistry.cpp src/core/CommandRegistry.h
     src/core/Expression.cpp src/core/Expression.h
     src/core/I18n.cpp src/core/I18n.h
-    src/core/UpdateInfo.cpp src/core/UpdateInfo.h)
+    src/core/UpdateInfo.cpp src/core/UpdateInfo.h
+    src/core/Plugins.cpp src/core/Plugins.h)
 configure_file(src/core/Version.h.in ${CMAKE_BINARY_DIR}/generated/core/Version.h @ONLY)
 target_include_directories(cao_core PUBLIC src ${CMAKE_BINARY_DIR}/generated)
 target_link_libraries(cao_core PUBLIC Qt6::Core)
@@ -42,6 +43,7 @@ add_library(cao_geom STATIC
     src/geom/Text.cpp src/geom/Text.h
     src/geom/ShapeIO.cpp src/geom/ShapeIO.h
     src/geom/MeshIO.cpp src/geom/MeshIO.h
+    src/geom/MeshFile.cpp src/geom/MeshFile.h
     src/geom/ShapeProps.cpp src/geom/ShapeProps.h
     src/geom/Document.cpp src/geom/Document.h
     src/geom/IoResult.h
@@ -149,6 +151,7 @@ add_executable(vlcad WIN32 MACOSX_BUNDLE
     src/ui/QuoteDialogs.cpp src/ui/QuoteDialogs.h
     src/ui/QtBaseTranslator.h
     src/ui/Updater.cpp src/ui/Updater.h
+    src/ui/PluginDialog.cpp src/ui/PluginDialog.h
     src/ui/Ribbon.cpp src/ui/Ribbon.h
     src/resources/resources.qrc
     src/resources/icons.qrc
@@ -326,6 +329,10 @@ add_test(NAME test_meshio COMMAND test_meshio)
 add_executable(test_update tests/test_update.cpp)
 target_link_libraries(test_update PRIVATE cao_core Qt6::Test)
 add_test(NAME test_update COMMAND test_update)
+
+add_executable(test_plugins tests/test_plugins.cpp)
+target_link_libraries(test_plugins PRIVATE cao_core cao_geom Qt6::Test)
+add_test(NAME test_plugins COMMAND test_plugins)
 
 add_executable(test_project tests/test_project.cpp)
 target_link_libraries(test_project PRIVATE cao_project Qt6::Test)

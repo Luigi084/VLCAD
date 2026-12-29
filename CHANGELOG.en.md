@@ -3,6 +3,14 @@
 The complete history, since the first version, is in French in [CHANGELOG.md](CHANGELOG.md). This file holds the
 English release notes from alpha 0.33 onwards.
 
+## Unreleased
+
+### Plugins
+- **Tools > Plugins…**: catalogue of optional plugins downloaded from the VLCAD repository (install, update, remove). A
+  plugin is a separate program that adds a file format; its checksum is verified.
+- First plugin, **Forza**: car zips, `.carbin` and `.modelbin` files from the Forza games, assembled, in mm. Meshes
+  without textures or tyres; encrypted archives are refused. Based on ForzaTech extraction tools by Doliman100.
+
 ## beta 0.16 — 27 December 2026
 
 ### Assemblies

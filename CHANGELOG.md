@@ -1,5 +1,13 @@
 # Historique des versions de VLCAD
 
+## À venir
+
+### Plugins
+- **Outils > Plugins…** : catalogue de plugins à télécharger au choix depuis le dépôt de VLCAD (installer, mettre à
+  jour, supprimer). Un plugin est un programme séparé qui ajoute un format à l'ouverture ; son empreinte est vérifiée.
+- Premier plugin, **Forza** : zips de voitures, `.carbin` et `.modelbin` des jeux Forza, assemblés, en mm. Maillages
+  sans textures ni pneus ; archives chiffrées refusées. D'après ForzaTech extraction tools, de Doliman100.
+
 ## beta 0.16 — 27 décembre 2026
 
 ### Assemblages

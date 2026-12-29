@@ -1,0 +1,75 @@
+# Plugins de VLCAD (dossier plugins/) : compilés et testés sur les trois systèmes à chaque changement ; publiés depuis
+# main dans la version GitHub « plugins », où VLCAD (Outils > Plugins) lit le catalogue plugins.json.
+name: Plugins
+
+on:
+  push:
+    branches: [main, ajout-plugins]
+    paths: ['plugins/**', 'tools/plugins/**', '.github/workflows/plugins.yml']
+  pull_request:
+    paths: ['plugins/**', 'tools/plugins/**', '.github/workflows/plugins.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: plugins-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: ${{ matrix.system }}
+    strategy:
+      matrix:
+        include:
+          - { system: linux-x64, runner: ubuntu-24.04 }
+          - { system: windows-x64, runner: windows-2022, ext: .exe }
+          - { system: macos, runner: macos-15, options: '"-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4' }
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - name: Compilation et tests
+        run: |
+          mkdir dist
+          for dir in plugins/*/; do
+            id=$(basename "$dir")
+            cmake -S "$dir" -B "build/$id" -DCMAKE_BUILD_TYPE=Release ${{ matrix.options }}
+            cmake --build "build/$id" --config Release --parallel
+            ctest --test-dir "build/$id" -C Release --output-on-failure
+            exe=$(find "build/$id" -type f -name "vlcad-plugin-$id${{ matrix.ext }}" | head -n 1)
+            cp "$exe" "dist/vlcad-plugin-$id-${{ matrix.system }}${{ matrix.ext }}"
+          done
+          ls -l dist
+      - uses: actions/upload-artifact@v6
+        with:
+          name: plugins-${{ matrix.system }}
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    name: Publication du catalogue
+    needs: build
+    if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v7
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publier
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 tools/plugins/make_catalog.py dist "https://github.com/$GITHUB_REPOSITORY/releases/download/plugins"
+          # Préversion : ne devient jamais la « dernière version » que VLCAD propose en mise à jour.
+          gh release view plugins >/dev/null 2>&1 || gh release create plugins --target "$GITHUB_SHA" --prerelease \
+            --title "Plugins" --notes "Plugins de VLCAD, à installer depuis Outils > Plugins. / VLCAD plugins: install them from Tools > Plugins."
+          gh release upload plugins dist/vlcad-plugin-* --clobber
+          gh release upload plugins dist/plugins.json --clobber   # en dernier : les fichiers cités existent déjà

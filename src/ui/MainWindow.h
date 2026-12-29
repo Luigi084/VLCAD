@@ -343,6 +343,7 @@ private:
     void exportFaceDxf();
     void showProps(int index);
     void showError(const QString& title, const QString& text);
+    void showPlugins();
     // exprsIn / exprsOut : expressions liées à des cotes nommées, par case (vide : valeur fixe).
     bool askValues(const QString& title, const QStringList& labels, const QList<double>& defaults,
                    QList<double>& out, bool allowNegative = false, const QStringList& exprsIn = {}, QStringList* exprsOut = nullptr);

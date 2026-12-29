@@ -3,7 +3,7 @@
 The complete history, since the first version, is in French in [CHANGELOG.md](CHANGELOG.md). This file holds the
 English release notes from alpha 0.33 onwards.
 
-## Unreleased
+## beta 0.17 — 30 December 2026
 
 ### Plugins
 - **Tools > Plugins…**: catalogue of optional plugins downloaded from the VLCAD repository (install, update, remove). A

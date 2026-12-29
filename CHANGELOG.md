@@ -1,6 +1,6 @@
 # Historique des versions de VLCAD
 
-## À venir
+## beta 0.17 — 30 décembre 2026
 
 ### Plugins
 - **Outils > Plugins…** : catalogue de plugins à télécharger au choix depuis le dépôt de VLCAD (installer, mettre à

@@ -4,7 +4,8 @@
   make_catalog.py <dossier des programmes> <adresse de téléchargement>
 
 Programmes attendus : vlcad-plugin-<id>-<système>[.exe], système = windows-x64, linux-x64 ou macos. Chacun est renommé
-avec sa version ; plugins.json est écrit à côté. Erreur si un plugin n'a pas les trois.
+avec sa version ; plugins.json est écrit à côté. Erreur s'il
+manque Windows ou Linux ; macOS manquant : simple avertissement.
 """
 import hashlib
 import json
@@ -22,6 +23,9 @@ for desc in sorted((ROOT / "plugins").glob("*/plugin.json")):
     for system, ext in SYSTEMS.items():
         src = dist / f"vlcad-plugin-{p['id']}-{system}{ext}"
         dst = dist / f"vlcad-plugin-{p['id']}-{p['version']}-{system}{ext}"
+        if system == "macos" and not src.exists():
+            print(f"::warning title=Plugins::{p['id']} publié sans version macOS.")
+            continue
         src.rename(dst)
         data = dst.read_bytes()
         p["files"][system] = {"url": f"{base}/{dst.name}", "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}

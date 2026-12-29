@@ -21,11 +21,13 @@ jobs:
   build:
     name: ${{ matrix.system }}
     strategy:
+      fail-fast: false
       matrix:
         include:
           - { system: linux-x64, runner: ubuntu-24.04 }
           - { system: windows-x64, runner: windows-2022, ext: .exe }
-          - { system: macos, runner: macos-15, options: '"-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4' }
+          # Programme universel, compilé sur Mac Intel : les Mac Apple Silicon de GitHub sont souvent saturés.
+          - { system: macos, runner: macos-15-intel, options: '"-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=14.4' }
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
@@ -53,7 +55,8 @@ jobs:
   publish:
     name: Publication du catalogue
     needs: build
-    if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+    # Windows et Linux obligatoires (vérifié par make_catalog.py) ; sans macOS, le catalogue sort quand même.
+    if: ${{ always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write

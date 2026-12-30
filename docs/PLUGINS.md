@@ -14,7 +14,7 @@ plugin s'ouvrent par **Fichier > Ouvrir** ou en les glissant sur la fenêtre ; l
 |---|---|
 | [Voitures des jeux Forza](../plugins/forza/README.md) | `.zip`, `.carbin`, `.modelbin` |
 | [Fichiers Blender](../plugins/blend/README.md) | `.blend` (ouvre Blender 2.4 à 5.3, enregistre pour Blender 4.0 et suivants) |
-| [Export GLB](../plugins/glb/README.md) | export `.glb` (jeux vidéo, web) |
+| [GLB et glTF](../plugins/glb/README.md) | `.glb`, `.gltf` ; export `.glb` (jeux vidéo, web) |
 | [Traduction de l'arborescence](../plugins/names/README.md) | noms des pièces et sous-ensembles (Outils > Traduire l'arborescence) |
 
 ## Écrire un plugin

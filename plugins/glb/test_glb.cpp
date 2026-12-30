@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "Glb.h"
+#include "GlbRead.h"
 #include "Text.h"
 
 #define CHECK(c) do { if (!(c)) { std::printf("ECHEC ligne %d : %s\n", __LINE__, #c); std::exit(1); } } while (0)
@@ -101,6 +102,48 @@ int main() {
     part(two, "unie", {}, 0, kIdentity, 0);
     CHECK(glb::toGlb(two, out).empty());
     CHECK(has(out, "\"indices\":2,\"material\":1}") && has(out, "\"indices\":3,\"material\":2}") && has(out, "\"indices\":2,\"material\":0}"));
+
+    // Relecture de l'export : places, noms, sous-ensembles, matières.
+    glb::Scene scene;
+    const auto nothing = [](const std::string&, std::string&) { return false; };
+    CHECK(glb::toGlb(in, out).empty() && glb::readGltf(out, nothing, scene).empty());
+    CHECK(scene.pieces.size() == 5 && scene.warning.empty());
+    const auto near = [](const std::array<double, 3>& p, double x, double y, double z) { return std::abs(p[0] - x) + std::abs(p[1] - y) + std::abs(p[2] - z) < 1e-2; };
+    for (const glb::Piece& p : scene.pieces) {
+        CHECK(p.triangles.size() == 1 && p.nodes.size() == 3 && p.runs.size() == 1);
+        if (p.name == "a") CHECK((p.assembly == std::vector<std::string>{"Groupe", "Sous \"é\""}) && near(p.nodes[2], 0, 2000, 3000) && scene.looks[p.runs[0].first].name == "rouge");
+        if (p.name == "b") CHECK(p.assembly.size() == 1 && near(p.nodes[1], 1010, 20, 30));
+        if (p.name == "c") CHECK(near(p.nodes[1], 0, 1000, 0) && scene.looks[p.runs[0].first].v[4] == 1);
+        if (p.name == "d") CHECK(near(p.nodes[1], -1000, 0, 0) && p.triangles[0][1] == 2 && std::abs(scene.looks[p.runs[0].first].v[3] - 0.25f) < 1e-6f);
+    }
+    CHECK(glb::toMesh(scene).substr(0, 8) == "VLMESH03");
+    const std::string good = out;
+    for (size_t n = 0; n < good.size(); n += 3) CHECK(!glb::readGltf(std::string_view(good).substr(0, n), nothing, scene).empty() && scene.pieces.empty());
+    uint32_t seed = 7;
+    for (int i = 0; i < 4000; ++i) {   // octets abîmés : lu ou refusé, jamais un plantage
+        std::string hurt = good;
+        for (int k = 0; k < 4; ++k) { seed = seed * 1103515245u + 12345u; hurt[(seed >> 4) % hurt.size()] = char(seed >> 24); }
+        glb::readGltf(hurt, nothing, scene);
+    }
+
+    // .gltf : tampon en base64 ou dans un fichier voisin, bandes de triangles, positions sur 16 bits, chiffres en exposant.
+    const auto gltf = [](const std::string& uri, const std::string& extra = "") {
+        return "{\"asset\":{\"version\":\"2.0\"},\"nodes\":[{\"mesh\":0,\"scale\":[1e-1,0.1,1E-1]}],\"meshes\":[{\"name\":\"carr\\u00e9\",\"primitives\":[{\"mode\":5,"
+               "\"attributes\":{\"POSITION\":0}}]}],\"accessors\":[{\"bufferView\":0,\"componentType\":5122,\"count\":4,\"type\":\"VEC3\"}],"
+               "\"bufferViews\":[{\"buffer\":0,\"byteLength\":32,\"byteStride\":8}],\"buffers\":[{\"byteLength\":32,\"uri\":\"" + uri + "\"}]" + extra + "}";
+    };
+    std::string square;
+    for (const auto& p : {std::array<int, 3>{0, 0, 0}, {10, 0, 0}, {0, 10, 0}, {10, 10, 0}}) { for (int v : p) put(square, int16_t(v)); put(square, int16_t(0)); }
+    std::string asked;
+    const auto beside = [&](const std::string& name, std::string& d) { asked = name; d = square; return true; };
+    CHECK(glb::readGltf(gltf("un%20carr%C3%A9.bin"), beside, scene).empty() && asked == "un carré.bin");
+    CHECK(scene.pieces.size() == 1 && scene.pieces[0].name == "carré" && scene.pieces[0].triangles.size() == 2 && near(scene.pieces[0].nodes[3], 1000, 0, 1000));
+    CHECK(scene.pieces[0].triangles[0] == (std::array<int, 3>{0, 1, 2}) && scene.pieces[0].triangles[1] == (std::array<int, 3>{1, 3, 2}));
+    CHECK(glb::readGltf(gltf("data:application/octet-stream;base64,AAAAAAAAAAAKAAAAAAAAAAAACgAAAAAACgAKAAAAAAA="), nothing, scene).empty() && scene.pieces[0].triangles.size() == 2);
+    asked.clear();
+    for (const char* bad : {"../x.bin", "/etc/passwd", "C:/x.bin", "https://example.org/x.bin"}) CHECK(!glb::readGltf(gltf(bad), beside, scene).empty() && asked.empty());
+    CHECK(has(glb::readGltf(gltf("x.bin", ",\"extensionsRequired\":[\"KHR_draco_mesh_compression\"]"), beside, scene), "Blender"));
+    CHECK(!glb::readGltf("bonjour", nothing, scene).empty());
 
     // Données abîmées ou vides : un message, aucun fichier.
     for (size_t n = 0; n < in.size(); ++n) CHECK(!glb::toGlb(std::string_view(in).substr(0, n), out).empty() && out.empty());

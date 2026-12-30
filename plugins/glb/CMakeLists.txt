@@ -6,7 +6,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")   # un seul .exe, sans DLL
-add_library(glb STATIC Glb.cpp Glb.h Text.cpp Text.h)
+add_library(glb STATIC Glb.cpp Glb.h GlbRead.cpp GlbRead.h Text.cpp Text.h)
 target_include_directories(glb PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 if(MSVC)
     target_compile_options(glb PUBLIC /utf-8 /W3)

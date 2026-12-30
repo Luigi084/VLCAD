@@ -2817,5 +2817,11 @@
  "installé": "installed",
  "installé : %1": "installed: %1",
  "non installé": "not installed",
- "« %1 » est installé.": "“%1” is installed."
+ "« %1 » est installé.": "“%1” is installed.",
+ "%1 pièce(s) en maillage non exportée(s) : le STEP ne peut pas les contenir (utilisez le STL).": "%1 mesh part(s) not exported: STEP cannot contain them (use STL).",
+ "Aucune pièce visible à exporter.": "No visible part to export.",
+ "Ces pièces sont des maillages, que le STEP ne peut pas contenir : exportez-les en STL.": "These parts are meshes, which STEP cannot contain: export them to STL.",
+ "Exporter avec un pl&ugin": "Export with a pl&ugin",
+ "Voir les plugins disponibles…": "Show the available plugins…",
+ "export .%1": ".%1 export"
 }

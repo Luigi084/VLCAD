@@ -94,6 +94,7 @@ void PluginDialog::rebuild() {
         auto* h = new QHBoxLayout(row);
         QStringList ext;
         for (const QString& e : p.extensions) ext << QLatin1Char('.') + e;
+        for (const auto& e : p.exports) ext << vt("export .%1").arg(e.extension);
         QString state = !has ? vt("non installé") : newer ? vt("installé : %1").arg(mine->version) : vt("installé");
         auto* text = new QLabel(QStringLiteral("<b>%1</b> %2 (%3)<br>%4<br><small>%5 — %6 — %7</small>")
                                     .arg(p.name.toHtmlEscaped(), p.version.toHtmlEscaped(), state.toHtmlEscaped(), p.description.toHtmlEscaped(),

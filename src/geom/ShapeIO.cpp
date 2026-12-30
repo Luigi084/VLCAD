@@ -283,9 +283,13 @@ IoResult readFileParts(const std::string& path, std::vector<NamedShape>& out) {
     return r;
 }
 
-IoResult writeStepParts(const std::string& path, const std::vector<NamedShape>& parts) {
+IoResult writeStepParts(const std::string& path, const std::vector<NamedShape>& all) {
     try {
-        if (parts.empty()) return fail(tr("Aucune geometrie a exporter."));
+        // Un maillage importé (STL, OBJ, 3MF, plugins) n'a pas de surface exacte : le traducteur STEP plante dessus.
+        std::vector<NamedShape> parts;
+        for (const NamedShape& p : all) if (!containsMesh(p.shape)) parts.push_back(p);
+        if (all.empty()) return fail(tr("Aucune geometrie a exporter."));
+        if (parts.empty()) return fail(tr("Ces pièces sont des maillages, que le STEP ne peut pas contenir : exportez-les en STL."));
         XcafDoc x;
         Handle(XCAFDoc_ShapeTool) tool = XCAFDoc_DocumentTool::ShapeTool(x.doc->Main());
         auto setName = [](const TDF_Label& l, const std::string& n) {
@@ -332,6 +336,8 @@ IoResult writeStepParts(const std::string& path, const std::vector<NamedShape>& 
             return fail(tr("Echec de la conversion de la geometrie en STEP."));
         if (writer.Write(path.c_str()) != IFSelect_RetDone)
             return fail(trf("Impossible d'écrire le fichier : %1", {path}));
+        if (parts.size() < all.size())
+            return {true, trf("%1 pièce(s) en maillage non exportée(s) : le STEP ne peut pas les contenir (utilisez le STL).", {std::to_string(all.size() - parts.size())})};
         return success();
     } catch (const Standard_Failure& e) { return occtError(e); }
 }

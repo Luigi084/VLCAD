@@ -1,6 +1,6 @@
 # PROJECT_STATUS — VLCAD
 
-Version actuelle : **beta 0.17** (CMake : 0.17.0). Historique détaillé : `CHANGELOG.md`.
+Version actuelle : **beta 0.18** (CMake : 0.18.0). Historique détaillé : `CHANGELOG.md`.
 
 ## Architecture
 - `cao_core` : tâches en arrière-plan (`TaskScheduler`), registre des commandes texte, version générée (`core/Version.h`). Sans GUI, sans OpenCASCADE.
@@ -61,6 +61,7 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
 | Assistant IA (Claude, ChatGPT, Ollama) : 17 outils sur le document (axes, points et fin jusqu'à une face en 0.30), notice, coffre des clés, plan d'abord, un Ctrl+Z par demande | **alpha 0.29** | 8 tests (`test_ai`) + essai GUI avec un faux serveur Ollama |
 | Axes de référence (arête, cercle, cylindre / cône, 2 points, 2 plans) et points (sommet, point cliqué, centre de cercle / face, milieu d'arête, coordonnées) ; plan perpendiculaire à un axe ; extrusion jusqu'à une face courbe prolongée | **alpha 0.30** | 4 tests (`test_refplanes`, `test_ai`) + essai GUI (tube Ø 40) |
 | Plugins téléchargeables (Outils > Plugins), programmes séparés ; plugin Forza (zips de voitures, .carbin, .modelbin) | **beta 0.17** | 3 tests + tests du plugin (3 systèmes) + Civic Type R réelle + essai GUI Linux |
+| Glisser-déposer de fichiers sur la fenêtre ; plugins d'export (Fichier > Exporter avec un plugin), plugin GLB ; export STL des maillages importés corrigé | **beta 0.18** | 2 tests + tests du plugin + validateur glTF de Khronos + relecture dans Blender + essai GUI Linux |
 | Assemblages : répétition de composants paramétrique (copies qui suivent l'original, modifiable par double-clic, copies indépendantes sur demande, aussi en .vlasm v3), contraintes d'engrenage et de pignon-crémaillère ; tôlerie : facteur K selon le matériau (table modifiable), longueur des rabats à l'arête vive extérieure / intérieure ; mise en plan : feuille de nomenclature sur plusieurs colonnes, cote arête – point ; notice : 35 captures ; format 15 | **beta 0.16** | 2 nouveaux cas (`test_assembly`), 1 (`test_project`), 1 (`test_fileassembly`), 1 (`test_sheetmetal`), 1 (`test_drawingmodel`), 2 cas étendus (`test_project`, `test_ai`) + essai GUI (répétition linéaire créée, original déplacé de 30 mm en Z : copies suivies ; double-clic : 3 → 5 positions, pas 60 ; table des facteurs K, « selon le matériau » ; feuille de nomenclature ; cote arête – point de 10 mm) + notice capturée et composée en fr et en en |
 | Notice d'utilisation PDF français / anglais (32 captures prises par le logiciel, `--capture-notice`), jointe aux versions ; tôlerie : rabats sur un rabat ; mise en plan : cote entre arêtes parallèles, coupe oblique ; assemblages : aperçu des contraintes avec inversion, répétition linéaire / circulaire de composants ; IA : `pattern_components` (39 outils) ; format 14 | **beta 0.15** | 1 nouveau cas (`test_sheetmetal`), 1 (`test_drawingmodel`), 1 (`test_assembly`), 1 (`test_ai`), 2 cas étendus (`test_project`, `test_ai`), `test_customai` (39 outils) + essai GUI (dialogue « Rabats sur le rabat », profil en C construit ; cote entre arêtes et coupe oblique cliquées dans l'éditeur ; aperçu d'une coïncidence retourné puis validé ; répétitions circulaire et linéaire, axe pris sur une arête) + notice capturée et composée en fr et en en |
 | Assemblages : contraintes sur arêtes et sommets (sommet sur sommet / plan / axe, arête dans un plan, arêtes alignées, cercle concentrique), bornes min / max de distance et d'angle, degrés de liberté et contraintes redondantes dans l'arbre, glisser une pièce en respectant ses contraintes ; mise en plan par l'assistant IA (7 outils) ; tôlerie : rabats en retrait, dégagements de pliage (rectangulaires, oblongs) et d'angle (ronds, carrés) identiques en 3D et à plat ; format 13 | **beta 0.14** | 4 nouveaux cas (`test_assembly`), 2 (`test_sheetmetal`), 1 (`test_ai`), 1 cas étendu (`test_project`), `test_customai` (38 outils) + essai GUI (cube glissé sur une plaque, axe coulissant dans son alésage, arête choisie pour une coïncidence ; plan d'une platine fait par les outils de l'IA, rouvert dans l'éditeur ; tôle à 3 rabats avec dégagement d'angle rond et un rabat en retrait) |
@@ -146,7 +147,7 @@ C++20, Qt 6 (≥ 6.4), OpenCASCADE (testé 7.6.3 sous Linux ; 8.0.1 via vcpkg so
   mise en plan, contre aucun modèle réel).
 - Limites connues de la cotation automatique : cotes de position depuis les bords de la vue seulement ; repères des
   trous qui ne sont des cercles dans aucune vue omis ; phase des filets fixée par l'axe X du repère du filetage.
-- Numérotation : bêta 0.18 = 0.18.0 ; une correction de la bêta 0.17 serait la bêta 0.17.1 (0.17.1).
+- Numérotation : bêta 0.19 = 0.19.0 ; une correction de la bêta 0.18 serait la bêta 0.18.1 (0.18.1).
 
 ## Vérifié pour la bêta 0.16
 - `test_assembly` (19 cas, 2 nouveaux) : répétition paramétrique : copies refaites quand l'historique, le matériau ou

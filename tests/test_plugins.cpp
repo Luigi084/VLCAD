@@ -2,10 +2,19 @@
 #include <QCryptographicHash>
 #include <QFile>
 #include <QTemporaryDir>
+#include <QFileInfo>
 #include <QtTest>
 
+#include <cstring>
+
+#include <BRepPrimAPI_MakeCylinder.hxx>
+#include <TopLoc_Location.hxx>
+#include <gp_Ax1.hxx>
+
 #include "core/Plugins.h"
+#include "geom/MeshExport.h"
 #include "geom/MeshFile.h"
+#include "geom/MeshIO.h"
 
 using namespace cao;
 
@@ -18,6 +27,12 @@ QByteArray catalog(const QByteArray& id, const QByteArray& version, const QByteA
            R"(,"name":{"fr":"Essai","en":"Test"},"description":{"en":"d"},"extensions":["XYZ","../a"],"files":{"linux-x64":{"url":")" + url +
            R"(","size":)" + QByteArray::number(program.size()) + R"(,"sha256":")" +
            QCryptographicHash::hash(program, QCryptographicHash::Sha256).toHex() + R"("}}}]})";
+}
+
+QByteArray exportCatalog(const QByteArray& api, const QByteArray& program) {
+    return R"({"plugins":[{"id":"sortie","version":"1.0.0","api":)" + api +
+           R"(,"name":{"fr":"Sortie"},"exports":[{"extension":"GLB","name":{"fr":"Jeux"}},{"extension":"../x","name":{"fr":"x"}}],"files":{"linux-x64":{"url":"u","size":)" +
+           QByteArray::number(program.size()) + R"(,"sha256":")" + QCryptographicHash::hash(program, QCryptographicHash::Sha256).toHex() + R"("}}}]})";
 }
 
 void u32(std::string& s, uint32_t v) { s.append(reinterpret_cast<const char*>(&v), 4); }
@@ -55,6 +70,8 @@ private slots:
         QVERIFY(core::parsePluginCatalog(catalog("../essai", "1.2.0", good, "abc"), QStringLiteral("linux-x64"), QStringLiteral("fr"), l, kTrusted));
         QVERIFY(l.isEmpty());
         QVERIFY(core::parsePluginCatalog(catalog("essai", "1.2.0", good, "abc", "2"), QStringLiteral("linux-x64"), QStringLiteral("fr"), l, kTrusted));
+        QCOMPARE(l.size(), 1);
+        QVERIFY(core::parsePluginCatalog(catalog("essai", "1.2.0", good, "abc", "3"), QStringLiteral("linux-x64"), QStringLiteral("fr"), l, kTrusted));
         QVERIFY(l.isEmpty());   // protocole plus récent que ce VLCAD
         QString err;
         QVERIFY(!core::parsePluginCatalog("<html>", QStringLiteral("linux-x64"), QStringLiteral("fr"), l, kTrusted, &err));
@@ -91,6 +108,60 @@ private slots:
 #endif
         QVERIFY(store.remove(QStringLiteral("essai"), &err));
         QVERIFY(store.installed().isEmpty());
+    }
+
+    void exportPlugin() {
+        const QByteArray program = "#!/bin/sh\n[ \"$1\" = export ] && [ \"$4\" = fr ] || exit 3\ngrep -q REFUS \"$2\" && { echo 'refus' >&2; exit 1; }\ncp \"$2\" \"$3\"\n";
+        QList<core::PluginInfo> l;
+        QVERIFY(core::parsePluginCatalog(exportCatalog("1", program), QStringLiteral("linux-x64"), QStringLiteral("fr"), l, QString()));
+        QVERIFY(l.isEmpty());   // l'export demande le protocole 2
+        QVERIFY(core::parsePluginCatalog(exportCatalog("2", program), QStringLiteral("linux-x64"), QStringLiteral("fr"), l, QString()));
+        QCOMPARE(l.size(), 1);
+        QCOMPARE(l[0].exports.size(), 1);
+        QCOMPARE(l[0].exports[0].extension, QStringLiteral("glb"));
+        QTemporaryDir dir;
+        core::PluginStore store(dir.path() + QStringLiteral("/plugins"), QStringLiteral("fr"));
+        QString err;
+        QVERIFY2(store.install(l[0], program, &err), qPrintable(err));
+        QCOMPARE(store.installed().size(), 1);
+        QVERIFY(store.forExtension(QStringLiteral("glb")).id.isEmpty());   // n'ouvre pas les .glb
+#if !defined(Q_OS_WIN)
+        const QString file = dir.filePath(QStringLiteral("pièce.glb"));
+        const auto content = [&] { QFile f(file); return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray(); };
+        QVERIFY2(store.exportTo(l[0], "bon", file, &err), qPrintable(err));
+        QCOMPARE(content(), QByteArray("bon"));
+        QVERIFY(!store.exportTo(l[0], "REFUS", file, &err));
+        QCOMPARE(err, QStringLiteral("refus"));
+        QCOMPARE(content(), QByteArray("bon"));   // l'ancien fichier reste intact
+#endif
+    }
+
+    void meshExport() {
+        const TopoDS_Shape c = BRepPrimAPI_MakeCylinder(10, 50).Shape();
+        gp_Trsf t;
+        t.SetTranslation(gp_Vec(100, 0, 0));
+        std::vector<geom::NamedShape> imported;
+        QVERIFY(geom::parseMeshFile(mesh(), imported).ok);
+        std::string out;
+        // Maillage importé : ses triangles survivent à la copie (régression : exports STL vides).
+        const geom::ExportPart m{{"m", geom::copyForExport(imported[0].shape), {}, {}}, -1};
+        const geom::IoResult r = geom::buildMeshFile({{{"a", c, {}, {}}, 0xFF0000}, {{"b", c.Moved(TopLoc_Location(t)), {}, {}}, -1}, m}, out);
+        QVERIFY2(r.ok, r.message.c_str());
+        QCOMPARE(out.substr(0, 8), std::string("VLMESH02"));
+        uint32_t n = 0;
+        std::memcpy(&n, out.data() + 8, 4);
+        QCOMPARE(n, 2u);   // les deux cylindres partagent leur maillage
+        QTemporaryDir dir;
+        QVERIFY(geom::writeStl(dir.filePath(QStringLiteral("m.stl")).toStdString(), m.shape.shape).ok);
+        QCOMPARE(QFileInfo(dir.filePath(QStringLiteral("m.stl"))).size(), qint64(84 + 50));
+        // STEP : maillages laissés de côté avec un avertissement, sans plantage.
+        const std::string step = dir.filePath(QStringLiteral("m.step")).toStdString();
+        QVERIFY(!geom::writeStepParts(step, {m.shape}).ok);
+        const geom::IoResult w = geom::writeStepParts(step, {{"a", c, {}, {}}, m.shape});
+        QVERIFY(w.ok && !w.message.empty());
+        std::vector<geom::NamedShape> back;
+        QVERIFY(geom::readStepParts(step, back).ok);
+        QCOMPARE(back.size(), size_t(1));
     }
 
     void meshFile() {

@@ -15,8 +15,12 @@
 #include <string_view>
 #include <unordered_map>
 
+#include <BRepBuilderAPI_Copy.hxx>
+#include <BRepTools.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
+#include <TopExp_Explorer.hxx>
+#include <TopoDS.hxx>
 #include <TopLoc_Location.hxx>
 #include <Poly_Triangle.hxx>
 #include <Poly_Triangulation.hxx>
@@ -428,6 +432,19 @@ void splitCreases(const std::vector<gp_Pnt>& nodes, std::vector<std::array<int, 
         for (int& k : t) k = -1 - k;
 }
 
+
+bool containsMesh(const TopoDS_Shape& shape) {
+    if (shape.IsNull()) return false;
+    for (TopExp_Explorer ex(shape, TopAbs_FACE); ex.More(); ex.Next())
+        if (isMeshFace(TopoDS::Face(ex.Current()))) return true;
+    return false;
+}
+
+TopoDS_Shape copyForExport(const TopoDS_Shape& shape) {
+    const TopoDS_Shape copy = BRepBuilderAPI_Copy(shape, true, true).Shape();
+    BRepTools::Clean(copy);   // ne touche pas aux faces sans surface
+    return copy;
+}
 
 bool isMeshFace(const TopoDS_Face& face) {
     if (face.IsNull()) return false;

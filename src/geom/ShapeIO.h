@@ -34,6 +34,7 @@ IoResult readStepParts(const std::string& path, std::vector<NamedShape>& out);
 IoResult readFileParts(const std::string& path, std::vector<NamedShape>& out);
 // Écrit un STEP contenant une pièce par entrée, avec son nom, dans l'arborescence de ses sous-ensembles. Les entrées
 // qui partagent la même géométrie (exemplaires, à une position près) deviennent des exemplaires d'une seule pièce-type.
+// Les maillages importés sont laissés de côté (avertissement dans le message).
 IoResult writeStepParts(const std::string& path, const std::vector<NamedShape>& parts);
 
 // Décompose une forme en solides. Les éléments non solides (surfaces, filaires) restent groupés

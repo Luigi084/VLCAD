@@ -202,6 +202,7 @@ renamed with <kbd>F2</kbd> and hidden with their check box.
 
 - **Export to STEP…**: named parts, with the tree and the instances of identical parts;
 - **Export to STL…**: a mesh for 3D printing;
+- **Export with a plugin**: formats added by plugins (**Tools > Plugins…**), such as GLB for video games;
 - **Export the view image…**: PNG or JPEG, up to 4K;
 - **Export the outline of the selected face (DXF)…**: for laser or plasma cutting;
 - **Export sheet metal flat pattern (DXF)…**: see the Sheet metal chapter;

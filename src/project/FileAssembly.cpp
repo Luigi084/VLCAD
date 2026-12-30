@@ -18,6 +18,7 @@
 
 #include "core/I18n.h"
 #include "geom/Feature.h"
+#include "geom/MeshIO.h"
 #include "geom/ShapeIO.h"
 
 namespace cao::project {
@@ -177,6 +178,7 @@ QByteArray partFileJson(const geom::Part& content, const std::vector<geom::Named
 bool writePart(const QString& path, const geom::Part& content, const std::vector<geom::NamedValue>& vars,
                const QString& createdBy, QString& err) {
     if (!writeBytes(path, partFileJson(content, vars, createdBy), err)) return false;
+    if (geom::containsMesh(content.shape)) return true;   // maillage importé : pas de STEP possible
     // STEP à côté, pour les autres logiciels (SolidWorks…) : géométrie seule, au nom de la pièce.
     const geom::IoResult r = geom::writeStepParts(stepPathOf(path).toStdString(), {{content.name, content.shape}});
     if (!r.ok) {
@@ -700,7 +702,7 @@ ProjectResult saveFileAssembly(const QString& path, ProjectData& data, FileLinks
             if (!QFileInfo::exists(file)) changed.push_back(sigs[members.front()]);   // fichier effacé entre-temps : réécrit
             else {
                 ++report.unchanged;
-                if (!QFileInfo::exists(stepPathOf(file))) {   // STEP effacé : refait
+                if (!QFileInfo::exists(stepPathOf(file)) && !geom::containsMesh(parts[members.front()].shape)) {   // STEP effacé : refait
                     gp_Trsf P;
                     const geom::Part c = contentOf(parts[members.front()], P);
                     if (geom::writeStepParts(stepPathOf(file).toStdString(), {{c.name, c.shape}}).ok) report.written << stepPathOf(file);

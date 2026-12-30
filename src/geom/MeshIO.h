@@ -23,6 +23,12 @@ TopoDS_Shape meshToShape(const TriMesh& mesh);
 // Face portant seulement une triangulation (maillage importé), sans surface exacte : mesures exactes,
 // esquisse sur face et édition directe impossibles (les fonctions concernées le vérifient). Faux si nulle.
 bool isMeshFace(const TopoDS_Face& face);
+// Vrai si la forme contient au moins une telle face.
+bool containsMesh(const TopoDS_Shape& shape);
+
+// Copie profonde d'une forme pour un calcul en arrière-plan. Les maillages importés gardent leurs triangles (leur seule
+// géométrie) ; les faces exactes sont copiées sans leur maillage d'affichage, refait à la précision voulue.
+TopoDS_Shape copyForExport(const TopoDS_Shape& shape);
 
 // Dédouble les sommets aux arêtes vives (angle entre normales > creaseDeg) pour un affichage net des faces
 // planes ; tris est renuméroté vers outNodes. Géométrie inchangée.

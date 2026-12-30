@@ -74,6 +74,10 @@ public:
 
 protected:
     void closeEvent(QCloseEvent* event) override;
+    // Fichiers glissés sur la fenêtre depuis l'explorateur : ouverts comme avec Fichier > Ouvrir (bêta 0.18).
+    void dragEnterEvent(QDragEnterEvent* event) override;
+    void dragMoveEvent(QDragMoveEvent* event) override;
+    void dropEvent(QDropEvent* event) override;
 
 private:
     void buildLayout();
@@ -344,6 +348,9 @@ private:
     void showProps(int index);
     void showError(const QString& title, const QString& text);
     void showPlugins();
+    void rebuildPluginExportMenu();
+    void exportWithPlugin(const QString& pluginId, const QString& extension);
+    QMenu* m_pluginExportMenu = nullptr;
     // exprsIn / exprsOut : expressions liées à des cotes nommées, par case (vide : valeur fixe).
     bool askValues(const QString& title, const QStringList& labels, const QList<double>& defaults,
                    QList<double>& out, bool allowNegative = false, const QStringList& exprsIn = {}, QStringList* exprsOut = nullptr);

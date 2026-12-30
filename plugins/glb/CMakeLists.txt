@@ -1,0 +1,27 @@
+# Plugin « GLB » de VLCAD : programme autonome, sans bibliothèque à installer.
+#   cmake -S plugins/glb -B build/glb -DCMAKE_BUILD_TYPE=Release && cmake --build build/glb --config Release
+cmake_minimum_required(VERSION 3.20)
+project(vlcad_plugin_glb LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")   # un seul .exe, sans DLL
+add_library(glb STATIC Glb.cpp Glb.h Text.cpp Text.h)
+target_include_directories(glb PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+if(MSVC)
+    target_compile_options(glb PUBLIC /utf-8 /W3)
+else()
+    target_compile_options(glb PUBLIC -Wall -Wextra)
+endif()
+add_executable(vlcad-plugin-glb main.cpp)
+target_link_libraries(vlcad-plugin-glb PRIVATE glb)
+if(WIN32)
+    target_link_libraries(vlcad-plugin-glb PRIVATE shell32)
+endif()
+if(MINGW OR (UNIX AND NOT APPLE))
+    target_link_options(vlcad-plugin-glb PRIVATE -static)   # marche sur toutes les distributions
+endif()
+enable_testing()
+add_executable(test_glb test_glb.cpp)
+target_link_libraries(test_glb PRIVATE glb)
+add_test(NAME test_glb COMMAND test_glb)

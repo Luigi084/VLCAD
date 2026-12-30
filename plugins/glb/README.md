@@ -1,0 +1,11 @@
+# Plugin GLB
+
+Exporte les pièces visibles de VLCAD en **GLB** (glTF 2.0 binaire), lu par Unity (paquet glTFast), Unreal, Godot,
+Blender, three.js… / *Exports VLCAD parts to GLB for game engines.* Demande VLCAD beta 0.18 ou plus récent.
+
+- Unités et axes de glTF : mètres, Y vers le haut ; la vue de face de VLCAD regarde vers +Z.
+- Un nœud par pièce, rangé dans ses sous-ensembles ; les exemplaires d'une même pièce partagent leur maillage.
+- Une matière (PBR, non métallique) par couleur ; normales exactes sur les pièces de CAO.
+- Pas de textures ni de coordonnées de texture, pas de niveaux de détail ni de réduction des triangles.
+
+Licence : GNU GPL v3 ou ultérieure, comme VLCAD.

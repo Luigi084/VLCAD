@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
-project(VLCAD VERSION 0.17.0 LANGUAGES CXX)
+project(VLCAD VERSION 0.18.0 LANGUAGES CXX)
 # Libellé affiché à l'utilisateur (titre, À propos, installateur).
-set(VLCAD_VERSION_LABEL "beta 0.17")
+set(VLCAD_VERSION_LABEL "beta 0.18")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -44,6 +44,7 @@ add_library(cao_geom STATIC
     src/geom/ShapeIO.cpp src/geom/ShapeIO.h
     src/geom/MeshIO.cpp src/geom/MeshIO.h
     src/geom/MeshFile.cpp src/geom/MeshFile.h
+    src/geom/MeshExport.cpp src/geom/MeshExport.h
     src/geom/ShapeProps.cpp src/geom/ShapeProps.h
     src/geom/Document.cpp src/geom/Document.h
     src/geom/IoResult.h

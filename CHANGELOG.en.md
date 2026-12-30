@@ -3,6 +3,18 @@
 The complete history, since the first version, is in French in [CHANGELOG.md](CHANGELOG.md). This file holds the
 English release notes from alpha 0.33 onwards.
 
+## beta 0.18 — 30 December 2026
+
+### Files
+- **Drag and drop**: one or more files dropped onto the window are opened, plugin formats included (Forza zips,
+  `.blend`…). The manual already said so, wrongly.
+- **File > Export with a plugin**: plugins can now add export formats. First one: **GLB** (glTF 2.0) for video games, with
+  names, subassemblies, colours and shared identical parts.
+
+### Fixes
+- Exporting an imported mesh (STL, OBJ, 3MF, plugins) to STL failed; in an assembly, it was silently left out.
+- Exporting an imported mesh to STEP could close VLCAD: such parts are skipped, with a message.
+
 ## beta 0.17 — 30 December 2026
 
 ### Plugins

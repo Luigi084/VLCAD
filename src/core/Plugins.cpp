@@ -8,6 +8,7 @@
 #include <QJsonDocument>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QStandardPaths>
 #include <QSysInfo>
 #include <QTemporaryDir>
@@ -38,9 +39,16 @@ bool parsePlugin(const QJsonObject& o, const QString& language, PluginInfo& p) {
     p.homepage = o.value(QStringLiteral("homepage")).toString();
     for (const QJsonValue& e : o.value(QStringLiteral("extensions")).toArray())
         if (const QString s = e.toString().toLower(); extRe.match(s).hasMatch()) p.extensions << s;
+    const int api = o.value(QStringLiteral("api")).toInt();
+    if (api >= 2)
+        for (const QJsonValue& e : o.value(QStringLiteral("exports")).toArray()) {
+            const PluginInfo::Export x{e.toObject().value(QStringLiteral("extension")).toString().toLower(),
+                                       localized(e.toObject().value(QStringLiteral("name")), language)};
+            if (extRe.match(x.extension).hasMatch() && !x.name.isEmpty()) p.exports << x;
+        }
     p.json = o;
-    return idRe.match(p.id).hasMatch() && parseVersion(p.version).valid() && !p.name.isEmpty() && !p.extensions.isEmpty() &&
-           o.value(QStringLiteral("api")).toInt() == kPluginApi;
+    return idRe.match(p.id).hasMatch() && parseVersion(p.version).valid() && !p.name.isEmpty() &&
+           !(p.extensions.isEmpty() && p.exports.isEmpty()) && api >= 1 && api <= kPluginApi;
 }
 
 } // namespace
@@ -141,17 +149,15 @@ bool PluginStore::remove(const QString& id, QString* error) {
     return false;
 }
 
-bool PluginStore::convert(const PluginInfo& plugin, const QString& file, QByteArray& mesh, QString* error) const {
+bool PluginStore::run(const PluginInfo& plugin, const QStringList& arguments, QString* error) const {
     auto fail = [&](const QString& m) { if (error) *error = m; return false; };
-    QTemporaryDir tmp;
-    const QString out = tmp.filePath(QStringLiteral("import.vlmesh"));
     QProcess p;
     // Les bibliothèques de l'AppImage ne concernent pas les plugins.
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     env.remove(QStringLiteral("LD_LIBRARY_PATH"));
     p.setProcessEnvironment(env);
     p.setStandardOutputFile(QProcess::nullDevice());
-    p.start(program(plugin.id), {QStringLiteral("import"), QDir::toNativeSeparators(file), QDir::toNativeSeparators(out), m_language});
+    p.start(program(plugin.id), arguments);
     if (!p.waitForStarted(30000)) return fail(vt("Impossible de lancer le plugin « %1 » : %2").arg(plugin.name, p.errorString()));
     if (!p.waitForFinished(600000)) {
         p.kill();
@@ -163,9 +169,38 @@ bool PluginStore::convert(const PluginInfo& plugin, const QString& file, QByteAr
         return fail(p.exitStatus() == QProcess::NormalExit && !why.isEmpty() ? why
                                                                            : vt("Le plugin « %1 » s'est arrêté sur une erreur.").arg(plugin.name));
     }
+    return true;
+}
+
+bool PluginStore::convert(const PluginInfo& plugin, const QString& file, QByteArray& mesh, QString* error) const {
+    QTemporaryDir tmp;
+    const QString out = tmp.filePath(QStringLiteral("import.vlmesh"));
+    if (!run(plugin, {QStringLiteral("import"), QDir::toNativeSeparators(file), QDir::toNativeSeparators(out), m_language}, error)) return false;
     QFile f(out);
-    if (!f.open(QIODevice::ReadOnly)) return fail(vt("Le plugin « %1 » s'est arrêté sur une erreur.").arg(plugin.name));
+    if (!f.open(QIODevice::ReadOnly)) {
+        if (error) *error = vt("Le plugin « %1 » s'est arrêté sur une erreur.").arg(plugin.name);
+        return false;
+    }
     mesh = f.readAll();
+    return true;
+}
+
+bool PluginStore::exportTo(const PluginInfo& plugin, const QByteArray& mesh, const QString& file, QString* error) const {
+    auto fail = [&](const QString& m) { if (error) *error = m; return false; };
+    QTemporaryDir tmp;
+    const QString in = tmp.filePath(QStringLiteral("export.vlmesh")), out = tmp.filePath(QStringLiteral("export.") + QFileInfo(file).suffix());
+    QFile f(in);
+    if (!f.open(QIODevice::WriteOnly) || f.write(mesh) != mesh.size() || !f.flush())
+        return fail(vt("Impossible d'écrire le fichier : %1").arg(QDir::toNativeSeparators(in)));
+    f.close();
+    if (!run(plugin, {QStringLiteral("export"), QDir::toNativeSeparators(in), QDir::toNativeSeparators(out), m_language}, error)) return false;
+    // Remplacement en une fois : un disque plein ou un fichier ouvert ailleurs laisse l'ancien intact.
+    QFile result(out);
+    QSaveFile target(file);
+    if (!result.open(QIODevice::ReadOnly)) return fail(vt("Le plugin « %1 » s'est arrêté sur une erreur.").arg(plugin.name));
+    const QByteArray data = result.readAll();
+    if (!target.open(QIODevice::WriteOnly) || target.write(data) != data.size() || !target.commit())
+        return fail(vt("Impossible d'écrire le fichier : %1").arg(QDir::toNativeSeparators(file)));
     return true;
 }
 

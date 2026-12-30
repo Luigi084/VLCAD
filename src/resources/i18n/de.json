@@ -2817,5 +2817,11 @@
  "installé": "installiert",
  "installé : %1": "installiert: %1",
  "non installé": "nicht installiert",
- "« %1 » est installé.": "„%1“ ist installiert."
+ "« %1 » est installé.": "„%1“ ist installiert.",
+ "%1 pièce(s) en maillage non exportée(s) : le STEP ne peut pas les contenir (utilisez le STL).": "%1 Netzteil(e) nicht exportiert: STEP kann sie nicht enthalten (STL verwenden).",
+ "Aucune pièce visible à exporter.": "Kein sichtbares Teil zum Exportieren.",
+ "Ces pièces sont des maillages, que le STEP ne peut pas contenir : exportez-les en STL.": "Diese Teile sind Netze, die STEP nicht enthalten kann: Exportieren Sie sie als STL.",
+ "Exporter avec un pl&ugin": "Mit einem Pl&ugin exportieren",
+ "Voir les plugins disponibles…": "Verfügbare Plugins anzeigen…",
+ "export .%1": ".%1-Export"
 }

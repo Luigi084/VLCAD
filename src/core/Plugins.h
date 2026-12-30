@@ -8,15 +8,19 @@
 
 namespace cao::core {
 
-// Plugins d'import : programmes indépendants, téléchargés au choix depuis le dépôt de VLCAD (Outils > Plugins). VLCAD
-// lance le programme sur le fichier à ouvrir et lit le maillage qu'il rend. Description complète : docs/PLUGINS.md.
+// Plugins de formats de fichiers : programmes indépendants, téléchargés au choix depuis le dépôt de VLCAD (Outils > Plugins). VLCAD
+// lance le programme sur le fichier à ouvrir et lit le maillage qu'il rend, ou lui donne le maillage à exporter. Description complète : docs/PLUGINS.md.
 
-inline constexpr int kPluginApi = 1;
+inline constexpr int kPluginApi = 2;   // 1 : import ; 2 : import et export (bêta 0.18)
 inline const char* kPluginCatalog = "https://github.com/Luigi084/VLCAD/releases/download/plugins/plugins.json";
 
 struct PluginInfo {
     QString id, version, name, description, author, license, homepage;
-    QStringList extensions;   // sans point, en minuscules
+    QStringList extensions;   // ouvertes ; sans point, en minuscules
+    struct Export {
+        QString extension, name;
+    };
+    QList<Export> exports;    // formats d'export (protocole 2)
     // Fichier pour ce système (catalogue seulement ; vide si le plugin n'existe pas pour lui).
     QUrl url;
     qint64 size = 0;
@@ -47,9 +51,12 @@ public:
 
     // Lance le plugin (bloquant : à appeler hors du fil de l'interface). mesh : contenu du .vlmesh.
     bool convert(const PluginInfo& plugin, const QString& file, QByteArray& mesh, QString* error) const;
+    // Export (bloquant aussi) : mesh au format VLMESH02 ; file n'est remplacé que si l'export réussit.
+    bool exportTo(const PluginInfo& plugin, const QByteArray& mesh, const QString& file, QString* error) const;
 
 private:
     QString program(const QString& id) const;
+    bool run(const PluginInfo& plugin, const QStringList& arguments, QString* error) const;
     QString m_dir, m_language;
 };
 

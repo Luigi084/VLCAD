@@ -15,6 +15,7 @@
 #include "core/Version.h"
 #include "geom/Dxf.h"
 #include "geom/FaceOutline.h"
+#include "geom/MeshExport.h"
 #include "geom/MeshFile.h"
 #include "geom/MeshIO.h"
 #include "core/Plugins.h"
@@ -133,7 +134,9 @@
 #include <QTreeWidget>
 #include <QTreeWidgetItemIterator>
 #include <QHBoxLayout>
+#include <QDragEnterEvent>
 #include <QDropEvent>
+#include <QMimeData>
 #include <QGridLayout>
 #include <QInputDialog>
 #include <QGroupBox>
@@ -255,6 +258,7 @@ void MainWindow::buildLayout() {
     m_stack->addWidget(m_viewport);
     m_stack->addWidget(m_canvas);
     setCentralWidget(m_stack);
+    setAcceptDrops(true);
     connect(m_canvas, &SketchCanvas::status, this, [this](const QString& t) { if (m_sketching) statusBar()->showMessage(t); });
     connect(m_viewport, &OcctViewport::errorOccurred, this,
             [this](const QString& m) { showError(vt("Affichage 3D"), m); });
@@ -291,6 +295,7 @@ void MainWindow::buildLayout() {
     m_log->setReadOnly(true);
     m_log->setMaximumBlockCount(1000);
     m_input = new QLineEdit(box);
+    m_input->setAcceptDrops(false);   // un fichier glissé ici s'ouvre, comme ailleurs dans la fenêtre
     m_input->setPlaceholderText(vt("Commande…"));
     lay->addWidget(m_log);
     lay->addWidget(m_input);
@@ -629,6 +634,8 @@ void MainWindow::buildMenus() {
     file->addSeparator();
     ic("export-step", add(file, vt("Exporter en &STEP…"), {}, [this] { exportAs(false); }));
     ic("export-stl", add(file, vt("Exporter en S&TL…"), {}, [this] { exportAs(true); }));
+    m_pluginExportMenu = file->addMenu(vt("Exporter avec un pl&ugin"));
+    connect(m_pluginExportMenu, &QMenu::aboutToShow, this, [this] { rebuildPluginExportMenu(); });
     m_modelOnly << ic("export-image", add(file, vt("Exporter l'&image de la vue (PNG, JPEG)…"), {}, [this] { exportImage(); }));
     file->addSeparator();
     add(file, vt("Importer un profil &DXF et l'extruder…"), {}, [this] { importDxfExtrude(); });
@@ -3429,6 +3436,7 @@ void MainWindow::openFiles() {
                        "Modèles 3D (*.step *.stp *.stl *.obj *.3mf);;STEP (*.step *.stp);;"
                        "Maillages STL, OBJ, 3MF (*.stl *.obj *.3mf);;Tous les fichiers (*)");
     for (const core::PluginInfo& p : core::PluginStore().installed()) {
+        if (p.extensions.isEmpty()) continue;   // export seulement
         const QString ext = QStringLiteral("*.") + p.extensions.join(QStringLiteral(" *."));
         filter.insert(filter.indexOf(QLatin1Char(')')), QLatin1Char(' ') + ext);   // premier filtre : tout ce qui s'ouvre
         filter += QStringLiteral(";;%1 (%2)").arg(QString(p.name).remove(QRegularExpression(QStringLiteral("[();]"))), ext);
@@ -3444,6 +3452,41 @@ void MainWindow::openPaths(const QStringList& paths) {
         if (fi.isFile()) loadFile(fi.absoluteFilePath());
         else statusBar()->showMessage(vt("Fichier introuvable : %1").arg(p), 8000);
     }
+}
+
+namespace {
+// Fichiers locaux d'un glisser-déposer (ni dossiers, ni liens web).
+QStringList droppedFiles(const QMimeData* data) {
+    QStringList files;
+    for (const QUrl& u : data->urls())
+        if (u.isLocalFile() && QFileInfo(u.toLocalFile()).isFile()) files << u.toLocalFile();
+    return files;
+}
+} // namespace
+
+void MainWindow::dragEnterEvent(QDragEnterEvent* event) {
+    if (droppedFiles(event->mimeData()).isEmpty()) return;
+    event->setDropAction(Qt::CopyAction);   // jamais « déplacer » : l'explorateur supprimerait l'original
+    event->accept();
+}
+
+void MainWindow::dragMoveEvent(QDragMoveEvent* event) {
+    if (!event->mimeData()->hasUrls()) return;
+    event->setDropAction(Qt::CopyAction);
+    event->accept();
+}
+
+void MainWindow::dropEvent(QDropEvent* event) {
+    const QStringList files = droppedFiles(event->mimeData());
+    if (files.isEmpty()) return;
+    event->setDropAction(Qt::CopyAction);
+    event->accept();
+    // Après le dépôt : l'explorateur reste bloqué tant qu'il n'est pas terminé, et l'ouverture peut poser une question.
+    QTimer::singleShot(0, this, [this, files] {
+        raise();
+        activateWindow();
+        openPaths(files);
+    });
 }
 
 void MainWindow::loadFile(const QString& path) {
@@ -3985,21 +4028,92 @@ void MainWindow::exportAs(bool stl) {
         if (ns.shape.IsNull()) continue;
         const TopLoc_Location loc = ns.shape.Location();
         auto [it, fresh] = copies.try_emplace(ns.shape.TShape().get());
-        if (fresh) it->second = BRepBuilderAPI_Copy(ns.shape.Located(TopLoc_Location()), true, false).Shape();
+        if (fresh) it->second = geom::copyForExport(ns.shape.Located(TopLoc_Location()));
         ns.shape = it->second.Oriented(ns.shape.Orientation()).Located(loc);
     }
-    const TopoDS_Shape visible = BRepBuilderAPI_Copy(m_doc.asCompound(true), true, false).Shape();
+    const TopoDS_Shape visible = geom::copyForExport(m_doc.asCompound(true));
     const std::string p = path.toStdString();
     beginBusy(vt("Export en cours…"));
     core::TaskScheduler::instance().submit([this, p, parts, visible, stl, path](const core::CancelToken&) {
         const geom::IoResult r = stl ? geom::writeStl(p, visible) : geom::writeStepParts(p, parts);
         QMetaObject::invokeMethod(this, [this, r, path] {
             endBusy();
-            if (r.ok)
+            if (r.ok) {
                 statusBar()->showMessage(vt("Exporté : %1").arg(path), 8000);
-            else {
+                if (!r.message.empty()) QMessageBox::warning(this, vt("Exporter"), QString::fromStdString(r.message));
+            } else {
                 statusBar()->clearMessage();
                 showError(vt("Export impossible"), QString::fromStdString(r.message));
+            }
+        }, Qt::QueuedConnection);
+    });
+}
+
+void MainWindow::rebuildPluginExportMenu() {
+    m_pluginExportMenu->clear();
+    for (const core::PluginInfo& p : core::PluginStore().installed())
+        for (const auto& e : p.exports)
+            connect(m_pluginExportMenu->addAction(QStringLiteral("%1 (.%2)…").arg(QString(e.name).replace(QLatin1Char('&'), QStringLiteral("&&")), e.extension)),
+                    &QAction::triggered, this, [this, id = p.id, ext = e.extension] { exportWithPlugin(id, ext); });
+    if (!m_pluginExportMenu->isEmpty()) m_pluginExportMenu->addSeparator();
+    connect(m_pluginExportMenu->addAction(vt("Voir les plugins disponibles…")), &QAction::triggered, this, [this] { showPlugins(); });
+}
+
+void MainWindow::exportWithPlugin(const QString& pluginId, const QString& extension) {
+    // Pièces visibles, copiées : le calcul tourne en arrière-plan sans toucher aux formes affichées. Une copie par
+    // géométrie : les exemplaires d'une même pièce gardent leur maillage commun.
+    std::vector<int> visible;
+    for (int i = 0; i < m_doc.count(); ++i)
+        if (m_doc.part(i).visible && !m_doc.part(i).shape.IsNull()) visible.push_back(i);
+    if (visible.empty()) {
+        QMessageBox::information(this, vt("Exporter"), vt("Aucune pièce visible à exporter."));
+        return;
+    }
+    const core::PluginStore store;
+    core::PluginInfo plugin;
+    for (const core::PluginInfo& p : store.installed()) if (p.id == pluginId) plugin = p;
+    if (plugin.id.isEmpty()) return;
+    // Nom proposé : celui du projet, sinon de l'assemblage qui contient tout, sinon de la première pièce.
+    const auto& root = m_doc.part(visible.front()).assembly;
+    const bool common = !root.empty() && std::all_of(visible.begin(), visible.end(), [&](int i) {
+        const auto& a = m_doc.part(i).assembly;
+        return !a.empty() && a.front() == root.front();
+    });
+    const QString base = !m_projectPath.isEmpty() ? QFileInfo(m_projectPath).completeBaseName()
+                                                  : QString::fromStdString(common ? root.front() : m_doc.part(visible.front()).name);
+    QString path = QFileDialog::getSaveFileName(this, vt("Exporter"), inLastDir(DirKind::Save, base + QLatin1Char('.') + extension),
+                                                QStringLiteral("%1 (*.%2)").arg(extension.toUpper(), extension));
+    if (path.isEmpty()) return;
+    if (!path.endsWith(QLatin1Char('.') + extension, Qt::CaseInsensitive)) path += QLatin1Char('.') + extension;
+    rememberDir(DirKind::Save, path);
+
+    const std::vector<geom::NamedShape> named = m_doc.namedShapes(visible);
+    std::vector<geom::ExportPart> parts;
+    std::map<const void*, TopoDS_Shape> copies;
+    for (size_t i = 0; i < named.size(); ++i) {
+        geom::ExportPart e{named[i], m_doc.part(visible[i]).color};
+        const TopLoc_Location loc = e.shape.shape.Location();
+        auto [it, fresh] = copies.try_emplace(e.shape.shape.TShape().get());
+        if (fresh) it->second = geom::copyForExport(e.shape.shape.Located(TopLoc_Location()).Oriented(TopAbs_FORWARD));
+        e.shape.shape = it->second.Oriented(e.shape.shape.Orientation()).Located(loc);
+        parts.push_back(std::move(e));
+    }
+    beginBusy(vt("Export en cours…"));
+    core::TaskScheduler::instance().submit([this, parts, store, plugin, path](const core::CancelToken&) {
+        std::string mesh;
+        QString why;
+        const geom::IoResult r = geom::buildMeshFile(parts, mesh);
+        if (!r.ok) why = QString::fromStdString(r.message);
+        const bool ok = r.ok && store.exportTo(plugin, QByteArray::fromRawData(mesh.data(), qsizetype(mesh.size())), path, &why);
+        QMetaObject::invokeMethod(this, [this, ok, why, path] {
+            endBusy();
+            if (ok) {
+                const QString size = QLocale().formattedDataSize(QFileInfo(path).size());
+                statusBar()->showMessage(vt("Exporté : %1").arg(path), 8000);
+                log(vt("Exporté : %1").arg(path) + QStringLiteral(" (%1)").arg(size));
+            } else {
+                statusBar()->clearMessage();
+                showError(vt("Export impossible"), why);
             }
         }, Qt::QueuedConnection);
     });

@@ -210,6 +210,7 @@ se renomment par <kbd>F2</kbd> et se masquent par leur case.
 
 - **Exporter en STEP…** : pièces nommées, avec l'arborescence et les exemplaires des pièces identiques ;
 - **Exporter en STL…** : maillage pour l'impression 3D ;
+- **Exporter avec un plugin** : formats ajoutés par les plugins (**Outils > Plugins…**), dont le GLB des jeux vidéo ;
 - **Exporter l'image de la vue…** : PNG ou JPEG, jusqu'en 4K ;
 - **Exporter le contour de la face sélectionnée (DXF)…** : pour la découpe laser ou plasma ;
 - **Exporter le développé de tôle (DXF)…** : voir le chapitre Tôlerie ;

@@ -1,5 +1,18 @@
 # Historique des versions de VLCAD
 
+## beta 0.18 — 30 décembre 2026
+
+### Fichiers
+- **Glisser-déposer** : un ou plusieurs fichiers glissés sur la fenêtre s'ouvrent, formats des plugins compris (zip
+  Forza, `.blend`…). La notice l'annonçait déjà, à tort.
+- **Fichier > Exporter avec un plugin** : les plugins peuvent maintenant ajouter des formats d'export. Premier plugin de
+  ce type : **GLB** (glTF 2.0) pour les jeux vidéo, avec noms, sous-ensembles, couleurs et pièces identiques partagées.
+
+### Corrections
+- Exporter en STL une pièce importée en maillage (STL, OBJ, 3MF, plugins) échouait ; dans un assemblage, elle manquait
+  sans avertissement.
+- Exporter en STEP un maillage importé pouvait fermer VLCAD : ces pièces sont laissées de côté, avec un message.
+
 ## beta 0.17 — 30 décembre 2026
 
 ### Plugins

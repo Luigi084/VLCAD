@@ -340,6 +340,7 @@ private:
     void openQuote();
     void editTariffs();
     void exportAs(bool stl);
+    bool askFacetTolerance(const std::vector<geom::NamedShape>& parts, double& tolerance);   // faux : annulé
     void exportImage();                    // image de la vue 3D (PNG / JPEG)
     void createBox();
     void createCylinder();
@@ -349,6 +350,7 @@ private:
     void showError(const QString& title, const QString& text);
     void showPlugins();
     void rebuildPluginExportMenu();
+    void translateTree();   // noms des pièces et sous-ensembles, par le plugin de traduction
     void exportWithPlugin(const QString& pluginId, const QString& extension);
     QMenu* m_pluginExportMenu = nullptr;
     // exprsIn / exprsOut : expressions liées à des cotes nommées, par case (vide : valeur fixe).

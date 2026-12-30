@@ -21,6 +21,7 @@ struct PluginInfo {
         QString extension, name;
     };
     QList<Export> exports;    // formats d'export (protocole 2)
+    bool names = false;       // traduit les noms de l'arborescence (protocole 2)
     // Fichier pour ce système (catalogue seulement ; vide si le plugin n'existe pas pour lui).
     QUrl url;
     qint64 size = 0;
@@ -45,6 +46,8 @@ public:
     QList<PluginInfo> installed() const;
     // Plugin installé qui ouvre cette extension ; id vide si aucun.
     PluginInfo forExtension(const QString& extension) const;
+    // Plugin installé qui traduit les noms ; id vide si aucun.
+    PluginInfo forNames() const;
     // Vérifie la taille et l'empreinte du programme téléchargé, puis l'installe (ou remplace l'ancien).
     bool install(const PluginInfo& info, const QByteArray& program, QString* error);
     bool remove(const QString& id, QString* error);
@@ -53,6 +56,8 @@ public:
     bool convert(const PluginInfo& plugin, const QString& file, QByteArray& mesh, QString* error) const;
     // Export (bloquant aussi) : mesh au format VLMESH02 ; file n'est remplacé que si l'export réussit.
     bool exportTo(const PluginInfo& plugin, const QByteArray& mesh, const QString& file, QString* error) const;
+    // Noms traduits dans la langue de VLCAD, dans le même ordre (bloquant, quelques millisecondes).
+    bool translateNames(const PluginInfo& plugin, const QStringList& names, QStringList& out, QString* error) const;
 
 private:
     QString program(const QString& id) const;

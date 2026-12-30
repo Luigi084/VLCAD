@@ -191,7 +191,7 @@ std::string meshBlob(int minor, unsigned lods, unsigned pass, int first, unsigne
 
 // Tétraèdre rectangle : sommets (0,0,0), (1,0,0), (0,1,0), (0,0,1) dans le repère du fichier, échelle 1 x 2 x 4 et
 // décalage 0,5 en x ; os décalé de 1 m en y. Second maillage : une ombre, à ignorer.
-std::string modelbin(int minor, bool morph = false, unsigned lods = 1) {
+std::string modelbin(int minor, bool morph = false, unsigned lods = 1, const std::string& material = {}) {
     std::string skel;
     u16(skel, 2);
     str(skel, "root"); u16(skel, 0xFFFF); u16(skel, 0); u16(skel, 0); matrix(skel, 1, 1, 0, 0.25f, 0);
@@ -218,7 +218,7 @@ std::string modelbin(int minor, bool morph = false, unsigned lods = 1) {
     std::vector<BlobSpec> b = {
         {"Modl", 1, 2, modl, {}},
         {"Skel", 1, 0, skel, {}},
-        {"MatI", 1, 0, "", {{"Name", "paint"}, {"Id  ", id(0)}}},
+        {"MatI", 1, 0, material, {{"Name", "paint"}, {"Id  ", id(0)}}},
         {"Mesh", 1, minor, meshBlob(minor, lods, 0x10, 0, 12, morph ? 1 : 0, 1), {{"Name", "hood"}, {"BBox", std::string(24, '\0')}}},
         {"Mesh", 1, minor, meshBlob(minor, lods, 0x08, 12, 3, 0, 1), {{"Name", "shadow"}, {"BBox", std::string(24, '\0')}}},
         {"IndB", 1, 0, buffer(15, 2, 57, idx), {{"Id  ", id(0)}}},
@@ -462,12 +462,69 @@ void refused() {
     }
 }
 
+// Matières : modèle, teinte (après une texture au chemin long), peinture constructeur, données abîmées.
+void materials() {
+    const auto text7 = [](std::string& s, const std::string& t) {
+        size_t n = t.size();
+        while (n > 127) { u8(s, unsigned(n & 127) | 128); n >>= 7; }
+        u8(s, unsigned(n));
+        s += t;
+    };
+    const auto param = [](std::string& s, uint32_t name, unsigned type) { u8(s, 3); u8(s, 0); u32(s, name); u8(s, type); zeros(s, 16); };
+    const auto real = [](std::string& s, float v) { put(s, v); };
+    Tint none, red;
+    red.found = true;
+    red.color = {0.6f, 0.01f, 0.01f};
+    const Material paint = carPaint("x\\abarthred_solid_fia.materialbin", {0.5f, 0, 0});
+    CHECK(paint.metallic == 0 && paint.clearcoat == 1 && carPaint("midnightblack_met_min.materialbin", {}).metallic > 0);
+    const Material body = describe("Game:\\Media\\cars\\_library\\materials\\CarPaint_Default\\carPaint.materialbin", "carpaint|hood_a", none, none, paint);
+    CHECK(body.color == paint.color && body.clearcoat == 1 && body.name == "carPaint");
+    const Material screen = describe("Glass/Glass_Windshield.materialbin", "gls_window", red, none, paint);
+    CHECK(screen.color[3] < 0.5f && screen.color[0] < 0.5f && screen.metallic == 0);
+    const Material lamp = describe("Glass/Glass.materialbin", "gls_clear", none, red, paint);
+    CHECK(lamp.color[0] == 0.6f && lamp.color[3] < 1);
+    CHECK(describe("Metal/Chrome.materialbin", "x", none, none, paint).metallic == 1);
+    CHECK(describe("Plastic/Plastic.materialbin", "blk", red, none, paint).color[0] == 0.6f);
+    CHECK(describe("", "", none, none, paint).name == "Forza");
+
+    std::string path, tints;
+    text7(path, "Game:\\Media\\cars\\_library\\materials\\Leather\\Leather.materialbin");
+    u8(tints, 3);
+    param(tints, 1, 6); text7(tints, std::string(200, 'a')); u32(tints, 0);
+    param(tints, 2, 2); real(tints, 5);
+    param(tints, 0x53A946B6, 1); for (float v : {0.25f, 0.5f, 0.75f, 1.f}) real(tints, v);
+    std::string colors;
+    u8(colors, 1); u8(colors, 1); u32(colors, 1); text7(colors, "Body");
+    for (float v : {1.f, 0.f, 0.f}) real(colors, v);
+    text7(colors, "red_met.materialbin");
+    const std::string material = bundle({{"MATI", 1, 0, path, {{"Name", "Leather"}}}, {"MTPR", 2, 0, tints, {}}});
+    const auto load = [&](const std::string& m, const std::string& paints) {
+        std::vector<ZipFile> files = {{"hood_a.modelbin", modelbin(12, false, 1, m), 0}};
+        if (!paints.empty()) files.push_back({"ManufacturerColors.bin", paints, 0});
+        std::vector<Part> parts;
+        CHECK(readForza(write("mat.zip", makeZip(files)), parts).ok);
+        CHECK(parts.size() == 1 && parts[0].material.size() == parts[0].triangles.size());
+        for (int k : parts[0].material) CHECK(k >= 0 && size_t(k) < parts[0].materials.size());
+        return parts[0].materials.at(size_t(parts[0].material.at(0)));
+    };
+    const Material leather = load(material, {});
+    CHECK(leather.name == "Leather" && leather.color == (std::array<float, 4>{0.25f, 0.5f, 0.75f, 1}) && leather.roughness > 0.5f);
+    path.clear();
+    text7(path, "CarPaint.materialbin");
+    const std::string painted = bundle({{"MATI", 1, 0, path, {}}}), chart = bundle({{"MNCL", 2, 0, colors, {}}});
+    const Material red2 = load(painted, chart);
+    CHECK(red2.color == (std::array<float, 4>{1, 0, 0, 1}) && red2.metallic > 0 && red2.clearcoat == 1);
+    CHECK(load(painted, {}).clearcoat == 1);
+    for (size_t n = 0; n < material.size(); n += 5) load(material.substr(0, n), chart.substr(0, n % chart.size()));
+}
+
 int main() {
     std::filesystem::remove_all(tempDir());
     setLanguage("fr");
     lzxRoundTrip();
     modelbinVersions();
     lowestDetailOnly();
+    materials();
     car("Horizon 4", {5, 2, 3, 3, 16, true});
     car("Horizon 5", {6, 2, 3, 3, 18, true});
     car("Motorsport 7", {5, 2, 3, 3, 17, false});

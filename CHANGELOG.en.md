@@ -10,10 +10,26 @@ English release notes from alpha 0.33 onwards.
   `.blend`…). The manual already said so, wrongly.
 - **File > Export with a plugin**: plugins can now add export formats. First one: **GLB** (glTF 2.0) for video games, with
   names, subassemblies, colours and shared identical parts.
+- **Blender** plugin 1.1: also saves `.blend` files, for Blender 4.0 and later, without Blender installed.
+- **STEP of meshes**: a part imported as a mesh (Forza, `.blend`, STL, OBJ, 3MF) is written to STEP as small flat faces,
+  one per triangle, with its name and subassembly; as a solid if the mesh is closed. Above 20,000 triangles, choice of
+  the level of detail, showing the number of faces and the file size.
+- **Materials kept up to GLB and `.blend`**: a Forza model (plugin 1.1) opens with its materials, shown in the 3D view:
+  clear-coated paint in the original colour, transparent windows, plastics, metals, leather, rubber… A colour given to a
+  part replaces the tints ("Default colour" restores them), a material replaces everything.
+
+### Materials
+- **Glass and transparent plastics**: float, toughened, laminated, tinted, frosted and borosilicate glass, quartz, glass
+  ceramic; clear, smoked or opal polycarbonate and PMMA, PETG, clear PVC, PS, SAN, clear resin… Transparent in the 3D view
+  and in exports.
+
+### Tree
+- **Tools > Translate the tree** (plugin): parts and subassemblies renamed in one click to VLCAD's language, offline
+  (`wingMirrorR_a` becomes "Right wing mirror").
 
 ### Fixes
 - Exporting an imported mesh (STL, OBJ, 3MF, plugins) to STL failed; in an assembly, it was silently left out.
-- Exporting an imported mesh to STEP could close VLCAD: such parts are skipped, with a message.
+- Exporting an imported mesh to STEP gave an empty file or closed VLCAD.
 
 ## beta 0.17 — 30 December 2026
 

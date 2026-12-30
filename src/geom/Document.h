@@ -32,6 +32,9 @@ struct Part {
     std::string file;
     std::string fileSig;
     long long fileTime = 0;
+    // bêta 0.18 : matières d'un maillage importé (verre, peinture, plastique…), une par face de shape. Une couleur
+    // donnée à la pièce remplace leurs teintes, un matériau de la bibliothèque remplace tout.
+    std::vector<Surface> surfaces;
 };
 
 // Document : liste de pièces, avec annulation / rétablissement des modifications.
@@ -75,6 +78,7 @@ public:
     void setVisible(int index, bool on) { m_parts.at(static_cast<size_t>(index)).visible = on; ++m_rev; }
     void setMaterial(int index, std::string m) { m_parts.at(static_cast<size_t>(index)).material = std::move(m); ++m_rev; followPart(index); }
     void setColor(int index, int rgb) { m_parts.at(static_cast<size_t>(index)).color = rgb; ++m_rev; followPart(index); }
+    void setSurfaces(int index, std::vector<Surface> s) { m_parts.at(static_cast<size_t>(index)).surfaces = std::move(s); ++m_rev; }
     void setFixed(int index, bool on) { m_parts.at(static_cast<size_t>(index)).fixed = on; ++m_rev; }
     void setAssembly(int index, std::vector<std::string> path) { m_parts.at(static_cast<size_t>(index)).assembly = std::move(path); ++m_rev; }
     void setProduct(int index, std::string product) { m_parts.at(static_cast<size_t>(index)).product = std::move(product); ++m_rev; }

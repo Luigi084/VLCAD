@@ -10,11 +10,11 @@
     "it": "Esportazione GLB per videogiochi"
   },
   "description": {
-    "fr": "Fichier > Exporter avec un plugin : écrit les pièces visibles en GLB (glTF 2.0) pour Unity, Unreal, Godot, Blender ou le web. Noms, sous-ensembles et couleurs gardés, pièces identiques partagées, en mètres. Sans textures ni réduction du nombre de triangles.",
-    "en": "File > Export with a plugin: writes the visible parts to GLB (glTF 2.0) for Unity, Unreal, Godot, Blender or the web. Names, subassemblies and colours kept, identical parts shared, in metres. No textures, no triangle reduction.",
-    "de": "Datei > Mit einem Plugin exportieren: schreibt die sichtbaren Teile als GLB (glTF 2.0) für Unity, Unreal, Godot, Blender oder das Web. Namen, Unterbaugruppen und Farben bleiben erhalten, gleiche Teile werden geteilt, in Metern. Keine Texturen, keine Dreiecksreduktion.",
-    "es": "Archivo > Exportar con un plugin: escribe las piezas visibles en GLB (glTF 2.0) para Unity, Unreal, Godot, Blender o la web. Conserva nombres, subconjuntos y colores, comparte las piezas idénticas, en metros. Sin texturas ni reducción de triángulos.",
-    "it": "File > Esporta con un plugin: scrive le parti visibili in GLB (glTF 2.0) per Unity, Unreal, Godot, Blender o il web. Conserva nomi, sottoassiemi e colori, condivide le parti identiche, in metri. Senza texture né riduzione dei triangoli."
+    "fr": "Fichier > Exporter avec un plugin : écrit les pièces visibles en GLB (glTF 2.0) pour Unity, Unreal, Godot, Blender ou le web. Noms, sous-ensembles et matières gardés (verre, peinture, plastique, métal), pièces identiques partagées, en mètres. Sans textures ni réduction du nombre de triangles.",
+    "en": "File > Export with a plugin: writes the visible parts to GLB (glTF 2.0) for Unity, Unreal, Godot, Blender or the web. Names, subassemblies and materials kept (glass, paint, plastic, metal), identical parts shared, in metres. No textures, no triangle reduction.",
+    "de": "Datei > Mit einem Plugin exportieren: schreibt die sichtbaren Teile als GLB (glTF 2.0) für Unity, Unreal, Godot, Blender oder das Web. Namen, Unterbaugruppen und Materialien bleiben erhalten (Glas, Lack, Kunststoff, Metall), gleiche Teile werden geteilt, in Metern. Keine Texturen, keine Dreiecksreduktion.",
+    "es": "Archivo > Exportar con un plugin: escribe las piezas visibles en GLB (glTF 2.0) para Unity, Unreal, Godot, Blender o la web. Conserva nombres, subconjuntos y materiales (vidrio, pintura, plástico, metal), comparte las piezas idénticas, en metros. Sin texturas ni reducción de triángulos.",
+    "it": "File > Esporta con un plugin: scrive le parti visibili in GLB (glTF 2.0) per Unity, Unreal, Godot, Blender o il web. Conserva nomi, sottoassiemi e materiali (vetro, vernice, plastica, metallo), condivide le parti identiche, in metri. Senza texture né riduzione dei triangoli."
   },
   "author": "Luigi Laplace",
   "license": "GPL-3.0-or-later",

@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <map>
 
@@ -21,6 +22,7 @@
 #include <TopoDS_Face.hxx>
 #include <TopoDS_TShape.hxx>
 
+#include "Materials.h"
 #include "MeshIO.h"
 #include "Parallel.h"
 #include "Text.h"
@@ -32,6 +34,7 @@ struct Mesh {
     std::vector<gp_XYZ> nodes;
     std::vector<gp_XYZ> normals;
     std::vector<std::array<uint32_t, 3>> triangles;
+    std::vector<uint32_t> faceEnd;   // nombre de triangles après chaque face
 };
 
 template <typename T>
@@ -87,6 +90,38 @@ void appendFace(const TopoDS_Face& face, Mesh& m) {
     }
 }
 
+// Maillage découpé par matière : normales communes de part et d'autre de la coupure, sauf arête vive (30°).
+void smoothSeams(const TopoDS_Shape& s, Mesh& m) {
+    if (m.faceEnd.size() < 2 || !containsMesh(s)) return;
+    std::map<std::array<double, 3>, std::vector<size_t>> same;
+    for (size_t i = 0; i < m.nodes.size(); ++i) same[{m.nodes[i].X(), m.nodes[i].Y(), m.nodes[i].Z()}].push_back(i);
+    const std::vector<gp_XYZ> before = m.normals;
+    for (const auto& [at, ids] : same)
+        for (size_t i : ids)
+            for (size_t j : ids) {
+                const double l = before[i].Modulus() * before[j].Modulus();
+                if (i != j && l > 0 && before[i].Dot(before[j]) / l > 0.866) m.normals[i] += before[j];
+            }
+}
+
+// Matières d'une pièce : une par face, ou une seule pour toute la pièce.
+std::vector<Surface> surfacesOf(const ExportPart& p, size_t faces) {
+    if (const IndustrialMaterial* m = findMaterial(p.material)) return {materialSurface(*m, p.color)};
+    if (!p.shape.surfaces.empty() && p.shape.surfaces.size() == faces) {
+        std::vector<Surface> v = p.shape.surfaces;
+        if (p.color >= 0) for (Surface& s : v) setSurfaceColor(s, p.color);
+        return v;
+    }
+    const int rgb = p.color < 0 ? 0xB4BAC2 : p.color & 0xFFFFFF;
+    char name[16];
+    std::snprintf(name, sizeof name, "VLCAD_%06X", unsigned(rgb));
+    Surface s;
+    s.name = name;
+    s.roughness = 0.6f;
+    setSurfaceColor(s, rgb);
+    return {s};
+}
+
 } // namespace
 
 IoResult buildMeshFile(const std::vector<ExportPart>& parts, std::string& out) {
@@ -106,14 +141,34 @@ IoResult buildMeshFile(const std::vector<ExportPart>& parts, std::string& out) {
     parallelFor(int(unique.size()), [&](int i) {
         try {
             tessellate(unique[size_t(i)]);
-            for (TopExp_Explorer ex(unique[size_t(i)], TopAbs_FACE); ex.More(); ex.Next()) appendFace(TopoDS::Face(ex.Current()), meshes[size_t(i)]);
+            for (TopExp_Explorer ex(unique[size_t(i)], TopAbs_FACE); ex.More(); ex.Next()) {
+                appendFace(TopoDS::Face(ex.Current()), meshes[size_t(i)]);
+                meshes[size_t(i)].faceEnd.push_back(uint32_t(meshes[size_t(i)].triangles.size()));
+            }
+            smoothSeams(unique[size_t(i)], meshes[size_t(i)]);
         } catch (const Standard_Failure&) {
             failed[size_t(i)] = 1;
         }
     });
     if (std::count(failed.begin(), failed.end(), 1)) return {false, tr("Echec du maillage de la geometrie.")};
 
+    std::vector<Surface> materials;
+    std::vector<std::vector<uint32_t>> slots;   // par pièce : ses matières
+    for (size_t i = 0; i < parts.size(); ++i) {
+        slots.emplace_back();
+        for (const Surface& s : surfacesOf(parts[i], meshes[meshOf[i]].faceEnd.size())) {
+            const auto it = std::find(materials.begin(), materials.end(), s);
+            slots.back().push_back(uint32_t(it - materials.begin()));
+            if (it == materials.end()) materials.push_back(s);
+        }
+    }
     out = "VLMESH02";
+    put(out, uint32_t(materials.size()));
+    for (const Surface& s : materials) {
+        putText(out, s.name);
+        for (const float v : s.color) put(out, v);
+        for (const float v : {s.metallic, s.roughness, s.clearcoat}) put(out, v);
+    }
     put(out, uint32_t(meshes.size()));
     for (const Mesh& m : meshes) {
         put(out, uint32_t(m.nodes.size()));
@@ -125,6 +180,8 @@ IoResult buildMeshFile(const std::vector<ExportPart>& parts, std::string& out) {
         }
         put(out, uint32_t(m.triangles.size()));
         for (const auto& t : m.triangles) for (uint32_t k : t) put(out, k);
+        put(out, uint32_t(m.faceEnd.size()));
+        for (const uint32_t e : m.faceEnd) put(out, e);
     }
     put(out, uint32_t(parts.size()));
     for (size_t i = 0; i < parts.size(); ++i) {
@@ -135,7 +192,8 @@ IoResult buildMeshFile(const std::vector<ExportPart>& parts, std::string& out) {
         put(out, meshOf[i]);
         const gp_Trsf t = s.shape.Location().Transformation();
         for (int r = 1; r <= 3; ++r) for (int c = 1; c <= 4; ++c) put(out, t.Value(r, c));
-        put(out, int32_t(parts[i].color));
+        put(out, uint32_t(slots[i].size()));
+        for (const uint32_t k : slots[i]) put(out, k);
     }
     return {true, {}};
 }

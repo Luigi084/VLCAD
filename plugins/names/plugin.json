@@ -1,0 +1,24 @@
+{
+  "id": "names",
+  "version": "1.0.0",
+  "api": 2,
+  "name": {
+    "fr": "Traduction de l'arborescence",
+    "en": "Tree translation",
+    "de": "Strukturbaum übersetzen",
+    "es": "Traducción del árbol",
+    "it": "Traduzione dell'albero"
+  },
+  "description": {
+    "fr": "Outils > Traduire l'arborescence : renomme en un clic les pièces et sous-ensembles dans la langue de VLCAD (« wingMirrorR_a » devient « Rétroviseur droit »). Dictionnaire automobile et mécanique intégré, hors ligne ; les mots inconnus restent tels quels.",
+    "en": "Tools > Translate the tree: renames parts and subassemblies to the language of VLCAD in one click (\"wingMirrorR_a\" becomes \"Right wing mirror\"). Built-in automotive and mechanical dictionary, offline; unknown words are left as they are.",
+    "de": "Werkzeuge > Strukturbaum übersetzen: benennt Teile und Unterbaugruppen mit einem Klick in der Sprache von VLCAD um („wingMirrorR_a“ wird „Außenspiegel rechts“). Integriertes Fahrzeug- und Maschinenbau-Wörterbuch, offline; unbekannte Wörter bleiben unverändert.",
+    "es": "Herramientas > Traducir el árbol: renombra en un clic las piezas y los subconjuntos en el idioma de VLCAD («wingMirrorR_a» pasa a ser «Retrovisor derecho»). Diccionario de automóvil y mecánica integrado, sin conexión; las palabras desconocidas no cambian.",
+    "it": "Strumenti > Traduci l'albero: rinomina con un clic parti e sottoassiemi nella lingua di VLCAD («wingMirrorR_a» diventa «Specchietto destro»). Dizionario automobilistico e meccanico integrato, offline; le parole sconosciute restano invariate."
+  },
+  "author": "Luigi Laplace",
+  "license": "GPL-3.0-or-later",
+  "homepage": "https://github.com/Luigi084/VLCAD/tree/main/plugins/names",
+  "extensions": [],
+  "names": true
+}

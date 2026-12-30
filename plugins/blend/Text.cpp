@@ -13,6 +13,9 @@ int language = 1;
 const char* const kTexts[][5] = {
     {"Impossible de lire le fichier : %1", "Cannot read the file: %1", "Datei kann nicht gelesen werden: %1", "No se puede leer el archivo: %1", "Impossibile leggere il file: %1"},
     {"Impossible d'écrire le fichier : %1", "Cannot write the file: %1", "Datei kann nicht geschrieben werden: %1", "No se puede escribir el archivo: %1", "Impossibile scrivere il file: %1"},
+    {"Données reçues de VLCAD illisibles.", "Unreadable data received from VLCAD.", "Von VLCAD erhaltene Daten nicht lesbar.", "Datos recibidos de VLCAD ilegibles.", "Dati ricevuti da VLCAD illeggibili."},
+    {"Aucune géométrie à exporter.", "No geometry to export.", "Keine Geometrie zum Exportieren.", "No hay geometría que exportar.", "Nessuna geometria da esportare."},
+    {"Modèle trop gros pour un fichier Blender.", "Model too large for a Blender file.", "Modell zu groß für eine Blender-Datei.", "Modelo demasiado grande para un archivo de Blender.", "Modello troppo grande per un file di Blender."},
     {"Ce n'est pas un fichier Blender.", "This is not a Blender file.", "Das ist keine Blender-Datei.", "No es un archivo de Blender.", "Non è un file di Blender."},
     {"Fichier Blender abîmé ou d'une version inconnue (%1).", "Damaged Blender file or unknown version (%1).", "Beschädigte Blender-Datei oder unbekannte Version (%1).", "Archivo de Blender dañado o de versión desconocida (%1).", "File di Blender danneggiato o di versione sconosciuta (%1)."},
     {"Fichier compressé illisible.", "Unreadable compressed file.", "Komprimierte Datei nicht lesbar.", "Archivo comprimido ilegible.", "File compresso illeggibile."},

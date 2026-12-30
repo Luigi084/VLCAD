@@ -73,6 +73,8 @@ public:
     // Même bloc lu comme une autre structure (blocs sans type déclaré).
     View viewAs(const Block& b, const std::string& type, size_t index = 0) const;
     size_t sizeOf(const std::string& type) const;
+    const Struct* structure(const std::string& type) const;   // description, nulle si inconnue
+    const Struct* structure(size_t index) const { return index < m_structs.size() ? &m_structs[index] : nullptr; }
     double read(std::string_view d, size_t at, const std::string& type) const;   // nombre brut
 
 private:

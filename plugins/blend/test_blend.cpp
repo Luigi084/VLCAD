@@ -5,12 +5,14 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <map>
 #include <string>
 
 #include "Blend.h"
+#include "BlendWrite.h"
 #include "Text.h"
 
 using namespace blend;
@@ -107,6 +109,84 @@ void damaged(const std::string& file) {   // tronqué ou abîmé : un message, j
     CHECK(!readBlendData("bonjour", parts).ok);
 }
 
+template <typename T>
+void put(std::string& s, T v) { char b[sizeof(T)]; std::memcpy(b, &v, sizeof(T)); s.append(b, sizeof(T)); }
+void text(std::string& s, const std::string& v) { put(s, uint32_t(v.size())); s += v; }
+
+// Écriture puis relecture : places, noms, collections, exemplaires, miroir, faces en double.
+void written() {
+    current = "écriture";
+    std::string in = "VLMESH02";
+    put(in, uint32_t(2));
+    text(in, "Peinture"); for (float v : {0.5f, 0.f, 0.f, 1.f, 0.f, 0.5f, 1.f}) put(in, v);
+    text(in, "Verre"); for (float v : {0.9f, 0.9f, 0.9f, 0.25f, 0.f, 0.02f, 0.f}) put(in, v);
+    put(in, uint32_t(2));
+    // Pavé 30 x 20 x 10 mm, normales par face ; second maillage sans triangle.
+    static const int quads[6][4] = {{0, 2, 3, 1}, {4, 5, 7, 6}, {0, 1, 5, 4}, {2, 6, 7, 3}, {0, 4, 6, 2}, {1, 3, 7, 5}};
+    static const float normals[6][3] = {{0, 0, -1}, {0, 0, 1}, {0, -1, 0}, {0, 1, 0}, {-1, 0, 0}, {1, 0, 0}};
+    put(in, uint32_t(24));
+    for (const auto& q : quads) for (int c : q) { put(in, c & 1 ? 30.0 : 0.0); put(in, c & 2 ? 20.0 : 0.0); put(in, c & 4 ? 10.0 : 0.0); }
+    for (const auto& n : normals) for (int i = 0; i < 4; ++i) for (float v : n) put(in, v);
+    put(in, uint32_t(13));   // le premier triangle deux fois
+    for (uint32_t v : {0u, 1u, 2u}) put(in, v);
+    for (uint32_t f = 0; f < 6; ++f) for (uint32_t v : {0u, 1u, 2u, 0u, 2u, 3u}) put(in, f * 4 + v);
+    put(in, uint32_t(2)); put(in, uint32_t(7)); put(in, uint32_t(13));   // deux faces : deux matières
+    put(in, uint32_t(0));
+    put(in, uint32_t(0));
+    put(in, uint32_t(0));
+    const std::string geometry = in;
+    struct P { std::string name; std::vector<std::string> groups; uint32_t mesh; std::array<double, 12> m; std::vector<uint32_t> slots; };
+    const std::string longName = "Pièce au nom beaucoup trop long pour Blender, qui s'arrête à soixante-trois octets";
+    const std::vector<P> list = {
+        {"bloc", {"Voiture", "Châssis"}, 0, {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0}, {0, 1}},
+        {"bloc", {"Voiture"}, 0, {0, -1, 0, 100, 1, 0, 0, 200, 0, 0, 1, 300}, {1}},
+        {"retourné", {"Voiture", "Roue"}, 0, {-1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0}, {0}},
+        {"miroir", {}, 0, {-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0}, {0}},
+        {"vide", {}, 1, {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0}, {0}},
+        {longName, {"Autre", "Roue"}, 0, {1, 0, 0, 5, 0, 1, 0, 0, 0, 0, 1, 0}, {0}}};
+    put(in, uint32_t(list.size()));
+    for (const P& p : list) {
+        text(in, p.name);
+        put(in, uint32_t(p.groups.size()));
+        for (const auto& g : p.groups) text(in, g);
+        put(in, p.mesh);
+        for (double v : p.m) put(in, v);
+        put(in, uint32_t(p.slots.size()));
+        for (uint32_t k : p.slots) put(in, k);
+    }
+    std::string out;
+    CHECK(toBlend(in, out).empty());
+    CHECK(out.compare(0, 12, "BLENDER-v400") == 0);
+    std::vector<Part> parts;
+    const Result r = readBlendData(out, parts);
+    CHECK(r.ok && r.message.empty());
+    CHECK(parts.size() == 5);
+    std::map<std::string, const Part*> by;
+    for (const Part& p : parts) {
+        by[p.name] = &p;
+        CHECK(p.triangles.size() == 12 && p.nodes.size() == 8);
+        CHECK(std::abs(volume(p) - 6000) < 0.01);   // faces vers l'extérieur, miroir compris
+    }
+    CHECK(by.count("bloc") && by.count("bloc.001") && by.count("retourné") && by.count("miroir"));
+    CHECK(box(*by["bloc"], {0, 0, 0, 30, 20, 10}));
+    CHECK(box(*by["bloc.001"], {80, 200, 300, 100, 230, 310}));
+    CHECK(box(*by["retourné"], {-30, -20, 0, 0, 0, 10}));
+    CHECK(box(*by["miroir"], {-30, 0, 0, 0, 20, 10}));
+    CHECK((by["bloc"]->assembly == std::vector<std::string>{"Voiture", "Châssis"}));
+    CHECK((by["bloc.001"]->assembly == std::vector<std::string>{"Voiture"}));
+    CHECK(by["miroir"]->assembly.empty());
+    CHECK(by["retourné"]->assembly.size() == 2 && by["retourné"]->assembly[1] == "Roue");
+    size_t shortened = 0;
+    for (const auto& [name, p] : by) if (longName.compare(0, name.size(), name) == 0) shortened = name.size();
+    CHECK(shortened >= 60 && shortened <= 63);
+
+    // Données abîmées ou vides : un message, aucun fichier.
+    for (size_t n = 0; n < in.size(); n += 7) CHECK(!toBlend(std::string_view(in).substr(0, n), out).empty() && out.empty());
+    std::string none = geometry;
+    put(none, uint32_t(0));
+    CHECK(!toBlend(none, out).empty());
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -117,6 +197,7 @@ int main(int argc, char** argv) {
     scene("scene-4.0.blend", true);
     scene("scene-4.5.blend", false);
     scene("scene-5.3.blend", false);
+    written();
     damaged("cube-2.48.blend");
     damaged("cube-2.50.blend");
     std::puts("OK");

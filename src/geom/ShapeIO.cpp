@@ -1,5 +1,6 @@
 #include "ShapeIO.h"
 #include "geom/Text.h"
+#include "MeshFacet.h"
 #include "MeshIO.h"
 #include "OcctAliases.h"
 
@@ -13,6 +14,8 @@
 #include <RWStl.hxx>
 #include <TopoDS_Face.hxx>
 #include <IFSelect_ReturnStatus.hxx>
+#include <Interface_Static.hxx>
+#include <STEPControl_Controller.hxx>
 #include <STEPControl_Reader.hxx>
 #include <STEPControl_Writer.hxx>
 #include <Standard_Failure.hxx>
@@ -147,6 +150,15 @@ void numberDuplicates(std::vector<NamedShape>& parts) {
         p.name += " (" + std::to_string(n) + ")";
     }
 }
+
+// Réglage global d'OpenCASCADE, remis à sa valeur à la fin de l'écriture.
+struct PcurveMode {
+    int before = Interface_Static::IVal("write.surfacecurve.mode");
+    explicit PcurveMode(int mode) { Interface_Static::SetIVal("write.surfacecurve.mode", mode); }
+    ~PcurveMode() { Interface_Static::SetIVal("write.surfacecurve.mode", before); }
+    PcurveMode(const PcurveMode&) = delete;
+    PcurveMode& operator=(const PcurveMode&) = delete;
+};
 
 } // namespace
 
@@ -283,13 +295,12 @@ IoResult readFileParts(const std::string& path, std::vector<NamedShape>& out) {
     return r;
 }
 
-IoResult writeStepParts(const std::string& path, const std::vector<NamedShape>& all) {
+IoResult writeStepParts(const std::string& path, const std::vector<NamedShape>& all, double meshTolerance) {
     try {
-        // Un maillage importé (STL, OBJ, 3MF, plugins) n'a pas de surface exacte : le traducteur STEP plante dessus.
-        std::vector<NamedShape> parts;
-        for (const NamedShape& p : all) if (!containsMesh(p.shape)) parts.push_back(p);
-        if (all.empty()) return fail(tr("Aucune geometrie a exporter."));
-        if (parts.empty()) return fail(tr("Ces pièces sont des maillages, que le STEP ne peut pas contenir : exportez-les en STL."));
+        std::vector<NamedShape> parts = all;
+        const bool meshes = std::any_of(parts.begin(), parts.end(), [](const NamedShape& p) { return containsMesh(p.shape); });
+        if (meshes) facetMeshes(parts, meshTolerance < 0 ? facetTolerance(parts) : meshTolerance);
+        if (parts.empty()) return fail(tr("Aucune geometrie a exporter."));
         XcafDoc x;
         Handle(XCAFDoc_ShapeTool) tool = XCAFDoc_DocumentTool::ShapeTool(x.doc->Main());
         auto setName = [](const TDF_Label& l, const std::string& n) {
@@ -330,14 +341,15 @@ IoResult writeStepParts(const std::string& path, const std::vector<NamedShape>& 
             else setName(tool->AddComponent(assembly(p.assembly), proto(p), p.shape.Location()), p.name);
         }
         tool->UpdateAssemblies();
+        // Milliers de facettes planes : sans les courbes en double sur chaque face (facultatives), fichier deux fois plus petit.
+        STEPControl_Controller::Init();
+        const PcurveMode pcurves(meshes ? 0 : Interface_Static::IVal("write.surfacecurve.mode"));
         STEPCAFControl_Writer writer;
         writer.SetNameMode(true);
         if (!writer.Transfer(x.doc, STEPControl_AsIs))
             return fail(tr("Echec de la conversion de la geometrie en STEP."));
         if (writer.Write(path.c_str()) != IFSelect_RetDone)
             return fail(trf("Impossible d'écrire le fichier : %1", {path}));
-        if (parts.size() < all.size())
-            return {true, trf("%1 pièce(s) en maillage non exportée(s) : le STEP ne peut pas les contenir (utilisez le STL).", {std::to_string(all.size() - parts.size())})};
         return success();
     } catch (const Standard_Failure& e) { return occtError(e); }
 }

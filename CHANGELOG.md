@@ -7,11 +7,27 @@
   Forza, `.blend`…). La notice l'annonçait déjà, à tort.
 - **Fichier > Exporter avec un plugin** : les plugins peuvent maintenant ajouter des formats d'export. Premier plugin de
   ce type : **GLB** (glTF 2.0) pour les jeux vidéo, avec noms, sous-ensembles, couleurs et pièces identiques partagées.
+- Plugin **Blender 1.1** : enregistre aussi en `.blend`, pour Blender 4.0 et suivants, sans Blender installé.
+- **STEP des maillages** : une pièce importée en maillage (Forza, `.blend`, STL, OBJ, 3MF) est écrite dans le STEP en
+  petites faces planes, une par triangle, à son nom et dans son sous-ensemble ; solide si le maillage est fermé. Au-delà
+  de 20 000 triangles, niveau de détail au choix, avec le nombre de faces et la taille du fichier.
+- **Matières gardées jusqu'au GLB et au `.blend`** : un modèle Forza (plugin 1.1) s'ouvre avec ses matières, visibles dans
+  la vue 3D : peinture vernie à la teinte d'origine, vitres transparentes, plastiques, métaux, cuir, caoutchouc… Une
+  couleur donnée à une pièce remplace les teintes (« Couleur par défaut » les rend), un matériau remplace tout.
+
+### Matériaux
+- **Verres et plastiques transparents** : verre flotté, trempé, feuilleté, teinté, dépoli, borosilicate, quartz,
+  vitrocéramique ; polycarbonate et PMMA clairs, fumés ou opales, PETG, PVC cristal, PS, SAN, résine transparente…
+  Transparents dans la vue 3D et dans les exports.
+
+### Arborescence
+- **Outils > Traduire l'arborescence** (plugin) : pièces et sous-ensembles renommés en un clic dans la langue de VLCAD,
+  hors ligne (`wingMirrorR_a` devient « Rétroviseur droit »).
 
 ### Corrections
 - Exporter en STL une pièce importée en maillage (STL, OBJ, 3MF, plugins) échouait ; dans un assemblage, elle manquait
   sans avertissement.
-- Exporter en STEP un maillage importé pouvait fermer VLCAD : ces pièces sont laissées de côté, avec un message.
+- Exporter en STEP un maillage importé donnait un fichier vide ou fermait VLCAD.
 
 ## beta 0.17 — 30 décembre 2026
 

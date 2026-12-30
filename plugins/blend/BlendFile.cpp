@@ -215,6 +215,11 @@ BlendFile::View BlendFile::viewAs(const Block& b, const std::string& type, size_
     return View(this, it->second, b.data.substr(index * it->second->size, it->second->size), b.owner);
 }
 
+const BlendFile::Struct* BlendFile::structure(const std::string& type) const {
+    const auto it = m_byName.find(type);
+    return it == m_byName.end() ? nullptr : it->second;
+}
+
 size_t BlendFile::sizeOf(const std::string& type) const {
     const auto it = m_sizes.find(type);
     return it == m_sizes.end() ? 0 : it->second;

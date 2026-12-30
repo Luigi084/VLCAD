@@ -7,7 +7,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")   # un seul .exe, sans DLL
 find_package(Threads REQUIRED)
-add_library(forza STATIC Forza.cpp Forza.h Zip.cpp Zip.h Lzx.cpp Lzx.h Text.cpp Text.h)
+add_library(forza STATIC Forza.cpp Material.cpp Material.h Forza.h Zip.cpp Zip.h Lzx.cpp Lzx.h Text.cpp Text.h)
 target_include_directories(forza PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(forza PUBLIC Threads::Threads)
 if(MSVC)

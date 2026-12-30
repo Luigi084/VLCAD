@@ -14,6 +14,7 @@
 #include <TCollection_ExtendedString.hxx>
 #include <Geom_Plane.hxx>
 #include <Geom_Axis2Placement.hxx>
+#include <AIS_ColoredShape.hxx>
 #include <AIS_Trihedron.hxx>
 #include <AIS_TextLabel.hxx>
 #include "geom/EdgeFeatures.h"
@@ -225,9 +226,37 @@ void OcctViewport::displayShape(const Handle(AIS_Shape)& ais, bool visible) {
     }
 }
 
-int OcctViewport::addShape(const TopoDS_Shape& shape) {
+// Une matière par face : objet dont chaque face a sa couleur et sa transparence.
+Handle(AIS_Shape) OcctViewport::makeAis(const TopoDS_Shape& shape, const std::vector<geom::Surface>& surfaces) const {
+    size_t faces = 0;
+    if (!surfaces.empty())
+        for (TopExp_Explorer ex(shape, TopAbs_FACE); ex.More(); ex.Next()) ++faces;
+    if (faces > 0 && faces == surfaces.size()) return new AIS_ColoredShape(shape);
+    return new AIS_Shape(shape);
+}
+
+void OcctViewport::styleSurfaces(const Handle(AIS_Shape)& ais, int rgb, int finish) {
+    const Handle(AIS_ColoredShape) colored = Handle(AIS_ColoredShape)::DownCast(ais);
+    if (colored.IsNull()) return;
+    colored->ClearCustomAspects();
+    // Matériau de la bibliothèque, analyses et lignes cachées : aspect commun à toute la pièce.
+    if (finish >= 0 || m_analysis != SurfaceAnalysis::None || !m_interferenceAis.empty() || m_style == DisplayStyle::HiddenRemoved) return;
+    const int index = indexOf(ais);
+    if (index < 0) return;
+    const std::vector<geom::Surface>& surfaces = m_surfaces[static_cast<size_t>(index)];
+    if (rgb < 0) ais->SetMaterial(Graphic3d_NameOfMaterial_Plastified);   // le laiton par défaut éblouit sur les teintes claires
+    size_t i = 0;
+    for (TopExp_Explorer ex(ais->Shape(), TopAbs_FACE); ex.More() && i < surfaces.size(); ex.Next(), ++i) {
+        const geom::Surface& s = surfaces[i];
+        if (rgb < 0) colored->SetCustomColor(ex.Current(), Quantity_Color(double(s.color[0]), double(s.color[1]), double(s.color[2]), Quantity_TOC_RGB));
+        if (s.color[3] < 1) colored->SetCustomTransparency(ex.Current(), 1.0 - double(s.color[3]));
+    }
+}
+
+int OcctViewport::addShape(const TopoDS_Shape& shape, const std::vector<geom::Surface>& surfaces) {
     if (!initViewer()) return -1;
-    Handle(AIS_Shape) ais = new AIS_Shape(shape);
+    Handle(AIS_Shape) ais = makeAis(shape, surfaces);
+    m_surfaces.push_back(surfaces);
     m_shapes.push_back(ais);
     m_visible.push_back(true);
     m_colors.push_back(-1);
@@ -257,12 +286,14 @@ void OcctViewport::setParts(const std::vector<geom::Part>& parts) {
     m_visible.clear();
     m_colors.clear();
     m_finish.clear();
+    m_surfaces.clear();
     dropInterferences();
     m_measureSel.clear();
     m_pickedFace = TopoDS_Face();
     m_pickedIndex = -1;
     for (const auto& p : parts) {
-        Handle(AIS_Shape) ais = new AIS_Shape(p.shape);
+        Handle(AIS_Shape) ais = makeAis(p.shape, p.surfaces);
+        m_surfaces.push_back(p.surfaces);
         m_shapes.push_back(ais);
         m_visible.push_back(p.visible);
         m_colors.push_back(p.color);
@@ -294,7 +325,10 @@ void OcctViewport::styleShape(const Handle(AIS_Shape)& ais, int rgb, int finish)
         m_analysis == SurfaceAnalysis::Zebra ? zebraProgram() : Handle(Graphic3d_ShaderProgram)());
     if (m_analysis == SurfaceAnalysis::Curvature) ais->SetTransparency(1.0);
     else if (!m_interferenceAis.empty()) ais->SetTransparency(0.8);   // interférences : volumes rouges visibles au travers
+    else if (const double opacity = finish < 0 || m_style == DisplayStyle::HiddenRemoved ? 1.0 : geom::finishOpacity(geom::MaterialFinish(finish)); opacity < 1)
+        ais->SetTransparency(1.0 - opacity);   // verre, plastiques transparents
     else if (ais->IsTransparent()) ais->UnsetTransparency();
+    styleSurfaces(ais, rgb, finish);
 }
 
 void OcctViewport::setInterferences(const std::vector<TopoDS_Shape>& volumes) {
@@ -504,6 +538,9 @@ void OcctViewport::styleShapeLook(const Handle(AIS_Shape)& ais, int rgb, int fin
     Graphic3d_NameOfMaterial m = Graphic3d_NameOfMaterial_Satin;
     switch (finish) {
     case static_cast<int>(geom::MaterialFinish::Metal): m = Graphic3d_NameOfMaterial_Metalized; break;
+    case static_cast<int>(geom::MaterialFinish::Glass):
+    case static_cast<int>(geom::MaterialFinish::ClearPlastic):
+    case static_cast<int>(geom::MaterialFinish::Translucent):
     case static_cast<int>(geom::MaterialFinish::Plastic): m = Graphic3d_NameOfMaterial_Plastified; break;
     case static_cast<int>(geom::MaterialFinish::Wood):
     case static_cast<int>(geom::MaterialFinish::Rubber): m = Graphic3d_NameOfMaterial_Plastered; break;
@@ -561,6 +598,7 @@ void OcctViewport::clear() {
     m_visible.clear();
     m_colors.clear();
     m_finish.clear();
+    m_surfaces.clear();
     m_measureSel.clear();
     m_points.clear();
     m_pointMarkers.clear();
@@ -728,7 +766,7 @@ void OcctViewport::replaceShape(int index, const TopoDS_Shape& shape) {
     }
     m_ctx->Remove(m_shapes[static_cast<size_t>(index)], false);
     dropInterferences();
-    Handle(AIS_Shape) ais = new AIS_Shape(shape);
+    Handle(AIS_Shape) ais = makeAis(shape, m_surfaces[static_cast<size_t>(index)]);
     m_shapes[static_cast<size_t>(index)] = ais;
     styleShape(ais, m_colors[static_cast<size_t>(index)], m_finish[static_cast<size_t>(index)]);
     displayShape(ais, m_visible[static_cast<size_t>(index)]);

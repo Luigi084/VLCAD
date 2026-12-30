@@ -16,6 +16,7 @@
 #include "geom/Dxf.h"
 #include "geom/FaceOutline.h"
 #include "geom/MeshExport.h"
+#include "geom/MeshFacet.h"
 #include "geom/MeshFile.h"
 #include "geom/MeshIO.h"
 #include "core/Plugins.h"
@@ -793,6 +794,7 @@ void MainWindow::buildMenus() {
     ic("assistant-ia", add(tools, vt("&Assistant IA…"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_I), [this] { showAssistant(); }));
     add(tools, vt("&Réglages de l'assistant IA…"), {}, [this] { m_aiPanel->openSettings(); });
     add(tools, vt("&Plugins… (formats de fichiers en plus)"), {}, [this] { showPlugins(); });
+    add(tools, vt("&Traduire l'arborescence"), {}, [this] { translateTree(); });
     tools->addSeparator();
     m_modelOnly << ic("mesurer", add(tools, vt("&Mesurer"), {}, [this] { m_pickMeasure->setChecked(true); }));
     m_modelOnly << ic("cote-garder", add(tools, vt("&Conserver la cote affichée"), QKeySequence(Qt::CTRL | Qt::Key_K), [this] {
@@ -2283,6 +2285,7 @@ void MainWindow::showTreeMenu(const QPoint& pos) {
     if (!item) {
         QMenu menu(this);
         menu.addAction(ribbonIcon(QStringLiteral("asm-sous-ensemble")), vt("Nouveau sous-ensemble vide…"), this, [this] { newEmptyGroup({}); });
+        menu.addAction(vt("&Traduire l'arborescence"), this, [this] { translateTree(); });
         menu.exec(m_tree->viewport()->mapToGlobal(pos));
         return;
     }
@@ -3556,7 +3559,8 @@ void MainWindow::onLoaded(const QString& fileName, const std::vector<geom::Named
         const int idx = m_doc.add(n.toStdString(), ns.shape);
         m_doc.setAssembly(idx, ns.assembly);   // sous-ensembles du STEP (bêta 0.8)
         m_doc.setProduct(idx, ns.product);
-        m_viewport->addShape(ns.shape);
+        m_doc.setSurfaces(idx, ns.surfaces);
+        m_viewport->addShape(ns.shape, ns.surfaces);
     }
     // Plusieurs objets (STEP, OBJ, 3MF…), ou ajout dans un assemblage déjà coloré : une couleur par objet,
     // la même pour les objets identiques (une pièce identique déjà présente donne sa couleur).
@@ -3588,7 +3592,7 @@ void MainWindow::onLoaded(const QString& fileName, const std::vector<geom::Named
         if (parts.size() > 1 && big >= 0 && bigDiag >= 8.0 * second && colors[size_t(big)] < 0) colors[size_t(big)] = 0xB4BAC2;
         geom::autoColor(geom::shapeSignatures(shapes), colors, &fresh);
         for (int i = first; i < m_doc.count(); ++i)
-            if (colors[size_t(i)] >= 0) {
+            if (colors[size_t(i)] >= 0 && m_doc.part(i).surfaces.empty()) {   // sinon : couleurs des matières du fichier
                 m_doc.setColor(i, colors[size_t(i)]);
                 m_viewport->setShapeColor(i, colors[size_t(i)]);
             }
@@ -4003,6 +4007,29 @@ void MainWindow::redoAction() {
     statusBar()->showMessage(vt("Modification rétablie."), 3000);
 }
 
+// STEP d'un gros maillage importé (Forza, STL, .blend…) : une face plane par triangle, donc un niveau de détail à choisir.
+bool MainWindow::askFacetTolerance(const std::vector<geom::NamedShape>& parts, double& tolerance) {
+    const double medium = geom::facetTolerance(parts);
+    tolerance = medium;
+    if (medium <= 0) return true;   // pas de maillage, ou assez petit pour tout garder
+    const std::vector<double> levels = {medium * 2.5, medium, medium * 0.4, 0};
+    const std::vector<size_t> counts = geom::facetCounts(parts, levels);
+    const QStringList names = {vt("Léger"), vt("Moyen"), vt("Fin"), vt("Tous les triangles")};
+    QStringList items;
+    for (int i = 0; i < names.size(); ++i) {
+        const double n = double(counts[size_t(i)]);
+        const QString size = vt("%1 faces, environ %2 Mo").arg(QLocale().toString(n, 'f', 0), QLocale().toString(std::max(1.0, n * 0.0012), 'f', 0));
+        items << (levels[size_t(i)] > 0 ? vt("%1 : écart de %2 mm au plus, %3").arg(names[i], QLocale().toString(levels[size_t(i)], 'g', 2), size)
+                                        : vt("%1 : %2").arg(names[i], size));
+    }
+    bool ok = false;
+    const QString choice = QInputDialog::getItem(this, vt("Exporter en STEP"),
+        vt("Ces pièces sont des maillages. Le STEP les contiendra sous forme de petites faces planes,\nune par triangle : "
+           "plus il y en a, plus le fichier est lourd et long à ouvrir.\n\nNiveau de détail :"), items, 1, false, &ok);
+    tolerance = levels[size_t(std::max(qsizetype(0), items.indexOf(choice)))];
+    return ok;
+}
+
 void MainWindow::exportAs(bool stl) {
     if (m_doc.empty()) {
         QMessageBox::information(this, vt("Exporter"),
@@ -4031,11 +4058,13 @@ void MainWindow::exportAs(bool stl) {
         if (fresh) it->second = geom::copyForExport(ns.shape.Located(TopLoc_Location()));
         ns.shape = it->second.Oriented(ns.shape.Orientation()).Located(loc);
     }
+    double tolerance = 0;
+    if (!stl && !askFacetTolerance(parts, tolerance)) return;
     const TopoDS_Shape visible = geom::copyForExport(m_doc.asCompound(true));
     const std::string p = path.toStdString();
     beginBusy(vt("Export en cours…"));
-    core::TaskScheduler::instance().submit([this, p, parts, visible, stl, path](const core::CancelToken&) {
-        const geom::IoResult r = stl ? geom::writeStl(p, visible) : geom::writeStepParts(p, parts);
+    core::TaskScheduler::instance().submit([this, p, parts, visible, stl, path, tolerance](const core::CancelToken&) {
+        const geom::IoResult r = stl ? geom::writeStl(p, visible) : geom::writeStepParts(p, parts, tolerance);
         QMetaObject::invokeMethod(this, [this, r, path] {
             endBusy();
             if (r.ok) {
@@ -4057,6 +4086,82 @@ void MainWindow::rebuildPluginExportMenu() {
                     &QAction::triggered, this, [this, id = p.id, ext = e.extension] { exportWithPlugin(id, ext); });
     if (!m_pluginExportMenu->isEmpty()) m_pluginExportMenu->addSeparator();
     connect(m_pluginExportMenu->addAction(vt("Voir les plugins disponibles…")), &QAction::triggered, this, [this] { showPlugins(); });
+}
+
+void MainWindow::translateTree() {
+    if (m_doc.empty()) {
+        QMessageBox::information(this, vt("Traduire l'arborescence"), vt("Aucune pièce à traduire. Ouvrez ou créez d'abord une pièce."));
+        return;
+    }
+    const core::PluginStore store;
+    core::PluginInfo plugin = store.forNames();
+    if (plugin.id.isEmpty()) {
+        if (QMessageBox::question(this, vt("Traduire l'arborescence"),
+                                  vt("La traduction demande un plugin, à installer une seule fois. Voir les plugins disponibles ?")) != QMessageBox::Yes) return;
+        showPlugins();
+        plugin = store.forNames();
+        if (plugin.id.isEmpty()) return;
+    }
+    // Tous les noms différents, en une fois.
+    QStringList names;
+    QHash<QString, QString> to;
+    const auto need = [&](const std::string& s) {
+        const QString q = QString::fromStdString(s);
+        if (!to.contains(q)) { to.insert(q, q); names << q; }
+    };
+    for (const geom::Part& p : m_doc.parts()) {
+        need(p.name);
+        if (!p.product.empty()) need(p.product);
+        for (const std::string& g : p.assembly) need(g);
+    }
+    for (const auto& path : m_doc.emptyGroups()) for (const std::string& g : path) need(g);
+    QStringList out;
+    QString why;
+    if (!store.translateNames(plugin, names, out, &why)) {
+        showError(vt("Traduction impossible"), why);
+        return;
+    }
+    for (qsizetype i = 0; i < names.size(); ++i) to[names[i]] = out[i];
+
+    // Deux noms différents peuvent devenir le même : numérotés, pour que les sous-ensembles ne se confondent pas.
+    std::map<std::vector<std::string>, std::vector<std::string>> groups{{{}, {}}};
+    std::set<std::vector<std::string>> usedGroups;
+    const std::function<std::vector<std::string>(const std::vector<std::string>&)> group = [&](const std::vector<std::string>& path) {
+        if (const auto it = groups.find(path); it != groups.end()) return it->second;
+        std::vector<std::string> r = group({path.begin(), path.end() - 1});
+        const std::string base = to.value(QString::fromStdString(path.back())).toStdString();
+        r.push_back(base);
+        for (int n = 2; !usedGroups.insert(r).second; ++n) r.back() = base + " (" + std::to_string(n) + ")";
+        groups.emplace(path, r);
+        return r;
+    };
+    m_doc.checkpoint();
+    std::set<std::string> kept, used;
+    for (const geom::Part& p : m_doc.parts())
+        if (to.value(QString::fromStdString(p.name)).toStdString() == p.name) kept.insert(p.name);
+    int changed = 0;
+    for (int i = 0; i < m_doc.count(); ++i) {
+        const geom::Part p = m_doc.part(i);
+        const std::string base = to.value(QString::fromStdString(p.name)).toStdString();
+        if (base != p.name) {
+            std::string n = base;
+            for (int k = 2; kept.count(n) || !used.insert(n).second; ++k) n = base + " (" + std::to_string(k) + ")";
+            m_doc.rename(i, n);
+            ++changed;
+        }
+        if (!p.product.empty()) m_doc.setProduct(i, to.value(QString::fromStdString(p.product)).toStdString());
+        if (!p.assembly.empty()) {
+            const std::vector<std::string> g = group(p.assembly);
+            if (g != p.assembly) m_doc.setAssembly(i, g);
+        }
+    }
+    std::vector<std::vector<std::string>> empty = m_doc.emptyGroups();
+    for (auto& path : empty) path = group(path);
+    if (!empty.empty()) m_doc.setEmptyGroups(std::move(empty));
+    rebuildTree(currentPart());
+    const QString msg = vt("Arborescence traduite : %1 pièce(s) sur %2 renommée(s) ; les autres noms n'ont aucun mot connu ou sont déjà traduits.").arg(changed).arg(m_doc.count());
+    statusBar()->showMessage(msg + vt(" (Ctrl+Z pour annuler)"), 10000);
+    log(msg);
 }
 
 void MainWindow::exportWithPlugin(const QString& pluginId, const QString& extension) {
@@ -4091,7 +4196,7 @@ void MainWindow::exportWithPlugin(const QString& pluginId, const QString& extens
     std::vector<geom::ExportPart> parts;
     std::map<const void*, TopoDS_Shape> copies;
     for (size_t i = 0; i < named.size(); ++i) {
-        geom::ExportPart e{named[i], m_doc.part(visible[i]).color};
+        geom::ExportPart e{named[i], m_doc.part(visible[i]).color, m_doc.part(visible[i]).material};
         const TopLoc_Location loc = e.shape.shape.Location();
         auto [it, fresh] = copies.try_emplace(e.shape.shape.TShape().get());
         if (fresh) it->second = geom::copyForExport(e.shape.shape.Located(TopLoc_Location()).Oriented(TopAbs_FORWARD));

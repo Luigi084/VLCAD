@@ -45,6 +45,9 @@ add_library(cao_geom STATIC
     src/geom/MeshIO.cpp src/geom/MeshIO.h
     src/geom/MeshFile.cpp src/geom/MeshFile.h
     src/geom/MeshExport.cpp src/geom/MeshExport.h
+    src/geom/Surface.cpp src/geom/Surface.h
+    src/geom/MeshFacet.cpp src/geom/MeshFacet.h
+    src/geom/meshoptimizer/simplifier.cpp src/geom/meshoptimizer/meshoptimizer.h
     src/geom/ShapeProps.cpp src/geom/ShapeProps.h
     src/geom/Document.cpp src/geom/Document.h
     src/geom/IoResult.h

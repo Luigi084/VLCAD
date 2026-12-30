@@ -25,24 +25,30 @@ bool has(const std::string& s, const std::string& what) { return s.find(what) !=
 using Move = std::array<double, 12>;
 const Move kIdentity{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
 
-void part(std::string& s, const std::string& name, const std::vector<std::string>& groups, uint32_t mesh, const Move& m, int color) {
+void part(std::string& s, const std::string& name, const std::vector<std::string>& groups, uint32_t mesh, const Move& m, uint32_t material) {
     text(s, name);
     put(s, uint32_t(groups.size()));
     for (const auto& g : groups) text(s, g);
     put(s, mesh);
     for (double v : m) put(s, v);
-    put(s, int32_t(color));
+    put(s, uint32_t(1));
+    put(s, material);
 }
 
 // Un triangle : (0,0,0), (1000,0,0), (0,2000,3000) mm.
 std::string triangle(uint32_t last = 2) {
     std::string s = "VLMESH02";
+    put(s, uint32_t(3));   // rouge verni, gris, verre
+    text(s, "rouge"); for (float v : {1.f, 0.f, 0.f, 1.f, 0.f, 0.5f, 1.f}) put(s, v);
+    text(s, "gris"); for (float v : {0.2158605f, 0.2158605f, 0.2158605f, 1.f, 1.f, 0.35f, 0.f}) put(s, v);
+    text(s, "verre"); for (float v : {0.9f, 0.9f, 0.9f, 0.25f, 0.f, 0.02f, 0.f}) put(s, v);
     put(s, uint32_t(1));
     put(s, uint32_t(3));
     for (double v : {0., 0., 0., 1000., 0., 0., 0., 2000., 3000.}) put(s, v);
     for (int i = 0; i < 3; ++i) for (float v : {0.f, 0.f, 2.f}) put(s, v);
     put(s, uint32_t(1));
     put(s, uint32_t(0)); put(s, uint32_t(1)); put(s, last);
+    put(s, uint32_t(1)); put(s, uint32_t(1));   // une face, un triangle
     return s;
 }
 
@@ -52,11 +58,11 @@ int main() {
     glb::setLanguage("fr");
     std::string in = triangle(), out;
     put(in, uint32_t(5));
-    part(in, "a", {"Groupe", "Sous \"é\""}, 0, kIdentity, 0xFF0000);
-    part(in, "b", {"Groupe"}, 0, {1, 0, 0, 10, 0, 1, 0, 20, 0, 0, 1, 30}, 0xFF0000);
-    part(in, "c", {}, 0, {0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0}, 0x808080);      // 90° autour de Z
-    part(in, "d", {}, 0, {-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0}, -1);           // miroir : matrice
-    part(in, "\xFF\n", {}, 0, {-1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0}, -1);     // 180° ; nom invalide
+    part(in, "a", {"Groupe", "Sous \"é\""}, 0, kIdentity, 0);
+    part(in, "b", {"Groupe"}, 0, {1, 0, 0, 10, 0, 1, 0, 20, 0, 0, 1, 30}, 0);
+    part(in, "c", {}, 0, {0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0}, 1);      // 90° autour de Z
+    part(in, "d", {}, 0, {-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0}, 2);           // miroir : matrice
+    part(in, "\xFF\n", {}, 0, {-1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0}, 2);     // 180° ; nom invalide
     CHECK(glb::toGlb(in, out).empty());
 
     CHECK(out.substr(0, 4) == "glTF" && at<uint32_t>(out, 4) == 2 && at<uint32_t>(out, 8) == out.size());
@@ -78,18 +84,32 @@ int main() {
     CHECK(has(json, "\"name\":\"c\",\"mesh\":1,\"rotation\":[0,0.707106781,0,0.707106781]"));
     CHECK(has(json, "\"name\":\"d\",\"mesh\":2,\"matrix\":[-1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]"));
     CHECK(has(json, "\"mesh\":2,\"rotation\":[0,1,0,0]"));
-    CHECK(has(json, "\"baseColorFactor\":[1,0,0,1]") && has(json, "0.2158605"));   // sRGB 0x80 -> linéaire
-    CHECK(!has(json, "\"mesh\":3"));   // 5 pièces, 3 couleurs : 3 maillages
+    CHECK(has(json, "\"baseColorFactor\":[1,0,0,1]") && has(json, "0.215861") && has(json, "\"alphaMode\":\"BLEND\"") && has(json, "\"clearcoatFactor\":1") && has(json, "\"metallicFactor\":1"));
+    CHECK(!has(json, "\"mesh\":3"));   // 5 pièces, 3 matières : 3 maillages
     CHECK(json.find("\"name\":\"Groupe\"") == json.rfind("\"name\":\"Groupe\""));
+
+    // Deux matières sur une pièce : une primitive par matière ; une seule matière : faces réunies.
+    std::string two = triangle();
+    two.resize(two.size() - 4 * 6);
+    put(two, uint32_t(2));
+    for (int i = 0; i < 2; ++i) for (uint32_t v : {0u, 1u, 2u}) put(two, v);
+    put(two, uint32_t(2)); put(two, uint32_t(1)); put(two, uint32_t(2));
+    put(two, uint32_t(2));
+    text(two, "vitre"); put(two, uint32_t(0)); put(two, uint32_t(0));
+    for (double v : kIdentity) put(two, v);
+    put(two, uint32_t(2)); put(two, uint32_t(1)); put(two, uint32_t(2));
+    part(two, "unie", {}, 0, kIdentity, 0);
+    CHECK(glb::toGlb(two, out).empty());
+    CHECK(has(out, "\"indices\":2,\"material\":1}") && has(out, "\"indices\":3,\"material\":2}") && has(out, "\"indices\":2,\"material\":0}"));
 
     // Données abîmées ou vides : un message, aucun fichier.
     for (size_t n = 0; n < in.size(); ++n) CHECK(!glb::toGlb(std::string_view(in).substr(0, n), out).empty() && out.empty());
     std::string bad = triangle(3);
     put(bad, uint32_t(1));
-    part(bad, "a", {}, 0, kIdentity, -1);
+    part(bad, "a", {}, 0, kIdentity, 0);
     CHECK(!glb::toGlb(bad, out).empty());
     std::string none = "VLMESH02";
-    put(none, uint32_t(0)); put(none, uint32_t(0));
+    put(none, uint32_t(0)); put(none, uint32_t(0)); put(none, uint32_t(0));
     CHECK(glb::toGlb(none, out) == "Aucune géométrie à exporter.");
     std::puts("OK");
     return 0;

@@ -219,7 +219,7 @@ struct VertexStream {
 };
 
 struct Mesh {
-    int16_t bone = 0;
+    int16_t bone = 0, material = -1;
     uint16_t lods = 0, pass = 0;
     uint32_t morphs = 0;
     int32_t firstIndex = 0, baseVertex = 0, morphBuffer = -1;
@@ -232,8 +232,11 @@ Mesh readMesh(const Blob& b) {
     Reader r(b.data);
     Mesh m;
     if (b.atLeast(1, 13)) r.skip(4);
-    r.skip(2);                          // matériau
-    if (b.atLeast(1, 9)) r.skip(2 + 4);
+    m.material = r.s16();
+    if (b.atLeast(1, 9)) {
+        m.material = r.s16();
+        r.skip(4);
+    }
     m.bone = r.s16();
     m.lods = r.u16();
     r.skip(2);
@@ -296,12 +299,106 @@ std::vector<Matrix> readSkeleton(const Blob& b, std::vector<std::string>* names 
     return bones;
 }
 
+// Texte précédé de sa longueur par groupes de 7 bits.
+std::string shortText(Reader& r) {
+    uint64_t n = 0;
+    for (int shift = 0; shift < 35; shift += 7) {
+        const uint8_t c = r.u8();
+        n |= uint64_t(c & 127) << shift;
+        if (c < 128) return std::string(r.bytes(n));
+    }
+    throw FormatError{tr("données tronquées")};
+}
+
+// Teintes gardées parmi les réglages d'une matière (empreintes des noms du jeu ; PaintColor : outil de Doliman100).
+constexpr uint32_t kBaseColor = 0x53A946B6, kGlassColor = 0x1925D9BF, kPaintColor = 0xC0CB2820, kLabelColor = 0x44B87FB1, kLabelColor2 = 0x21EC1E4D;
+
+void readTints(const Blob& b, Tint& base, Tint& glass) {
+    if (!b.atLeast(2, 0) || b.data.empty()) return;
+    Reader r(b.data);
+    const uint32_t n = b.atLeast(2, 1) ? r.u16() : r.u8();
+    for (uint32_t i = 0; i < n; ++i) {
+        const int major = r.u8(), minor = r.u8();
+        const auto atLeast = [&](int a, int c) { return major > a || (major == a && minor >= c); };
+        const uint32_t name = r.u32();
+        if (atLeast(3, 1) && r.u8() != 0) r.skip(4);
+        const int type = r.u8();
+        if (atLeast(3, 0)) r.skip(16);
+        switch (type) {
+        case 1: {
+            Tint t;
+            t.found = true;
+            for (float& c : t.color) {
+                c = r.f32();
+                if (!(c >= 0)) c = 0;
+                c = std::min(c, 1.0f);
+            }
+            r.skip(4);
+            if (name == kGlassColor) glass = t;
+            else if (name == kBaseColor || name == kPaintColor || ((name == kLabelColor || name == kLabelColor2) && !base.found)) base = t;
+            break;
+        }
+        case 0: case 5: case 9: r.skip(16); break;
+        case 2: case 3: case 4: r.skip(4); break;
+        case 6: shortText(r); r.skip(4); break;
+        case 7: r.skip(atLeast(1, 1) ? 12 : 8); break;
+        case 8: r.skip(4 * uint64_t(r.u32())); break;
+        case 11: r.skip(atLeast(2, 0) ? 8 : 16); break;
+        default: return;   // type inconnu : la suite n'est pas lisible
+        }
+    }
+}
+
+// Matière d'une pièce : modèle du jeu et teintes. Illisible : seul le nom sert.
+Material readMaterial(const Blob& b, const Material& paint) {
+    std::string name, path;
+    if (const auto it = b.metadata.find(tag("Name")); it != b.metadata.end()) name = std::string(it->second.substr(0, it->second.find('\0')));
+    Tint base, glass;
+    try {
+        const auto blobs = readBundle(b.data);
+        for (const char* t : {"MATL", "MATI"}) {
+            const auto it = blobs.find(uint32_t(uint8_t(t[0])) << 24 | uint32_t(uint8_t(t[1])) << 16 | uint32_t(uint8_t(t[2])) << 8 | uint8_t(t[3]));
+            if (it == blobs.end()) continue;
+            Reader r(it->second.front().data);
+            path = shortText(r);
+        }
+        if (const auto it = blobs.find(tag("MTPR")); it != blobs.end()) readTints(it->second.front(), base, glass);
+    } catch (const FormatError&) {
+    }
+    return describe(path, name, base, glass, paint);
+}
+
+// Première teinte constructeur (ManufacturerColors.bin) : celle d'origine de la voiture. Gris clair si absente.
+Material readPaint(std::string_view data) {
+    try {
+        const auto blobs = readBundle(data);
+        const auto it = blobs.find(tag("MNCL"));
+        if (it != blobs.end()) {
+            Reader r(it->second.front().data);
+            if (r.u8() > 0) {
+                r.skip(1);
+                for (uint32_t i = 0, n = r.u32(); i < n; ++i) shortText(r);
+                std::array<float, 3> c{};
+                for (float& v : c) {
+                    v = r.f32();
+                    if (!(v >= 0 && v <= 1)) throw FormatError{};
+                    v = v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f);
+                }
+                return carPaint(shortText(r), c);
+            }
+        }
+    } catch (const FormatError&) {
+    }
+    return carPaint({}, {0.6f, 0.6f, 0.6f});
+}
+
 constexpr uint16_t kPassMain = 0x10, kPassTransparent = 0x4;
 
 struct ModelOptions {
     Matrix transform = identity();
     bool skipTransparent = false;      // jantes : disque flou de la roue en rotation
     std::vector<double> morphWeights;  // jantes : diamètre et largeur
+    Material paint = carPaint({}, {0.6f, 0.6f, 0.6f});
     bool anyLod = false;               // sans le plus haut niveau de détail, prendre le meilleur présent
 };
 
@@ -325,7 +422,7 @@ struct Welder {
 
 void appendMesh(const Mesh& m, const std::vector<Element>& layout, const Buffer& indices,
                 const std::map<int32_t, Buffer>& buffers, const std::map<int32_t, Buffer>& morphBuffers,
-                const std::vector<Matrix>& bones, const ModelOptions& opt, Part& out, Welder& weld) {
+                const std::vector<Matrix>& bones, const ModelOptions& opt, int material, Part& out, Welder& weld) {
     if (m.indexCount < 3) return;
     if (indices.stride != 2 && indices.stride != 4) throw FormatError{tr("indices de triangles invalides")};
     if (m.firstIndex < 0) throw FormatError{tr("indices de triangles invalides")};
@@ -392,6 +489,7 @@ void appendMesh(const Mesh& m, const std::vector<Element>& layout, const Buffer&
     for (size_t t = 0; t + 2 < m.indexCount; t += 3) {
         const int a = node(indexAt(t)), b = node(indexAt(t + 1)), c = node(indexAt(t + 2));
         if (a == b || b == c || a == c) continue;
+        out.material.push_back(material);
         if (mirrored) out.triangles.push_back({a, b, c});
         else out.triangles.push_back({a, c, b});   // changement de repère : sens inversé
     }
@@ -426,12 +524,23 @@ Part readModelbin(std::string_view data, const ModelOptions& opt) {
     if (!(lods & 1) && opt.anyLod) lod = uint16_t(lods & (~lods + 1));   // bit le plus bas : le plus détaillé
     // Les maillages d'ombre n'ont pas la passe principale ; vieux fichiers où aucun ne l'a : tout garder.
     const bool usePass = std::any_of(meshes.begin(), meshes.end(), [&](const Mesh& m) { return (m.lods & lod) && (m.pass & kPassMain); });
+    std::map<int32_t, Material> known;
+    for (const Blob& b : all(tag("MatI")))
+        if (b.metadata.count(tag("Id  "))) known.emplace(b.id(), readMaterial(b, opt.paint));
+    const auto materialOf = [&](int id) {
+        const auto it = known.find(id);
+        const Material m = it == known.end() ? Material{"Forza"} : it->second;
+        const auto at = std::find(out.materials.begin(), out.materials.end(), m);
+        if (at != out.materials.end()) return int(at - out.materials.begin());
+        out.materials.push_back(m);
+        return int(out.materials.size()) - 1;
+    };
     Welder weld;
     for (const Mesh& m : meshes) {
         if (!(m.lods & lod) || (usePass && !(m.pass & kPassMain))) continue;
         if (opt.skipTransparent && (m.pass & kPassTransparent)) continue;
         if (m.layout >= layouts.size()) throw FormatError{tr("description des sommets invalide")};
-        appendMesh(m, layouts[m.layout], indices, buffers, morphBuffers, bones, opt, out, weld);
+        appendMesh(m, layouts[m.layout], indices, buffers, morphBuffers, bones, opt, materialOf(m.material), out, weld);
     }
     return out;
 }
@@ -767,7 +876,9 @@ void convert(std::vector<Job>& jobs) {
     for (std::thread& t : pool) t.join();
 }
 
-Result finish(std::vector<Job>& jobs, const std::string& car, std::string note, std::vector<Part>& out) {
+Result finish(std::vector<Job>& jobs, const std::string& car, std::string note, const std::string& colors, std::vector<Part>& out) {
+    const Material paint = readPaint(colors);
+    for (Job& j : jobs) j.options.paint = paint;
     convert(jobs);
     std::map<std::string, int> used;
     std::vector<std::string> failed;
@@ -869,7 +980,9 @@ Result readZip(const std::string& path, std::vector<Part>& out) {
         return {false, tr("Cette archive zip ne contient pas de modèle Forza lisible (.carbin ou .modelbin, jeux Forza à partir de 2013).")};
 
     std::vector<Job> jobs;
-    std::string note;
+    std::string note, colors;   // colors : teintes constructeur
+    for (const auto& [low, name] : lib.main->byLower)
+        if (endsWith(low, "manufacturercolors.bin") && !lib.main->zip.read(name, colors).ok) colors.clear();
     if (!carbin.empty()) {
         std::string data;
         if (Result r = lib.main->zip.read(carbin, data); !r.ok) return r;
@@ -878,7 +991,7 @@ Result readZip(const std::string& path, std::vector<Part>& out) {
             car.read();
             addCar(lib, car, jobs);
             if (std::any_of(jobs.begin(), jobs.end(), [](const Job& j) { return j.error.empty(); }))
-                return finish(jobs, stemOf(carbin), {}, out);
+                return finish(jobs, stemOf(carbin), {}, colors, out);
         } catch (const FormatError& e) {
             note = trf("Assemblage de la voiture illisible (%1) : pièces de l'archive chargées sans lui.", {e.what});
         }
@@ -893,7 +1006,7 @@ Result readZip(const std::string& path, std::vector<Part>& out) {
         if (const Result r = lib.main->zip.read(name, j.data); !r.ok) j.error = r.message;
         jobs.push_back(std::move(j));
     }
-    return finish(jobs, models.size() > 1 ? utf8(file.stem()) : std::string(), note, out);
+    return finish(jobs, models.size() > 1 ? utf8(file.stem()) : std::string(), note, colors, out);
 }
 
 } // namespace
@@ -913,7 +1026,9 @@ Result readForza(const std::string& path, std::vector<Part>& out) {
             CarbinReader car(data);
             car.read();
             addCar(lib, car, jobs);
-            return finish(jobs, stemOf(path), {}, out);
+            std::string colors;
+            if (!readDisk(file.parent_path() / "ManufacturerColors.bin", colors)) colors.clear();
+            return finish(jobs, stemOf(path), {}, colors, out);
         }
         Job j;
         j.source = path;
@@ -921,7 +1036,7 @@ Result readForza(const std::string& path, std::vector<Part>& out) {
         j.data = std::move(data);
         j.options.anyLod = true;
         jobs.push_back(std::move(j));
-        return finish(jobs, {}, {}, out);
+        return finish(jobs, {}, {}, {}, out);
     } catch (const FormatError& e) {
         return {false, trf("Fichier Forza illisible : %1.", {e.what})};
     } catch (const std::exception& e) {

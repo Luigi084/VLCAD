@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 
+#include "Material.h"
 #include "Zip.h"
 
 namespace forza {
@@ -14,6 +15,8 @@ struct Part {
     std::vector<std::string> assembly;   // sous-ensembles, de la racine vers la pièce
     std::vector<Point> nodes;
     std::vector<std::array<int, 3>> triangles;
+    std::vector<Material> materials;
+    std::vector<int> material;   // rang dans materials de chaque triangle
 };
 
 // Modèles 3D des jeux Forza (moteur ForzaTech : Motorsport 5 à 2023, Horizon 2 à 5), en maillage :

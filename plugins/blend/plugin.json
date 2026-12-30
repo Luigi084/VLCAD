@@ -1,7 +1,7 @@
 {
   "id": "blend",
-  "version": "1.0.0",
-  "api": 1,
+  "version": "1.1.0",
+  "api": 2,
   "name": {
     "fr": "Fichiers Blender",
     "en": "Blender files",
@@ -10,14 +10,26 @@
     "it": "File di Blender"
   },
   "description": {
-    "fr": "Ouvre les .blend sans avoir Blender (versions 2.4 à 5.3) : objets visibles à leur place, rangés par collection. Maillages sans matériaux ; seul le modificateur Miroir est appliqué, les autres sont signalés.",
-    "en": "Opens .blend files without Blender (versions 2.4 to 5.3): visible objects in place, grouped by collection. Meshes without materials; only the Mirror modifier is applied, the others are reported.",
-    "de": "Öffnet .blend-Dateien ohne Blender (Versionen 2.4 bis 5.3): sichtbare Objekte an ihrem Platz, nach Sammlung geordnet. Netze ohne Materialien; nur der Spiegeln-Modifikator wird angewendet, die anderen werden gemeldet.",
-    "es": "Abre archivos .blend sin Blender (versiones 2.4 a 5.3): objetos visibles en su sitio, agrupados por colección. Mallas sin materiales; solo se aplica el modificador Simetrizar, los demás se indican.",
-    "it": "Apre i file .blend senza Blender (versioni da 2.4 a 5.3): oggetti visibili al loro posto, raggruppati per raccolta. Mesh senza materiali; viene applicato solo il modificatore Specchio, gli altri vengono segnalati."
+    "fr": "Ouvre les .blend sans avoir Blender (versions 2.4 à 5.3) : objets visibles à leur place, rangés par collection, sans matériaux ; seul le modificateur Miroir est appliqué. Enregistre aussi les pièces visibles en .blend pour Blender 4.0 et suivants (Fichier > Exporter avec un plugin), avec noms, sous-ensembles et matières.",
+    "en": "Opens .blend files without Blender (versions 2.4 to 5.3): visible objects in place, grouped by collection, without materials; only the Mirror modifier is applied. Also saves the visible parts as .blend for Blender 4.0 and later (File > Export with a plugin), with names, subassemblies and materials.",
+    "de": "Öffnet .blend-Dateien ohne Blender (Versionen 2.4 bis 5.3): sichtbare Objekte an ihrem Platz, nach Sammlung geordnet, ohne Materialien; nur der Spiegeln-Modifikator wird angewendet. Speichert auch die sichtbaren Teile als .blend für Blender 4.0 und neuer (Datei > Mit einem Plugin exportieren), mit Namen, Unterbaugruppen und Materialien.",
+    "es": "Abre archivos .blend sin Blender (versiones 2.4 a 5.3): objetos visibles en su sitio, agrupados por colección, sin materiales; solo se aplica el modificador Simetrizar. También guarda las piezas visibles en .blend para Blender 4.0 y posteriores (Archivo > Exportar con un plugin), con nombres, subconjuntos y materiales.",
+    "it": "Apre i file .blend senza Blender (versioni da 2.4 a 5.3): oggetti visibili al loro posto, raggruppati per raccolta, senza materiali; viene applicato solo il modificatore Specchio. Salva anche le parti visibili in .blend per Blender 4.0 e successivi (File > Esporta con un plugin), con nomi, sottoassiemi e materiali."
   },
   "author": "Luigi Laplace",
   "license": "GPL-3.0-or-later",
   "homepage": "https://github.com/Luigi084/VLCAD/tree/main/plugins/blend",
-  "extensions": ["blend"]
+  "extensions": ["blend"],
+  "exports": [
+    {
+      "extension": "blend",
+      "name": {
+        "fr": "Blender",
+        "en": "Blender",
+        "de": "Blender",
+        "es": "Blender",
+        "it": "Blender"
+      }
+    }
+  ]
 }

@@ -3,6 +3,11 @@
 #include <cstdint>
 #include <cstring>
 
+#include <algorithm>
+
+#include <BRep_Builder.hxx>
+#include <TopoDS_Compound.hxx>
+
 #include "MeshIO.h"
 #include "Parallel.h"
 #include "Text.h"
@@ -34,13 +39,29 @@ struct Cursor {
 IoResult parseMeshFile(std::string_view data, std::vector<NamedShape>& out) {
     out.clear();
     const IoResult bad{false, tr("Le plugin a rendu un fichier illisible.")};
-    if (data.substr(0, 8) != "VLMESH01") return bad;
+    const bool withMaterials = data.substr(0, 8) == "VLMESH03";
+    if (!withMaterials && data.substr(0, 8) != "VLMESH01") return bad;
     std::vector<TriMesh> meshes;
     std::vector<std::vector<std::string>> groups;
     std::string warning;
+    std::vector<Surface> materials;
+    std::vector<std::vector<std::pair<uint32_t, uint32_t>>> runs;   // par pièce : matière, nombre de triangles
     try {
         Cursor c{data, 8};
         warning = c.text();
+        if (withMaterials)
+            for (uint32_t i = 0, n = c.u32(); i < n; ++i) {
+                Surface s;
+                s.name = c.text();
+                float v[7];
+                std::memcpy(v, c.bytes(28).data(), 28);
+                for (float& x : v) x = x >= 0 ? std::min(x, 1.0f) : 0.0f;   // NaN : 0
+                std::copy(v, v + 4, s.color.begin());
+                s.metallic = v[4];
+                s.roughness = v[5];
+                s.clearcoat = v[6];
+                materials.push_back(std::move(s));
+            }
         const uint32_t count = c.u32();
         for (uint32_t i = 0; i < count; ++i) {
             TriMesh m;
@@ -59,6 +80,17 @@ IoResult parseMeshFile(std::string_view data, std::vector<NamedShape>& out) {
             const std::string_view t = c.bytes(uint64_t(tris) * 12);
             m.triangles.resize(tris);
             if (tris) std::memcpy(m.triangles.data(), t.data(), t.size());   // indices vérifiés par meshToShape
+            runs.emplace_back();
+            if (withMaterials) {
+                uint64_t sum = 0;
+                for (uint32_t k = 0, n = c.u32(); k < n; ++k) {
+                    const uint32_t material = c.u32(), size = c.u32();
+                    if (material >= materials.size()) return bad;
+                    runs.back().emplace_back(material, size);
+                    sum += size;
+                }
+                if (!runs.back().empty() && sum != tris) return bad;
+            }
             meshes.push_back(std::move(m));
             groups.push_back(std::move(g));
         }
@@ -66,7 +98,32 @@ IoResult parseMeshFile(std::string_view data, std::vector<NamedShape>& out) {
         return bad;
     }
     std::vector<NamedShape> parts(meshes.size());
-    parallelFor(int(meshes.size()), [&](int i) { parts[size_t(i)].shape = meshToShape(meshes[size_t(i)]); });
+    parallelFor(int(meshes.size()), [&](int i) {
+        NamedShape& part = parts[size_t(i)];
+        TriMesh& m = meshes[size_t(i)];
+        const auto& run = runs[size_t(i)];
+        if (run.size() < 2) {
+            part.shape = meshToShape(m);
+            if (!run.empty()) part.surfaces = {materials[run.front().first]};
+            return;
+        }
+        // Une face par matière, dans un ensemble.
+        BRep_Builder b;
+        TopoDS_Compound all;
+        b.MakeCompound(all);
+        TriMesh piece;
+        piece.nodes = std::move(m.nodes);
+        size_t at = 0;
+        for (const auto& [material, size] : run) {
+            piece.triangles.assign(m.triangles.begin() + std::ptrdiff_t(at), m.triangles.begin() + std::ptrdiff_t(at + size));
+            at += size;
+            const TopoDS_Shape face = meshToShape(piece);
+            if (face.IsNull()) continue;
+            b.Add(all, face);
+            part.surfaces.push_back(materials[material]);
+        }
+        if (!part.surfaces.empty()) part.shape = all;
+    });
     for (size_t i = 0; i < parts.size(); ++i) {
         if (parts[i].shape.IsNull()) continue;
         parts[i].name = meshes[i].name;

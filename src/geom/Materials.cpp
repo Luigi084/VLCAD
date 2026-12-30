@@ -79,22 +79,48 @@ std::vector<IndustrialMaterial> build() {
     m(GT_NOOP("PE-UHMW"), GT_NOOP("Polyéthylène très haut poids moléculaire (PE 1000)"), GT_NOOP("Plastiques techniques"), 0.93, 0xF6F6F4, F::Plastic, "PEHD");
     m(GT_NOOP("PP"), GT_NOOP("Polypropylène"), GT_NOOP("Plastiques techniques"), 0.91, 0xF2F2EE, F::Plastic, "PEHD");
     m(GT_NOOP("PVC rigide"), GT_NOOP("PVC-U"), GT_NOOP("Plastiques techniques"), 1.40, 0x8B9096, F::Plastic, "PEHD");
-    m(GT_NOOP("PMMA (Plexiglas)"), GT_NOOP("Polyméthacrylate de méthyle"), GT_NOOP("Plastiques techniques"), 1.19, 0xDDE8EE, F::Plastic, "PMMA (Plexiglas)");
-    m(GT_NOOP("PC (polycarbonate)"), GT_NOOP("Polycarbonate"), GT_NOOP("Plastiques techniques"), 1.20, 0xE4ECF0, F::Plastic, "PMMA (Plexiglas)");
     m(GT_NOOP("ABS"), GT_NOOP("Acrylonitrile butadiène styrène"), GT_NOOP("Plastiques techniques"), 1.05, 0xEAE6DC, F::Plastic, "ABS");
     m(GT_NOOP("PTFE (Téflon)"), GT_NOOP("Polytétrafluoroéthylène"), GT_NOOP("Plastiques techniques"), 2.17, 0xF7F7F5, F::Plastic, "POM-C (Delrin)");
     m(GT_NOOP("PEEK"), GT_NOOP("Polyétheréthercétone"), GT_NOOP("Plastiques techniques"), 1.31, 0xC9B79A, F::Plastic, "POM-C (Delrin)");
     m(GT_NOOP("PET"), GT_NOOP("Polyéthylène téréphtalate"), GT_NOOP("Plastiques techniques"), 1.38, 0xF0F0EC, F::Plastic, "POM-C (Delrin)");
 
+    // ---- Plastiques transparents et translucides
+    m(GT_NOOP("PMMA (Plexiglas)"), GT_NOOP("Polyméthacrylate de méthyle"), GT_NOOP("Plastiques transparents"), 1.19, 0xDDE8EE, F::ClearPlastic, "PMMA (Plexiglas)");
+    m(GT_NOOP("PMMA fumé"), GT_NOOP("PMMA teinté gris"), GT_NOOP("Plastiques transparents"), 1.19, 0x3C4248, F::ClearPlastic, "PMMA (Plexiglas)");
+    m(GT_NOOP("PMMA opale (translucide)"), GT_NOOP("PMMA diffusant blanc"), GT_NOOP("Plastiques transparents"), 1.19, 0xF2F4F5, F::Translucent, "PMMA (Plexiglas)");
+    m(GT_NOOP("PC (polycarbonate)"), GT_NOOP("Polycarbonate"), GT_NOOP("Plastiques transparents"), 1.20, 0xE4ECF0, F::ClearPlastic, "PMMA (Plexiglas)");
+    m(GT_NOOP("PC fumé"), GT_NOOP("Polycarbonate teinté gris"), GT_NOOP("Plastiques transparents"), 1.20, 0x3A3F45, F::ClearPlastic, "PMMA (Plexiglas)");
+    m(GT_NOOP("PC opale (translucide)"), GT_NOOP("Polycarbonate diffusant blanc"), GT_NOOP("Plastiques transparents"), 1.20, 0xEEF1F2, F::Translucent, "PMMA (Plexiglas)");
+    m(GT_NOOP("PETG transparent (plaque)"), GT_NOOP("PET glycolisé"), GT_NOOP("Plastiques transparents"), 1.27, 0xE0EAEE, F::ClearPlastic, "PMMA (Plexiglas)");
+    m(GT_NOOP("PVC cristal"), GT_NOOP("PVC-U transparent"), GT_NOOP("Plastiques transparents"), 1.35, 0xD6E2EA, F::ClearPlastic, "PMMA (Plexiglas)");
+    m(GT_NOOP("PVC souple cristal"), GT_NOOP("PVC-P transparent (lanières, bâches)"), GT_NOOP("Plastiques transparents"), 1.22, 0xD9E4E8, F::ClearPlastic);
+    m(GT_NOOP("PS cristal"), GT_NOOP("Polystyrène standard (GPPS)"), GT_NOOP("Plastiques transparents"), 1.05, 0xE6EDF0, F::ClearPlastic, "PMMA (Plexiglas)");
+    m(GT_NOOP("SAN"), GT_NOOP("Styrène acrylonitrile"), GT_NOOP("Plastiques transparents"), 1.08, 0xE3EBE8, F::ClearPlastic, "PMMA (Plexiglas)");
+
+    // ---- Verres
+    m(GT_NOOP("Verre flotté clair"), GT_NOOP("EN 572-2 — silico-sodo-calcique"), GT_NOOP("Verres"), 2.50, 0xCFE3DC, F::Glass);
+    m(GT_NOOP("Verre trempé"), GT_NOOP("EN 12150-1"), GT_NOOP("Verres"), 2.50, 0xCFE3DC, F::Glass);
+    m(GT_NOOP("Verre feuilleté"), GT_NOOP("EN ISO 12543 — intercalaire PVB"), GT_NOOP("Verres"), 2.45, 0xCADFD8, F::Glass);
+    m(GT_NOOP("Verre teinté gris"), GT_NOOP("EN 572-2 — teinté dans la masse"), GT_NOOP("Verres"), 2.50, 0x4A5054, F::Glass);
+    m(GT_NOOP("Verre teinté vert (automobile)"), GT_NOOP("EN 572-2 — teinté dans la masse"), GT_NOOP("Verres"), 2.50, 0x7FA596, F::Glass);
+    m(GT_NOOP("Verre dépoli (sablé)"), GT_NOOP("Verre flotté dépoli — translucide"), GT_NOOP("Verres"), 2.50, 0xE4EEEC, F::Translucent);
+    m(GT_NOOP("Verre opale"), GT_NOOP("Verre blanc diffusant"), GT_NOOP("Verres"), 2.50, 0xF4F6F6, F::Translucent);
+    m(GT_NOOP("Verre borosilicate"), GT_NOOP("ISO 3585 — type Pyrex, Borofloat"), GT_NOOP("Verres"), 2.23, 0xE2ECEC, F::Glass);
+    m(GT_NOOP("Silice fondue (quartz)"), GT_NOOP("SiO₂ — verre de quartz"), GT_NOOP("Verres"), 2.20, 0xEAF1F3, F::Glass);
+    m(GT_NOOP("Vitrocéramique"), GT_NOOP("Type Ceran, Neoceram"), GT_NOOP("Verres"), 2.53, 0x2A2622, F::Glass);
+
     // ---- Impression 3D (filaments, poudres)
     m(GT_NOOP("PLA (impression 3D)"), GT_NOOP("Acide polylactique"), GT_NOOP("Impression 3D"), 1.24, 0xE8E8E8, F::Plastic, "PLA");
     m(GT_NOOP("PETG (impression 3D)"), GT_NOOP("PET glycolisé"), GT_NOOP("Impression 3D"), 1.27, 0xDCE6EA, F::Plastic, "PETG");
+    m(GT_NOOP("PETG translucide (impression 3D)"), GT_NOOP("PET glycolisé non teinté"), GT_NOOP("Impression 3D"), 1.27, 0xE3ECEF, F::Translucent, "PETG");
+    m(GT_NOOP("PC translucide (impression 3D)"), GT_NOOP("Polycarbonate non teinté"), GT_NOOP("Impression 3D"), 1.20, 0xE6ECEE, F::Translucent, "PETG");
     m(GT_NOOP("ABS (impression 3D)"), GT_NOOP("Acrylonitrile butadiène styrène"), GT_NOOP("Impression 3D"), 1.04, 0xE6E2D8, F::Plastic, "ABS");
     m(GT_NOOP("ASA (impression 3D)"), GT_NOOP("Acrylonitrile styrène acrylate"), GT_NOOP("Impression 3D"), 1.07, 0xE3E1DA, F::Plastic, "ASA");
     m(GT_NOOP("TPU 95A (impression 3D)"), GT_NOOP("Polyuréthane thermoplastique"), GT_NOOP("Impression 3D"), 1.21, 0x2E3135, F::Rubber, "TPU 95A");
     m(GT_NOOP("PA12-CF (impression 3D)"), GT_NOOP("Polyamide 12 chargé fibre de carbone"), GT_NOOP("Impression 3D"), 1.15, 0x2B2D30, F::Plastic, "PA12-CF");
     m(GT_NOOP("PA12 (frittage SLS / MJF)"), GT_NOOP("Polyamide 12 en poudre"), GT_NOOP("Impression 3D"), 1.01, 0x9EA1A4, F::Plastic, "PA12-CF");
     m(GT_NOOP("Résine photopolymère standard"), GT_NOOP("Impression SLA / DLP"), GT_NOOP("Impression 3D"), 1.15, 0xBFC4C8, F::Plastic);
+    m(GT_NOOP("Résine photopolymère transparente"), GT_NOOP("Impression SLA / DLP"), GT_NOOP("Impression 3D"), 1.15, 0xDCE8EC, F::ClearPlastic);
 
     // ---- Bois et dérivés (humidité 12 %)
     m(GT_NOOP("Hêtre"), GT_NOOP("Fagus sylvatica"), GT_NOOP("Bois et dérivés"), 0.72, 0xD9B38C, F::Wood);
@@ -106,6 +132,7 @@ std::vector<IndustrialMaterial> build() {
     m(GT_NOOP("Caoutchouc NBR 70 Shore A"), GT_NOOP("Nitrile (joints)"), GT_NOOP("Élastomères"), 1.20, 0x26282B, F::Rubber);
     m(GT_NOOP("EPDM 70 Shore A"), GT_NOOP("Éthylène-propylène-diène"), GT_NOOP("Élastomères"), 1.15, 0x2A2C2F, F::Rubber);
     m(GT_NOOP("Silicone 60 Shore A"), GT_NOOP("VMQ"), GT_NOOP("Élastomères"), 1.15, 0xD34A3C, F::Rubber);
+    m(GT_NOOP("Silicone translucide 60 Shore A"), GT_NOOP("VMQ non teinté"), GT_NOOP("Élastomères"), 1.15, 0xEEF0EE, F::Translucent);
     return v;
 }
 
@@ -121,6 +148,32 @@ const IndustrialMaterial* findMaterial(const std::string& name) {
     for (const IndustrialMaterial& m : materialLibrary())
         if (m.name == name) return &m;
     return nullptr;
+}
+
+double finishOpacity(MaterialFinish f) {
+    switch (f) {
+    case MaterialFinish::Glass: return 0.28;
+    case MaterialFinish::ClearPlastic: return 0.35;
+    case MaterialFinish::Translucent: return 0.75;
+    default: return 1;
+    }
+}
+
+Surface materialSurface(const IndustrialMaterial& m, int rgb) {
+    Surface s;
+    s.name = m.name;
+    setSurfaceColor(s, rgb >= 0 ? rgb : m.rgb);
+    s.color[3] = float(finishOpacity(m.finish));
+    switch (m.finish) {
+    case MaterialFinish::Metal: s.metallic = 1; s.roughness = 0.35f; break;
+    case MaterialFinish::Plastic: s.roughness = 0.45f; break;
+    case MaterialFinish::Wood: s.roughness = 0.8f; break;
+    case MaterialFinish::Rubber: s.roughness = 0.9f; break;
+    case MaterialFinish::Glass: s.roughness = 0.02f; break;
+    case MaterialFinish::ClearPlastic: s.roughness = 0.08f; break;
+    case MaterialFinish::Translucent: s.roughness = 0.6f; break;
+    }
+    return s;
 }
 
 } // namespace cao::geom

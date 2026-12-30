@@ -7,7 +7,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")   # un seul .exe, sans DLL
 add_library(zstddec STATIC zstd/zstddeclib.c)
-add_library(blend STATIC Blend.cpp Blend.h BlendFile.cpp BlendFile.h Inflate.cpp Inflate.h Text.cpp Text.h)
+add_library(blend STATIC Blend.cpp Blend.h BlendFile.cpp BlendFile.h BlendWrite.cpp BlendWrite.h Template.cpp Template.h Inflate.cpp Inflate.h Text.cpp Text.h)
 target_link_libraries(blend PRIVATE zstddec)
 target_include_directories(blend PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 if(MSVC)

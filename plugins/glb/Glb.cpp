@@ -39,6 +39,8 @@ struct Mesh {
     std::string_view nodes, normals, triangles;   // 3 double, 3 float, 3 u32
     uint32_t nodeCount = 0, triangleCount = 0;
     std::string attributes;                       // accesseurs, écrits une fois
+    std::vector<uint32_t> faceEnd;                // nombre de triangles après chaque face
+    std::vector<std::string> indexAccessors;      // un par face, vide si elle n'a pas de triangle
 };
 
 struct Part {
@@ -46,7 +48,7 @@ struct Part {
     std::vector<std::string> groups;
     uint32_t mesh = 0;
     std::array<double, 12> m{};   // 3 lignes de 4
-    int32_t color = -1;
+    std::vector<uint32_t> slots;   // matières : une par face, ou une seule
 };
 
 std::string num(double v) {
@@ -81,11 +83,6 @@ std::string quoted(const std::string& s) {
         i += good ? n : 1;
     }
     return r + '"';
-}
-
-double linear(int byte) {   // sRGB -> linéaire, attendu par glTF
-    const double c = byte / 255.0;
-    return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4);
 }
 
 template <typename T>
@@ -151,6 +148,22 @@ std::string placement(const std::array<double, 12>& m) {
 void convert(std::string_view data, std::string& out) {
     if (data.substr(0, 8) != "VLMESH02") throw Truncated{};
     Cursor c{data, 8};
+    std::vector<std::string> materials;
+    bool clearcoat = false;
+    for (uint32_t i = 0, n = c.get<uint32_t>(); i < n; ++i) {
+        const std::string name = c.text();
+        std::array<float, 7> v{};   // rouge, vert, bleu linéaires, opacité, métal, rugosité, vernis
+        for (float& x : v) x = c.get<float>();
+        const auto f = [&](size_t k) { return num(std::round(double(v[k]) * 1e6) / 1e6); };
+        std::string m = "{\"name\":" + quoted(name) + ",\"pbrMetallicRoughness\":{\"baseColorFactor\":[" + f(0) + "," + f(1) + "," + f(2) + "," + f(3) +
+                        "],\"metallicFactor\":" + f(4) + ",\"roughnessFactor\":" + f(5) + "}";
+        if (v[3] < 1) m += ",\"alphaMode\":\"BLEND\",\"doubleSided\":true";   // verre : visible aussi de l'intérieur
+        if (v[6] > 0) {
+            m += ",\"extensions\":{\"KHR_materials_clearcoat\":{\"clearcoatFactor\":" + f(6) + ",\"clearcoatRoughnessFactor\":0.05}}";
+            clearcoat = true;
+        }
+        materials.push_back(m + "}");
+    }
     std::vector<Mesh> meshes;
     for (uint32_t i = 0, n = c.get<uint32_t>(); i < n; ++i) {
         Mesh m;
@@ -159,6 +172,11 @@ void convert(std::string_view data, std::string& out) {
         m.normals = c.bytes(uint64_t(m.nodeCount) * 12);
         m.triangleCount = c.get<uint32_t>();
         m.triangles = c.bytes(uint64_t(m.triangleCount) * 12);
+        for (uint32_t k = 0, faces = c.get<uint32_t>(); k < faces; ++k) {
+            m.faceEnd.push_back(c.get<uint32_t>());
+            if (m.faceEnd.back() > m.triangleCount || (k && m.faceEnd[k - 1] > m.faceEnd[k])) throw Truncated{};
+        }
+        if (m.triangleCount && (m.faceEnd.empty() || m.faceEnd.back() != m.triangleCount)) throw Truncated{};
         meshes.push_back(m);
     }
     std::vector<Part> parts;
@@ -168,15 +186,22 @@ void convert(std::string_view data, std::string& out) {
         for (uint32_t k = 0, g = c.get<uint32_t>(); k < g; ++k) p.groups.push_back(c.text());
         p.mesh = c.get<uint32_t>();
         for (double& v : p.m) v = c.get<double>();
-        p.color = c.get<int32_t>();
-        if (p.mesh >= meshes.size()) throw Truncated{};
+        for (uint32_t k = 0, slots = c.get<uint32_t>(); k < slots; ++k) {
+            p.slots.push_back(c.get<uint32_t>());
+            if (p.slots.back() >= materials.size()) throw Truncated{};
+        }
+        if (p.mesh >= meshes.size() || (p.slots.size() != 1 && p.slots.size() != meshes[p.mesh].faceEnd.size())) throw Truncated{};
         parts.push_back(std::move(p));
     }
+
+    // Pièces exactes (une matière pour des centaines de faces) : une seule face suffit.
+    std::vector<char> split(meshes.size(), 0);
+    for (const Part& p : parts) if (p.slots.size() > 1) split[p.mesh] = 1;
+    for (size_t i = 0; i < meshes.size(); ++i) if (!split[i] && meshes[i].triangleCount) meshes[i].faceEnd = {meshes[i].triangleCount};
 
     // Données binaires : positions, normales, puis indices.
     std::string bin, indices;
     std::vector<std::string> accessors;
-    std::vector<std::string> indexAccessors(meshes.size());
     for (Mesh& m : meshes) {
         if (!m.triangleCount) continue;
         std::array<float, 3> lo, hi;
@@ -203,18 +228,25 @@ void convert(std::string_view data, std::string& out) {
         accessors.push_back("{\"bufferView\":1,\"byteOffset\":" + std::to_string(at) + ",\"componentType\":5126,\"count\":" + count + ",\"type\":\"VEC3\"}");
         // Indices sur 16 bits quand ils suffisent (65535 est réservé).
         const bool small = m.nodeCount <= 65535;
-        while (indices.size() % 4) indices += '\0';
-        const size_t first = indices.size();
-        for (size_t i = 0; i < size_t(m.triangleCount) * 3; ++i) {
-            uint32_t k;
-            std::memcpy(&k, m.triangles.data() + i * 4, 4);
-            if (k >= m.nodeCount) throw Truncated{};
-            if (small) put(indices, uint16_t(k));
-            else put(indices, k);
+        // Un accesseur par face, donc par matière.
+        uint32_t begin = 0;
+        for (const uint32_t end : m.faceEnd) {
+            m.indexAccessors.emplace_back();
+            if (end == begin) continue;
+            while (indices.size() % 4) indices += '\0';
+            const size_t first = indices.size();
+            for (size_t i = size_t(begin) * 3; i < size_t(end) * 3; ++i) {
+                uint32_t k;
+                std::memcpy(&k, m.triangles.data() + i * 4, 4);
+                if (k >= m.nodeCount) throw Truncated{};
+                if (small) put(indices, uint16_t(k));
+                else put(indices, k);
+            }
+            m.indexAccessors.back() = std::to_string(accessors.size());
+            accessors.push_back("{\"bufferView\":2,\"byteOffset\":" + std::to_string(first) + ",\"componentType\":" + (small ? "5123" : "5125") +
+                                ",\"count\":" + std::to_string(uint64_t(end - begin) * 3) + ",\"type\":\"SCALAR\"}");
+            begin = end;
         }
-        indexAccessors[size_t(&m - meshes.data())] = std::to_string(accessors.size());
-        accessors.push_back("{\"bufferView\":2,\"byteOffset\":" + std::to_string(first) + ",\"componentType\":" + (small ? "5123" : "5125") +
-                            ",\"count\":" + std::to_string(uint64_t(m.triangleCount) * 3) + ",\"type\":\"SCALAR\"}");
     }
     const size_t vectors = bin.size();
     if (!vectors) throw std::string(tr("Aucune géométrie à exporter."));
@@ -234,10 +266,9 @@ void convert(std::string_view data, std::string& out) {
     bin += indices;
     while (bin.size() % 4) bin += '\0';
 
-    // Matières (une par couleur), maillages glTF (géométrie + matière), nœuds.
-    std::map<int32_t, size_t> materialOf;
-    std::map<std::pair<uint32_t, int32_t>, size_t> meshOf;
-    std::vector<std::string> materials, gltfMeshes;
+    // Maillages glTF (géométrie et matières), nœuds.
+    std::map<std::pair<uint32_t, std::vector<uint32_t>>, size_t> meshOf;
+    std::vector<std::string> gltfMeshes;
     struct Node { std::string json; std::vector<size_t> children; };
     std::vector<Node> nodes;
     std::vector<size_t> roots;
@@ -245,19 +276,15 @@ void convert(std::string_view data, std::string& out) {
     for (const Part& p : parts) {
         const Mesh& m = meshes[p.mesh];
         if (!m.triangleCount) continue;
-        const int32_t color = p.color < 0 ? 0xB4BAC2 : p.color & 0xFFFFFF;
-        const auto [mat, newMat] = materialOf.try_emplace(color, materials.size());
-        if (newMat) {
-            char hex[8];
-            std::snprintf(hex, sizeof hex, "%06X", unsigned(color));
-            materials.push_back("{\"name\":\"VLCAD_" + std::string(hex) + "\",\"pbrMetallicRoughness\":{\"baseColorFactor\":[" +
-                                num(linear(color >> 16 & 255)) + "," + num(linear(color >> 8 & 255)) + "," + num(linear(color & 255)) +
-                                ",1],\"metallicFactor\":0,\"roughnessFactor\":0.6}}");
+        const auto [me, newMesh] = meshOf.try_emplace({p.mesh, p.slots}, gltfMeshes.size());
+        if (newMesh) {
+            std::vector<std::string> primitives;
+            for (size_t k = 0; k < m.indexAccessors.size(); ++k)
+                if (!m.indexAccessors[k].empty())
+                    primitives.push_back("{\"attributes\":{" + m.attributes + "},\"indices\":" + m.indexAccessors[k] + ",\"material\":" +
+                                         std::to_string(p.slots[p.slots.size() == 1 ? 0 : k]) + "}");
+            gltfMeshes.push_back("{\"name\":" + quoted(p.name) + ",\"primitives\":[" + join(primitives) + "]}");
         }
-        const auto [me, newMesh] = meshOf.try_emplace({p.mesh, color}, gltfMeshes.size());
-        if (newMesh)
-            gltfMeshes.push_back("{\"name\":" + quoted(p.name) + ",\"primitives\":[{\"attributes\":{" + m.attributes + "},\"indices\":" +
-                                 indexAccessors[p.mesh] + ",\"material\":" + std::to_string(mat->second) + "}]}");
         // Sous-ensembles : un nœud vide chacun.
         std::vector<std::string> path;
         size_t parent = SIZE_MAX;
@@ -282,7 +309,7 @@ void convert(std::string_view data, std::string& out) {
     };
     std::vector<std::string> nodeJson;
     for (const Node& n : nodes) nodeJson.push_back("{" + n.json + (n.children.empty() ? "" : ",\"children\":[" + list(n.children) + "]") + "}");
-    std::string json = "{\"asset\":{\"version\":\"2.0\",\"generator\":\"VLCAD\"},\"scene\":0,\"scenes\":[{\"nodes\":[" + list(roots) + "]}],\"nodes\":[" +
+    std::string json = "{\"asset\":{\"version\":\"2.0\",\"generator\":\"VLCAD\"}," + std::string(clearcoat ? "\"extensionsUsed\":[\"KHR_materials_clearcoat\"]," : "") + "\"scene\":0,\"scenes\":[{\"nodes\":[" + list(roots) + "]}],\"nodes\":[" +
                        join(nodeJson) + "],\"meshes\":[" + join(gltfMeshes) + "],\"materials\":[" + join(materials) + "],\"accessors\":[" + join(accessors) +
                        "],\"bufferViews\":[{\"buffer\":0,\"byteOffset\":0,\"byteLength\":" + std::to_string(vectors) +
                        ",\"byteStride\":12,\"target\":34962},{\"buffer\":0,\"byteOffset\":" + std::to_string(vectors) + ",\"byteLength\":" +

@@ -835,6 +835,14 @@ QByteArray projectToJson(const ProjectData& data, const QString& createdBy) {
         o["visible"] = p.visible;
         if (!p.material.empty()) o["material"] = QString::fromStdString(p.material);
         if (p.color >= 0) o["color"] = QStringLiteral("#%1").arg(p.color & 0xFFFFFF, 6, 16, QLatin1Char('0'));
+        if (!p.surfaces.empty()) {   // bêta 0.18 : matières du maillage, une par face
+            QJsonArray a;
+            for (const geom::Surface& s : p.surfaces)
+                a.append(QJsonObject{{"name", QString::fromStdString(s.name)},
+                                     {"rgba", QJsonArray{double(s.color[0]), double(s.color[1]), double(s.color[2]), double(s.color[3])}},
+                                     {"metallic", double(s.metallic)}, {"roughness", double(s.roughness)}, {"clearcoat", double(s.clearcoat)}});
+            o["surfaces"] = a;
+        }
         if (p.id) o["id"] = static_cast<qint64>(p.id);
         if (p.fixed) o["fixed"] = true;
         if (!p.assembly.empty()) {   // bêta 0.8
@@ -1008,6 +1016,18 @@ ProjectResult projectFromJson(const QByteArray& json, ProjectData& out) {
                 bool ok = false;
                 const int rgb = c.size() == 7 && c.startsWith(QLatin1Char('#')) ? c.mid(1).toInt(&ok, 16) : -1;
                 p.color = ok ? rgb : -1;
+            }
+            for (const QJsonValue& v : o.value("surfaces").toArray()) {
+                const QJsonObject so = v.toObject();
+                const QJsonArray c = so.value("rgba").toArray();
+                const auto unit = [](const QJsonValue& x, double fallback) { return float(std::clamp(x.toDouble(fallback), 0.0, 1.0)); };
+                geom::Surface s;
+                s.name = so.value("name").toString().toStdString();
+                for (int k = 0; k < 4; ++k) s.color[size_t(k)] = unit(c.at(k), k == 3 ? 1.0 : 0.5);
+                s.metallic = unit(so.value("metallic"), 0);
+                s.roughness = unit(so.value("roughness"), 0.5);
+                s.clearcoat = unit(so.value("clearcoat"), 0);
+                p.surfaces.push_back(std::move(s));
             }
             if (const qint64 id = o.value("id").toInteger(0); id > 0 && id < 0xFFFFFFFFLL) p.id = static_cast<unsigned>(id);
             p.fixed = o.value("fixed").toBool(false);

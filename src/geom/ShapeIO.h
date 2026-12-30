@@ -3,6 +3,7 @@
 #include <vector>
 #include <TopoDS_Shape.hxx>
 #include "IoResult.h"
+#include "Surface.h"
 
 namespace cao::geom {
 
@@ -23,6 +24,8 @@ struct NamedShape {
     // STEP) dont elle est un exemplaire. Vides : à la racine, produit = name.
     std::vector<std::string> assembly;
     std::string product;
+    // bêta 0.18 : matières d'un maillage importé, une par face de shape (dans l'ordre) ; vide : aucune.
+    std::vector<Surface> surfaces;
 };
 
 // Lit un STEP en le décomposant en pièces : une entrée par pièce de l'assemblage (positions appliquées), et une
@@ -34,8 +37,9 @@ IoResult readStepParts(const std::string& path, std::vector<NamedShape>& out);
 IoResult readFileParts(const std::string& path, std::vector<NamedShape>& out);
 // Écrit un STEP contenant une pièce par entrée, avec son nom, dans l'arborescence de ses sous-ensembles. Les entrées
 // qui partagent la même géométrie (exemplaires, à une position près) deviennent des exemplaires d'une seule pièce-type.
-// Les maillages importés sont laissés de côté (avertissement dans le message).
-IoResult writeStepParts(const std::string& path, const std::vector<NamedShape>& parts);
+// Les maillages importés y sont écrits en petites faces planes (voir MeshFacet.h) : meshTolerance = écart permis en mm
+// pour réduire leur nombre, négatif : choisi selon la taille de l'ensemble.
+IoResult writeStepParts(const std::string& path, const std::vector<NamedShape>& parts, double meshTolerance = -1);
 
 // Décompose une forme en solides. Les éléments non solides (surfaces, filaires) restent groupés
 // dans une entrée supplémentaire. Renvoie une seule entrée si la forme ne contient qu'un solide.

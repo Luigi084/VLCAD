@@ -31,7 +31,7 @@ std::vector<NamedShape> Document::namedShapes(const std::vector<int>& indices) c
     std::vector<NamedShape> out;
     auto one = [&out, this](int i) {
         const Part& p = m_parts.at(static_cast<size_t>(i));
-        out.push_back({p.name, p.shape, p.assembly, p.product});
+        out.push_back({p.name, p.shape, p.assembly, p.product, p.surfaces});
     };
     if (indices.empty())
         for (int i = 0; i < count(); ++i) one(i);

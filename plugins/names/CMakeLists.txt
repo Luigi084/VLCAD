@@ -1,0 +1,27 @@
+# Plugin « Traduction de l'arborescence » de VLCAD : programme autonome, sans bibliothèque à installer.
+#   cmake -S plugins/names -B build/names -DCMAKE_BUILD_TYPE=Release && cmake --build build/names --config Release
+cmake_minimum_required(VERSION 3.20)
+project(vlcad_plugin_names LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")   # un seul .exe, sans DLL
+add_library(names STATIC Names.cpp Names.h Dictionary.cpp Dictionary.h)
+target_include_directories(names PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+if(MSVC)
+    target_compile_options(names PUBLIC /utf-8 /W3)
+else()
+    target_compile_options(names PUBLIC -Wall -Wextra)
+endif()
+add_executable(vlcad-plugin-names main.cpp)
+target_link_libraries(vlcad-plugin-names PRIVATE names)
+if(WIN32)
+    target_link_libraries(vlcad-plugin-names PRIVATE shell32)
+endif()
+if(MINGW OR (UNIX AND NOT APPLE))
+    target_link_options(vlcad-plugin-names PRIVATE -static)   # marche sur toutes les distributions
+endif()
+enable_testing()
+add_executable(test_names test_names.cpp)
+target_link_libraries(test_names PRIVATE names)
+add_test(NAME test_names COMMAND test_names)

@@ -1,7 +1,7 @@
 {
   "id": "forza",
-  "version": "1.0.0",
-  "api": 1,
+  "version": "1.1.0",
+  "api": 2,
   "name": {
     "fr": "Voitures des jeux Forza",
     "en": "Forza game cars",
@@ -10,11 +10,11 @@
     "it": "Auto dei giochi Forza"
   },
   "description": {
-    "fr": "Ouvre en 3D les zips de voitures, .carbin et .modelbin des jeux Forza (Motorsport 5 à 2023, Horizon 2 à 5, archives non chiffrées). Maillages sans textures ; pneus non chargés, jantes à une taille courante.",
-    "en": "Opens car zips, .carbin and .modelbin files from the Forza games in 3D (Motorsport 5 to 2023, Horizon 2 to 5, unencrypted archives). Meshes without textures; tyres not loaded, rims at a common size.",
-    "de": "Öffnet Auto-Zips, .carbin- und .modelbin-Dateien der Forza-Spiele in 3D (Motorsport 5 bis 2023, Horizon 2 bis 5, unverschlüsselte Archive). Netze ohne Texturen; Reifen nicht geladen, Felgen in gängiger Größe.",
-    "es": "Abre en 3D los zips de coches, .carbin y .modelbin de los juegos Forza (Motorsport 5 a 2023, Horizon 2 a 5, archivos no cifrados). Mallas sin texturas; neumáticos no cargados, llantas de tamaño habitual.",
-    "it": "Apre in 3D gli zip delle auto, i .carbin e i .modelbin dei giochi Forza (da Motorsport 5 a 2023, da Horizon 2 a 5, archivi non cifrati). Mesh senza texture; pneumatici non caricati, cerchi di misura comune."
+    "fr": "Ouvre en 3D les zips de voitures, .carbin et .modelbin des jeux Forza (Motorsport 5 à 2023, Horizon 2 à 5, archives non chiffrées). Matières et teintes gardées (peinture, verre, plastique, métal…), sans textures ; pneus non chargés, jantes à une taille courante.",
+    "en": "Opens car zips, .carbin and .modelbin files from the Forza games in 3D (Motorsport 5 to 2023, Horizon 2 to 5, unencrypted archives). Materials and colours kept (paint, glass, plastic, metal…), without textures; tyres not loaded, rims at a common size.",
+    "de": "Öffnet Auto-Zips, .carbin- und .modelbin-Dateien der Forza-Spiele in 3D (Motorsport 5 bis 2023, Horizon 2 bis 5, unverschlüsselte Archive). Materialien und Farben bleiben erhalten (Lack, Glas, Kunststoff, Metall…), ohne Texturen; Reifen nicht geladen, Felgen in gängiger Größe.",
+    "es": "Abre en 3D los zips de coches, .carbin y .modelbin de los juegos Forza (Motorsport 5 a 2023, Horizon 2 a 5, archivos no cifrados). Conserva materiales y colores (pintura, vidrio, plástico, metal…), sin texturas; neumáticos no cargados, llantas de tamaño habitual.",
+    "it": "Apre in 3D gli zip delle auto, i .carbin e i .modelbin dei giochi Forza (da Motorsport 5 a 2023, da Horizon 2 a 5, archivi non cifrati). Conserva materiali e colori (vernice, vetro, plastica, metallo…), senza texture; pneumatici non caricati, cerchi di misura comune."
   },
   "author": "Luigi Laplace (formats : Doliman100)",
   "license": "GPL-3.0",

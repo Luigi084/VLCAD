@@ -24,6 +24,7 @@ elles peuvent être remplacées par une autre version compatible.
 | libjpeg-turbo | IJG / BSD-3-Clause / zlib | https://libjpeg-turbo.org |
 | PCRE2 | BSD-3-Clause avec exception | https://www.pcre.org |
 | double-conversion, Brotli, Zstandard, bzip2, md4c | BSD / MIT | (dépendances de Qt) |
+| meshoptimizer (réduction de maillages, inclus dans le code source) | MIT, © Arseny Kapoulkine | https://github.com/zeux/meshoptimizer |
 | Runtime Microsoft Visual C++ (Windows) | Licence redistribuable Microsoft | https://visualstudio.microsoft.com |
 
 Textes complets des licences LGPL : https://www.gnu.org/licenses/lgpl-3.0.html et

@@ -30,6 +30,8 @@ void TestMaterials::libraryIsConsistent() {
         else if (m.family == "Cuivreux") { lo = 7.5; hi = 9.0; }
         else if (m.family == "Titane") { lo = 4.4; hi = 4.6; }
         else if (m.family == "Autres métaux") { lo = 1.7; hi = 7.2; }
+        else if (m.family == "Verres") { lo = 2.1; hi = 2.6; }
+        if (m.family == "Verres" || m.family == "Plastiques transparents") QVERIFY2(finishOpacity(m.finish) < 1, m.name.c_str());
         QVERIFY2(m.density >= lo && m.density <= hi, m.name.c_str());
     }
     // Familles groupées : une famille n'apparaît qu'en un seul bloc.

@@ -62,7 +62,8 @@ public:
 
     explicit OcctViewport(QWidget* parent = nullptr);
 
-    int addShape(const TopoDS_Shape& shape);   // renvoie l'index de la forme affichée
+    // surfaces : matières d'un maillage importé, une par face (vide : aucune)
+    int addShape(const TopoDS_Shape& shape, const std::vector<geom::Surface>& surfaces = {});   // renvoie l'index de la forme affichée
     void setParts(const std::vector<geom::Part>& parts);   // réaffiche tout le document (mêmes index)
     void setShapeColor(int index, int rgb);   // 0xRRGGBB, -1 : couleur par défaut
     // Couleur et aspect (finish : -1 standard, sinon geom::MaterialFinish) : aspect du matériau de la pièce.
@@ -354,6 +355,9 @@ private:
     void cancelEdgePickFromView();
     std::vector<int> m_colors;      // couleur de chaque pièce (-1 : défaut)
     std::vector<int> m_finish;      // aspect de chaque pièce : -1 standard, sinon geom::MaterialFinish (métal, plastique…)
+    std::vector<std::vector<geom::Surface>> m_surfaces;   // matières de chaque pièce, une par face
+    Handle(AIS_Shape) makeAis(const TopoDS_Shape& shape, const std::vector<geom::Surface>& surfaces) const;
+    void styleSurfaces(const Handle(AIS_Shape)& ais, int rgb, int finish);
     void styleShape(const Handle(AIS_Shape)& ais, int rgb, int finish);
     void styleShapeLook(const Handle(AIS_Shape)& ais, int rgb, int finish);
     void updateCurvatureMap();                      // carte de courbure des pièces visibles (ou retrait)

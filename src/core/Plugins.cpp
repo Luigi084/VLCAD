@@ -46,9 +46,10 @@ bool parsePlugin(const QJsonObject& o, const QString& language, PluginInfo& p) {
                                        localized(e.toObject().value(QStringLiteral("name")), language)};
             if (extRe.match(x.extension).hasMatch() && !x.name.isEmpty()) p.exports << x;
         }
+    p.names = api >= 2 && o.value(QStringLiteral("names")).toBool(false);
     p.json = o;
     return idRe.match(p.id).hasMatch() && parseVersion(p.version).valid() && !p.name.isEmpty() &&
-           !(p.extensions.isEmpty() && p.exports.isEmpty()) && api >= 1 && api <= kPluginApi;
+           (p.names || !(p.extensions.isEmpty() && p.exports.isEmpty())) && api >= 1 && api <= kPluginApi;
 }
 
 } // namespace
@@ -201,6 +202,41 @@ bool PluginStore::exportTo(const PluginInfo& plugin, const QByteArray& mesh, con
     const QByteArray data = result.readAll();
     if (!target.open(QIODevice::WriteOnly) || target.write(data) != data.size() || !target.commit())
         return fail(vt("Impossible d'écrire le fichier : %1").arg(QDir::toNativeSeparators(file)));
+    return true;
+}
+
+PluginInfo PluginStore::forNames() const {
+    for (const PluginInfo& p : installed()) if (p.names) return p;
+    return {};
+}
+
+bool PluginStore::translateNames(const PluginInfo& plugin, const QStringList& names, QStringList& out, QString* error) const {
+    out.clear();
+    auto fail = [&](const QString& m) { if (error) *error = m; return false; };
+    QTemporaryDir tmp;
+    const QString in = tmp.filePath(QStringLiteral("names.txt")), result = tmp.filePath(QStringLiteral("translated.txt"));
+    QByteArray text;
+    for (const QString& n : names) {   // un nom par ligne
+        QString line = n;
+        line.replace(QLatin1Char('\n'), QLatin1Char(' ')).replace(QLatin1Char('\r'), QLatin1Char(' '));
+        text += line.toUtf8() + '\n';
+    }
+    QFile f(in);
+    if (!f.open(QIODevice::WriteOnly) || f.write(text) != text.size() || !f.flush())
+        return fail(vt("Impossible d'écrire le fichier : %1").arg(QDir::toNativeSeparators(in)));
+    f.close();
+    if (!run(plugin, {QStringLiteral("names"), QDir::toNativeSeparators(in), QDir::toNativeSeparators(result), m_language}, error)) return false;
+    QFile r(result);
+    if (r.open(QIODevice::ReadOnly)) out = QString::fromUtf8(r.readAll()).split(QLatin1Char('\n'));
+    if (!out.isEmpty()) out.removeLast();   // après la dernière fin de ligne
+    if (out.size() != names.size()) {
+        out.clear();
+        return fail(vt("Le plugin « %1 » s'est arrêté sur une erreur.").arg(plugin.name));
+    }
+    for (qsizetype i = 0; i < out.size(); ++i) {
+        out[i] = out[i].trimmed();
+        if (out[i].isEmpty()) out[i] = names[i];
+    }
     return true;
 }
 

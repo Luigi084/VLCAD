@@ -1,0 +1,23 @@
+{
+  "id": "blend",
+  "version": "1.0.0",
+  "api": 1,
+  "name": {
+    "fr": "Fichiers Blender",
+    "en": "Blender files",
+    "de": "Blender-Dateien",
+    "es": "Archivos de Blender",
+    "it": "File di Blender"
+  },
+  "description": {
+    "fr": "Ouvre les .blend sans avoir Blender (versions 2.4 à 5.3) : objets visibles à leur place, rangés par collection. Maillages sans matériaux ; seul le modificateur Miroir est appliqué, les autres sont signalés.",
+    "en": "Opens .blend files without Blender (versions 2.4 to 5.3): visible objects in place, grouped by collection. Meshes without materials; only the Mirror modifier is applied, the others are reported.",
+    "de": "Öffnet .blend-Dateien ohne Blender (Versionen 2.4 bis 5.3): sichtbare Objekte an ihrem Platz, nach Sammlung geordnet. Netze ohne Materialien; nur der Spiegeln-Modifikator wird angewendet, die anderen werden gemeldet.",
+    "es": "Abre archivos .blend sin Blender (versiones 2.4 a 5.3): objetos visibles en su sitio, agrupados por colección. Mallas sin materiales; solo se aplica el modificador Simetrizar, los demás se indican.",
+    "it": "Apre i file .blend senza Blender (versioni da 2.4 a 5.3): oggetti visibili al loro posto, raggruppati per raccolta. Mesh senza materiali; viene applicato solo il modificatore Specchio, gli altri vengono segnalati."
+  },
+  "author": "Luigi Laplace",
+  "license": "GPL-3.0-or-later",
+  "homepage": "https://github.com/Luigi084/VLCAD/tree/main/plugins/blend",
+  "extensions": ["blend"]
+}

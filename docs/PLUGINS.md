@@ -9,6 +9,11 @@ sa propre licence.
 plugin s'ouvrent par **Fichier > Ouvrir**. Les plugins sont rangés dans le dossier de données de l'utilisateur
 (`VLCAD/plugins/<id>`). VLCAD n'accepte que les fichiers publiés par son dépôt et vérifie leur empreinte SHA-256.
 
+| Plugin | Formats |
+|---|---|
+| [Voitures des jeux Forza](../plugins/forza/README.md) | `.zip`, `.carbin`, `.modelbin` |
+| [Fichiers Blender](../plugins/blend/README.md) | `.blend` (Blender 2.4 à 5.3) |
+
 ## Écrire un plugin
 Un dossier `plugins/<id>/` avec :
 - `plugin.json` : `id`, `version` (x.y.z), `api` (1), `name` et `description` par langue, `author`, `license`,

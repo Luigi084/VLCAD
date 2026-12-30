@@ -4,7 +4,7 @@ name: Plugins
 
 on:
   push:
-    branches: [main, ajout-plugins]
+    branches: ['**']
     paths: ['plugins/**', 'tools/plugins/**', '.github/workflows/plugins.yml']
   pull_request:
     paths: ['plugins/**', 'tools/plugins/**', '.github/workflows/plugins.yml']
